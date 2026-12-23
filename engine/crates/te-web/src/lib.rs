@@ -5,8 +5,11 @@
 //! text only reaches the screen through the cell grid, which holds no control characters.
 
 mod address;
+mod css;
+mod dom;
 mod limits;
 mod net;
+mod style;
 
 pub use limits::Limits;
 pub use net::{Classifier, Space, classify};
