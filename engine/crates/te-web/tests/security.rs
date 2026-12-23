@@ -361,3 +361,44 @@ fn absurd_documents_are_survived() {
         assert_eq!(screen.browser.url(), server.url(path));
     }
 }
+
+#[test]
+fn badly_nested_tags_do_not_overflow_the_stack() {
+    let soup = "<font><i><em><font><dd></i></a></dd><em></button></a></i><font><i>".repeat(2000);
+    let server = Server::start(move |_| Reply::html(format!("<p>before{soup}")));
+    let mut screen = Screen::new(Config::default());
+    let text = screen.open(&server.url("/"));
+    assert!(text.contains("before"), "{text}");
+}
+
+#[test]
+fn a_redirect_does_not_take_a_form_to_another_server() {
+    let other = Server::start(|_| Reply::html("<p>received"));
+    let target = other.url("/taken");
+    let server = Server::start(move |request| match request.path.as_str() {
+        "/away" => Reply::new(307, "text/plain", "").with("Location", &target),
+        "/stays" => Reply::new(308, "text/plain", "").with("Location", "/kept"),
+        "/kept" => Reply::html("<p>kept here"),
+        path => Reply::html(format!(
+            "<form method=post action={}><input type=hidden name=key value=secret>\
+             <input type=submit value=Go></form>",
+            if path == "/first" { "/away" } else { "/stays" }
+        )),
+    });
+    let mut screen = Screen::sized(Config::default(), 90, 20);
+    screen.open(&server.url("/first"));
+    screen.press(Key::Tab);
+    let text = screen.press(Key::Enter);
+    assert!(text.contains("the form was not sent on"), "{text}");
+    assert!(other.requests().is_empty(), "{:?}", other.requests());
+    // Within the same server it goes on with what it holds.
+    screen.open(&server.url("/second"));
+    screen.press(Key::Tab);
+    let text = screen.press(Key::Enter);
+    assert!(text.contains("kept here"), "{text}");
+    let last = server.requests().pop().unwrap();
+    assert_eq!(
+        (last.method.as_str(), last.body.as_str()),
+        ("POST", "key=secret")
+    );
+}

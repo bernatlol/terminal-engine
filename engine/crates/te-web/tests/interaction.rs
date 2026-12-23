@@ -171,7 +171,8 @@ fn numbers_choose_links_and_tabs_keep_their_places() {
     let mut screen = Screen::sized(Config::default(), 60, 24);
     screen.open(&server.url("/"));
     let text = screen.press(Key::Char('f'));
-    assert!(text.contains("12nk number 12"), "{text}");
+    // Numbers go before the links without covering any of them.
+    assert!(text.contains("\n12›link number 12"), "{text}");
     // Three can only be three.
     let text = screen.press(Key::Char('3'));
     assert!(text.contains("this is /3"), "{text}");
@@ -519,4 +520,127 @@ fn a_page_from_outside_cannot_reach_in() {
     assert!(history.contains(&outer.url("/")), "{history}");
     drop(screen);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn details_open_and_close() {
+    let server = Server::start(|_| {
+        Reply::html(
+            "<details><summary>Click to open</summary><p>Hidden inside.</details>\
+             <details open><summary style=display:flex>Already open</summary>in sight</details>\
+             <details>no summary <b>here</b></details>",
+        )
+    });
+    let mut screen = Screen::new(Config::default());
+    let text = screen.open(&server.url("/"));
+    assert!(text.contains("▸ Click to open"), "{text}");
+    assert!(text.contains("in sight"), "{text}");
+    assert!(text.contains("▸ Details"), "{text}");
+    assert!(!text.contains("Hidden inside."), "{text}");
+    assert!(!text.contains("no summary"), "{text}");
+
+    // With the mouse.
+    let (col, row) = screen.find("Click to open");
+    let text = screen.click(col, row);
+    assert!(text.contains("▾ Click to open"), "{text}");
+    assert!(text.contains("Hidden inside."), "{text}");
+    let text = screen.click(col, row);
+    assert!(!text.contains("Hidden inside."), "{text}");
+
+    // With the keyboard, which stays on the summary.
+    assert!(screen.press(Key::Enter).contains("Hidden inside."));
+    assert!(!screen.press(Key::Enter).contains("Hidden inside."));
+
+    // What is shown can be found.
+    screen.press(Key::Enter);
+    screen.press(Key::Char('/'));
+    assert!(screen.write("inside").contains("1 of 1"));
+    screen.press(Key::Esc);
+
+    // By number.
+    screen.press(Key::Char('f'));
+    let text = screen.press(Key::Char('3'));
+    assert!(text.contains("no summary here"), "{text}");
+}
+
+#[test]
+fn link_numbers_cover_no_text() {
+    let server = Server::start(|_| {
+        Reply::html(
+            "<p>1. <a href=/v>▲</a> <a href=/a>Undocumented thing</a> (<a href=/s>site.com</a>)\
+             <p><a href=/u>someone</a> <a href=/t>2 hours ago</a> | <a href=/c>17 comments</a>",
+        )
+    });
+    let mut screen = Screen::sized(Config::default(), 70, 12);
+    screen.open(&server.url("/"));
+    let text = screen.press(Key::Char('f'));
+    assert!(
+        text.contains("1›▲ 2›Undocumented thing (3›site.com)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("4›someone 5›2 hours ago | 6›17 comments"),
+        "{text}"
+    );
+    // The page is as it was once they are put away.
+    assert!(screen.press(Key::Esc).contains("1. ▲ Undocumented thing"));
+}
+
+#[test]
+fn a_placeholder_does_not_look_typed_and_a_script_link_says_why() {
+    let server = Server::start(|_| {
+        Reply::html(
+            "<p><input placeholder=Name> <input value=Ada>\
+             <p><a href='javascript:go()'>run it</a>",
+        )
+    });
+    let mut screen = Screen::new(Config::default());
+    screen.open(&server.url("/"));
+    let style = |screen: &mut Screen, text: &str| {
+        let (col, row) = screen.find(text);
+        screen.grid.get(col, row).unwrap().style
+    };
+    assert_ne!(style(&mut screen, "Name"), style(&mut screen, "Ada"));
+    let (col, row) = screen.find("run it");
+    screen.click(col, row);
+    assert_eq!(screen.status(), "this link needs JavaScript");
+}
+
+#[test]
+fn local_pages_open_from_bookmarks_and_history() {
+    let dir = folder("local");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("notes.html");
+    std::fs::write(&file, "<title>Local notes</title><p>written at home").unwrap();
+    let mut screen = Screen::new(Config::default());
+    screen.open(file.to_str().unwrap());
+    screen.press(Key::Char('d'));
+    assert_eq!(screen.status(), "bookmarked");
+    for list in ['b', 'v'] {
+        screen.press(Key::Char(list));
+        let (col, row) = screen.find("Local notes");
+        // The tab bar names it too: the link is further down.
+        let row = if row < 2 {
+            screen
+                .draw()
+                .lines()
+                .skip(2)
+                .position(|l| l.contains("Local notes"))
+                .unwrap() as u16
+                + 2
+        } else {
+            row
+        };
+        let text = screen.click(col.max(4), row);
+        assert!(text.contains("written at home"), "{list}: {text}");
+    }
+    assert!(screen.press(Key::Char('v')).contains("times are in UTC"));
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    // A path that is not there is said to be so, not searched for.
+    let text = screen.open(file.to_str().unwrap());
+    assert!(screen.browser.url().starts_with("file:///"), "{text}");
+    assert!(screen.browser.error().is_some(), "{text}");
+    screen.open("ftp://user:secret@example.org/x");
+    assert!(!screen.status().contains("secret"), "{}", screen.status());
 }

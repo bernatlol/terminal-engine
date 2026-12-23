@@ -602,6 +602,17 @@ impl Forms {
 
     /// One row of a control as it shows, as wide as its kind asks. `cursor` is where the user is
     /// writing, in bytes of the text; with it the second value is the column of the cursor.
+    /// Whether an empty field shows the words that stand for its value.
+    pub(crate) fn shows_placeholder(&self, index: u32, state: &State) -> bool {
+        self.control(index).is_some_and(|c| {
+            matches!(
+                c.kind,
+                ControlKind::Text | ControlKind::Password | ControlKind::Area
+            ) && !c.placeholder.is_empty()
+                && self.text(index, state).is_empty()
+        })
+    }
+
     pub(crate) fn render(
         &self,
         index: u32,

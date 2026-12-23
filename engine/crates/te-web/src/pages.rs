@@ -116,7 +116,9 @@ fn history(store: &Store) -> String {
         .take(LISTED)
         .map(|p| format!("<li>{} {}", date(p.time), link(&p.url, &p.title)))
         .collect();
-    format!("<p><a href=\"about:history?clear\">[clear the history]</a><ul>{items}</ul>")
+    format!(
+        "<p><a href=\"about:history?clear\">[clear the history]</a> · times are in UTC<ul>{items}</ul>"
+    )
 }
 
 /// The `about:` page called `name`.

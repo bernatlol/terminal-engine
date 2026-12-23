@@ -20,6 +20,8 @@ pub(crate) const CANVAS: Rgb = (250, 250, 248);
 /// What the matches of a search are marked with, and the one the search is at.
 const FOUND: Rgb = (255, 229, 100);
 const FOUND_HERE: Rgb = (255, 150, 50);
+/// The color of the words that stand in an empty field.
+const HINT: Rgb = (112, 112, 112);
 /// The least contrast text may have with what is behind it (that of WCAG for normal text).
 const CONTRAST: f32 = 4.5;
 
@@ -177,8 +179,11 @@ pub(crate) fn paint(
             let mut text = span.text.as_str();
             let field;
             let mut cursor = None;
+            // Words that only say what to write in an empty field.
+            let mut hint = false;
             if let Some(&Target::Field { control, line }) = target {
                 let writing = paint.cursor.filter(|c| c.0 == control);
+                hint = writing.is_none() && paint.forms.shows_placeholder(control, paint.state);
                 let (shown, column) =
                     paint
                         .forms
@@ -224,6 +229,20 @@ pub(crate) fn paint(
                             attrs,
                         },
                     };
+                    if hint && !matches!(cluster, "[" | "]" | "_") {
+                        match paint.colors {
+                            Colors::Page => {
+                                let behind = backgrounds[(row * width + col) as usize];
+                                let behind = span.look.bg.unwrap_or(behind);
+                                style.fg = paint.colors(HINT, behind).0;
+                            }
+                            Colors::Terminal if paint.depth != ColorDepth::Mono => {
+                                style.fg = Color::Indexed(8);
+                            }
+                            Colors::Terminal => {}
+                        }
+                        style.attrs = style.attrs.with(Attrs::ITALIC);
+                    }
                     if cursor == Some(at) {
                         style.attrs = style.attrs.with(Attrs::REVERSE);
                     }

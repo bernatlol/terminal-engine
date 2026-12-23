@@ -1,5 +1,8 @@
 //! Drawing the browser: the bars around the page, the page, and what is shown over it.
 
+use std::collections::BTreeMap;
+use std::ops::Range;
+
 use te_core::cell::{Attrs, CONTINUATION, Cell, CellGrid, Color, Style, char_width};
 use te_ui::Rect;
 use te_ui::editor::Editor;
@@ -61,6 +64,60 @@ fn put(grid: &mut CellGrid, col: i32, row: i32, width: usize, text: &str, style:
             }
         }
         at += size;
+    }
+}
+
+/// Writes numbers before the columns they name, in the `part` of a row, without covering what is there:
+/// blank room before is taken first, and the rest of the part moves on.
+fn insert_numbers(grid: &mut CellGrid, row: u16, part: Range<usize>, numbers: &[(usize, String)]) {
+    let old: Vec<Cell> = part
+        .clone()
+        .filter_map(|x| grid.get(x as u16, row).copied())
+        .collect();
+    let blank = |c: &Cell| c.ch == ' ';
+    let mut new: Vec<Cell> = Vec::with_capacity(old.len());
+    let mut taken = 0;
+    for (col, number) in numbers.iter().filter(|(col, _)| part.contains(col)) {
+        let col = (col - part.start).clamp(taken, old.len());
+        new.extend_from_slice(&old[taken..col]);
+        taken = col;
+        // The mark after the number keeps it from reading as part of what follows, a figure say.
+        let size = number.len() + 1;
+        // One blank stays between the number and the word before.
+        let blanks = new.iter().rev().take_while(|c| blank(c)).count();
+        let spare = if blanks == new.len() {
+            blanks
+        } else {
+            blanks.saturating_sub(1)
+        };
+        new.truncate(new.len() - spare.min(size));
+        new.extend(
+            number
+                .chars()
+                .chain(['›'])
+                .map(|ch| Cell { ch, style: NUMBER }),
+        );
+    }
+    if new.is_empty() {
+        return;
+    }
+    new.extend_from_slice(&old[taken..]);
+    // What no longer fits is first made up from wider gaps, the last ones first.
+    let mut at = new.len().saturating_sub(1);
+    while new.len() > old.len() && at > 0 {
+        if blank(&new[at]) && blank(&new[at - 1]) {
+            new.remove(at);
+        }
+        at -= 1;
+    }
+    // A wide character cut at the edge goes whole.
+    if new.get(old.len()).is_some_and(|c| c.ch == CONTINUATION)
+        && let Some(last) = new.get_mut(old.len() - 1)
+    {
+        last.ch = ' ';
+    }
+    for (x, cell) in part.zip(new) {
+        grid.set(x as u16, row, cell);
     }
 }
 
@@ -262,15 +319,40 @@ impl Browser {
         };
         let margin = paint::margin(&shown.layout, u32::from(self.size.0));
         let scroll = self.scroll();
+        let left = i64::from(margin) - i64::from(shown.left);
+        let pictures = &shown.layout.pictures;
+        // The numbers that go into each row of the screen, each at its column.
+        let mut rows: BTreeMap<u16, Vec<(usize, String)>> = BTreeMap::new();
         for (i, &(row, x, _)) in labels.iter().enumerate() {
             let number = (i + 1).to_string();
             if !number.starts_with(typed.as_str()) {
                 continue;
             }
-            let col = (i64::from(x) + i64::from(margin) - i64::from(shown.left))
-                .clamp(0, i64::from(area.w - number.len() as i32).max(0));
+            let col = (i64::from(x) + left).clamp(0, i64::from(area.w - 1).max(0)) as usize;
             let y = area.y + row.saturating_sub(scroll) as i32;
-            put(grid, col as i32, y, number.len(), &number, NUMBER);
+            // Over a picture, the number covers its corner.
+            if pictures.iter().any(|p| p.x == x && p.y.max(scroll) == row) {
+                put(grid, col as i32, y, number.len(), &number, NUMBER);
+            } else {
+                rows.entry(y as u16).or_default().push((col, number));
+            }
+        }
+        for (y, numbers) in rows {
+            // Pictures stay where they are: text only moves between their edges.
+            let row = scroll + u32::from(y) - area.y as u32;
+            let mut edges = vec![0, usize::from(grid.cols())];
+            for slot in pictures
+                .iter()
+                .filter(|p| (p.y..p.y + p.rows).contains(&row))
+            {
+                for x in [slot.x, slot.x + slot.cols] {
+                    edges.push((i64::from(x) + left).clamp(0, i64::from(area.w)) as usize);
+                }
+            }
+            edges.sort_unstable();
+            for part in edges.windows(2) {
+                insert_numbers(grid, y, part[0]..part[1], &numbers);
+            }
         }
     }
 
