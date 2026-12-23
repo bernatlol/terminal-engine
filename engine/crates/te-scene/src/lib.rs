@@ -21,7 +21,7 @@ mod stage;
 mod tree;
 
 pub use draw::{Painter, draw_2d, view_of};
-pub use game::{Game, GameOptions, Screen, run_game};
+pub use game::{Composer, Game, GameOptions, Screen, draw_panel, run_game};
 pub use glam::{DAffine2, DAffine3, DMat3, DQuat, DVec2, DVec3};
 pub use nodes_game::{Area, AudioSource, Body, BodyKind, Timer};
 pub use nodes2d::{

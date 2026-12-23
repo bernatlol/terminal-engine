@@ -198,6 +198,13 @@ impl ActionMap {
         Ok(())
     }
 
+    /// Forgets the bindings of `action` in `context`.
+    pub fn unbind_in(&mut self, context: &str, action: &str) {
+        if let Some(actions) = self.contexts.get_mut(context) {
+            actions.remove(action);
+        }
+    }
+
     /// The context on top of the stack.
     pub fn context(&self) -> &str {
         self.stack.last().map_or(DEFAULT_CONTEXT, String::as_str)

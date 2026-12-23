@@ -30,8 +30,17 @@ const MODEL_TEXELS: u64 = 64 << 20;
 /// With less room than this left, no more pictures are read.
 const LEAST_TEXELS: u64 = 64 * 64;
 
+/// Says whether a file may be read.
+type Allow<'a> = &'a dyn Fn(&Path) -> bool;
+
 /// Loads the model. With `fit`, it is moved to the origin and scaled to a radius of 1.
 pub(crate) fn load(path: &Path, fit: bool) -> Result<Mesh, MeshError> {
+    load_filtered(path, fit, &|_| true)
+}
+
+/// [`load`] that asks `allow` before reading any file: the model, and the materials and textures it
+/// names.
+pub(crate) fn load_filtered(path: &Path, fit: bool, allow: Allow<'_>) -> Result<Mesh, MeshError> {
     let name = path.display();
     let extension = path
         .extension()
@@ -46,6 +55,9 @@ pub(crate) fn load(path: &Path, fit: bool) -> Result<Mesh, MeshError> {
         _ => return Err(MeshError(format!("{name}: not an OBJ file"))),
     }
     let fail = |what: String| MeshError(format!("{name}: {what}"));
+    if !allow(path) {
+        return Err(fail("reading this file is not allowed".to_string()));
+    }
     let file = Bounded::open(path, MODEL_LIMIT).map_err(fail)?;
     let geometry = Geometry::read(BufReader::new(file)).map_err(fail)?;
     if geometry.corners.is_empty() {
@@ -53,6 +65,7 @@ pub(crate) fn load(path: &Path, fit: bool) -> Result<Mesh, MeshError> {
     }
     let folder = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
     let mut materials = Materials::new(MATERIALS_LIMIT);
+    materials.allow = Some(allow);
     for library in &geometry.libraries {
         materials.add(&folder, library);
     }
@@ -69,7 +82,9 @@ pub(crate) fn load(path: &Path, fit: bool) -> Result<Mesh, MeshError> {
         .iter()
         .map(|p| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
         .collect();
-    build(&geometry, positions, &definitions, &folder).map_err(|e| fail(e.0))
+    let mut textures = Textures::new(MODEL_TEXELS);
+    textures.allow = Some(allow);
+    build(&geometry, positions, &definitions, &folder, textures).map_err(|e| fail(e.0))
 }
 
 /// Moves the middle of the box around `points` to the origin and scales them so that the farthest one
@@ -110,6 +125,7 @@ fn build(
     positions: Vec<Vec3>,
     definitions: &HashMap<String, Definition>,
     folder: &Path,
+    mut textures: Textures<'_>,
 ) -> Result<Mesh, MeshError> {
     let corners = &geometry.corners;
     // Normals are only worked out if some corner brings none.
@@ -141,7 +157,6 @@ fn build(
     let indices = (0..corners.len() as u32).collect();
     let mut mesh = Mesh::from_arrays(positions, indices, uvs, normals, colors)?;
 
-    let mut textures = Textures::new(MODEL_TEXELS);
     let mut materials: HashMap<&str, Material> = HashMap::new();
     let mut parts = Vec::new();
     for (i, (first, used)) in geometry.runs.iter().enumerate() {
@@ -248,7 +263,9 @@ impl<R: Read> Read for Bounded<R> {
 
 /// The materials of one model: each file is read once, however it is called, and all of them together
 /// stay within a limit.
-struct Materials {
+struct Materials<'a> {
+    /// Asked before a file is read; `None` reads any.
+    allow: Option<Allow<'a>>,
     definitions: HashMap<String, Definition>,
     /// The names that have been looked up, and the files they led to.
     names: HashSet<String>,
@@ -257,9 +274,10 @@ struct Materials {
     room: u64,
 }
 
-impl Materials {
+impl Materials<'_> {
     fn new(room: u64) -> Self {
         Self {
+            allow: None,
             definitions: HashMap::new(),
             names: HashSet::new(),
             files: HashSet::new(),
@@ -297,6 +315,9 @@ impl Materials {
 
     fn read(&mut self, folder: &Path, name: &str) -> Result<(), String> {
         let path = find_file(folder, name).ok_or("there is no such ordinary file")?;
+        if self.allow.is_some_and(|allow| !allow(&path)) {
+            return Err("reading this file is not allowed".to_string());
+        }
         let file = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
         if !self.files.insert(file) {
             return Ok(());
@@ -313,7 +334,7 @@ fn rgb(color: Vec3) -> Rgba {
     Rgba::rgb(channel(color.x), channel(color.y), channel(color.z))
 }
 
-fn material(definition: &Definition, folder: &Path, textures: &mut Textures) -> Material {
+fn material(definition: &Definition, folder: &Path, textures: &mut Textures<'_>) -> Material {
     let texture = definition
         .texture
         .as_deref()
@@ -328,15 +349,18 @@ fn material(definition: &Definition, folder: &Path, textures: &mut Textures) -> 
 
 /// The textures of one model: each file is read once, however it is called, and all of them together
 /// stay within a limit.
-struct Textures {
+struct Textures<'a> {
+    /// Asked before a file is read; `None` reads any.
+    allow: Option<Allow<'a>>,
     loaded: HashMap<PathBuf, Option<Arc<Texture>>>,
     /// Pixels that may still be used.
     room: u64,
 }
 
-impl Textures {
+impl Textures<'_> {
     fn new(room: u64) -> Self {
         Self {
+            allow: None,
             loaded: HashMap::new(),
             room,
         }
@@ -346,7 +370,12 @@ impl Textures {
     fn get(&mut self, folder: &Path, name: &str) -> Option<Arc<Texture>> {
         // The model chooses the name, so the picture is only decoded if the file passes the same
         // checks as the others.
-        let found = find_file(folder, name).ok_or_else(|| "there is no such ordinary file".into());
+        let found = find_file(folder, name)
+            .ok_or_else(|| "there is no such ordinary file".into())
+            .and_then(|path| match self.allow {
+                Some(allow) if !allow(&path) => Err("reading this file is not allowed".to_string()),
+                _ => Ok(path),
+            });
         let path =
             match found.and_then(|path| Bounded::open(&path, TEXTURE_FILE_LIMIT).map(|_| path)) {
                 Ok(path) => path,
@@ -964,6 +993,43 @@ mod tests {
             .collect();
         let rgb = |r, g, b| Some(Rgba::rgb(r, g, b));
         assert_eq!(colors, [rgb(255, 0, 0), rgb(0, 255, 0), rgb(0, 0, 255)]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_filter_decides_which_files_are_read_and_sees_them() {
+        let dir = std::env::temp_dir().join(format!("te-3d-filter-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("thing.mtl"),
+            "newmtl a\nKd 1 0 0\nmap_Kd skin.png\n",
+        )
+        .unwrap();
+        let skin = Framebuffer::filled(2, 2, Rgba::WHITE);
+        te_gfx::io::save_png(&skin, dir.join("skin.png")).unwrap();
+        std::fs::write(
+            dir.join("thing.obj"),
+            "mtllib thing.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl a\nf 1 2 3\n",
+        )
+        .unwrap();
+        let path = dir.join("thing.obj");
+
+        let seen = std::cell::RefCell::new(Vec::new());
+        let mesh = load_filtered(&path, false, &|file| {
+            seen.borrow_mut()
+                .push(file.file_name().unwrap().to_string_lossy().into_owned());
+            true
+        })
+        .unwrap();
+        assert_eq!(*seen.borrow(), ["thing.obj", "thing.mtl", "skin.png"]);
+        assert!(mesh.parts()[0].material.as_ref().unwrap().texture.is_some());
+
+        // Without the materials the mesh loads, with no material of its own.
+        let mesh = load_filtered(&path, false, &|file| file.extension().unwrap() == "obj").unwrap();
+        assert!(mesh.parts()[0].material.is_none());
+        let mesh = load_filtered(&path, false, &|file| file.extension().unwrap() != "png").unwrap();
+        assert!(mesh.parts()[0].material.as_ref().unwrap().texture.is_none());
+        assert!(load_filtered(&path, false, &|_| false).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

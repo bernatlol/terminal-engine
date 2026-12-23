@@ -65,6 +65,12 @@ pub trait App {
     fn picture(&mut self) -> Option<Picture> {
         None
     }
+
+    /// `true` once after the application wrote to the terminal by its own means, outside
+    /// [`App::frame`]: what the screen shows is then unknown, and the next frame is sent whole.
+    fn take_redraw(&mut self) -> bool {
+        false
+    }
 }
 
 /// Longest single sleep while waiting for the next frame, so that quitting never feels slow.
@@ -181,6 +187,9 @@ pub fn run<B: Backend, A: App>(
             break;
         }
         let app_done = cpu_start.elapsed();
+        if app.take_redraw() {
+            renderer.reset();
+        }
         let encoded = renderer.encode(&grid, app.picture().as_ref());
         let cpu = cpu_start.elapsed();
         last_diff = cpu - app_done;
@@ -311,6 +320,62 @@ mod tests {
         let mut app = Counter { last: None };
         let stats = run(&mut backend, &mut app, options(100)).unwrap();
         assert_eq!(stats.frames, 0);
+    }
+
+    /// Writes over the screen by itself on its second frame and asks for a repaint.
+    struct Intruder {
+        shared: std::rc::Rc<std::cell::RefCell<HeadlessBackend>>,
+        frames: u32,
+        redraw: bool,
+    }
+
+    struct Shared(std::rc::Rc<std::cell::RefCell<HeadlessBackend>>);
+
+    impl Backend for Shared {
+        fn size(&self) -> (u16, u16) {
+            self.0.borrow().size()
+        }
+        fn poll_event(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
+            self.0.borrow_mut().poll_event(timeout)
+        }
+        fn present(&mut self, frame: Vec<u8>) -> io::Result<()> {
+            self.0.borrow_mut().present(frame)
+        }
+    }
+
+    impl App for Intruder {
+        fn frame(&mut self, grid: &mut CellGrid, _info: &FrameInfo) -> Control {
+            self.frames += 1;
+            grid.clear();
+            grid.put_text(0, 0, "mine", Style::default());
+            if self.frames == 2 {
+                let other = b"\x1b[1;1Hother".to_vec();
+                self.shared.borrow_mut().present(other).unwrap();
+                self.redraw = true;
+            }
+            Control::Continue
+        }
+
+        fn take_redraw(&mut self) -> bool {
+            std::mem::take(&mut self.redraw)
+        }
+    }
+
+    #[test]
+    fn a_redraw_request_repaints_what_the_application_overwrote() {
+        let backend = std::rc::Rc::new(std::cell::RefCell::new(HeadlessBackend::new(10, 2)));
+        let mut app = Intruder {
+            shared: backend.clone(),
+            frames: 0,
+            redraw: false,
+        };
+        run(&mut Shared(backend.clone()), &mut app, options(2)).unwrap();
+        let shown = backend.borrow().screen().clone();
+        let text: String = (0..5)
+            .filter_map(|x| shown.get(x, 0))
+            .map(|c| c.ch)
+            .collect();
+        assert_eq!(text, "mine ");
     }
 
     #[test]

@@ -269,6 +269,16 @@ impl Input {
         self.sticks.insert(axis, value.clamp(-1.0, 1.0));
     }
 
+    /// `true` while the gamepad button is held.
+    pub fn pad_down(&self, button: PadButton) -> bool {
+        self.pads.get(&button).is_some_and(|h| h.down)
+    }
+
+    /// Where a stick is, from -1 to 1, with no dead zone applied.
+    pub fn pad_value(&self, axis: PadAxis) -> f32 {
+        self.sticks.get(&axis).copied().unwrap_or(0.0)
+    }
+
     /// How far a stick is pushed in one direction, from 0 to 1, past the dead zone.
     fn stick(&self, axis: PadAxis, positive: bool) -> f32 {
         let value = self.sticks.get(&axis).copied().unwrap_or(0.0);
@@ -295,6 +305,12 @@ impl Input {
     pub fn bind(&mut self, action: &str, names: &[&str]) -> Result<(), BindingError> {
         let context = self.actions.context().to_string();
         self.actions.bind_in(&context, action, names)
+    }
+
+    /// Forgets the bindings of an action of the current context.
+    pub fn unbind(&mut self, action: &str) {
+        let context = self.actions.context().to_string();
+        self.actions.unbind_in(&context, action);
     }
 
     /// `true` while anything bound to the action is held.
@@ -463,6 +479,20 @@ mod tests {
         input.bind("left", &["a", "pad:lx-"]).unwrap();
         input.bind("right", &["d", "pad:lx+"]).unwrap();
         assert_eq!(input.axis("left", "right"), -0.5);
+    }
+
+    #[test]
+    fn gamepad_state_can_be_read_and_actions_unbound() {
+        let mut input = Input::new();
+        input.pad_button(PadButton::Start, true);
+        input.pad_axis(PadAxis::RightY, 0.1);
+        assert!(input.pad_down(PadButton::Start) && !input.pad_down(PadButton::A));
+        assert_eq!(input.pad_value(PadAxis::RightY), 0.1);
+        assert_eq!(input.pad_value(PadAxis::LeftX), 0.0);
+        input.bind("menu", &["pad:start"]).unwrap();
+        assert!(input.action_down("menu"));
+        input.unbind("menu");
+        assert!(!input.action_down("menu"));
     }
 
     #[test]

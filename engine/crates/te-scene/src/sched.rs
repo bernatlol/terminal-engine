@@ -145,10 +145,11 @@ impl<C: Clone, T, V: Clone> Scheduler<C, T, V> {
         Some(id)
     }
 
-    /// Stops a timer.
-    pub fn cancel(&mut self, id: TimerId) {
-        self.timers.remove(&id.0);
+    /// Stops a timer and gives back what it was to call, if it was still waiting. An owner whose
+    /// callees run code when they are dropped drops it where that is safe.
+    pub fn cancel(&mut self, id: TimerId) -> Option<C> {
         self.fired.remove(&id.0);
+        self.timers.remove(&id.0).map(|timer| timer.callee)
     }
 
     /// Ask just before running a due timer: false if it was cancelled since [`Scheduler::due`]
@@ -297,9 +298,19 @@ impl<C: Clone, T, V: Clone> Scheduler<C, T, V> {
 
     /// Drops all timers and tasks.
     pub fn clear(&mut self) {
-        self.timers.clear();
+        drop(self.drain());
+    }
+
+    /// Takes all timers and tasks out, for an owner that drops or closes them itself. Both lists are in
+    /// creation order.
+    pub fn drain(&mut self) -> (Vec<C>, Vec<T>) {
         self.fired.clear();
-        self.tasks.clear();
+        let timers = std::mem::take(&mut self.timers);
+        let tasks = std::mem::take(&mut self.tasks);
+        (
+            timers.into_values().map(|timer| timer.callee).collect(),
+            tasks.into_values().filter_map(|task| task.task).collect(),
+        )
     }
 }
 
@@ -398,5 +409,17 @@ mod tests {
         sched.cancel_task(id);
         assert!(!sched.is_alive(id));
         assert_eq!(sched.suspend(id, task, Wait::Seconds(1.0)), Some("task"));
+    }
+
+    #[test]
+    fn what_is_cancelled_or_drained_is_given_back() {
+        let mut sched = Sched::new(60);
+        let timer = sched.after(1.0, "a");
+        sched.every(1.0, "b").unwrap();
+        sched.spawn("task");
+        assert_eq!(sched.cancel(timer), Some("a"));
+        assert_eq!(sched.cancel(timer), None);
+        assert_eq!(sched.drain(), (vec!["b"], vec!["task"]));
+        assert_eq!(sched.pending(), (0, 0));
     }
 }

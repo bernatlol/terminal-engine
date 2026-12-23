@@ -121,6 +121,16 @@ impl Mesh {
         crate::obj::load(path.as_ref(), false)
     }
 
+    /// [`Mesh::load`] that asks `allow` before it reads any file: the model, and then the materials
+    /// and textures the model names. A file that is not allowed is left out with a warning, and
+    /// refusing the model itself is an error. It also tells the caller which files a mesh came from.
+    pub fn load_filtered(
+        path: impl AsRef<Path>,
+        allow: &dyn Fn(&Path) -> bool,
+    ) -> Result<Self, MeshError> {
+        crate::obj::load_filtered(path.as_ref(), false, allow)
+    }
+
     /// Loads an OBJ file for a viewer: moved so that its middle is at the origin and scaled to a radius
     /// of 1. This is done before the numbers are rounded to single precision, so a model of any size,
     /// however far from the origin it was drawn, keeps its shape.

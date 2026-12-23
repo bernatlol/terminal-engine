@@ -39,7 +39,8 @@ pub struct Screen {
 }
 
 impl Screen {
-    fn new(mode: Mode) -> Self {
+    /// A screen of no size yet, drawing in `mode`. Give it a size with [`Screen::fit`].
+    pub fn new(mode: Mode) -> Self {
         Self {
             canvas: Framebuffer::new(0, 0),
             mode,
@@ -50,11 +51,23 @@ impl Screen {
         }
     }
 
-    /// Fits the screen to a grid of `cols` × `rows` cells.
-    fn fit(&mut self, cols: u16, rows: u16) {
+    /// Fits the screen to a grid of `cols` × `rows` cells and forgets the text written on it. The
+    /// canvas keeps its pixels while its size in pixels stays the same.
+    pub fn fit(&mut self, cols: u16, rows: u16) {
         (self.cols, self.rows) = (cols, rows);
         self.fit_canvas();
         self.texts.clear();
+    }
+
+    /// Tells the screen what real pictures the terminal can show (`None`: only characters). The next
+    /// [`Screen::fit`] or [`Screen::set_mode`] sizes the canvas accordingly.
+    pub fn set_graphics(&mut self, graphics: Option<Graphics>) {
+        self.graphics = graphics;
+    }
+
+    /// The mode that was asked for, which [`Screen::mode`] may replace by one the terminal can draw.
+    pub fn requested_mode(&self) -> Mode {
+        self.mode
     }
 
     /// Where the real picture goes, if this frame is one.
@@ -69,8 +82,8 @@ impl Screen {
             .then_some((graphics, size))
     }
 
-    /// Pixels per cell of the current mode.
-    fn cell_pixels(&self) -> (u32, u32) {
+    /// Pixels of a cell in the current mode, which is what the mouse position is measured in.
+    pub fn cell_pixels(&self) -> (u32, u32) {
         match self.picture_size() {
             Some((graphics, _)) => (u32::from(graphics.cell.0), u32::from(graphics.cell.1)),
             None => self.mode().cell_pixels(),
@@ -144,6 +157,109 @@ impl Screen {
     }
 }
 
+/// Turns a [`Screen`] into a grid of cells and, in pixel mode, a real picture: the pixels are encoded
+/// and the text written on the screen goes over them.
+#[derive(Debug)]
+pub struct Composer {
+    encoder: Encoder,
+    /// How pixels become characters.
+    pub options: EncodeOptions,
+    /// The real picture on the screen, and the pixels it was made from.
+    shown: Option<(Picture, Framebuffer)>,
+}
+
+impl Composer {
+    /// A composer that encodes with `options`.
+    pub fn new(options: EncodeOptions) -> Self {
+        Self {
+            encoder: Encoder::new(),
+            options,
+            shown: None,
+        }
+    }
+
+    /// Fills `grid`, which must have the size the screen was fitted to, with what the screen shows.
+    pub fn compose(&mut self, screen: &Screen, grid: &mut CellGrid) {
+        match screen.picture_size() {
+            Some((graphics, size)) => {
+                clear_around_picture(grid, size);
+                for (col, row, text, style) in &screen.texts {
+                    put_over_picture(
+                        grid,
+                        *col,
+                        *row,
+                        text,
+                        *style,
+                        &screen.canvas,
+                        graphics,
+                        size,
+                    );
+                }
+                self.make_picture(screen, graphics, size);
+            }
+            None => {
+                self.shown = None;
+                self.encoder
+                    .encode(&screen.canvas, screen.mode(), &self.options, grid);
+                for (col, row, text, style) in &screen.texts {
+                    put_over(grid, *col, *row, text, *style);
+                }
+            }
+        }
+    }
+
+    /// The real picture that goes with the grid of the last [`Composer::compose`], if it had one.
+    pub fn picture(&self) -> Option<Picture> {
+        self.shown.as_ref().map(|(picture, _)| picture.clone())
+    }
+
+    /// Encodes the canvas as a real picture, unless it is the one already on the screen.
+    fn make_picture(&mut self, screen: &Screen, graphics: Graphics, size: PictureSize) {
+        let unchanged = self.shown.as_ref().is_some_and(|(picture, pixels)| {
+            (picture.cols, picture.rows, picture.protocol)
+                == (size.cols, size.rows, graphics.protocol)
+                && (pixels.width(), pixels.height())
+                    == (screen.canvas.width(), screen.canvas.height())
+                && pixels.pixels() == screen.canvas.pixels()
+        });
+        if unchanged {
+            return;
+        }
+        let options = PictureOptions {
+            cells: (size.cols, size.rows),
+            colors: graphics.colors,
+            dither: Dither::None,
+        };
+        let mut data = Vec::new();
+        pixel::encode(graphics.protocol, &screen.canvas, &options, &mut data);
+        let picture = Picture {
+            col: 0,
+            row: 0,
+            cols: size.cols,
+            rows: size.rows,
+            protocol: graphics.protocol,
+            data: Arc::new(data),
+        };
+        self.shown = Some((picture, screen.canvas.clone()));
+    }
+}
+
+/// A small panel of text on the top right corner of a grid, such as the F3 timings. Every line should
+/// have the same width.
+pub fn draw_panel(grid: &mut CellGrid, lines: &[String]) {
+    let width = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    let width = u16::try_from(width).unwrap_or(u16::MAX);
+    let style = Style {
+        fg: Color::Rgb(230, 230, 230),
+        bg: Color::Rgb(20, 20, 20),
+        ..Style::default()
+    };
+    let col = grid.cols().saturating_sub(width);
+    for (row, line) in (0u16..).zip(lines) {
+        grid.put_text(col, row, line, style);
+    }
+}
+
 /// A game: fixed logic steps and drawing.
 pub trait Game {
     /// Called once before the first step, to bind actions and the like.
@@ -208,14 +324,11 @@ struct Runner<'a, G: Game> {
     input: Input,
     gamepads: Gamepads,
     screen: Screen,
-    encoder: Encoder,
-    encode_options: EncodeOptions,
+    composer: Composer,
     step: f32,
     pending: f32,
     overlay: bool,
     history: VecDeque<Timings>,
-    /// The real picture on the screen, and the pixels it was made from.
-    shown: Option<(Picture, Framebuffer)>,
 }
 
 impl<G: Game> App for Runner<'_, G> {
@@ -254,36 +367,7 @@ impl<G: Game> App for Runner<'_, G> {
         self.input.set_cell_pixels(self.screen.cell_pixels());
         let drawn = Instant::now();
 
-        match self.screen.picture_size() {
-            Some((graphics, size)) => {
-                clear_around_picture(grid, size);
-                for (col, row, text, style) in &self.screen.texts {
-                    put_over_picture(
-                        grid,
-                        *col,
-                        *row,
-                        text,
-                        *style,
-                        &self.screen.canvas,
-                        graphics,
-                        size,
-                    );
-                }
-                self.make_picture(graphics, size);
-            }
-            None => {
-                self.shown = None;
-                self.encoder.encode(
-                    &self.screen.canvas,
-                    self.screen.mode(),
-                    &self.encode_options,
-                    grid,
-                );
-                for (col, row, text, style) in &self.screen.texts {
-                    put_over(grid, *col, *row, text, *style);
-                }
-            }
-        }
+        self.composer.compose(&self.screen, grid);
         let encoded = Instant::now();
 
         let ms = |from: Instant, to: Instant| (to - from).as_secs_f32() * 1000.0;
@@ -311,7 +395,7 @@ impl<G: Game> App for Runner<'_, G> {
     }
 
     fn picture(&mut self) -> Option<Picture> {
-        self.shown.as_ref().map(|(picture, _)| picture.clone())
+        self.composer.picture()
     }
 }
 
@@ -426,36 +510,6 @@ fn put_over(grid: &mut CellGrid, col: u16, row: u16, text: &str, style: Style) {
 }
 
 impl<G: Game> Runner<'_, G> {
-    /// Encodes the canvas as a real picture, unless it is the one already on the screen.
-    fn make_picture(&mut self, graphics: Graphics, size: PictureSize) {
-        let unchanged = self.shown.as_ref().is_some_and(|(picture, pixels)| {
-            (picture.cols, picture.rows, picture.protocol)
-                == (size.cols, size.rows, graphics.protocol)
-                && (pixels.width(), pixels.height())
-                    == (self.screen.canvas.width(), self.screen.canvas.height())
-                && pixels.pixels() == self.screen.canvas.pixels()
-        });
-        if unchanged {
-            return;
-        }
-        let options = PictureOptions {
-            cells: (size.cols, size.rows),
-            colors: graphics.colors,
-            dither: Dither::None,
-        };
-        let mut data = Vec::new();
-        pixel::encode(graphics.protocol, &self.screen.canvas, &options, &mut data);
-        let picture = Picture {
-            col: 0,
-            row: 0,
-            cols: size.cols,
-            rows: size.rows,
-            protocol: graphics.protocol,
-            data: Arc::new(data),
-        };
-        self.shown = Some((picture, self.screen.canvas.clone()));
-    }
-
     /// Averages of the last half second, on the top right corner.
     fn draw_overlay(&self, grid: &mut CellGrid, info: &FrameInfo) {
         let count = self.history.len().max(1) as f32;
@@ -474,16 +528,7 @@ impl<G: Game> Runner<'_, G> {
             format!(" sent    {:6.1} KB ", mean(|t| t.bytes as f32) / 1024.0),
             format!(" {:>4} x {:<4}      ", info.cols, info.rows),
         ];
-        let width = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as u16;
-        let style = Style {
-            fg: Color::Rgb(230, 230, 230),
-            bg: Color::Rgb(20, 20, 20),
-            ..Style::default()
-        };
-        let col = grid.cols().saturating_sub(width);
-        for (row, line) in (0u16..).zip(&lines) {
-            grid.put_text(col, row, line, style);
-        }
+        draw_panel(grid, &lines);
     }
 }
 
@@ -502,16 +547,14 @@ pub fn run_game<B: Backend, G: Game>(
         input,
         gamepads: Gamepads::open(),
         screen: Screen::new(options.mode),
-        encoder: Encoder::new(),
-        encode_options: EncodeOptions {
+        composer: Composer::new(EncodeOptions {
             colors: options.colors,
             ..EncodeOptions::default()
-        },
+        }),
         step: 1.0 / options.fixed_hz.max(1) as f32,
         pending: 0.0,
         overlay: options.overlay,
         history: VecDeque::new(),
-        shown: None,
     };
     let run_options = RunOptions {
         fps: options.fps,

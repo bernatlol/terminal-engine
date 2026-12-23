@@ -30,6 +30,21 @@ impl Gamepads {
         Self {}
     }
 
+    /// How many gamepads are connected. They all drive the same [`Input`].
+    pub fn connected(&self) -> usize {
+        #[cfg(feature = "gamepad")]
+        {
+            self.library.as_ref().map_or(0, |library| {
+                library
+                    .gamepads()
+                    .filter(|(_, pad)| pad.is_connected())
+                    .count()
+            })
+        }
+        #[cfg(not(feature = "gamepad"))]
+        0
+    }
+
     /// Passes what happened on the gamepads to `input`. Call it once per frame.
     pub fn poll(&mut self, input: &mut Input) {
         #[cfg(feature = "gamepad")]
