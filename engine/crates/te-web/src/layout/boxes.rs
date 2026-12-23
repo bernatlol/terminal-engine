@@ -657,7 +657,7 @@ impl<'a> Builder<'a> {
     /// `block` forces a box of its own, as the items of flex and grid containers get.
     fn visit_as(&mut self, node: NodeId, context: Context, flow: &mut Flow, block: bool) {
         // The page is no longer wanted: what is left is not looked at.
-        if self.visited % 1024 == 0 && self.cancel.load(Ordering::Relaxed) {
+        if self.visited.is_multiple_of(1024) && self.cancel.load(Ordering::Relaxed) {
             return;
         }
         self.visited += 1;
