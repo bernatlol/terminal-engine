@@ -1,0 +1,43 @@
+for i in range(5):
+    if i == 10:
+        break
+else:
+    print("for finished without break")
+
+for i in range(5):
+    if i == 2:
+        print("found at", i)
+        break
+else:
+    print("not printed")
+
+
+def has_negative(xs):
+    for x in xs:
+        if x < 0:
+            return True
+    else:
+        return False
+
+
+print(has_negative([1, -2]), has_negative([1, 2]), has_negative([]))
+
+for empty in []:
+    pass
+else:
+    print("empty else runs")
+
+last = None
+for last in range(3):
+    pass
+else:
+    print("last", last)
+
+primes = []
+for n in range(2, 20):
+    for d in range(2, n):
+        if n % d == 0:
+            break
+    else:
+        primes.append(n)
+print(primes)

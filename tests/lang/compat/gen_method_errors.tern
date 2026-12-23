@@ -1,0 +1,58 @@
+def g():
+    yield 1
+async def f():
+    return 1
+def t(fn):
+    try:
+        print(fn())
+    except BaseException as e:
+        print(type(e).__name__, e)
+x = g(); c = f(); w = f().__await__()
+for o in (x, c, w):
+    t(lambda: o.send())
+    t(lambda: o.send(1, 2))
+    t(lambda: o.close(1))
+    t(lambda: o.throw())
+    t(lambda: o.throw(1, 2, 3, 4))
+    t(lambda: o.send(a=1))
+    t(lambda: o.throw(1))
+    t(lambda: o.foo)
+t(lambda: x.__next__(1))
+t(lambda: x.sned(1))
+t(lambda: len(c))
+t(lambda: iter(c))
+t(lambda: next(c))
+t(lambda: list(c))
+t(lambda: c[0])
+t(lambda: 1 in c)
+t(lambda: type(c))
+t(lambda: type(x))
+t(lambda: type(w))
+t(lambda: reversed(x))
+t(lambda: x + 1)
+t(lambda: isinstance(x, type(g())))
+t(lambda: (c.__name__, c.__qualname__))
+t(lambda: bool(c) and bool(w) and bool(x))
+t(lambda: {x: 1, c: 2}[x])
+class A:
+    def __init__(self):
+        yield 1
+class B:
+    async def __init__(self):
+        pass
+t(A)
+t(B)
+def yc():
+    yield from f()
+t(lambda: list(yc()))
+async def aw():
+    await g()
+t(lambda: aw().send(None))
+for z in (lambda: (yield 1),):
+    print(list(z()))
+def closer():
+    try:
+        yield 1
+    finally:
+        print("closed")
+k = closer(); next(k); k.close(); k.close(); print(next(k, "done"))

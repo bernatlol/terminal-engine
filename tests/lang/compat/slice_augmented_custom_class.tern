@@ -1,0 +1,28 @@
+# Augmented assignment on a slice of a user class reads with __getitem__ and writes back once.
+class Box:
+    def __init__(self):
+        self.data = [1, 2, 3, 4]
+
+    def __getitem__(self, key):
+        print("get", key)
+        return self.data[key]
+
+    def __setitem__(self, key, value):
+        print("set", key, value)
+        self.data[key] = value
+
+
+def note(tag, value):
+    print("eval", tag)
+    return value
+
+
+box = Box()
+note("box", box)[note("lo", 1):note("hi", 3)] += note("rhs", [9])
+print(box.data)
+box[::2] *= 1
+print(box.data)
+box[-1] -= 10
+print(box.data)
+box[note("i", 0)] **= note("n", 3)
+print(box.data)

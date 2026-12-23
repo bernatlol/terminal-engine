@@ -1,0 +1,10 @@
+def work():
+    try:
+        raise OSError(2, "No such file", "x.png")
+    finally:
+        try:
+            int("no")
+        except ValueError:
+            print("inside")
+
+work()

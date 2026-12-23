@@ -1,0 +1,15 @@
+def one():
+    yield 1
+
+def never():
+    if False:
+        yield
+
+g = one()
+print(type(g).__name__)
+print(iter(g) is g)
+print(list(g), list(g))
+n = never()
+print(type(n).__name__)
+print(list(n))
+print(bool(never()))

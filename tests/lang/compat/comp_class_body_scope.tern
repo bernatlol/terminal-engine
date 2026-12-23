@@ -1,0 +1,19 @@
+# A comprehension in a class body does not see other class names, except in its first iterable.
+x = "module"
+
+
+class C:
+    x = "class"
+    items = [1, 2, 3]
+    seen = [x for _ in items]
+    doubled = [v * 2 for v in items]
+
+
+print(C.seen)
+print(C.doubled)
+
+
+class D:
+    n = 3
+    ok = [i for i in range(n)]
+    bad = [n for i in range(2)]

@@ -1,0 +1,20 @@
+class Command:
+    def __init_subclass__(cls):
+        if not hasattr(cls, "name"):
+            raise TypeError(f"{cls.__name__} needs a name")
+
+
+class Jump(Command):
+    name = "jump"
+
+
+print(Jump.name)
+try:
+    class Broken(Command):
+        pass
+except TypeError as err:
+    print(err)
+try:
+    print(Broken)
+except NameError as err:
+    print(err)

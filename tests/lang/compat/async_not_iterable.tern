@@ -1,0 +1,26 @@
+async def nothing():
+    pass
+
+c = nothing()
+try:
+    for x in c:
+        pass
+except TypeError as e:
+    print("TypeError:", e)
+try:
+    next(c)
+except TypeError as e:
+    print("TypeError:", e)
+c.close()
+
+def generator():
+    c = nothing()
+    try:
+        yield from c
+    finally:
+        c.close()
+
+try:
+    next(generator())
+except TypeError as e:
+    print("TypeError:", e)

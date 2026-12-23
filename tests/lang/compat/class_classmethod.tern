@@ -1,0 +1,29 @@
+class Shape:
+    sides = 0
+
+    def __init__(self, size=1):
+        self.size = size
+
+    @classmethod
+    def unit(cls):
+        return cls(1)
+
+    @classmethod
+    def describe(cls, extra=""):
+        return f"{cls.__name__} has {cls.sides} sides{extra}"
+
+
+class Square(Shape):
+    sides = 4
+
+
+class Triangle(Shape):
+    sides = 3
+
+
+for cls in [Shape, Square, Triangle]:
+    obj = cls.unit()
+    print(type(obj).__name__, obj.size, obj.describe(), cls.describe("!"))
+m = Square.describe
+print(m())
+print(Square(5).unit().size, type(Square(5).unit()) is Square)

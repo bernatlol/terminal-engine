@@ -1,0 +1,20 @@
+class Silent(Exception):
+    def __init__(self, code):
+        self.code = code
+
+try:
+    raise Silent(7)
+except Silent as e:
+    print(e.code)
+    print(e.args)
+    print(str(e))
+    print(repr(e))
+
+class Fixed(Exception):
+    def __init__(self):
+        super().__init__("fixed", 2)
+
+f = Fixed()
+print(f)
+print(f.args)
+print(repr(f))

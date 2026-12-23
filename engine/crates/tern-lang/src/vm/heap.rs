@@ -1,0 +1,342 @@
+//! The heap: a slab of objects addressed by [`ObjRef`], collected by mark and sweep.
+//!
+//! Allocating never collects. The interpreter collects between two instructions, and a native loop
+//! over an iterator between two items (`Vm::next_in_loop`), when every live value is reachable from the
+//! roots: native code that keeps new objects across a call into Tern, or across such a loop, puts them
+//! in the root list of the VM.
+//!
+//! Special methods make much of that native code run the program: comparing, hashing, printing, truth,
+//! `len`, iterating, subscripts and attributes can all call into Tern. So a value that Rust holds across
+//! any of them must be on the stack or in `roots`, a walk over a container that such a call could change
+//! reads it by position again after each step (or roots a copy), and an operation that probes a table
+//! checks afterwards that the table is as it was.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use super::object::{Iter, Object, PyStr, Text};
+use super::value::{ObjRef, Value};
+
+/// Collect at least this often, in bytes allocated.
+const MIN_THRESHOLD: usize = 4 << 20;
+/// Slots of the slab kept free in advance. When it cannot grow by that much, the script fails at its
+/// next instruction, while there is still room for what it allocates until then.
+const HEADROOM: usize = 4096;
+
+#[derive(Debug, Default)]
+pub struct Heap {
+    objects: Vec<Object>,
+    marks: Vec<bool>,
+    free: Vec<u32>,
+    live: usize,
+    /// Estimated bytes of the live objects, as of the last collection.
+    live_bytes: usize,
+    /// Estimated bytes allocated since the last collection.
+    allocated: usize,
+    threshold: usize,
+    /// Set when the interpreter has something to do before its next instruction: collect, or raise
+    /// the error that [`Heap::eq_overflow`] or [`Heap::out_of_memory`] stands for. Comparing keys
+    /// only borrows the heap, hence the cells.
+    pub(crate) pending: Cell<bool>,
+    /// A comparison of keys went deeper than the limit and could not answer.
+    pub(crate) eq_overflow: Cell<bool>,
+    /// The slab could not grow.
+    pub(crate) out_of_memory: Cell<bool>,
+    /// Collect after every allocation, and never reuse a freed slot, to catch missing roots.
+    stress: bool,
+    collections: u64,
+    /// How deep the equality of keys is in nested containers.
+    pub(crate) eq_depth: Cell<u32>,
+}
+
+fn object_size(object: &Object) -> usize {
+    let payload = match object {
+        Object::Str(s) => s.held_bytes(),
+        Object::List(items) => items.capacity() * size_of::<Value>(),
+        Object::Tuple(items) => items.len() * size_of::<Value>(),
+        Object::Dict(dict) => dict.size_in_bytes(),
+        Object::Set(set) => set.size_in_bytes(),
+        Object::Class(class) => size_of_val(&**class) + class.attrs.size_in_bytes(),
+        Object::Generator(generator) => {
+            size_of_val(&**generator) + generator.saved.capacity() * size_of::<Value>()
+        }
+        Object::Instance(instance) => {
+            let traceback = instance.exc.as_ref().map_or(0, |e| e.traceback_bytes());
+            size_of_val(&**instance) + instance.attrs.size_in_bytes() + traceback
+        }
+        _ => 32,
+    };
+    size_of::<Object>() + payload
+}
+
+impl Heap {
+    pub fn new() -> Heap {
+        Heap {
+            threshold: MIN_THRESHOLD,
+            ..Heap::default()
+        }
+    }
+
+    pub fn set_stress(&mut self, stress: bool) {
+        self.stress = stress;
+        if stress {
+            self.pending.set(true);
+        }
+    }
+
+    /// Objects that are allocated and not freed.
+    pub fn live_objects(&self) -> usize {
+        self.live
+    }
+
+    /// Slots of the slab, used or free.
+    pub fn slots(&self) -> usize {
+        self.objects.len()
+    }
+
+    pub fn collections(&self) -> u64 {
+        self.collections
+    }
+
+    pub fn alloc(&mut self, object: Object) -> ObjRef {
+        self.allocated += match &object {
+            Object::Str(s) => size_of::<Object>() + s.new_bytes(),
+            other => object_size(other),
+        };
+        self.live += 1;
+        if self.stress || self.allocated >= self.threshold {
+            self.pending.set(true);
+        }
+        match self.free.pop() {
+            Some(slot) => {
+                self.objects[slot as usize] = object;
+                ObjRef(slot)
+            }
+            None => {
+                if self.objects.capacity() - self.objects.len() <= HEADROOM
+                    && (self.objects.try_reserve(HEADROOM + 1).is_err()
+                        || self.marks.try_reserve(HEADROOM + 1).is_err())
+                {
+                    self.out_of_memory.set(true);
+                    self.pending.set(true);
+                }
+                let slot = u32::try_from(self.objects.len()).expect("fewer than 2^32 objects");
+                self.objects.push(object);
+                self.marks.push(false);
+                ObjRef(slot)
+            }
+        }
+    }
+
+    /// Counts memory that a container took after it was allocated. Without this a program that fills
+    /// lists and drops them would allocate few objects, so it would rarely collect, and the garbage
+    /// would grow without limit.
+    #[inline]
+    pub fn grew(&mut self, bytes: usize) {
+        self.allocated = self.allocated.saturating_add(bytes);
+        if self.allocated >= self.threshold {
+            self.pending.set(true);
+        }
+    }
+
+    /// `a + b` of two strings.
+    pub fn concat(&mut self, a: Value, b: Value) -> Value {
+        let (Some(Object::Str(x)), Some(Object::Str(y))) = (self.object(a), self.object(b)) else {
+            unreachable!("both values are strings");
+        };
+        // Adding nothing gives the other string itself, as in CPython.
+        if y.is_empty() {
+            return a;
+        }
+        if x.is_empty() {
+            return b;
+        }
+        let (text, taken) = PyStr::concat(x, y);
+        let value = self.value(Object::Str(text));
+        self.grew(taken);
+        value
+    }
+
+    pub fn value(&mut self, object: Object) -> Value {
+        Value::Obj(self.alloc(object))
+    }
+
+    pub fn string(&mut self, text: impl Into<Rc<str>>) -> Value {
+        self.value(Object::Str(PyStr::new(text.into())))
+    }
+
+    #[inline]
+    pub fn get(&self, r: ObjRef) -> &Object {
+        let object = &self.objects[r.0 as usize];
+        debug_assert!(!matches!(object, Object::Free), "use of a freed object");
+        object
+    }
+
+    #[inline]
+    pub fn get_mut(&mut self, r: ObjRef) -> &mut Object {
+        let object = &mut self.objects[r.0 as usize];
+        debug_assert!(!matches!(object, Object::Free), "use of a freed object");
+        object
+    }
+
+    /// The object behind a value, if it is not an immediate.
+    #[inline]
+    pub fn object(&self, value: Value) -> Option<&Object> {
+        match value {
+            Value::Obj(r) => Some(self.get(r)),
+            _ => None,
+        }
+    }
+
+    /// The text of a value that is a string.
+    #[inline]
+    pub fn as_str(&self, value: Value) -> Option<Text> {
+        match self.object(value) {
+            Some(Object::Str(s)) => Some(s.text()),
+            _ => None,
+        }
+    }
+
+    // ----- Collection -----
+
+    pub(crate) fn mark(&mut self, value: Value, work: &mut Vec<ObjRef>) {
+        if let Value::Obj(r) = value {
+            self.mark_ref(r, work);
+        }
+    }
+
+    pub(crate) fn mark_ref(&mut self, r: ObjRef, work: &mut Vec<ObjRef>) {
+        let marked = &mut self.marks[r.0 as usize];
+        if !*marked {
+            *marked = true;
+            work.push(r);
+        }
+    }
+
+    /// Marks everything reachable from the objects in `work`, without recursion.
+    pub(crate) fn trace(&mut self, work: &mut Vec<ObjRef>) {
+        let Heap { objects, marks, .. } = self;
+        while let Some(r) = work.pop() {
+            let mut visit = |value: Value| {
+                if let Value::Obj(r) = value {
+                    let marked = &mut marks[r.0 as usize];
+                    if !*marked {
+                        *marked = true;
+                        work.push(r);
+                    }
+                }
+            };
+            match &objects[r.0 as usize] {
+                Object::Free => debug_assert!(false, "a freed object is still referenced"),
+                Object::Str(_) | Object::Range(_) => {}
+                Object::Class(class) => {
+                    class.mro.iter().for_each(|&c| visit(Value::Obj(c)));
+                    class.attrs.values().for_each(&mut visit);
+                }
+                Object::Instance(instance) => {
+                    visit(Value::Obj(instance.class));
+                    instance.attrs.values().for_each(&mut visit);
+                    if let Some(exception) = &instance.exc {
+                        exception.values().for_each(&mut visit);
+                    }
+                }
+                Object::List(items) => items.iter().for_each(|&v| visit(v)),
+                Object::Tuple(items) => items.iter().for_each(|&v| visit(v)),
+                Object::Dict(dict) => dict.iter().for_each(|(k, v)| {
+                    visit(k);
+                    visit(v);
+                }),
+                Object::Set(set) => set.iter().for_each(visit),
+                Object::Slice(parts) => parts.iter().for_each(|&v| visit(v)),
+                Object::Cell(value) => visit(*value),
+                Object::Function(function) => {
+                    function.defaults.iter().for_each(|&v| visit(v));
+                    function.kwdefaults.iter().for_each(|&v| visit(v));
+                    function.closure.iter().for_each(|&c| visit(Value::Obj(c)));
+                    if let Some(attributes) = &function.attributes {
+                        attributes.iter().for_each(|(k, v)| {
+                            visit(k);
+                            visit(v);
+                        });
+                    }
+                }
+                Object::BoundMethod { receiver, function } => {
+                    visit(*receiver);
+                    visit(*function);
+                }
+                Object::View { dict, .. } => visit(Value::Obj(*dict)),
+                Object::Property(property) => {
+                    [property.get, property.set, property.delete, property.doc]
+                        .into_iter()
+                        .for_each(&mut visit);
+                }
+                Object::NotImplemented => {}
+                Object::CoroutineWrapper(coroutine) => visit(Value::Obj(*coroutine)),
+                Object::Generator(generator) => {
+                    visit(generator.function);
+                    visit(generator.handled);
+                    generator.saved.iter().for_each(|&v| visit(v));
+                }
+                Object::StaticMethod(value) | Object::ClassMethod(value) => visit(*value),
+                Object::Super(proxy) => {
+                    visit(Value::Obj(proxy.class));
+                    visit(proxy.object);
+                    visit(Value::Obj(proxy.object_class));
+                }
+                Object::Iter(iter) => match iter {
+                    Iter::Seq { object, .. } | Iter::SeqReverse { object, .. } => {
+                        visit(Value::Obj(*object));
+                    }
+                    Iter::Dict { dict, .. } | Iter::DictReverse { dict, .. } => {
+                        visit(Value::Obj(*dict));
+                    }
+                    Iter::Set { set, .. } => visit(Value::Obj(*set)),
+                    Iter::Enumerate { inner, .. } => visit(*inner),
+                    Iter::Zip { inners, .. } => inners.iter().for_each(|&v| visit(v)),
+                    Iter::Map {
+                        function, inners, ..
+                    } => {
+                        visit(*function);
+                        inners.iter().for_each(|&v| visit(v));
+                    }
+                    Iter::Filter { function, inner } => {
+                        visit(*function);
+                        visit(*inner);
+                    }
+                    Iter::Str { string, .. } => visit(Value::Obj(*string)),
+                    Iter::GetItem { object, .. } | Iter::GetItemReverse { object, .. } => {
+                        visit(*object);
+                    }
+                    Iter::Range { .. } | Iter::Done(_) => {}
+                },
+            }
+        }
+    }
+
+    /// Frees the objects that were not marked, and clears the marks.
+    pub(crate) fn sweep(&mut self) {
+        let mut live = 0;
+        let mut bytes = 0;
+        for (slot, (object, marked)) in self.objects.iter_mut().zip(&mut self.marks).enumerate() {
+            if *marked {
+                if let Object::Str(s) = object {
+                    s.trim();
+                }
+                *marked = false;
+                live += 1;
+                bytes += object_size(object);
+            } else if !matches!(object, Object::Free) {
+                *object = Object::Free;
+                if !self.stress {
+                    self.free.push(slot as u32);
+                }
+            }
+        }
+        self.live = live;
+        self.live_bytes = bytes;
+        self.allocated = 0;
+        self.threshold = bytes.max(MIN_THRESHOLD);
+        self.pending.set(false);
+        self.collections += 1;
+    }
+}

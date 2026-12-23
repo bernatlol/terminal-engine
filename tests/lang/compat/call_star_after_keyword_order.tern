@@ -1,0 +1,14 @@
+# Starred positional arguments are evaluated before the keywords written to their left.
+def note(tag, value):
+    print("eval", tag)
+    return value
+
+
+def f(a=0, b=0, c=0, **rest):
+    return a, b, c, sorted(rest)
+
+
+print(f(c=note("c", 3), *note("star", [1, 2])))
+print(f(note("first", 1), k=note("k", 2), *note("star", [3])))
+print(f(**note("map1", {"x": 1}), y=note("y", 2), **note("map2", {"z": 3})))
+print(f(*note("s1", [1]), note("mid", 2), *note("s2", [3]), c2=note("kw", 4)))

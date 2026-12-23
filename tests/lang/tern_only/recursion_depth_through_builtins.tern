@@ -1,0 +1,36 @@
+# The depth reached through built-ins before RecursionError. CPython on Windows runs out of stack much earlier,
+# so this is not compared with it.
+def down_max(n):
+    if n:
+        max([n - 1], key=down_max)
+    return n
+
+
+def down_sorted(n):
+    if n:
+        sorted([n - 1], key=down_sorted)
+    return n
+
+
+def down_map(n):
+    if n:
+        list(map(down_map, [n - 1]))
+    return n
+
+
+def down_sum(n):
+    if n:
+        sum(map(down_sum, [n - 1]))
+    return n
+
+
+def down_filter(n):
+    return list(filter(down_filter, [n - 1])) if n else 0
+
+
+print(down_max(990))
+print(down_sorted(990))
+print(down_map(990))
+print(down_sum(990))
+print(down_filter(990))
+print(down_max(5000))

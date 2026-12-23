@@ -1,0 +1,8 @@
+def explode():
+    yield 1
+    yield 2
+    raise ValueError("boom in generator")
+
+for value in explode():
+    print(value)
+print("not reached")

@@ -1,0 +1,27 @@
+def show(action):
+    try:
+        print(action())
+    except (IndexError, KeyError, TypeError, ValueError) as e:
+        print(type(e).__name__, e)
+
+xs = [1, 2, 3]
+show(lambda: xs[3])
+show(lambda: xs[-4])
+show(lambda: (1, 2)[5])
+show(lambda: "abc"[10])
+show(lambda: range(3)[3])
+show(lambda: xs["0"])
+show(lambda: xs[1.0])
+word = "abc"
+show(lambda: word["a"])
+single = (1,)
+show(lambda: single[None])
+show(lambda: {"a": 1}["b"])
+show(lambda: {1: 2}[3])
+show(lambda: {}[(1, "x")])
+show(lambda: {}[None])
+show(lambda: xs[::0])
+number = 5
+show(lambda: number[0])
+nothing = None
+show(lambda: nothing["k"])

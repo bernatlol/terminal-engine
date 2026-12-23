@@ -1,0 +1,16 @@
+d = {"a": 1}
+print(d.get("a"), d.get("b"), d.get("b", 0), d.get("a", 99))
+print(d.get(None), d.get("zz", []), d)
+print(d.setdefault("a", 50), d.setdefault("c", 3), d)
+groups = {}
+for word in ["ant", "bee", "ape", "bat", "cow"]:
+    groups.setdefault(word[0], []).append(word)
+print(groups)
+counts = {}
+for ch in "abracadabra":
+    counts[ch] = counts.get(ch, 0) + 1
+print(sorted(counts.items()), counts["a"], counts.get("z"))
+print(d.setdefault("n"), d["n"], "n" in d)
+cache = {}
+print(cache.setdefault((1, 2), "pair"), cache)
+print({}.get("x"), {}.setdefault("y", None))

@@ -1,0 +1,22 @@
+def chain(*iterables):
+    for it in iterables:
+        yield from it
+
+print(list(chain([1, 2], (3,), "ab", range(2), {"k": 0}, [])))
+
+def inner():
+    yield "a"
+    yield "b"
+    return 10
+
+def outer():
+    x = yield from inner()
+    y = yield from inner()
+    return x + y
+
+def top():
+    total = yield from outer()
+    yield total
+
+print(list(top()))
+print((yielded := list(outer())), len(yielded))

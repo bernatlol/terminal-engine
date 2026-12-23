@@ -1,0 +1,34 @@
+def make():
+    factor = 10
+    g = (x * factor for x in range(3))
+    print(next(g))
+    del factor
+    try:
+        next(g)
+    except NameError as e:
+        print("NameError:", e)
+    print(next(g, "closed"))
+
+make()
+
+def escaped():
+    offset = 100
+    return (x + offset for x in range(3))
+
+print(list(escaped()))
+
+def never_bound():
+    g = (later for _ in range(1))
+    try:
+        next(g)
+    except NameError as e:
+        print("NameError:", e)
+    later = 1
+
+never_bound()
+
+g = (missing for _ in [1])
+try:
+    next(g)
+except NameError as e:
+    print("NameError:", e)

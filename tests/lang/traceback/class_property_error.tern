@@ -1,0 +1,11 @@
+class Box:
+    @property
+    def size(self):
+        return [1, 2][self.index]
+
+    index = 5
+
+def total(boxes):
+    return [box.size for box in boxes]
+
+total([Box()])

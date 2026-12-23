@@ -1,0 +1,7 @@
+# The largest integers, where CPython does not yet need its big ones.
+big = 9223372036854775807
+print(round(big, -19 - 20), round(-1, -38), round(-big - 1, -40))
+print(round(big - 7, -1), round(-big, -2))
+print(list(enumerate("a", big)))
+print(next(enumerate("ab", big - 1)))
+print(round(5, -1), round(15, -1), round(-5, -1), round(-15, -1), round(25, -1), round(-1, -1))

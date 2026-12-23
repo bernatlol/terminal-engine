@@ -1,0 +1,4 @@
+def check(x):
+    return 1 / x
+print(list(check(x)
+           for x in [1, 0]))

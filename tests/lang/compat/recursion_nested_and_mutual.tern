@@ -1,0 +1,36 @@
+# Recursion with keyword arguments, mutual recursion and a recursive inner function.
+def is_even(n):
+    return True if n == 0 else is_odd(n - 1)
+
+
+def is_odd(n):
+    return False if n == 0 else is_even(n - 1)
+
+
+print(is_even(100), is_odd(77))
+
+
+def flatten(items, *, depth=0, out=None):
+    if out is None:
+        out = []
+    for item in items:
+        if isinstance(item, (list, tuple)):
+            flatten(item, out=out, depth=depth + 1)
+        else:
+            out.append((item, depth))
+    return out
+
+
+print(flatten([1, [2, (3, [4])], 5]))
+
+
+def permutations(s):
+    def walk(prefix, rest):
+        if not rest:
+            yield prefix
+        for i, ch in enumerate(rest):
+            yield from walk(prefix + ch, rest[:i] + rest[i + 1:])
+    return list(walk("", s))
+
+
+print(permutations("abc"))

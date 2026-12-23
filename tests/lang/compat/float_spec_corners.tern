@@ -1,0 +1,4 @@
+# Format specifications that choose between fixed and exponential notation.
+for x in [1.0, 10.0, 100.0, 1234.5678, 99.995, 1e16, 1e-05, 0.0, -0.0, 1e100, float("inf"), float("nan")]:
+    print(format(x, ".1"), format(x, ".3"), format(x, ".4"), format(x, "#"), format(x, "#.3"), format(x, "g"), format(x, "#g"), format(x, "12.3"), format(x, ",.2"))
+print("%c%c" % (True, 65), "[%08.3d][%-8.3d][%016.i][%+013.6o][%#011.10x]" % (65, 65, -1, True, 1234567))

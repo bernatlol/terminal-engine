@@ -1,0 +1,25 @@
+class Base:
+    size = 1
+
+    def area(self):
+        return self.size * self.size
+
+    def name(self):
+        return "base"
+
+
+class Child(Base):
+    name = "child attribute"
+
+    def __init__(self):
+        self.size = 9
+
+
+c = Child()
+print(c.area(), c.name, Base().name())
+c.area = lambda: 0
+print(c.area(), Base.area(c), Child().area())
+del c.area
+print(c.area())
+Base.area = lambda self: -self.size
+print(c.area(), Base().area())

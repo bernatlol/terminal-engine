@@ -1,0 +1,57 @@
+# Displays and comprehensions.
+x = []
+x = [1]
+x = [1, 2, 3,]
+x = [*a, b, *c]
+x = [a or b, not c, d if e else f]
+x = ()
+x = (1,)
+x = (1, 2)
+x = (*a,)
+x = *a, *b
+x = {}
+x = {1: 2}
+x = {1: 2, "three": [4], (5, 6): {7: 8},}
+x = {**a}
+x = {**a, "b": 1, **c}
+x = {"b": 1, **a | b}
+x = {1}
+x = {1, 2, *a}
+x = {x := 1, 2}
+x = {(k := 1): (v := 2)}
+x = [y := f(n) for n in data if y > 0]
+x = [i for i in range(10)]
+x = [i * 2 for i in range(10) if i % 2 == 0]
+x = [(i, j) for i in a for j in b if i != j]
+x = [[c for c in row] for row in grid]
+x = [a for a, b in pairs]
+x = [a for (a, (b, c)) in nested]
+x = [a for a, in singles]
+x = [a for [a, b] in pairs]
+x = [a for a, *rest in pairs]
+x = [1 for a.b in c]
+x = [1 for a[0] in c]
+x = [i for i in a if i if not i]
+x = [i for i in (a if b else c)]
+x = [i if i else 0 for i in a]
+x = {i for i in a}
+x = {k: v for k, v in d.items()}
+x = {k: v for k, v in d.items() if v}
+x = {i: [j for j in range(i)] for i in range(3)}
+x = (i for i in a)
+x = (i for i in a if i for j in i)
+x = ((i, i + 1) for i in a)
+x = sum([i for i in a], 0)
+for key, d in (("up", vec2(0, -1)), ("down", vec2(0, 1)),
+               ("left", vec2(-1, 0)), ("right", vec2(1, 0))):
+    pass
+level = [
+    "##########",
+    "#   @    #",   # the player
+    "#  $  .  #",
+    "##########",
+]
+stats = {
+    "hp": 10,
+    "mp": 5,  # magic
+}

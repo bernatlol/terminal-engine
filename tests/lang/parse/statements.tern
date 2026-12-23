@@ -1,0 +1,69 @@
+# Simple statements.
+pass
+a = b = c = 0
+a = b = c, d = 1, 2
+a, b = b, a
+a, *rest = xs
+*start, a = xs
+a, *middle, b = xs
+(a, b), c = d
+[a, b] = c
+[] = c
+() = c
+[*a] = b
+*a, = b
+(a) = 1
+((a, b)) = 1, 2
+a.b = 1
+a.b.c = a[0] = f().x = g()[1] = 0
+a[1:2], b.c = d
+x: int = 3
+x: int
+x: "str" = "a"
+x: list[int] = []
+x: dict[str, int] | None = None
+self.x: float = 0.0
+a[0]: int = 1
+(x): int = 1
+x: tuple = 1, 2
+def generator(x):
+    y: int = yield
+    y = yield
+    y = yield 1, 2
+    y += yield
+    yield
+del a, b
+del (a, b)
+del [a, (b, c)]
+del a.b, c[0], d[1:2]
+del a,
+assert a
+assert a, "message"
+assert a > 0, f"bad {a}"
+assert (a, b)
+global gg
+global gg, hh, ii
+a; b; c
+a = 1; b = 2;
+pass;
+def f():
+    a = b = 0
+
+    def inner():
+        nonlocal a
+        return
+
+    def other():
+        nonlocal a, b
+        return a
+def h():
+    return 1, 2
+def i():
+    return *a, *b
+def j():
+    return (yield)
+raise
+raise E
+raise E("x")
+raise E("x") from None
+raise E from error

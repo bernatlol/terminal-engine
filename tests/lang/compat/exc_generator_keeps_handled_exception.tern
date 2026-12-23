@@ -1,0 +1,33 @@
+def holder():
+    try:
+        raise KeyError("inside generator")
+    except KeyError:
+        yield "suspended in handler"
+        try:
+            raise
+        except KeyError as e:
+            yield f"still handling {e}"
+        raise
+
+def bare_raise():
+    try:
+        raise
+    except RuntimeError as e:
+        return str(e)
+    except Exception as e:
+        return f"active: {type(e).__name__} {e}"
+
+g = holder()
+print(next(g))
+print("caller:", bare_raise())
+try:
+    raise ValueError("caller error")
+except ValueError:
+    print(next(g))
+    print("caller:", bare_raise())
+    try:
+        next(g)
+    except KeyError as e:
+        print("out of generator:", e)
+    print("caller:", bare_raise())
+print("caller:", bare_raise())

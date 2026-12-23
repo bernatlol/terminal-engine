@@ -1,0 +1,25 @@
+# The Mandelbrot set, two pixels to a character. Tern runs it, and Python too, without a change.
+COLORS = [(20, 24, 92), (34, 66, 196), (44, 156, 232), (150, 226, 255),
+          (255, 255, 255), (255, 209, 46), (255, 138, 61), (232, 80, 58), (123, 70, 224)]
+
+def escape(cx, cy):
+    x = y = 0.0
+    for n in range(80):
+        x, y = (x * x - y * y + cx,
+                2 * x * y + cy)
+        if x * x + y * y > 4:
+            return COLORS[n % 9]
+    return (8, 6, 20)
+
+# 28 rows: all of it is on screen in a new terminal window.
+for row in range(0, 56, 2):
+    line = ""
+    for col in range(64):
+        cx = col / 64 * 2.76 - 2.09
+        # Sampled in the middle of each half cell: on the real axis itself the set reaches far to
+        # the left as a line without width, which would look like a scratch across the picture.
+        r, g, b = escape(cx, (row + 0.5) / 56 * 2.4 - 1.2)
+        line += f"\x1b[38;2;{r};{g};{b}m"  # the top half: the ink
+        r, g, b = escape(cx, (row + 1.5) / 56 * 2.4 - 1.2)
+        line += f"\x1b[48;2;{r};{g};{b}m▀"  # the bottom half: the paper
+    print(line + "\x1b[0m")

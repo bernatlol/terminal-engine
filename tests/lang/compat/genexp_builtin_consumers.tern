@@ -1,0 +1,21 @@
+# Generator expressions passed straight to built-ins, with and without extra arguments.
+print(sum(i * i for i in range(10)))
+print(sum((i for i in range(5)), 100))
+print(max(len(w) for w in ["a", "abc", "ab"]))
+print(min((w for w in ["bb", "a", "ccc"]), key=len))
+print(any(x > 2 for x in [1, 2, 3]), all(x > 2 for x in [1, 2, 3]))
+print(any(x for x in []), all(x for x in []))
+print(",".join(str(i) for i in range(5)))
+print(sorted((x % 5 for x in range(7)), reverse=True))
+print(tuple(c.upper() for c in "abc"))
+print(dict((k, i) for i, k in enumerate("xyz")))
+
+
+def check(x):
+    print("check", x)
+    return x > 1
+
+
+print(any(check(x) for x in range(5)))
+print(all(check(x) for x in range(5)))
+print(max((i for i in []), default="none"))

@@ -1,0 +1,19 @@
+def mix(a, b, *args, c=0, d=1, **kw):
+    return a, b, args, c, d, sorted(kw.items())
+
+
+print(mix(1, 2))
+print(mix(1, 2, 3, 4, c=5, e=6))
+print(mix(1, b=2, d=9, z="last"))
+print(mix(*[1, 2, 3], **{"c": 7, "w": 8}))
+
+
+def fn(p, q=None, *more, r="R", **others):
+    return [p, q, more, r, others]
+
+
+print(fn(0))
+print(fn(0, 1, 2, 3, r=4, s=5))
+print(fn(q=2, p=1))
+args = (10, 20)
+print(mix(*args, c=30))

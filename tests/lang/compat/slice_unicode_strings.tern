@@ -1,0 +1,11 @@
+# Strings are sliced and unpacked by code point, whatever their size in bytes.
+s = "añ€𝄞z漢"
+print(len(s))
+print(s[1], s[3], s[-1])
+print(s[1:4], s[:3], s[3:])
+print(s[::-1], s[::2], s[-2::-2])
+print([len(s[i:i + 2]) for i in range(len(s))])
+first, *middle, last = s
+print(first, middle, last)
+print([c for c in s if ord(c) > 127])
+print([ord(c) for c in s[2:4]])

@@ -1,0 +1,33 @@
+def run(coro):
+    try:
+        coro.send(None)
+    except StopIteration as e:
+        return e.value
+
+def make_accumulator():
+    total = 0
+
+    async def add(x):
+        nonlocal total
+        total += x
+        return total
+
+    return add
+
+add = make_accumulator()
+print(run(add(5)), run(add(7)))
+
+def traced(func):
+    async def wrapper(*args, **kwargs):
+        print("->", func.__name__, args, kwargs)
+        result = await func(*args, **kwargs)
+        print("<-", result)
+        return result
+    return wrapper
+
+@traced
+async def power(base, exp=2):
+    return base ** exp
+
+print(run(power(3)))
+print(run(power(2, exp=10)))

@@ -1,0 +1,11 @@
+class ConfigError(Exception):
+    pass
+
+def read(config):
+    try:
+        return config["speed"]
+    except KeyError as e:
+        raise ConfigError("speed is required") from e
+
+print("start")
+read({})

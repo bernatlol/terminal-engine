@@ -1,0 +1,29 @@
+try:
+    try:
+        1 / 0
+    except ZeroDivisionError:
+        [][0]
+except IndexError as e:
+    print(e)
+    print(repr(e.__context__))
+    print(e.__cause__, e.__suppress_context__)
+
+try:
+    try:
+        raise ValueError("body")
+    finally:
+        try:
+            raise TypeError("in finally")
+        except TypeError as inner:
+            print("inner context:", repr(inner.__context__))
+except ValueError as e:
+    print("original survives:", e, e.__context__)
+
+first = ValueError("same")
+try:
+    try:
+        raise first
+    except ValueError:
+        raise first
+except ValueError as e:
+    print("no self context:", e.__context__)

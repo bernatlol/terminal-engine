@@ -1,0 +1,45 @@
+class Repr:
+    def __repr__(self):
+        return repr(self)
+
+
+class Missing:
+    def __getattr__(self, name):
+        return self.other
+
+
+class Adds:
+    def __add__(self, other):
+        return self + other
+
+
+class Holds:
+    def __eq__(self, other):
+        return [self] == [other]
+
+
+class Prop:
+    @property
+    def value(self):
+        return self.value
+
+
+for name, action in [
+    ("repr", lambda: repr(Repr())),
+    ("getattr", lambda: Missing().anything),
+    ("add", lambda: Adds() + 1),
+    ("eq", lambda: Holds() == Holds()),
+    ("property", lambda: Prop().value),
+]:
+    try:
+        action()
+    except RecursionError:
+        print(name, "recursion")
+
+
+class Depth:
+    def down(self, n):
+        return 0 if n == 0 else 1 + self.down(n - 1)
+
+
+print(Depth().down(500))

@@ -1,0 +1,21 @@
+def averager():
+    total = 0
+    count = 0
+    average = None
+    while True:
+        value = yield average
+        if value is None:
+            break
+        total += value
+        count += 1
+        average = total / count
+    return (count, total, average)
+
+a = averager()
+next(a)
+for v in (10, 20, 60):
+    print(a.send(v))
+try:
+    a.send(None)
+except StopIteration as e:
+    print("result:", e.value)

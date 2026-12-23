@@ -1,0 +1,15 @@
+a = [1, 2, 3]
+b = "xyz"
+c = (True, False)
+print(list(zip(a, b)))
+print(list(zip(a, b, c)))
+print(list(zip()), list(zip([])), list(zip(a)))
+print(list(zip(a, range(10, 100))))
+print([x + y for x, y in zip(a, a[1:])])
+pairs = list(zip(*[[1, 2, 3], [4, 5, 6]]))
+print(pairs)
+print(list(zip(*pairs)))
+d = dict(zip(["k1", "k2"], [10, 20]))
+print(d, sorted(zip("ba", [2, 1])))
+rows = [[1, 2, 3], [4, 5, 6]]
+print([list(col) for col in zip(*rows)])

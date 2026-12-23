@@ -1,0 +1,29 @@
+if (n := len(a)) > 10:
+    pass
+if n := len(a):
+    pass
+elif m := n + 1:
+    pass
+while (line := read()) != "":
+    pass
+while line := read():
+    pass
+x = [y for x in data if (y := f(x)) is not None]
+x = [y := 1, y + 1]
+x = (y := 1, 2)
+x = (y := 1)
+x = {y := 1, 2}
+x = {(y := 1): 2, 3: (y := 4)}
+x = f(y := 1, z=(w := 2))
+x = a[y := 1]
+x = (y := (z := 0))
+x = any((found := item) for item in items)
+x = [total := total + x for x in values]
+x = lambda: (y := 1)
+assert (y := 1)
+x = y if (y := g()) else 0
+
+
+@(d := decorator)
+def f(a=(b := 1)) -> int:
+    return (e := a)

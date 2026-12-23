@@ -1,0 +1,2 @@
+(9223372036854775807, 'a')
+--- error: OverflowError: integer overflow: Tern integers are 64-bit

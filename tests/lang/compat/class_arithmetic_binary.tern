@@ -1,0 +1,36 @@
+class Num:
+    def __init__(self, n):
+        self.n = n
+
+    def __add__(self, other):
+        return Num(self.n + other.n)
+
+    def __sub__(self, other):
+        return Num(self.n - other.n)
+
+    def __mul__(self, other):
+        return Num(self.n * other.n)
+
+    def __truediv__(self, other):
+        return Num(self.n / other.n)
+
+    def __floordiv__(self, other):
+        return Num(self.n // other.n)
+
+    def __mod__(self, other):
+        return Num(self.n % other.n)
+
+    def __pow__(self, other):
+        return Num(self.n ** other.n)
+
+    def __repr__(self):
+        return f"Num({self.n})"
+
+
+a = Num(17)
+b = Num(5)
+print(a + b, a - b, a * b)
+print(a / b, a // b, a % b)
+print(a ** b, pow(a, b))
+print((a + b) * (a - b) // b)
+print(sum([a, b, b], Num(0)))

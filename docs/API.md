@@ -1,0 +1,263 @@
+# Engine API — `te` module
+
+> The same API in **Tern** (`import te`) and in **Python** (`import te`, from a package that is not published yet).
+> Single source (planned): the `te-api` crate. This document is the contract; names may be added, but
+> **not changed** without an ADR.
+>
+> **Not built yet:** scripts cannot use `te` today, and there is no Python package. Parts of it already exist
+> in the Rust crates (see the [roadmap](../ROADMAP.md)).
+
+Conventions:
+
+- Coordinates are **in pixels** of the current mode for drawing (`te.rect`, sprites, 2D nodes) and **in
+  cells** for text (`te.text`, UI). Origin at the top left, Y down in 2D. In 3D, Y
+  up and right-handed.
+- Angles in **radians** (with the helpers `te.deg()` and `te.rad()`).
+- Colors: `color("#rrggbb")`, `color("#rrggbbaa")`, `color(r, g, b, a=255)`, CSS names
+  (`color("tomato")`) and constants `te.WHITE`, `te.BLACK`…
+- Vectors: **mutable** objects; assigning them to a property **copies** the values; reading a property
+  gives the live object (`node.position.x += 1` works). For an independent copy, `.copy()`.
+
+---
+
+## 1. Two ways to program
+
+### 1.1 Immediate mode (quick scripts, PICO-8 style)
+
+```python
+import te
+
+x = 10
+def update(dt):
+    global x
+    x += te.axis("left", "right") * 60 * dt
+
+def draw():
+    te.cls()
+    te.circfill(x, 20, 6, te.color("gold"))
+    te.text(1, 1, "Hello terminal")
+
+te.run(update, draw, title="Demo", mode="auto", fps=60)
+```
+
+`te.run(update=None, draw=None, *, title="", mode="auto", fps=60, colors="auto", size=None,
+fixed_hz=60, headless=False)`
+
+### 1.2 Node tree (large projects, Godot style)
+
+```python
+import te
+from te import Node3D, Camera3D, MeshInstance, Mesh, Material, DirectionalLight, vec3, color
+
+class Player(Node3D):
+    def ready(self):
+        self.speed = 5.0
+        self.camera = self.add(Camera3D(position=vec3(0, 1.7, 0)))
+
+    def update(self, dt):
+        move = vec3(te.axis("a", "d"), 0, te.axis("w", "s"))
+        if move.length() > 0:
+            self.position += self.basis() @ move.normalized() * self.speed * dt
+        self.rotation.y -= te.mouse.dx * 0.003
+
+app = te.App(title="World", mode="mosaic")
+world = app.root
+world.add(DirectionalLight(direction=vec3(-1, -2, -1)))
+world.add(MeshInstance(Mesh.plane(50), Material(color=color("#3a5"))))
+world.add(MeshInstance(Mesh.load("assets/house.obj"), position=vec3(0, 0, -8)))
+world.add(Player(name="Player"))
+app.run()
+```
+
+---
+
+## 2. Application and screen
+
+| Name | Description |
+|---|---|
+| `te.App(title, mode, fps, colors, fixed_hz, headless)` | `.root` (Node), `.run()`, `.quit()`, `.paused`. |
+| `te.run(...)` / `te.quit()` | Immediate-mode shortcuts. |
+| `te.screen` | `.width`, `.height` (px), `.cols`, `.rows` (cells), `.mode`, `.set_mode(m)`, `.pixel_aspect`, `.colors` (`"truecolor"`, `"256"`, `"16"`, `"mono"`), `.dither` (`"none"`, `"bayer4"`, `"bayer8"`, `"fs"`), `.palette` (list of colors or `None`). |
+| `te.caps` | Detected capabilities (read only): `sixel`, `kitty`, `truecolor`, `key_release`, `glyphs`… |
+| `te.on_resize(fn)` | Called on resize. |
+
+Modes: `"auto" "ascii" "half" "quadrant" "sextant" "braille" "octant" "mosaic" "pixel"`.
+
+- `"pixel"` shows the pixels themselves (Sixel, Kitty or iTerm2). `.width` and `.height` are then the
+  terminal's own pixels and `.pixel_aspect` is 1. With Sixel and iTerm2 the picture stops one row short of the
+  bottom of the screen, which is still there for text. Where the terminal cannot show pictures, or only one
+  that leaves more than a tenth of the screen out (xterm stops at 1000 pixels unless configured otherwise),
+  the mode is drawn as `"mosaic"`, and `.mode` says `"mosaic"`.
+- `"auto"` lets the engine choose: real pixels for a still picture (`tern view`), a character mode for a game,
+  which asks for `"pixel"` by name.
+
+## 3. 2D drawing (pixel layer)
+
+`cls(c=BLACK)`, `pset(x, y, c)`, `pget(x, y)`, `line(x0, y0, x1, y1, c, aa=False)`,
+`rect(x, y, w, h, c)`, `rectfill(...)`, `circ(x, y, r, c)`, `circfill(...)`, `ellipse(...)`,
+`tri(x0, y0, x1, y1, x2, y2, c)`, `trifill(...)`, `poly(points, c, fill=False)`,
+`image(img, x, y, *, w=None, h=None, rot=0, flip_x=False, flip_y=False, alpha=1.0, src=None)`,
+`sprite(sheet, index, x, y, **kw)`, `pixel_text(x, y, s, c, font=None, scale=1)`,
+`clip(x, y, w, h)` / `clip()`, `camera2d(x, y)` (offsets all immediate drawing).
+
+`te.Image`: `Image.load(path)`, `Image.new(w, h, c)`, `.width`, `.height`, `.get(x, y)`, `.set(...)`,
+`.crop(...)`, `.scaled(w, h, smooth=True)`, `.save(path)`, `Image.from_frame()` (screen capture).
+`te.SpriteSheet(img, frame_w, frame_h)`.
+
+## 4. Text (cell layer, sharp)
+
+`text(col, row, s, fg=WHITE, bg=None, bold=False, italic=False, underline=False, blink=False)`,
+`box(col, row, w, h, style="single"|"double"|"round"|"heavy", fg, bg, title=None)`,
+`fill_cells(col, row, w, h, ch=" ", fg, bg)`, `text_width(s)` (in cells, correct Unicode).
+
+## 5. Input
+
+| Name | Description |
+|---|---|
+| `key_down(k)` / `key_pressed(k)` / `key_released(k)` | Names: `"a"`…`"z"`, `"0"`…`"9"`, `"space"`, `"enter"`, `"esc"`, `"tab"`, `"backspace"`, `"up"`, `"down"`, `"left"`, `"right"`, `"shift"`, `"ctrl"`, `"alt"`, `"f1"`…`"f12"`, `"home"`, `"end"`, `"pageup"`, `"pagedown"`, `"insert"`, `"delete"`. |
+| `axis(neg, pos)` | −1, 0 or 1 (or analog if it is a gamepad). |
+| `bind(action, keys)`, `action_down(a)`, `action_pressed(a)`, `action_released(a)` | Action map; gamepad keys are `"pad:a"`, `"pad:lx+"`… |
+| `te.mouse` | `.x`, `.y` (px), `.col`, `.row`, `.dx`, `.dy`, `.wheel`, `.down(b)`, `.pressed(b)`, `.released(b)` (`"left"`, `"right"`, `"middle"`), `.capture(bool)` (relative mouse for FPS if the terminal allows it). |
+| `te.gamepads()` | List of gamepads: `.axis(name)`, `.down(btn)`, `.rumble(...)`. |
+| `te.text_input()` | Text typed this frame (for your own text boxes). |
+| `te.clipboard` | `.get()`, `.set(s)` (OSC 52 or system API). |
+
+Nodes: method `input(self, ev)` with `ev.type` (`"key"`, `"mouse"`, `"wheel"`, `"text"`, `"resize"`,
+`"paste"`), `ev.key`, `ev.pressed`, `ev.x`, `ev.y`… and `ev.consume()`.
+
+## 6. Time and coroutines
+
+`te.time` (seconds since start), `te.dt`, `te.frame`, `te.fps`,
+`te.after(s, fn)`, `te.every(s, fn)` (returns a `Timer` with `.cancel()`),
+`te.spawn(coro)` (returns a `Task` with `.cancel()` and `.done`),
+awaitables: `await te.wait(s)`, `await te.next_frame()`, `await te.until(fn)`, `await signal`,
+`await te.tween(obj, "prop", to, dur, ease="quad_out")`.
+
+## 7. Math
+
+`vec2`, `vec3`, `vec4`, `quat`, `mat4`, `color`, `rect`:
+
+- Operators `+ - * /` (with scalars and between vectors), `-v`, `==`, `@` (matrix × vector,
+  matrix × matrix, quat × vec).
+- Methods: `.length()`, `.length_sq()`, `.normalized()`, `.dot(o)`, `.cross(o)` (vec3),
+  `.distance(o)`, `.lerp(o, t)`, `.angle()` (vec2), `.rotated(a)` (vec2), `.copy()`.
+- Read-only *swizzle* attributes: `v.xy`, `v.xz`, `c.rgb`.
+- `quat.from_euler(x, y, z)`, `quat.look_at(dir, up)`, `.slerp(o, t)`;
+  `mat4.perspective(...)`, `mat4.translation(v)`, `mat4.rotation(q)`, `.inverse()`.
+- Functions: `lerp`, `clamp`, `remap`, `smoothstep`, `deg`, `rad`, `sign`, `approach`,
+  `noise(x, y=0, z=0)` (Perlin/simplex), `fbm(...)`, `ease(name, t)`.
+
+## 8. Nodes
+
+Base `te.Node`:
+`name`, `parent`, `children`, `visible`, `paused`, `add(n) -> n`, `remove(n)`, `find(path)`,
+`find_all(type)`, `queue_free()`, `add_to_group(g)`, `te.get_group(g)`, `is_inside_tree`,
+virtual methods `ready`, `update(dt)`, `fixed_update(dt)`, `draw`, `input(ev)`, `exit`.
+
+Signals: `te.Signal()` as a class or instance attribute → `.connect(fn)`, `.disconnect(fn)`,
+`.emit(*args)`, `await signal`.
+
+| Node | Main properties |
+|---|---|
+| `Node2D` | `position` (vec2), `rotation`, `scale` (vec2), `z`, `global_position`. |
+| `Sprite` | `image`, `frame`, `flip_x`, `flip_y`, `tint`, `centered`. |
+| `AnimatedSprite` | `animations = {"run": (sheet, [0,1,2,3], fps)}`, `.play(name)`, `finished` signal. |
+| `Label` | `text`, `fg`, `bg`, `align`, cells or `pixel_font`. |
+| `TileMap` | `tileset`, `set(cx, cy, id)`, `get(...)`, `solid_ids`. |
+| `Camera2D` | `zoom`, `follow(node, smooth)`, `shake(amount, dur)`. |
+| `Node3D` | `position` (vec3), `rotation` (vec3 euler) or `quaternion`, `scale`, `look_at(target)`, `forward()`, `right()`, `up()`, `basis()`, `global_position`. |
+| `Camera3D` | `fov`, `near`, `far`, `current`, `orthographic`, `size` (height of the orthographic view in world units, default 10), `screen_to_ray(x, y)`, `renderer` (`"raster"`, `"raycaster"`, `"voxel"`, `"gpu"`). |
+| `MeshInstance` | `mesh`, `material`, `cast_shadow` (future). |
+| `Mesh` | `Mesh.cube(s)`, `sphere(r, seg)`, `plane(s)`, `cylinder(r, h)`, `Mesh.load("x.obj"/"x.gltf")`, `Mesh.from_arrays(vertices, indices, uvs, normals, colors)`. |
+| `Material` | `color`, `texture`, `shading` (`"unlit"`, `"flat"`, `"gouraud"`, `"phong"`), `emissive`, `double_sided`, `wireframe`. |
+| `DirectionalLight`, `PointLight`, `SpotLight`, `AmbientLight` | `color`, `energy`, `range`, `angle` (spot: half-angle of the cone in radians, see ADR 006). |
+| `Billboard` | `position`, `size` (vec2, world units), `texture`, `tint`, `upright` (default `true`: turns only around Y, like a tree; `false` tilts with the camera). Always faces the camera. |
+| `Environment` | `sky` (color, gradient or cubemap), `fog` (`color`, `start`, `end`, `density`), `ambient`. |
+| `Particles` | `amount`, `lifetime`, `velocity`, `spread`, `gravity`, `color_ramp`, `emitting`, `.burst(n)`. |
+| `Area` / `Area3D` | `shape`, `layer`, `mask`, signals `body_entered`, `body_exited`. |
+| `Body` / `Body3D` | `shape`, `kind` (`"static"`, `"kinematic"`, `"dynamic"`), `velocity`, `move_and_slide()`, `on_floor`. |
+| `AudioSource` | `sound`, `volume`, `pitch`, `loop`, `spatial`, `.play()`, `.stop()`. |
+| `Timer` | `wait_time`, `one_shot`, `.start()`, `timeout` signal. |
+
+3D notes (see ADR 006): a scene with no lights is drawn at full brightness; adding any light turns lighting on.
+The `"raycaster"` renderer turns exactly with yaw, slides the picture for pitch (limited to about 69 degrees)
+and ignores roll. Sample models are in `examples/assets/` (`crate.obj`, `house.obj`, with `.mtl` and `.png`);
+`scripts/make-sample-models.py` regenerates them and checks their normals. `Mesh.load` reads models of up to
+2 million triangles, and does not follow names in a model that point to the network.
+
+Node and physics notes (see ADR 013): collision shapes are centered on their node and are not turned or scaled
+with it; `Capsule(r, h)` stands along Y and `h` is its total height. `find("A/B")` follows direct children, a bare
+name searches the whole subtree. `add` refuses a node that already has a parent. `AnimatedSprite` animations repeat,
+emitting `finished` after each pass.
+
+Shapes: `te.shapes.Rect(w, h)`, `Circle(r)`, `Box(vec3)`, `Sphere(r)`, `Capsule(r, h)`.
+Queries: `te.physics.raycast(origin, dir, max_dist, mask) -> Hit | None`,
+`te.physics.overlap(shape, at, mask)`.
+
+## 9. Audio
+
+`te.Sound.load(path)` → `.play(volume=1, pitch=1, loop=False, pan=0) -> Voice` (`.stop()`,
+`.volume`, `.pitch`); `te.music.play(path, loop=True, fade=0.5)`, `te.music.stop(fade=0.5)`,
+`te.music.volume`; `te.beep(freq=440, dur=0.1, wave="square", volume=0.5)`;
+`te.synth.Voice(wave, adsr=(a, d, s, r))` → `.play(freq, volume=1) -> Voice` (`.stop()` starts the
+release); buses `te.audio.bus("master"|"music"|"sfx").volume`. Waves: `"square"`, `"saw"`,
+`"triangle"`, `"noise"`. Effects and music are WAV, OGG Vorbis, MP3 or FLAC files. Without a working
+sound device everything runs the same, in silence (ADR 009).
+
+## 10. Interface (`te.ui`)
+
+```python
+import te
+from te import ui
+
+app = te.App(title="Options")
+
+def save(): ...
+
+panel = ui.Panel(title="Options", border="round", children=[
+    ui.VBox(gap=1, children=[
+        ui.Label("Volume"),
+        ui.Slider(0, 100, value=80, name="volume"),   # later: panel.find("volume").value
+        ui.Checkbox("Fullscreen", checked=True),
+        ui.HBox(children=[ui.Button("Save", on_click=save),
+                          ui.Button("Quit", on_click=te.quit)]),
+    ])
+])
+app.root.add(panel)
+```
+
+Widgets: `Panel`, `VBox`, `HBox`, `Grid`, `Label`, `Button`, `TextInput`, `TextArea`, `Checkbox`,
+`Slider`, `List`, `Table`, `Tabs`, `ScrollView`, `ImageView`, `ProgressBar`, `Dialog`, `Menu`,
+`WebView`. Style: flexbox-like properties (`grow`, `width`, `height`, `padding`, `margin`, `align`,
+`justify`) and a global `ui.theme`.
+
+Sizes are in cells, and wide characters (CJK, most emoji) take two. Tab, Shift+Tab and the arrows move the
+focus; Enter and Space press the focused control; the mouse hovers, clicks, drags and scrolls with the wheel;
+Esc closes a dialog, which takes all input while it is visible (ADR 014).
+
+## 11. Networking, web and multimedia
+
+- `await te.net.get(url, headers=None) -> Response` (`.status`, `.text`, `.json()`, `.bytes`),
+  `te.net.post(...)`, `te.net.websocket(url)` (`await ws.recv()`, `ws.send(x)`),
+  `te.net.Server(port)` / `te.net.Client(host, port)` for multiplayer, and nodes with
+  `replicated = ["position", "health"]`.
+- `te.web.open(url, full=False)` opens the browser full screen; `ui.WebView(url)` embeds it
+  in an interface.
+- `te.media.Video(path)` → `.play()`, `.pause()`, `.seek(s)`, drawable with `te.image(video, ...)`.
+
+## 12. Files and saving
+
+`te.fs.read_text(p)`, `write_text(p, s)`, `exists(p)`, `list(p)` (subject to permissions);
+`te.save("save1", obj)` / `te.load("save1", default=None)` store JSON data in the game's data
+folder (always allowed).
+
+## 13. Debugging
+
+`te.debug.overlay(True)`, `te.debug.log(*args)`, `te.debug.draw_line3d(a, b, c)`,
+`te.debug.watch("name", value)` (shown in the F3 overlay) and `te.debug.snapshot(path)`.
+
+## 14. Allowed differences between Tern and Python
+
+None in the `te` API. The language differences are in `LANGUAGE.md`. If a function can only
+exist in one of the two runtimes, **it does not go into `te`**: it goes in a separate module
+(`te_python`, `te_tern`) and is documented here.

@@ -1,0 +1,37 @@
+class Source:
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return "item"
+
+    def send(self, value):
+        print("send got", value)
+        return "answer"
+
+    def throw(self, exc, *rest):
+        print("throw got", type(exc).__name__, exc)
+        if isinstance(exc, KeyError):
+            raise StopIteration("source finished")
+        return "recovered"
+
+    def close(self):
+        print("close called")
+
+def delegator():
+    result = yield from Source()
+    print("result:", result)
+    yield "after"
+
+g = delegator()
+print(next(g))
+print(next(g))
+print(g.send(5))
+print(g.throw(ValueError("bad")))
+print(g.throw(KeyError("stop")))
+g.close()
+
+h = delegator()
+print(next(h))
+h.close()
+print(next(h, "closed"))

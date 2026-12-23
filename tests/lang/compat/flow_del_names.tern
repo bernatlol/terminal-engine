@@ -1,0 +1,37 @@
+value = 10
+print(value)
+del value
+value = "again"
+print(value)
+
+for i in range(2):
+    tmp = i * 5
+    print("tmp", tmp)
+    del tmp
+print("ok")
+
+x = y = z = 0
+del x, y
+print(z)
+
+
+def f():
+    local = 1
+    del local
+    local = 2
+    return local
+
+
+print(f())
+
+g = 42
+
+
+def drop():
+    global g
+    del g
+
+
+drop()
+g = "back"
+print(g)

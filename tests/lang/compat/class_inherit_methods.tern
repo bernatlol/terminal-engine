@@ -1,0 +1,33 @@
+class Animal:
+    legs = 4
+    sound = "..."
+
+    def __init__(self, name):
+        self.name = name
+
+    def speak(self):
+        return f"{self.name} says {self.sound}"
+
+    def describe(self):
+        return f"{self.speak()} and has {self.legs} legs"
+
+
+class Dog(Animal):
+    sound = "woof"
+
+
+class Bird(Animal):
+    legs = 2
+    sound = "tweet"
+
+    def speak(self):
+        return f"{self.name} sings {self.sound}"
+
+
+class Puppy(Dog):
+    sound = "yip"
+
+
+for animal in [Animal("thing"), Dog("Rex"), Bird("Kiwi"), Puppy("Bo")]:
+    print(animal.describe())
+print(Puppy.legs, Puppy("x").name)

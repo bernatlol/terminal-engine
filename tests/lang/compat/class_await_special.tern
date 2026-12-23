@@ -1,0 +1,25 @@
+class Pause:
+    def __init__(self, label, times):
+        self.label = label
+        self.times = times
+
+    def __await__(self):
+        for i in range(self.times):
+            yield f"{self.label}{i}"
+        return self.label.upper()
+
+
+class Worker:
+    async def work(self, label):
+        first = await Pause(label, 2)
+        second = await Pause(label + "x", 1)
+        return first + second
+
+
+coro = Worker().work("a")
+while True:
+    try:
+        print("yielded", coro.send(None))
+    except StopIteration as stop:
+        print("result", stop.value)
+        break

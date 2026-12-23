@@ -1,0 +1,28 @@
+class Node:
+    def __init__(self, value, left=None, right=None):
+        self.value = value
+        self.left = left
+        self.right = right
+
+    def __iter__(self):
+        if self.left:
+            yield from self.left
+        yield self.value
+        if self.right:
+            yield from self.right
+
+def insert(node, value):
+    if node is None:
+        return Node(value)
+    if value < node.value:
+        node.left = insert(node.left, value)
+    else:
+        node.right = insert(node.right, value)
+    return node
+
+root = None
+for v in [50, 30, 70, 20, 40, 60, 80, 35]:
+    root = insert(root, v)
+print(list(root))
+print(35 in root, 36 in root)
+print(sum(root), max(root))

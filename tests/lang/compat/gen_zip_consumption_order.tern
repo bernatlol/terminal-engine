@@ -1,0 +1,19 @@
+def numbers(name):
+    for i in range(5):
+        print(name, "produces", i)
+        yield i
+
+left = numbers("left")
+print(list(zip(left, "ab")))
+print("left next:", next(left))
+
+right = numbers("right")
+print(list(zip("ab", right)))
+print("right next:", next(right))
+
+pairs = numbers("pairs")
+print(list(zip(pairs, pairs)))
+
+mapped = map(lambda a, b: a + b, numbers("m1"), numbers("m2"))
+print("nothing produced yet")
+print(next(mapped))

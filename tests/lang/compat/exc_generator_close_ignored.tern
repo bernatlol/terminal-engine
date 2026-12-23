@@ -1,0 +1,39 @@
+def stubborn():
+    try:
+        yield "first"
+    except BaseException:
+        print("refusing to close")
+        yield "second"
+
+g = stubborn()
+print(next(g))
+try:
+    g.close()
+except RuntimeError as e:
+    print(e)
+g.close()
+print(next(g, "finished"))
+
+def quiet():
+    try:
+        yield 1
+    except Exception:
+        print("not reached: closing is not an Exception")
+    finally:
+        print("quiet cleanup")
+
+q = quiet()
+next(q)
+q.close()
+q.close()
+
+def never_started():
+    try:
+        print("not reached")
+        yield
+    finally:
+        print("not reached")
+
+n = never_started()
+n.close()
+print(next(n, "closed before start"))

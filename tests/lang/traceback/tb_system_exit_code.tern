@@ -1,0 +1,9 @@
+def quit_game():
+    try:
+        raise SystemExit(3)
+    finally:
+        print("saving")
+
+print("start")
+quit_game()
+print("not reached")

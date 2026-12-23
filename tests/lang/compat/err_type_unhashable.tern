@@ -1,0 +1,7 @@
+print("start")
+d = {}
+d[(1, 2)] = "tuple ok"
+print(d[(1, 2)], len(d))
+key = [1, 2]
+d[key] = "list"
+print("not reached")

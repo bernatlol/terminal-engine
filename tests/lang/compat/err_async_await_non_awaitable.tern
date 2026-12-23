@@ -1,0 +1,6 @@
+async def main():
+    print("start")
+    await 5
+    print("not reached")
+
+main().send(None)

@@ -1,0 +1,57 @@
+{
+  "name": "tern",
+  "displayName": "Tern",
+  "description": "Tern for Terminal Engine: colors, live errors, formatting and completion of the te API (scripts cannot use te yet).",
+  "version": "0.1.0",
+  "publisher": "terminal-engine",
+  "license": "GPL-3.0-only",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": ["Programming Languages", "Linters", "Formatters"],
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:tern"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "tern",
+        "aliases": ["Tern", "tern"],
+        "extensions": [".tern"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "tern",
+        "scopeName": "source.tern",
+        "path": "./syntaxes/tern.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.expression.tern": "tern"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "tern.restartServer",
+        "title": "Tern: Restart Language Server"
+      }
+    ],
+    "configuration": {
+      "title": "Tern",
+      "properties": {
+        "tern.serverPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Path of the tern program. When empty, the one installed with the extension is used, or else 'tern' from the PATH."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[tern]": {
+        "editor.insertSpaces": true,
+        "editor.tabSize": 4
+      }
+    }
+  }
+}

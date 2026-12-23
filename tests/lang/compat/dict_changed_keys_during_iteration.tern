@@ -1,0 +1,7 @@
+# Removing a key and adding another keeps the size, but one more entry comes out than there were.
+d = {1: "a", 2: "b", 3: "c"}
+for k in d:
+    print(k)
+    if k == 1:
+        del d[1]
+        d[99] = "z"

@@ -1,0 +1,19 @@
+class Tracker:
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        print("enter", self.name)
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        print("exit", self.name, exc_type, exc, tb)
+        return False
+
+with Tracker("a") as t:
+    print("body", t.name)
+
+with Tracker("b"):
+    print("body without as")
+
+print(t.name)

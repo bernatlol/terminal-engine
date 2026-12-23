@@ -1,0 +1,21 @@
+def attempt(action):
+    try:
+        action()
+    except (KeyError, IndexError) as e:
+        print("lookup", type(e).__name__, e)
+    except (ValueError, TypeError) as e:
+        print("value/type", type(e).__name__, e)
+    else:
+        print("no error")
+
+attempt(lambda: {"a": 1}["b"])
+attempt(lambda: [][0])
+attempt(lambda: int("x"))
+attempt(lambda: len(3))
+attempt(lambda: None)
+
+errors = (ZeroDivisionError, OverflowError)
+try:
+    1 // 0
+except errors as e:
+    print("from a variable:", e)

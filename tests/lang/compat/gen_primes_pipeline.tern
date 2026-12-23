@@ -1,0 +1,15 @@
+def naturals(start):
+    while True:
+        yield start
+        start += 1
+
+def sieve(source):
+    prime = next(source)
+    yield prime
+    yield from sieve(x for x in source if x % prime != 0)
+
+def take(n, source):
+    for _ in range(n):
+        yield next(source)
+
+print(list(take(25, sieve(naturals(2)))))

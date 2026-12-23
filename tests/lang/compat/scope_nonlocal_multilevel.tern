@@ -1,0 +1,47 @@
+# nonlocal reaches the nearest enclosing function that binds the name, through other frames.
+def level1():
+    x = "one"
+    y = "one"
+
+    def level2():
+        x = "two"
+
+        def level3():
+            nonlocal x, y
+            x += "+3"
+            y += "+3"
+
+        level3()
+        return x
+
+    return level2(), x, y
+
+
+print(level1())
+
+
+def passthrough():
+    total = 0
+
+    def middle():
+        def inner(n):
+            nonlocal total
+            total += n
+        return inner
+
+    add = middle()
+    add(5)
+    add(7)
+
+    def read():
+        return total
+
+    return add, read
+
+
+add, read = passthrough()
+print(read())
+add(100)
+print(read())
+other_add, other_read = passthrough()
+print(other_read(), read())

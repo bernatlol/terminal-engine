@@ -1,0 +1,18 @@
+def show(action):
+    try:
+        print(action())
+    except Exception as e:
+        print(type(e).__name__ + ": " + str(e))
+
+show(lambda: 1 / 0)
+show(lambda: 1 // 0)
+show(lambda: 1 % 0)
+show(lambda: 1.5 / 0)
+show(lambda: 1.5 // 0.0)
+show(lambda: 1.5 % 0)
+show(lambda: divmod(1, 0))
+show(lambda: 0 ** -1)
+show(lambda: 0.0 ** -2)
+show(lambda: 1 << -1)
+show(lambda: int(float("inf")))
+show(lambda: int(float("nan")))

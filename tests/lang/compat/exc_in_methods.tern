@@ -1,0 +1,43 @@
+class Stack:
+    def __init__(self):
+        self.items = []
+
+    def push(self, item):
+        self.items.append(item)
+        return self
+
+    def pop(self):
+        if not self.items:
+            raise IndexError("empty stack")
+        return self.items.pop()
+
+s = Stack().push(1).push(2)
+try:
+    while True:
+        print(s.pop())
+except IndexError as e:
+    print("stopped:", e)
+
+class Account:
+    def __init__(self, balance):
+        self.balance = balance
+
+    @property
+    def balance(self):
+        return self._balance
+
+    @balance.setter
+    def balance(self, value):
+        if value < 0:
+            raise ValueError("negative balance")
+        self._balance = value
+
+acc = Account(5)
+try:
+    acc.balance = -1
+except ValueError as e:
+    print(e, acc.balance)
+try:
+    Account(-3)
+except ValueError as e:
+    print(e)

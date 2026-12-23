@@ -1,0 +1,4 @@
+print("before")
+one = 1
+print(one << 63)
+print("after")

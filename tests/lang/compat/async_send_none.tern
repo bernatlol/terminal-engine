@@ -1,0 +1,11 @@
+async def answer():
+    print("running")
+    return 42
+
+coro = answer()
+print("created")
+print(type(coro).__name__)
+try:
+    coro.send(None)
+except StopIteration as e:
+    print("result:", e.value)

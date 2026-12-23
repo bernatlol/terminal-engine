@@ -1,0 +1,32 @@
+class Session:
+    async def __aenter__(self):
+        print("aenter")
+        return "session"
+
+    async def __aexit__(self, exc_type, exc, tb):
+        print("aexit", exc_type.__name__ if exc_type else None)
+        return exc_type is KeyError
+
+
+async def main():
+    async with Session() as s:
+        print("inside", s)
+    async with Session():
+        raise KeyError("swallowed")
+    try:
+        async with Session():
+            raise ValueError("escapes")
+    except ValueError as err:
+        print("caught", err)
+    return "done"
+
+
+def run(coro):
+    try:
+        while True:
+            coro.send(None)
+    except StopIteration as stop:
+        return stop.value
+
+
+print(run(main()))

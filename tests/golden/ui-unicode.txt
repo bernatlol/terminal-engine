@@ -1,0 +1,16 @@
+┌ 漢字 🎮 Unicode ─────────────────────────┐
+│  plain text      |                       │
+│  漢字かな 한글   |                       │
+│  🎮🐍🍎 emoji    |                       │
+│  👨 👍 joined    |                       │
+│  café e          |                       │
+│  名前     ┌ Dialog ──────────┐           │
+│  山田     │ Delete ファイル? │           │
+│  Bernat 🚀│ [ Yes ] [ No ]   │           │
+│ [ 保存 ][ └──────────────────┘           │
+│ A wrapped label mixes 漢字漢字漢字 and   │
+│ words 🎮 to the end of the line.         │
+└──────────────────────────────────────────┘
+
+
+

@@ -1,0 +1,23 @@
+class Id:
+    def __init__(self, n):
+        self.n = n
+
+    def __eq__(self, other):
+        return isinstance(other, Id) and self.n == other.n
+
+    def __repr__(self):
+        return f"Id({self.n})"
+
+
+items = [Id(1), Id(2), Id(3), Id(2)]
+print(Id(2) in items, Id(9) in items, Id(9) not in items)
+print(items.index(Id(2)), items.count(Id(2)))
+items.remove(Id(2))
+print(items)
+print(items == [Id(1), Id(3), Id(2)], items != [Id(1)])
+print((Id(1), Id(2)) == (Id(1), Id(2)))
+print({"a": Id(1)} == {"a": Id(1)})
+try:
+    items.remove(Id(7))
+except ValueError:
+    print("not there")

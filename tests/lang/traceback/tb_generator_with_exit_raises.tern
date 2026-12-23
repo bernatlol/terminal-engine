@@ -1,0 +1,10 @@
+class CM:
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        raise RuntimeError("exit fails")
+def g():
+    with CM():
+        yield 1
+        raise KeyError("body")
+list(g())

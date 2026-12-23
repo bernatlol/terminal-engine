@@ -1,0 +1,8 @@
+print(list(zip([1, 2], "ab", strict=True)))
+print(list(zip([], [], strict=True)))
+print(list(zip(range(3), (7, 8, 9), ["p", "q", "r"], strict=True)))
+print(list(zip([1, 2, 3], [4, 5], strict=False)))
+print(list(zip(strict=True)))
+r = zip("ab", [0, 1], strict=True)
+print(list(r), list(r))
+print(sorted(dict(zip("xy", [1, 2], strict=True)).items()))

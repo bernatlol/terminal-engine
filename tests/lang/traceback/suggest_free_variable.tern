@@ -1,0 +1,8 @@
+def outer():
+    value = 1
+    def inner():
+        return value
+    del value
+    return inner()
+
+outer()

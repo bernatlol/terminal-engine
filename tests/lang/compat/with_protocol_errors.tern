@@ -1,0 +1,20 @@
+def attempt(obj):
+    try:
+        with obj:
+            print("not reached")
+    except TypeError as e:
+        print(e)
+
+class OnlyEnter:
+    def __enter__(self):
+        print("not reached")
+
+class OnlyExit:
+    def __exit__(self, *args):
+        print("not reached")
+
+attempt(5)
+attempt("text")
+attempt(None)
+attempt(OnlyEnter())
+attempt(OnlyExit())

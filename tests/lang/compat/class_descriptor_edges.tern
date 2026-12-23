@@ -1,0 +1,308 @@
+class Base:
+    registry = []
+    def __init_subclass__(cls):
+        super().__init_subclass__()
+        cls.registry.append(cls.__name__)
+
+class Child(Base):
+    pass
+
+class GrandChild(Child):
+    pass
+
+print(Base.registry, Child.registry is Base.registry)
+print(Child, Child.__name__, Child.__qualname__, Child.__module__, Child.__doc__)
+
+class Doc:
+    """Docs.
+
+    More."""
+    x: int = 3
+    y: str
+
+print(Doc.__doc__)
+print(Doc().x, hasattr(Doc, "y"))
+
+class P:
+    __secret = 1
+    def __init__(self):
+        self.__hidden = 2
+        self._plain = 3
+    def __method(self):
+        return self.__secret + self.__hidden
+    def call(self):
+        return self.__method()
+
+p = P()
+print(p.call(), p._P__hidden, p._P__secret, hasattr(p, "__hidden"), P._P__method.__name__, P._P__method.__qualname__)
+
+def make(n):
+    class Inner:
+        value = n * 2
+        def get(self):
+            return n + self.value
+    return Inner
+
+print(make(5)().get(), make(5).__qualname__, make(5).get.__qualname__, str(make(5).get)[:34])
+x = "global"
+def shadow():
+    x = "local"
+    class C:
+        y = x
+        x = "class"
+        z = x
+        def read(self):
+            return x
+    return C.y, C.z, C().read()
+print(shadow())
+
+def shadow2():
+    x = "local"
+    class C:
+        y = x
+        def read(self):
+            return x
+    return C.y, C().read()
+print(shadow2())
+
+class Q:
+    a = 1
+    b = a + 1
+    c = [a for _ in range(2)] if False else b
+    del a
+    for i in range(3):
+        pass
+    print("in body", b, i)
+
+print(Q.b, Q.c, Q.i, hasattr(Q, "a"))
+
+class Node:
+    def __init__(self, depth):
+        self.child = Node(depth - 1) if depth else None
+n = Node(300)
+count = 0
+while n:
+    count += 1
+    n = n.child
+print(count)
+
+class Rec:
+    def go(self, n):
+        return n if n == 0 else self.go(n - 1)
+print(Rec().go(990))
+try:
+    Rec().go(2000)
+except RecursionError as e:
+    print("recursion", e)
+
+class Deep:
+    def __init__(self, n):
+        Deep(n + 1)
+try:
+    Deep(0)
+except RecursionError as e:
+    print("recursion", e)
+
+class Cm:
+    count = 0
+    @classmethod
+    def make(cls, *args, **kwargs):
+        cls.count += 1
+        return cls(*args, **kwargs)
+    @staticmethod
+    def add(a, b=2):
+        return a + b
+    def __init__(self, v=0):
+        self.v = v
+    @property
+    def double(self):
+        """Twice v."""
+        return self.v * 2
+    @double.setter
+    def double(self, value):
+        self.v = value // 2
+    @double.deleter
+    def double(self):
+        print("deleting")
+        del self.v
+
+c = Cm.make(v=4)
+print(c.v, c.double, Cm.add(1), c.add(1, b=5), Cm.count, c.count)
+c.double = 100
+print(c.v)
+del c.double
+print(hasattr(c, "v"), hasattr(c, "double"))
+print(Cm.double.__doc__, type(Cm.double).__name__, Cm.double.fget.__name__, Cm.double.fdel.__qualname__)
+print(type(Cm.__dict__ if False else Cm.make).__name__, Cm.make.__func__.__name__, Cm.make.__self__ is Cm)
+s = staticmethod(len)
+print(s([1, 2]), callable(s), callable(property(len)), callable(classmethod(len)), s.__func__ is len, s.__name__)
+
+class Prop:
+    ro = property(lambda self: 7)
+try:
+    Prop().ro = 1
+except AttributeError as e:
+    print(e)
+try:
+    del Prop().ro
+except AttributeError as e:
+    print(e)
+try:
+    Prop().ro.foo
+except AttributeError as e:
+    print(e)
+
+class Getter:
+    def __init__(self):
+        self.data = {"a": 1}
+    def __getattr__(self, name):
+        print("getattr", name)
+        if name in self.data:
+            return self.data[name]
+        raise AttributeError(name)
+    @property
+    def bad(self):
+        raise AttributeError("bad inside")
+
+g = Getter()
+print(g.a, hasattr(g, "zz"), getattr(g, "yy", 5))
+try:
+    g.bad
+except AttributeError as e:
+    print("error", e)
+
+class Frozen:
+    def __init__(self):
+        object.__setattr__(self, "x", 1)
+    def __setattr__(self, name, value):
+        raise AttributeError("frozen " + name)
+
+f = Frozen()
+try:
+    f.x = 2
+except AttributeError as e:
+    print(e)
+print(f.x)
+
+class Logged:
+    def __setattr__(self, name, value):
+        print("set", name, value)
+        super().__setattr__(name, value)
+l = Logged()
+l.q = 1
+setattr(l, "r", 2)
+print(l.q + l.r)
+
+class E(Exception):
+    def __init__(self, code, msg="m"):
+        super().__init__(msg)
+        self.code = code
+
+try:
+    raise E(3, msg="hello")
+except E as e:
+    print(e, repr(e), e.code, e.args)
+try:
+    raise E(4)
+except Exception as e:
+    print(e, type(e).__name__, type(e), isinstance(e, E), issubclass(E, BaseException))
+
+class K(KeyError):
+    pass
+print(K("x"), repr(K("x")), K.__mro__ if False else K.__name__)
+
+class S(StopIteration):
+    def __init__(self, v):
+        super().__init__(v)
+print(S(5).value, S(5))
+
+class NoInit(Exception):
+    pass
+print(NoInit(1, 2), repr(NoInit()))
+try:
+    NoInit(a=1)
+except TypeError as e:
+    print(e)
+
+class Str(Exception):
+    def __str__(self):
+        return "custom " + super().__str__()
+    def __repr__(self):
+        return "R(" + super().__repr__() + ")"
+print(Str("a"), [Str("b")], str(Str()), f"{Str(1)!r}")
+
+class O:
+    pass
+print(O().__class__.__name__, O.__class__, O().__doc__, O.__init__ is object.__init__ if False else 1)
+o = O()
+o.a = 1
+del o.a
+try:
+    o.a
+except AttributeError as e:
+    print(e)
+try:
+    del o.a
+except AttributeError as e:
+    print(e)
+O.attr = 5
+print(o.attr, O.attr)
+del O.attr
+print(hasattr(o, "attr"))
+many = O()
+for i in range(100):
+    setattr(many, "a%d" % i, i)
+for i in range(0, 100, 2):
+    del_name = "a%d" % i
+print(getattr(many, "a99"), getattr(many, "a0", None))
+
+class Sup:
+    def f(self, *a, **k):
+        return (a, k)
+class Sub(Sup):
+    def f(self, *a, **k):
+        return [super().f(*a, **k) for _ in range(2)]
+    def g(self):
+        return (lambda me: me.f(1))(self)
+    def h(self):
+        def inner():
+            return self
+        return super().f(inner() is self)
+    @classmethod
+    def c(cls):
+        return super().__name__ if False else super()
+print(Sub().f(1, z=2), Sub().g(), Sub().h())
+
+class A0:
+    @classmethod
+    def who(cls):
+        return "A0 " + cls.__name__
+    @staticmethod
+    def st():
+        return "st"
+class B0(A0):
+    @classmethod
+    def who(cls):
+        return "B0>" + super().who()
+    def st(self):
+        return "B0>" + super().st()
+print(B0.who(), B0().who(), B0().st())
+
+def deco(cls):
+    cls.tag = "decorated " + cls.__name__
+    return cls
+
+@deco
+class Dec:
+    pass
+print(Dec.tag)
+
+class Call:
+    def __call__(self, a, b=1):
+        return a + b
+c = Call()
+print(c(1), c(a=2, b=3), callable(c), list(map(c, [1, 2])), sorted([3, 1, 2], key=c))
+m = c.__call__
+print(m(5))
+bm = Sub().g
+print(bm(), type(bm).__name__, bm == bm, Sub().g == Sub().g, bm.__name__)

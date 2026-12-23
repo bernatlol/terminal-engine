@@ -1,0 +1,23 @@
+# Which error wins when a call is wrong in several ways, and arguments are evaluated first.
+def f(a, b):
+    print("body")
+
+
+def noisy(v):
+    print("arg", v)
+    return v
+
+
+def attempt(action):
+    try:
+        action()
+    except TypeError as e:
+        print(e)
+
+
+attempt(lambda: f(noisy(1)))
+attempt(lambda: f(noisy(1), noisy(2), noisy(3)))
+attempt(lambda: f(1, 2, 3, qqqqqq=1))
+attempt(lambda: f(1, 2, 3, a=1))
+attempt(lambda: f(qqqqqq=1))
+attempt(lambda: f(a=1, qqqqqq=1))

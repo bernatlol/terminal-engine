@@ -1,0 +1,39 @@
+"""Module docstring
+spanning lines."""
+x = ''
+x = ""
+x = 'a'
+x = "it's"
+x = 'say "hi"'
+x = '''triple 'single' quotes'''
+x = """triple "double" quotes"""
+x = """
+    indented
+  text
+"""
+x = "tab\t newline\n cr\r bs\b ff\f vt\v bell\a"
+x = "quote\" quote\' backslash\\"
+x = "\x41\u00e9\U0001F600"
+x = "\0 \7 \12 \123 \377 \400 \08"
+x = "unknown \d \( \z \é escapes stay"
+x = "continued \
+here"
+x = r"\n\t\x\u\N{BULLET}"
+x = R'\d+\.\d*'
+x = r"ends with quote \" ok"
+x = r"""raw
+\triple"""
+x = r"a\
+b"
+x = "a" "b" 'c'
+x = ("first "
+     "second "
+     r"\third")
+x = "año €  ∑ 中文 🎮"
+x = "#not a comment"
+x = "{braces}" "{{stay}}"
+x = "\{\}"
+x = """ends with a quote \""""
+x = 'a' if "b" else """c"""
+x = "%s and %d" % (a, 1)
+x = "{:>8.2f}".format(y)

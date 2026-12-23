@@ -1,0 +1,17 @@
+def holder():
+    try:
+        raise ValueError("inside generator")
+    except ValueError:
+        yield 1
+        try:
+            raise
+        except ValueError as e:
+            print("still active:", e)
+    yield 2
+
+g = holder()
+print(next(g))
+try:
+    raise KeyError("outside")
+except KeyError:
+    print(next(g))

@@ -1,0 +1,26 @@
+try:
+    try:
+        raise ValueError("first")
+    except ValueError as a:
+        try:
+            raise TypeError("second")
+        except TypeError as b:
+            print("inner", b)
+        print("still handling", a)
+        raise
+except ValueError as e:
+    print("outer", e)
+    print(e.__context__)
+
+def deep(level):
+    try:
+        if level == 0:
+            raise RuntimeError("bottom")
+        deep(level - 1)
+    except RuntimeError as e:
+        print("level", level, "saw", e)
+        if level < 3:
+            raise
+
+deep(3)
+print("end")

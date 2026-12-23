@@ -1,0 +1,30 @@
+# The callee is evaluated before the arguments, and calling a non-callable fails after them.
+def note(tag, value):
+    print("eval", tag)
+    return value
+
+
+table = {"double": lambda v: v * 2}
+print(note("callee", table)["double"](note("arg", 21)))
+
+try:
+    table["missing"](note("never", 1))
+except KeyError as e:
+    print("KeyError", e)
+
+number = 5
+try:
+    number(note("a", 1), k=note("b", 2))
+except TypeError as e:
+    print(e)
+
+
+def swap():
+    global target
+    target = lambda v: "new " + v
+    return "arg"
+
+
+target = lambda v: "old " + v
+print(target(swap()))
+print(target("again"))

@@ -1,0 +1,42 @@
+# global in a nested function goes to the module, past the locals of the enclosing functions.
+name = "module"
+
+
+def outer():
+    name = "outer"
+
+    def change():
+        global name, created
+        name = "changed"
+        created = "new global"
+
+    def read():
+        return name
+
+    def inherit_global():
+        global name
+
+        def deeper():
+            return name
+
+        return deeper()
+
+    change()
+    return read(), inherit_global(), name
+
+
+print(outer())
+print(name, created)
+
+
+def shadow():
+    global name
+
+    def inner():
+        name = "inner local"
+        return name
+
+    return inner(), name
+
+
+print(shadow())

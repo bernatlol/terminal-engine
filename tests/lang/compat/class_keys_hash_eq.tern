@@ -1,0 +1,202 @@
+# Dictionary and set keys whose class defines __hash__ and __eq__.
+class K:
+    def __init__(self, x, h=None):
+        self.x = x
+        self.h = x if h is None else h
+
+    def __hash__(self):
+        print("hash", self.x)
+        return self.h
+
+    def __eq__(self, other):
+        print("eq", self.x, getattr(other, "x", other))
+        if isinstance(other, K):
+            return self.x == other.x
+        return self.x == other
+
+    def __repr__(self):
+        return f"K{self.x}"
+
+
+a, b, c = K(1, 5), K(2, 5), K(3, 5)
+d = {a: "a", b: "b"}
+print(d)
+print(d[a], d.get(b), d.get(c), c in d, K(1, 5) in d)
+d[K(2, 5)] = "B"
+print(d, len(d))
+del d[K(1, 5)]
+print(d, d.pop(K(2, 5)), d)
+
+s = {a, b, c}
+print(s)
+s.add(K(1, 5))
+print(s, len(s), K(3, 5) in s)
+s.discard(K(2, 5))
+s.remove(K(3, 5))
+print(s)
+try:
+    s.remove(K(9, 5))
+except KeyError as e:
+    print("KeyError", e)
+
+print("-- numbers as keys")
+n = {K(1): "one", K(2): "two"}
+print(1 in n, n[2], n.get(3))
+m = {1: "int"}
+print(m[K(1)], K(2) in m)
+
+print("-- set order follows the hashes")
+many = {K(i, 100 - i) for i in range(12)}
+print(many)
+print({K(5, 40), K(6, 8), K(7, 0), K(8, 3)})
+
+print("-- tuples and frozensets")
+t = {(K(1), "x"): 1}
+print(t[(K(1), "x")], (K(2), "x") in t)
+f = {frozenset([K(1), K(2)]): "f"}
+print(f[frozenset([K(2), K(1)])])
+print(frozenset([K(1)]) == frozenset([K(1)]), {K(1)} == {K(2)}, {K(1), K(2)} <= {K(2), K(1)})
+
+print("-- set algebra")
+x = {K(1), K(2), K(3)}
+y = {K(2), K(3), K(4)}
+print(x | y)
+print(x & y)
+print(x - y)
+print(x ^ y)
+x |= {K(5)}
+x -= {K(1)}
+print(x, x.isdisjoint(y), x.issubset(y), x.issuperset([K(2)]), x.isdisjoint([K(9)]))
+print(x.union([K(7)]), x.intersection([K(2), K(9)]), x.difference([K(2)]))
+x.symmetric_difference_update([K(2), K(8)])
+x.intersection_update([K(8), K(3)])
+x.difference_update([K(3)])
+print(x)
+
+print("-- copies and merges")
+d1 = {K(1): 1, K(2): 2}
+d2 = dict(d1)
+d3 = d1.copy()
+d4 = {**d1, K(3): 3}
+d5 = d1 | {K(2): 20}
+d2.update({K(1): 10})
+print(d2, d3, d4, d5, d1 == d3, d1 != d5)
+print(set(d1), list(d1.keys() & {K(1)}), d1.keys() >= {K(2)}, (K(1), 1) in d1.items())
+
+
+class OnlyEq:
+    def __eq__(self, other):
+        return True
+
+
+class OnlyHash:
+    def __hash__(self):
+        return 77
+
+
+class Both(OnlyHash):
+    def __eq__(self, other):
+        return False
+
+
+class Child(OnlyEq):
+    pass
+
+
+for o in (OnlyEq(), Child(), [1], (OnlyEq(),), {}):
+    try:
+        hash(o)
+    except TypeError as e:
+        print(e)
+    try:
+        {o}
+    except TypeError as e:
+        print(e)
+    try:
+        {o: 1}
+    except TypeError as e:
+        print(e)
+print(hash(OnlyHash()), len({OnlyHash(), OnlyHash()}))
+both = Both()
+try:
+    hash(both)
+except TypeError as e:
+    print(e)
+
+
+class Plain:
+    pass
+
+
+p, q = Plain(), Plain()
+table = {p: "p", q: "q"}
+print(table[p], table[q], Plain() in table, len({p, q, p}))
+
+
+class Bad:
+    def __hash__(self):
+        return "no"
+
+
+class Huge:
+    def __hash__(self):
+        return -1
+
+
+class Flag:
+    def __hash__(self):
+        return True
+
+
+try:
+    {Bad()}
+except TypeError as e:
+    print(e)
+print(hash(Huge()), hash(Flag()), hash((Huge(), 2)) == hash((Huge(), 2)))
+
+print("-- changed while searched")
+
+
+class Grow:
+    table = None
+    budget = 5
+
+    def __init__(self, x):
+        self.x = x
+
+    def __hash__(self):
+        return 3
+
+    def __eq__(self, other):
+        junk = [str(i) for i in range(30)]
+        if Grow.budget:
+            Grow.budget -= 1
+            Grow.table[Grow.budget + 100] = junk
+        return self is other or self.x == getattr(other, "x", None)
+
+
+Grow.table = {Grow(i): i for i in range(3)}
+Grow.budget = 5
+print(Grow(2) in Grow.table, Grow.table[Grow(0)], len(Grow.table))
+
+
+class Clear:
+    box = None
+
+    def __hash__(self):
+        return 9
+
+    def __eq__(self, other):
+        junk = [str(i) for i in range(30)]
+        Clear.box.clear()
+        return False
+
+
+Clear.box = {Clear(): "v" * 3}
+print(Clear() in Clear.box, Clear.box)
+Clear.box = {Clear(), Clear()}
+print(len(Clear.box) <= 1)
+Clear.box = set()
+for i in range(5):
+    Clear.box.add(Clear())
+print(len(Clear.box) <= 2)

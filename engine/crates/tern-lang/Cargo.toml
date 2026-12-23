@@ -1,0 +1,17 @@
+[package]
+name = "tern-lang"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Tern language: lexer, parser, compiler, VM and GC. No engine dependencies"
+
+# Both are needed to read identifiers exactly like Python does: which characters may form a name
+# (XID_Start / XID_Continue) and the NFKC normalisation that Python applies to every name.
+[dependencies]
+unicode-ident = "1"
+unicode-normalization = "0.1"
+# The ordered hash table behind `dict`.
+hashbrown = "0.17"

@@ -1,0 +1,19 @@
+# Default values of a lambda are evaluated when it is created, in order.
+def value(tag):
+    print("default", tag)
+    return [tag]
+
+
+f = lambda a=value("a"), *, b=value("b"): (a, b)
+print("created")
+x = f()
+x[0].append("x")
+print(f())
+print(f(1, b=2))
+
+base = 5
+g = lambda v, k=base: v + k
+base = 100
+print(g(1))
+h = lambda v: v + base
+print(h(1))

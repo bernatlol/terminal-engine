@@ -1,0 +1,26 @@
+class Plugin:
+    registry = []
+
+    def __init_subclass__(cls):
+        Plugin.registry.append(cls.__name__)
+        cls.order = len(Plugin.registry)
+
+
+print(Plugin.registry)
+
+
+class Audio(Plugin):
+    pass
+
+
+class Video(Plugin):
+    pass
+
+
+class HdVideo(Video):
+    pass
+
+
+print(Plugin.registry)
+print(Audio.order, Video.order, HdVideo.order)
+print(hasattr(Plugin, "order"))

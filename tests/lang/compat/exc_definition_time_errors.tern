@@ -1,0 +1,60 @@
+def fail(label):
+    raise ValueError(label)
+
+try:
+    def with_default(x=fail("default")):
+        pass
+except ValueError as e:
+    print(e)
+try:
+    with_default
+except NameError as e:
+    print(e)
+
+def broken_decorator(func):
+    fail("decorator")
+
+try:
+    @broken_decorator
+    def decorated():
+        pass
+except ValueError as e:
+    print(e)
+try:
+    decorated
+except NameError as e:
+    print(e)
+
+try:
+    class Broken:
+        print("class body starts")
+        value = fail("class body")
+        print("not reached")
+except ValueError as e:
+    print(e)
+try:
+    Broken
+except NameError as e:
+    print(e)
+
+class Recovering:
+    try:
+        number = int("nope")
+    except ValueError:
+        number = -1
+    finally:
+        done = True
+
+print(Recovering.number, Recovering.done)
+print(hasattr(Recovering, "e"))
+
+class Half:
+    def __init__(self):
+        self.a = 1
+        fail("constructor")
+
+instance = "unchanged"
+try:
+    instance = Half()
+except ValueError as e:
+    print(e, instance)

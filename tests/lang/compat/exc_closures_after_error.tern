@@ -1,0 +1,27 @@
+def make_counter():
+    count = 0
+
+    def bump(value):
+        nonlocal count
+        try:
+            count += int(value)
+        except ValueError:
+            count -= 1
+        finally:
+            count *= 2
+        return count
+
+    return bump
+
+bump = make_counter()
+for v in ["3", "x", "4"]:
+    print(bump(v))
+
+callbacks = []
+for name in ("a", "b"):
+    try:
+        raise ValueError(name)
+    except ValueError as e:
+        message = str(e)
+        callbacks.append(lambda m=message: m + "!")
+print([f() for f in callbacks])

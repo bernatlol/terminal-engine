@@ -1,0 +1,18 @@
+a, b = 0b1100, 0b1010
+print(a & b, a | b, a ^ b, ~a, ~b, ~0, ~-1)
+print(1 << 10, 1 << 0, 255 >> 4, -16 >> 2, -1 >> 10, 5 >> 100)
+print(a << 2, a >> 2, 7 & -2, 7 | -8, -7 ^ 3)
+print(bin(10), bin(-10), hex(255), hex(-255), oct(8), oct(-64), bin(0))
+print((5).bit_length(), (255).bit_length(), (0).bit_length(), (-8).bit_length(), (7).bit_count())
+x = 6
+x &= 3
+print(x)
+x |= 8
+print(x)
+x ^= 5
+print(x)
+x <<= 3
+print(x)
+x >>= 2
+print(x)
+print(True & False, True | False, True ^ True, True & 1)

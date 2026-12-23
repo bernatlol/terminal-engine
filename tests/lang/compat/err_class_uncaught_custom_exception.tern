@@ -1,0 +1,21 @@
+class InventoryFull(Exception):
+    def __init__(self, item):
+        super().__init__(f"no room for {item}")
+
+
+class Inventory:
+    def __init__(self, size):
+        self.size = size
+        self.items = []
+
+    def add(self, item):
+        if len(self.items) >= self.size:
+            raise InventoryFull(item)
+        self.items.append(item)
+
+
+bag = Inventory(2)
+for item in ["sword", "shield", "potion"]:
+    bag.add(item)
+    print("added", item)
+print("not reached")

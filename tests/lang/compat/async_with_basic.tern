@@ -1,0 +1,24 @@
+class Session:
+    def __init__(self, name):
+        self.name = name
+
+    async def __aenter__(self):
+        print("enter", self.name)
+        return self.name.upper()
+
+    async def __aexit__(self, exc_type, exc, tb):
+        print("exit", self.name, exc_type, exc, tb)
+        return False
+
+async def main():
+    async with Session("one") as value:
+        print("body", value)
+    async with Session("two"):
+        print("body without as")
+    async with Session("a") as a, Session("b") as b:
+        print(a, b)
+
+try:
+    main().send(None)
+except StopIteration:
+    print("done")

@@ -1,0 +1,10 @@
+def ping(n):
+    if n >= 6:
+        raise RecursionError("too many bounces")
+    return pong(n + 1)
+
+def pong(n):
+    return ping(n + 1)
+
+print("start")
+ping(0)

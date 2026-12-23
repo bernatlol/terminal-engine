@@ -1,0 +1,17 @@
+# Lambdas accept every kind of parameter that def accepts.
+a = lambda: 1
+b = lambda x, y=2: x * y
+c = lambda *args: args
+d = lambda **kw: sorted(kw.items())
+e = lambda x, *, y=3: (x, y)
+f = lambda x, /, y: x - y
+g = lambda p, q=1, *r, s, t=4, **u: (p, q, r, s, t, u)
+print(a(), b(4), b(4, 5), c(), c(1, 2))
+print(d(z=1, a=2))
+print(e(1), e(1, y=9))
+print(f(10, 3), f(10, y=1))
+print(g(0, s=2))
+print(g(0, 5, 6, 7, s=2, t=8, v=9))
+print((lambda x: lambda y: lambda z: x + y + z)(1)(2)(3))
+print(sorted([(2, "b"), (1, "c"), (2, "a")], key=lambda p: (-p[0], p[1])))
+print((lambda n: n if n < 2 else n * 2)(5))

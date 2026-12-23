@@ -1,0 +1,5 @@
+word = "abc"
+print("start")
+print(word[0], word[-1], word[1:])
+print(word[10])
+print("not reached")

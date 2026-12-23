@@ -1,0 +1,26 @@
+class Plain:
+    def __str__(self):
+        return "plain!"
+
+
+p = Plain()
+print(f"{p}")
+print(f"{p!s:>8}|")
+print(format(p))
+print("{}".format(p))
+for action in [lambda: f"{p:>8}", lambda: format(p, "d"), lambda: "{:5}".format(p)]:
+    try:
+        action()
+    except TypeError as err:
+        print(err)
+
+
+class BadFormat:
+    def __format__(self, spec):
+        return 3
+
+
+try:
+    f"{BadFormat()}"
+except TypeError as err:
+    print(err)

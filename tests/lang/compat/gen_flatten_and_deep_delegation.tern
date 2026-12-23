@@ -1,0 +1,22 @@
+def flatten(x):
+    if isinstance(x, list):
+        for item in x:
+            yield from flatten(item)
+    else:
+        yield x
+
+print(list(flatten([1, [2, [3, [4]], 5], [], [[6]]])))
+
+def deep(n):
+    if n == 0:
+        received = yield "bottom"
+        return received
+    result = yield from deep(n - 1)
+    return result + 1
+
+g = deep(100)
+print(next(g))
+try:
+    g.send(1000)
+except StopIteration as e:
+    print(e.value)

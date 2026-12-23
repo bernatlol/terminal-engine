@@ -1,0 +1,11 @@
+async def level2():
+    data = {}
+    return data["missing"]
+
+async def level1():
+    return await level2()
+
+c = level1()
+print("start")
+c.send(None)
+print("not reached")

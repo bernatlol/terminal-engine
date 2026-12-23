@@ -1,0 +1,34 @@
+class Base:
+    def __init__(self, a, b=5):
+        self.a = a
+        self.b = b
+
+
+class Child(Base):
+    def total(self):
+        return self.a + self.b
+
+
+class GrandChild(Child):
+    pass
+
+
+print(Child(1).total(), Child(1, 2).total(), GrandChild(b=1, a=2).total())
+try:
+    GrandChild()
+except TypeError:
+    print("missing argument")
+try:
+    Child(1, 2, 3)
+except TypeError:
+    print("too many arguments")
+
+
+class NoInit:
+    pass
+
+
+try:
+    NoInit(1)
+except TypeError as err:
+    print(err)

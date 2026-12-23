@@ -1,0 +1,24 @@
+# Composing functions with *args, lambdas and built-ins as values.
+def compose(*fns):
+    def run(*args, **kwargs):
+        value = fns[-1](*args, **kwargs)
+        for fn in reversed(fns[:-1]):
+            value = fn(value)
+        return value
+    return run
+
+
+def partial(fn, *bound, **named):
+    def call(*args, **more):
+        return fn(*bound, *args, **{**named, **more})
+    return call
+
+
+print(compose(str, len)("abcd"))
+print(compose(lambda v: v * 2, max)(3, 9, 4))
+print(compose(sorted, list)("cab"))
+show = partial(print, "log:", sep=" ")
+show("a", "b")
+show("c", sep="/")
+binary = partial(int, base=2)
+print(binary("1101"))

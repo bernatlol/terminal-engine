@@ -1,0 +1,22 @@
+def forms():
+    a, b = yield "pair"
+    print(a, b)
+    items = [(yield "first"), (yield "second")]
+    print(items)
+    total = (yield "x") + (yield "y")
+    print(total)
+    print("inline", (yield "z"))
+    yield
+    yield 1, 2
+    yield *[3, 4], 5
+
+g = forms()
+print(next(g))
+print(g.send((1, 2)))
+print(g.send("A"))
+print(g.send("B"))
+print(g.send(10))
+print(g.send(5))
+print(g.send("end"))
+print(next(g))
+print(next(g))

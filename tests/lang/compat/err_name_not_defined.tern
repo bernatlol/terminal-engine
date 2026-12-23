@@ -1,0 +1,5 @@
+x = 3
+print("start")
+print(x + 1)
+print(x + missing_value)
+print("not reached")

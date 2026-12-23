@@ -1,0 +1,33 @@
+# `__hash__` that hashes tuples around more objects: the levels of the tuples add up across
+# the calls, and there is a limit to them.
+class Nested:
+    def __init__(self, calls, levels):
+        self.calls = calls
+        self.levels = levels
+
+    def __hash__(self):
+        if self.calls == 0:
+            return 7
+        inner = Nested(self.calls - 1, self.levels)
+        for i in range(self.levels):
+            inner = (inner,)
+        return hash(inner)
+
+
+print(hash(Nested(3, 100)))
+for levels in (40, 100):
+    try:
+        hash(Nested(100000, levels))
+    except RecursionError:
+        print("caught")
+    try:
+        {Nested(100000, levels): 1}
+    except RecursionError:
+        print("caught in a dictionary")
+    try:
+        {Nested(100000, levels)}
+    except RecursionError:
+        print("caught in a set")
+
+# The count starts again after an error.
+print(hash(Nested(3, 100)), hash((Nested(1, 500),)))

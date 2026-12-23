@@ -1,0 +1,196 @@
+//! Helpers for the native functions: counting and converting arguments, and wording the errors the way
+//! CPython does.
+
+use super::Vm;
+use super::error::{VmResult, type_error};
+use super::pystr::Text;
+use super::value::{Args, Value};
+
+fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
+
+/// The error of a function that takes `min` to `max` positional arguments, in the words of functions
+/// that parse them without a fixed signature: `max expected at least 1 argument, got 0`.
+pub(super) fn expected(name: &str, given: usize, min: usize, max: usize) -> VmResult<()> {
+    if (min..=max).contains(&given) {
+        return Ok(());
+    }
+    let (bound, n) = if min == max {
+        ("", min)
+    } else if given < min {
+        ("at least ", min)
+    } else {
+        ("at most ", max)
+    };
+    Err(type_error(format!(
+        "{name} expected {bound}{n} argument{}, got {given}",
+        plural(n)
+    )))
+}
+
+/// The error of a function that takes `min` to `max` positional arguments, in the words of functions
+/// with a fixed signature: `len() takes exactly one argument (0 given)`.
+pub(super) fn takes(name: &str, given: usize, min: usize, max: usize) -> VmResult<()> {
+    if (min..=max).contains(&given) {
+        return Ok(());
+    }
+    let what = if max == 0 {
+        "no arguments".to_string()
+    } else if min == max {
+        if min == 1 {
+            "exactly one argument".to_string()
+        } else {
+            format!("exactly {min} arguments")
+        }
+    } else if given < min {
+        format!("at least {min} argument{}", plural(min))
+    } else {
+        format!("at most {max} argument{}", plural(max))
+    };
+    Err(type_error(format!("{name}() takes {what} ({given} given)")))
+}
+
+impl Args {
+    /// Removes and returns the keyword argument with this name.
+    pub(super) fn keyword(&mut self, name: &str) -> Option<Value> {
+        let at = self.keywords.iter().position(|(k, _)| &**k == name)?;
+        Some(self.keywords.remove(at).1)
+    }
+
+    /// Fails if keyword arguments are left over after the known ones were taken.
+    pub(super) fn no_more_keywords(&self, function: &str) -> VmResult<()> {
+        match self.keywords.first() {
+            Some((name, _)) => Err(type_error(format!(
+                "{function}() got an unexpected keyword argument '{name}'"
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    /// For the functions whose parameters can be passed by name: puts the keyword arguments in the
+    /// places of `parameters`, the first `required` of which must be given.
+    pub(super) fn by_name(
+        &mut self,
+        function: &str,
+        parameters: &[&str],
+        required: usize,
+    ) -> VmResult<()> {
+        let missing = |at: usize| {
+            type_error(format!(
+                "{function}() missing required argument '{}' (pos {})",
+                parameters[at],
+                at + 1
+            ))
+        };
+        for (at, parameter) in parameters.iter().enumerate() {
+            let Some(value) = self.keyword(parameter) else {
+                continue;
+            };
+            let given = self.positional.len();
+            if at < given {
+                return Err(type_error(format!(
+                    "argument for {function}() given by name ('{parameter}') and position ({})",
+                    at + 1
+                )));
+            }
+            if at > given && given < required {
+                return Err(missing(given));
+            }
+            // The optional parameters in between stay at their default.
+            self.positional.resize(at, Value::None);
+            self.positional.push(value);
+        }
+        self.no_more_keywords(function)?;
+        let given = self.positional.len();
+        if given < required {
+            return Err(missing(given));
+        }
+        if given > parameters.len() {
+            return Err(type_error(format!(
+                "{function}() takes at most {} arguments ({given} given)",
+                parameters.len()
+            )));
+        }
+        Ok(())
+    }
+
+    pub(super) fn no_keywords(&self, function: &str) -> VmResult<()> {
+        if self.keywords.is_empty() {
+            Ok(())
+        } else {
+            Err(type_error(format!(
+                "{function}() takes no keyword arguments"
+            )))
+        }
+    }
+
+    pub(super) fn get(&self, index: usize) -> Value {
+        self.positional.get(index).copied().unwrap_or_default()
+    }
+}
+
+impl Vm {
+    /// `set.union` or `frozenset.union`: the name of a method as the errors about its call give it,
+    /// by the type of its receiver.
+    pub(super) fn method_name(&self, args: &Args, method: &str) -> String {
+        format!("{}.{method}", self.type_name(args.get(0)))
+    }
+
+    /// The type of a value as the errors about an argument name it: `None` rather than `NoneType`.
+    pub(super) fn argument_type(&self, value: Value) -> std::borrow::Cow<'static, str> {
+        match value {
+            Value::None => "None".into(),
+            _ => self.type_name(value),
+        }
+    }
+
+    /// The text of a value that is a string.
+    pub(super) fn text(&self, value: Value) -> Option<Text> {
+        self.heap.as_str(value)
+    }
+
+    /// An integer argument (`__index__`): integers and booleans.
+    pub(super) fn index_arg(&self, value: Value) -> VmResult<i64> {
+        match value {
+            Value::Int(i) => Ok(i),
+            Value::Bool(b) => Ok(i64::from(b)),
+            _ => Err(type_error(format!(
+                "'{}' object cannot be interpreted as an integer",
+                self.type_name(value)
+            ))),
+        }
+    }
+
+    /// An integer argument that is `None` when omitted.
+    pub(super) fn optional_index(&self, value: Value) -> VmResult<Option<i64>> {
+        match value {
+            Value::None | Value::Undefined => Ok(None),
+            _ => self.index_arg(value).map(Some),
+        }
+    }
+
+    /// A number argument as a float.
+    pub(super) fn float_arg(&self, value: Value) -> VmResult<f64> {
+        match value {
+            Value::Float(f) => Ok(f),
+            Value::Int(i) => Ok(i as f64),
+            Value::Bool(b) => Ok(f64::from(u8::from(b))),
+            _ => Err(type_error(format!(
+                "must be real number, not {}",
+                self.type_name(value)
+            ))),
+        }
+    }
+
+    /// The text of the receiver of a string method.
+    pub(super) fn this_str(&self, args: &Args) -> VmResult<Text> {
+        match self.text(args.get(0)) {
+            Some(text) => Ok(text),
+            None => Err(type_error(format!(
+                "descriptor requires a 'str' object but received a '{}'",
+                self.type_name(args.get(0))
+            ))),
+        }
+    }
+}

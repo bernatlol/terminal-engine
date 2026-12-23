@@ -1,0 +1,10 @@
+def bad():
+    yield 1
+    raise StopIteration("inside")
+
+try:
+    for x in bad():
+        print(x)
+except RuntimeError as e:
+    print(e)
+    print(repr(e.__cause__))

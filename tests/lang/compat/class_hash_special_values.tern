@@ -1,0 +1,32 @@
+class Fixed:
+    def __init__(self, value):
+        self.value = value
+
+    def __hash__(self):
+        return self.value
+
+
+print(hash(Fixed(5)), hash(Fixed(0)), hash(Fixed(-7)))
+print(hash(Fixed(-1)), hash(Fixed(-2)))
+print(hash(Fixed(True)))
+for bad in ["text", 1.5, None]:
+    try:
+        hash(Fixed(bad))
+    except TypeError as err:
+        print(err)
+
+
+class Disabled:
+    __hash__ = None
+
+
+try:
+    {Disabled()}
+except TypeError:
+    print("set rejects it")
+try:
+    {}[Disabled()] = 1
+except TypeError:
+    print("dict rejects it")
+table = {Fixed(-1): "a", Fixed(-2): "b"}
+print(len(table), list(table.values()))

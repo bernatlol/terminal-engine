@@ -1,0 +1,27 @@
+d = {}
+for k in ["z", "a", "m", "b"]:
+    d[k] = len(d)
+print(d)
+del d["a"]
+d["a"] = 100
+print(d, list(d))
+for k in d:
+    print(k, d[k], end=" ")
+print()
+for k, v in d.items():
+    print(k, v, end="; ")
+print()
+print([k for k in d], [v for v in d.values()], sum(d.values()), max(d), min(d), sorted(d), sorted(d.items(), key=lambda kv: kv[1]))
+print(list(zip(d, d.values())), dict(zip(d.values(), d)), len(d.keys()), len(d.values()), 100 in d.values(), ("m", 2) in d.items())
+ks = d.keys()
+d["new"] = 1
+print(list(ks), len(ks), "new" in ks)
+n = {i: i for i in range(20)}
+for i in range(0, 20, 2):
+    del n[i]
+print(n, len(n))
+for i in range(20, 26):
+    n[i] = i
+print(list(n), list(reversed(list(n)))[:3])
+big = {i * 37 % 101: i for i in range(100)}
+print(list(big)[:10], sum(big.values()), len(big))

@@ -1,0 +1,38 @@
+class R:
+    def __init__(self, tag):
+        self.tag = tag
+
+    def __radd__(self, other):
+        return f"radd({other}, {self.tag})"
+
+    def __rsub__(self, other):
+        return f"rsub({other}, {self.tag})"
+
+    def __rmul__(self, other):
+        return f"rmul({other}, {self.tag})"
+
+    def __rtruediv__(self, other):
+        return f"rtruediv({other}, {self.tag})"
+
+    def __rfloordiv__(self, other):
+        return f"rfloordiv({other}, {self.tag})"
+
+    def __rmod__(self, other):
+        return f"rmod({other}, {self.tag})"
+
+    def __rpow__(self, other):
+        return f"rpow({other}, {self.tag})"
+
+
+r = R("r")
+print(1 + r)
+print(2.5 - r)
+print(3 * r)
+print([1] * 2 + r)
+print(10 / r)
+print(10 // r)
+print(10 % r)
+print(2 ** r)
+print(pow(3, r))
+print("text" + r)
+print("%d items" % 3, (1,) + r)

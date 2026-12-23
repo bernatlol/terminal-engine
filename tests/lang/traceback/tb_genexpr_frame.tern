@@ -1,0 +1,8 @@
+def total(divisors):
+    return sum(
+        100 // d
+        for d in divisors
+    )
+
+print("start")
+total([1, 2, 0])

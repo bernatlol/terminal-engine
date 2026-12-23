@@ -1,0 +1,11 @@
+print("abc".isalpha(), "abc1".isalpha(), "".isalpha(), "é".isalpha(), "日本".isalpha())
+print("123".isdigit(), "12a".isdigit(), "".isdigit(), "²".isdigit(), "-1".isdigit())
+print("abc123".isalnum(), "abc 123".isalnum(), "_".isalnum(), "".isalnum())
+print("   ".isspace(), " x ".isspace(), "".isspace(), "\t\n".isspace())
+print("ABC".isupper(), "AB1".isupper(), "123".isupper(), "aB".isupper(), "".isupper())
+print("abc".islower(), "ab1".islower(), "123".islower(), "Ab".islower(), "".islower())
+print("Hello World".istitle(), "Hello world".istitle(), "HELLO".istitle(), "123".istitle(), "".istitle())
+print("abc".isascii(), "é".isascii(), "".isascii())
+print("0".isdigit() and "9".isdigit(), "0".isdigit() or "x")
+values = ["42", "4.2", "abc", "-7", "x1"]
+print([v for v in values if v.isdigit()], [v for v in values if v.isalpha()], [v for v in values if v.isalnum()])

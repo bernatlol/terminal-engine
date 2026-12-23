@@ -1,0 +1,18 @@
+class BadExit:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        raise RuntimeError("exit failed")
+
+try:
+    with BadExit():
+        print("body")
+except RuntimeError as e:
+    print(e, e.__context__)
+
+try:
+    with BadExit():
+        raise ValueError("body failed")
+except RuntimeError as e:
+    print(e, repr(e.__context__))

@@ -1,0 +1,17 @@
+# Corners of % formatting, unpacking, sorting what has no total order and map(strict=True).
+print('%*d|' % (True, 5), '%.*f|' % (True, 5), '%*d|' % (False, 5))
+print('%%' % (), '%5d%%' % 5, '100%%' % {})
+print(sorted([3, float('nan'), 1, 2]))
+print(round(1.7976931348623157e308, -300), round(-5e307, -308))
+print(list(map(lambda a, b: a + b, [1, 2], [3, 4], strict=True)))
+print(list(map(str, [1], strict=True)), list(map(str, [], strict=False)))
+
+it = iter([1, 2])
+a, b = it
+print(a, b, list(it))
+x, y = 'hé'
+p, q = range(10, 12)
+r, s = {5: 0, 6: 0}
+t, u = map(str, range(2))
+print(x, y, p, q, r, s, t, u)
+print({1, 2}.issuperset(map(lambda x: x, [1, 2])), {1}.issuperset(range(10**18)), {1}.issuperset(map(str, range(10**18))))

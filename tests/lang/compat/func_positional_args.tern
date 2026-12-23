@@ -1,0 +1,50 @@
+def sub(a, b):
+    return a - b
+
+
+def describe(a, b, c):
+    return "%s-%s-%s" % (a, b, c)
+
+
+print(sub(10, 3), sub(3, 10))
+print(describe(1, "x", None), describe([1], (2,), {3: 4}))
+
+
+def order(first, second, third):
+    return [first, second, third]
+
+
+print(order(1, 2, 3), order(3, 2, 1), order(*[7, 8, 9]), order(*"abc"))
+
+
+def count_args(a, b, c, d):
+    return a * 1000 + b * 100 + c * 10 + d
+
+
+print(count_args(1, 2, 3, 4), count_args(*(4, 3, 2, 1)))
+
+
+def mutate(lst):
+    lst.append("added")
+    lst = ["replaced"]
+    return lst
+
+
+data = ["orig"]
+r = mutate(data)
+print(data, r)
+
+
+def swap(a, b):
+    return b, a
+
+
+x, y = swap(1, 2)
+print(x, y, swap("p", "q"))
+
+
+def power(base, exp):
+    return base ** exp
+
+
+print(power(2, 10), power(2.0, 2), power(-2, 3))

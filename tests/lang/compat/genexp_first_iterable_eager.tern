@@ -1,0 +1,21 @@
+# The first iterable is evaluated at creation time; names used later are looked up when consumed.
+def source():
+    print("source called")
+    return [1, 2, 3]
+
+
+factor = 10
+gen = (v * factor for v in source())
+print("created")
+factor = 100
+print(list(gen))
+
+items = [1, 2]
+gen2 = (v for v in items)
+items.append(3)
+print(list(gen2))
+
+items2 = [1, 2]
+gen3 = (v for v in items2)
+items2 = [9]
+print(list(gen3))

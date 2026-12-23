@@ -1,0 +1,5 @@
+def área(café, Δt):
+    return café["añadido"] / Δt
+
+print("start")
+área({"añadido": "señal"}, 0)

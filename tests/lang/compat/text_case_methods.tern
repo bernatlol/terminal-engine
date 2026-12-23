@@ -1,0 +1,11 @@
+s = "hello WORLD from Tern"
+print(s.upper(), s.lower(), s.swapcase(), s.capitalize())
+print(s.title(), "hello".title(), "they're bill's".title(), "1st place".title(), "o'neil".title())
+print("ABC".casefold(), "Straße".casefold(), "Straße".upper(), "ǅ".title())
+print("".upper(), "".title(), "123".upper(), "a1b2".swapcase(), "MiXeD".lower())
+print("hELLO".capitalize(), "123abc".capitalize(), "".capitalize(), "élan vital".capitalize())
+print("x".upper().lower().title(), "AbC".swapcase().swapcase())
+print("Ünïcode".lower(), "ünïcode".upper(), "ß".upper(), "ΑΒΓ".lower())
+names = ["alice", "BOB", "cHaRlIe"]
+print([n.title() for n in names], [n.upper() for n in names], [n.capitalize() for n in names])
+print(len("abc".upper()) == len("abc"), "abc".upper() == "ABC", "Abc".lower() == "abc")

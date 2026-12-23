@@ -1,0 +1,16 @@
+class Anything:
+    def __getattr__(self, name):
+        print("getattr", name)
+        return lambda *args: 1
+
+
+a = Anything()
+print(bool(a))
+for action in [lambda: len(a), lambda: iter(a), lambda: a + 1, lambda: a[0], lambda: a()]:
+    try:
+        action()
+        print("unexpected")
+    except TypeError:
+        print("TypeError")
+print(a == a, a != Anything())
+print(a.anything())

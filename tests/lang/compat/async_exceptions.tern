@@ -1,0 +1,33 @@
+def run(coro):
+    try:
+        coro.send(None)
+    except StopIteration as e:
+        return e.value
+
+async def fail(message):
+    raise ValueError(message)
+
+async def guard():
+    try:
+        await fail("inner")
+    except ValueError as e:
+        return "caught " + str(e)
+    finally:
+        print("finally")
+
+async def chain():
+    try:
+        await fail("low")
+    except ValueError as e:
+        raise KeyError("high") from e
+
+print(run(guard()))
+try:
+    run(chain())
+except KeyError as e:
+    print("outer", e)
+c = fail("direct")
+try:
+    c.send(None)
+except ValueError as e:
+    print(e)

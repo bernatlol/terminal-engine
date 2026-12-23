@@ -1,0 +1,7 @@
+def fail():
+    raise ValueError("inner")
+
+try:
+    raise KeyError("outer")
+except KeyError:
+    fail()

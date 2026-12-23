@@ -1,0 +1,8 @@
+# int() and float() on strings and on other numbers.
+print(int("42"), int("-17"), int("+8"), int("  12  "), int("0"), int("007"))
+print(int("1_000"), int("ff", 16), int("FF", 16), int("777", 8), int("1011", 2))
+print(int("z", 36), int("10", 36), int(3.99), int(-3.99), int(True), int(False))
+print(int(2.5e10), int("9223372036854775807"), int(" -42 "))
+print(float("3.5"), float("-0.25"), float("1e3"), float("  2.5  "), float(" 7 "))
+print(float(10), float(-3), float(True), float("1_000.5"), float(".5"), float("5."))
+print(int("0x1f", 16), int("0b101", 0), int("0o17", 0), int("12", 0))

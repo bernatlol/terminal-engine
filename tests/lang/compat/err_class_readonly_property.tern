@@ -1,0 +1,10 @@
+class Score:
+    @property
+    def total(self):
+        return 10
+
+
+s = Score()
+print(s.total)
+s.total = 20
+print("not reached")

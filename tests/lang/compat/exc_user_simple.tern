@@ -1,0 +1,21 @@
+class GameError(Exception):
+    pass
+
+class OutOfBounds(GameError):
+    pass
+
+try:
+    raise OutOfBounds("x = -1")
+except GameError as e:
+    print(type(e).__name__, e)
+    print(repr(e))
+    print(e.args)
+
+try:
+    raise GameError
+except Exception as e:
+    print(repr(e))
+    print(repr(str(e)))
+
+print(issubclass(OutOfBounds, GameError), issubclass(OutOfBounds, Exception))
+print(issubclass(GameError, OutOfBounds))

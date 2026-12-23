@@ -1,0 +1,15 @@
+class NoExit:
+    def __enter__(self):
+        print("entered")
+
+
+try:
+    with NoExit():
+        pass
+except TypeError:
+    print("missing __exit__")
+try:
+    with 5:
+        pass
+except TypeError:
+    print("int is not a context manager")

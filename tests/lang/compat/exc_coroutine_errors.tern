@@ -1,0 +1,23 @@
+async def fail():
+    raise ValueError("async failure")
+
+async def recover():
+    try:
+        await fail()
+    except ValueError as e:
+        print("awaited:", e)
+        return "recovered"
+    finally:
+        print("async finally")
+
+c = recover()
+try:
+    c.send(None)
+except StopIteration as e:
+    print(e.value)
+
+f = fail()
+try:
+    f.send(None)
+except ValueError as e:
+    print("direct:", e)

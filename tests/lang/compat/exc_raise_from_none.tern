@@ -1,0 +1,15 @@
+try:
+    try:
+        {}["x"]
+    except KeyError:
+        raise ValueError("clean") from None
+except ValueError as e:
+    print(e)
+    print(e.__cause__)
+    print(type(e.__context__).__name__)
+    print(e.__suppress_context__)
+
+try:
+    raise TypeError("outside a handler") from ValueError
+except TypeError as e:
+    print(e, "|", repr(e.__cause__), "|", e.__context__)

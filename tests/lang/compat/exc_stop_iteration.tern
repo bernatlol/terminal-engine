@@ -1,0 +1,23 @@
+it = iter([1])
+print(next(it))
+try:
+    next(it)
+except StopIteration as e:
+    print(type(e).__name__, repr(str(e)), e.value)
+print(next(it, "default"))
+
+def gen():
+    yield 1
+    return "finished"
+
+g = gen()
+print(next(g))
+try:
+    next(g)
+except StopIteration as e:
+    print(e.value)
+    print(e)
+try:
+    next(g)
+except StopIteration as e:
+    print(e.value)

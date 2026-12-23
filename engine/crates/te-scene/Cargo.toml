@@ -1,0 +1,24 @@
+[package]
+name = "te-scene"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Node tree, game loop, signals and coroutines"
+
+[dependencies]
+# The same `glam` and features as `te-3d` and `te-physics`.
+glam = { version = "0.34", default-features = false, features = ["std", "libm", "f64"] }
+libm = "0.2"
+te-3d = { version = "0.0.1", path = "../te-3d" }
+# Without the `device` feature: the game chooses the output.
+te-audio = { version = "0.0.1", path = "../te-audio", default-features = false }
+te-core = { version = "0.0.1", path = "../te-core" }
+te-gfx = { version = "0.0.1", path = "../te-gfx" }
+te-input = { version = "0.0.1", path = "../te-input" }
+te-physics = { version = "0.0.1", path = "../te-physics" }
+te-term = { version = "0.0.1", path = "../te-term" }
+tracing = "0.1.44"
+

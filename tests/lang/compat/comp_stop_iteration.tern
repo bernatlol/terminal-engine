@@ -1,0 +1,27 @@
+# StopIteration goes through a list comprehension but becomes RuntimeError in a generator expression.
+# The last statement leaves that RuntimeError uncaught.
+empty = iter([])
+
+try:
+    [next(empty) for _ in range(2)]
+except StopIteration:
+    print("list: StopIteration")
+
+try:
+    {next(empty): 1 for _ in range(2)}
+except StopIteration:
+    print("dict: StopIteration")
+
+try:
+    list(next(empty) for _ in range(2))
+except RuntimeError as e:
+    print("genexp:", e)
+
+pairs = iter([1, 2, 3])
+try:
+    print(tuple(x + next(pairs) for x in pairs))
+except RuntimeError as e:
+    print("genexp:", e)
+print(list(next(empty, "default") for _ in range(2)))
+print(sum(next(empty) for _ in range(1)))
+print("not reached")

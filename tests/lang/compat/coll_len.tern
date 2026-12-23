@@ -1,0 +1,12 @@
+print(len([]), len([1, [2, 3]]), len("héllo"), len(""), len(()))
+print(len({"a": 1, "b": 2}), len({1, 1, 2}), len(range(3, 10, 2)), len(range(5, 1)))
+print(len({"k": [1, 2, 3]}["k"]), len(list("abc")), len("a\nb\tc"))
+xs = [1, 2, 3]
+xs.append(4)
+del xs[0]
+print(len(xs), len(xs[1:]), len(xs[:0]))
+d = {}
+d["x"] = 1
+d.pop("x")
+print(len(d), len(d.keys()), len(d.values()), len(d.items()))
+print(len("😀ab"), len("🙂" * 3))

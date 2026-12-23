@@ -1,0 +1,19 @@
+async def nothing():
+    return None
+
+async def main():
+    for value in (5, "text", [1, 2], None, nothing):
+        try:
+            await value
+        except TypeError:
+            print("cannot await", type(value).__name__)
+    try:
+        await (await nothing())
+    except TypeError:
+        print("cannot await the result")
+    return "end"
+
+try:
+    main().send(None)
+except StopIteration as e:
+    print(e.value)

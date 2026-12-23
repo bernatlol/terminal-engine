@@ -1,0 +1,9 @@
+class It:
+    def __aiter__(self):
+        return self
+    async def __anext__(self):
+        raise ValueError("anext")
+async def body():
+    async for x in It():
+        pass
+body().send(None)

@@ -1,0 +1,30 @@
+def c():
+    print("c starts")
+    raise ValueError("from c")
+
+def b():
+    print("b starts")
+    c()
+    print("not reached")
+
+def a():
+    print("a starts")
+    try:
+        b()
+    except TypeError:
+        print("not reached")
+    finally:
+        print("a finally")
+
+try:
+    a()
+except ValueError as e:
+    print("caught", e)
+
+values = []
+for text in ["1", "2", "x", "3"]:
+    try:
+        values.append(int(text) * 10)
+    except ValueError:
+        values.append(None)
+print(values)

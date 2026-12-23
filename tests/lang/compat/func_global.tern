@@ -1,0 +1,59 @@
+counter = 0
+log = []
+
+
+def bump(by=1):
+    global counter
+    counter += by
+    return counter
+
+
+def record(x):
+    log.append(x)
+    return len(log)
+
+
+def set_new():
+    global created
+    created = "made here"
+
+
+print(bump(), bump(10), counter)
+print(record("a"), record("b"), log)
+set_new()
+print(created)
+
+
+def read_only():
+    return counter * 2
+
+
+print(read_only())
+
+
+def local_shadow():
+    counter = "local"
+    return counter
+
+
+print(local_shadow(), counter)
+
+
+def add_hundred():
+    global counter
+    counter = counter + 100
+    return counter
+
+
+print(add_hundred(), counter)
+
+
+def swap_globals():
+    global a, b
+    a, b = b, a
+    return a, b
+
+
+a = 1
+b = 2
+print(swap_globals(), a, b)

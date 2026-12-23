@@ -1,0 +1,31 @@
+# A walrus inside a comprehension binds in the enclosing function or module, not in the comprehension.
+total = 0
+running = [total := total + i for i in range(5)]
+print(running, total)
+
+
+def last_seen(values):
+    found = None
+    kept = [y for v in values if (y := v * 2) > 2]
+    return kept, y, found
+
+
+print(last_seen([1, 2, 3]))
+
+
+def first_match(words):
+    if any((hit := w).startswith("b") for w in words):
+        return hit
+    return "none"
+
+
+print(first_match(["ab", "bc", "bd"]))
+print(first_match(["x"]))
+
+
+def nested():
+    data = [[z := r * 3 + c for c in range(3)] for r in range(2)]
+    return data, z
+
+
+print(nested())

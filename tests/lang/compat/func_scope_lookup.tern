@@ -1,0 +1,75 @@
+x = "global"
+z_global = 41
+
+
+def read_global():
+    return x
+
+
+def read_enclosing():
+    x = "enclosing"
+
+    def inner():
+        return x
+    return inner()
+
+
+def builtin_shadow():
+    len = 5
+    return len
+
+
+print(read_global(), read_enclosing(), builtin_shadow(), len("abc"))
+
+
+def param_shadow(x):
+    x = x + "!"
+    return x
+
+
+print(param_shadow("hi"), x)
+
+
+def local_before_use():
+    y = 1
+    return y + z_global
+
+
+print(local_before_use())
+
+
+def uses_later_global():
+    return later
+
+
+later = "defined after function"
+print(uses_later_global())
+
+
+def loop_var_leak():
+    for k in range(3):
+        pass
+    return k
+
+
+print(loop_var_leak())
+
+
+def cond_assign(flag):
+    if flag:
+        result = "yes"
+    else:
+        result = "no"
+    return result
+
+
+print(cond_assign(True), cond_assign(False))
+
+
+def comp_scope():
+    v = "outer v"
+    vals = [v + str(i) for i in range(2)]
+    return vals, v
+
+
+print(comp_scope())

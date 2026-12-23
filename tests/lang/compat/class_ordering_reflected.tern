@@ -1,0 +1,29 @@
+trace = [True]
+
+
+class OnlyLt:
+    def __init__(self, n):
+        self.n = n
+
+    def __lt__(self, other):
+        if trace[0]:
+            print("lt", self.n, other.n)
+        return self.n < other.n
+
+
+a = OnlyLt(1)
+b = OnlyLt(2)
+print(a < b)
+print(a > b)
+print(max(a, b).n, min(a, b).n)
+trace[0] = False
+print([x.n for x in sorted([b, a])])
+trace[0] = True
+try:
+    a <= b
+except TypeError as err:
+    print(err)
+try:
+    a >= b
+except TypeError as err:
+    print(err)

@@ -1,0 +1,18 @@
+# A bubble sort that swaps neighbours with tuple assignment, then a reverse with two-index swaps.
+data = [5, 1, 4, 2, 8, 0, 3]
+n = len(data)
+swaps = 0
+for i in range(n):
+    for j in range(n - 1 - i):
+        if data[j] > data[j + 1]:
+            data[j], data[j + 1] = data[j + 1], data[j]
+            swaps += 1
+print(data, swaps)
+lo, hi = 0, len(data) - 1
+while lo < hi:
+    data[lo], data[hi] = data[hi], data[lo]
+    lo, hi = lo + 1, hi - 1
+print(data, lo, hi)
+words = ["pear", "fig", "apple"]
+words[0], words[1], words[2] = words[2], words[0], words[1]
+print(words)

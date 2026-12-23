@@ -1,0 +1,13 @@
+e = ValueError("bad thing")
+print(f"{e}")
+print(f"{e!r}")
+print(f"{e!s}")
+print("error: " + str(e))
+print("{} / {!r}".format(e, e))
+print("%s / %r" % (e, e))
+errors = [TypeError("t"), KeyError("k"), IndexError(), OSError("plain")]
+print(errors)
+print((ValueError("x", 1),))
+print({"last": StopIteration(5)})
+print(str(Exception()) == "")
+print(bool(Exception()))

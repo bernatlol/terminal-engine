@@ -1,0 +1,41 @@
+class BadStr:
+    def __str__(self):
+        return 5
+
+class BadRepr:
+    def __repr__(self):
+        return None
+
+class BadLen:
+    def __len__(self):
+        return -1
+
+class BadBool:
+    def __bool__(self):
+        return 1
+
+class BadIter:
+    def __iter__(self):
+        return 3
+
+class BadInit:
+    def __init__(self):
+        return 1
+
+class BadHash:
+    def __hash__(self):
+        return "h"
+
+def show(action):
+    try:
+        action()
+    except (TypeError, ValueError) as e:
+        print(type(e).__name__, e)
+
+show(lambda: str(BadStr()))
+show(lambda: repr(BadRepr()))
+show(lambda: len(BadLen()))
+show(lambda: bool(BadBool()))
+show(lambda: iter(BadIter()))
+show(lambda: BadInit())
+show(lambda: hash(BadHash()))

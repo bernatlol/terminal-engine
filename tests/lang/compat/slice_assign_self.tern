@@ -1,0 +1,18 @@
+# The right side is read completely before the list changes, and aliases see the change.
+xs = [1, 2, 3]
+alias = xs
+xs[1:1] = xs
+print(xs, alias is xs)
+xs[::-1] = xs
+print(xs)
+xs[2:] = xs[:2]
+print(alias)
+ys = [1, 2, 3, 4]
+ys[::2], ys[1::2] = ys[1::2], ys[::2]
+print(ys)
+zs = [1, 2, 3]
+zs[0:2] = zs[1], zs[0]
+print(zs)
+ws = list(range(5))
+ws[1:] = reversed(ws)
+print(ws)

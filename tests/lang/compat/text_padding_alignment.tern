@@ -1,0 +1,9 @@
+print("5".zfill(3), "-5".zfill(4), "+5".zfill(4), "abc".zfill(2), "".zfill(3), "42".zfill(0))
+print("ab".center(6, "*"), "ab".center(5), "ab".center(7, "-"), "abc".center(2), "x".center(4, "é"))
+print("ab".ljust(5, "."), "ab".rjust(5), "ab".ljust(1), "ab".rjust(6, "0"), "é".ljust(3, "_") + "|")
+print("|" + "left".ljust(10) + "|" + "right".rjust(10) + "|" + "mid".center(10) + "|")
+rows = [("apple", 3), ("kiwi", 12), ("fig", 100)]
+for name, qty in rows:
+    print(name.ljust(8, ".") + str(qty).rjust(5))
+print("7".zfill(2) + ":" + "5".zfill(2), "%".center(5, "=") == "==%==", "a".center(3).strip())
+print(str(3).zfill(5) == "00003", "12".ljust(4, "0"), "12".rjust(4, "0") == "0012")

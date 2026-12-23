@@ -1,0 +1,23 @@
+def sink(name):
+    total = 0
+    while True:
+        x = yield total
+        if x is None:
+            return name + "=" + str(total)
+        total += x
+
+def grouper(results):
+    for name in ("first", "second"):
+        r = yield from sink(name)
+        results.append(r)
+    yield "done"
+
+results = []
+g = grouper(results)
+next(g)
+print(g.send(1))
+print(g.send(2))
+print(g.send(None))
+print(g.send(10))
+print(g.send(None))
+print(results)

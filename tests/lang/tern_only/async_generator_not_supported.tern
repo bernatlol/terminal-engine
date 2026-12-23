@@ -1,0 +1,5 @@
+print("never")
+
+
+async def numbers():
+    yield 1

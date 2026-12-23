@@ -1,0 +1,24 @@
+class Base:
+    def __init_subclass__(cls):
+        super().__init_subclass__()
+        print("Base hook for", cls.__name__, cls.kind)
+        cls.seen = [cls.kind]
+
+    kind = "base"
+
+
+class Child(Base):
+    kind = "child"
+
+    def __init_subclass__(cls):
+        super().__init_subclass__()
+        print("Child hook for", cls.__name__)
+        cls.seen.append("via child")
+
+
+class Leaf(Child):
+    kind = "leaf"
+
+
+print(Child.seen)
+print(Leaf.seen)

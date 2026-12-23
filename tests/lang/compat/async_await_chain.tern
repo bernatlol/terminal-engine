@@ -1,0 +1,21 @@
+def run(coro):
+    try:
+        while True:
+            coro.send(None)
+    except StopIteration as e:
+        return e.value
+
+async def add(a, b):
+    return a + b
+
+async def square(x):
+    return x * x
+
+async def main():
+    s = await add(2, 3)
+    q = await square(await add(s, 1))
+    values = [await square(i) for i in range(4)]
+    print(f"{await add(1, 1)} and {s}")
+    return (s, q, values, await add(await square(2), await square(3)))
+
+print(run(main()))

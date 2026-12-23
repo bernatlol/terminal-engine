@@ -1,0 +1,4 @@
+print("start")
+print(-3, +2, not 0, -2.5)
+print(-"a")
+print("not reached")

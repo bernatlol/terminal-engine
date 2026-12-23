@@ -1,0 +1,39 @@
+class ARange:
+    def __init__(self, stop):
+        self.stop = stop
+
+    def __aiter__(self):
+        return ARangeIterator(self.stop)
+
+class ARangeIterator:
+    def __init__(self, stop):
+        self.current = 0
+        self.stop = stop
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self.current >= self.stop:
+            raise StopAsyncIteration
+        self.current += 1
+        return self.current - 1
+
+async def main():
+    async for i in ARange(3):
+        print(i)
+    else:
+        print("else")
+    r = ARange(2)
+    async for i in r:
+        async for j in r:
+            print(i, j)
+    async for i in ARange(0):
+        print("never")
+    else:
+        print("empty")
+
+try:
+    main().send(None)
+except StopIteration:
+    print("done")

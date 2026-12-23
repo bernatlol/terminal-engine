@@ -1,0 +1,40 @@
+def pos(a, b, /):
+    return a * 10 + b
+
+
+print(pos(1, 2), pos(4, 3))
+
+
+def mixed_po(a, /, b, *, c):
+    return a, b, c
+
+
+print(mixed_po(1, 2, c=3), mixed_po(1, b=2, c=3))
+
+
+def with_default_po(x=5, /, y=6):
+    return x + y
+
+
+print(with_default_po(), with_default_po(1), with_default_po(1, y=0))
+
+
+def kwargs_po(a, /, **kw):
+    return a, sorted(kw.items())
+
+
+print(kwargs_po(1, a=2, b=3))
+
+
+def name_clash(x, /, **kw):
+    return x, kw
+
+
+print(name_clash(7, x=8))
+
+
+def only_po(a, b, /, c, d):
+    return [a, b, c, d]
+
+
+print(only_po(1, 2, c=3, d=4), only_po(1, 2, 3, 4))

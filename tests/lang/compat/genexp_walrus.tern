@@ -1,0 +1,8 @@
+def run():
+    total = 0
+    partials = list((total := total + x) for x in [1, 2, 3, 4])
+    print(partials, total)
+    print(any((found := n) > 3 for n in range(10)), found)
+
+run()
+print(sum((last := v) for v in [5, 6, 7]), last)

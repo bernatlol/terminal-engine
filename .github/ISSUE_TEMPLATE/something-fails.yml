@@ -1,0 +1,35 @@
+name: Something fails
+description: Something does not work, or looks wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: What you saw. A screenshot or a photo of the screen helps a lot; drag it here.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: Which file you double-clicked or which command you typed, and what you did then.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Which system and terminal?
+      description: For example, Windows 11 with Windows Terminal.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What does your terminal report?
+      description: If you can, paste what Terminal Engine.bat (or tern doctor) prints.
+      render: text

@@ -1,0 +1,7 @@
+def greet(name):
+    return "hi " + name
+
+print("start")
+print(greet("ann"), greet(name="bob"))
+print(greet("cy", punct="?"))
+print("not reached")

@@ -1,0 +1,25 @@
+def countdown(n):
+    while n > 0:
+        yield n
+        n -= 1
+    return "liftoff"
+
+class Countdown:
+    def __init__(self, n):
+        self.n = n
+
+    def __await__(self):
+        result = yield from countdown(self.n)
+        return result
+
+async def main():
+    print(await Countdown(3))
+    print(await Countdown(1))
+
+c = main()
+seen = []
+try:
+    while True:
+        seen.append(c.send(None))
+except StopIteration:
+    print(seen)

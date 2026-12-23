@@ -1,0 +1,32 @@
+def stop(x):
+    if x == 2:
+        raise StopIteration("stop at 2")
+    return x
+
+print(list(map(stop, [0, 1, 2, 3])))
+
+try:
+    print([stop(x) for x in range(4)])
+except StopIteration as e:
+    print("comprehension:", e)
+
+try:
+    for x in range(4):
+        print("body", stop(x))
+except StopIteration as e:
+    print("loop body:", e)
+
+try:
+    print(list(stop(x) for x in range(4)))
+except RuntimeError as e:
+    print(e, "|", repr(e.__context__))
+
+def first_of_each(groups):
+    for group in groups:
+        yield next(iter(group))
+
+try:
+    for value in first_of_each([[1], [], [3]]):
+        print(value)
+except RuntimeError as e:
+    print(e, "|", type(e.__cause__).__name__, e.__suppress_context__)

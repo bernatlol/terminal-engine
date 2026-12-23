@@ -1,0 +1,75 @@
+def make_adder(n):
+    def add(x):
+        return x + n
+    return add
+
+
+add5 = make_adder(5)
+add10 = make_adder(10)
+print(add5(1), add10(1), add5(add10(0)))
+
+
+def make_counter():
+    count = [0]
+
+    def tick():
+        count[0] += 1
+        return count[0]
+    return tick
+
+
+c1 = make_counter()
+c2 = make_counter()
+print(c1(), c1(), c1(), c2())
+
+
+def multiplier_list():
+    fs = []
+    for i in range(3):
+        fs.append(lambda x, i=i: x * i)
+    return fs
+
+
+print([f(10) for f in multiplier_list()])
+
+
+def late_binding():
+    fs = []
+    for i in range(3):
+        def g():
+            return i
+        fs.append(g)
+    return [g() for g in fs]
+
+
+print(late_binding())
+
+
+def outer(a):
+    b = a * 2
+
+    def middle(c):
+        def inner(d):
+            return a + b + c + d
+        return inner
+    return middle
+
+
+print(outer(1)(2)(3))
+
+
+def compose(f, g):
+    return lambda x: f(g(x))
+
+
+inc_then_double = compose(lambda v: v * 2, lambda v: v + 1)
+print(inc_then_double(4), compose(str, abs)(-9))
+
+
+def bank(balance):
+    def deposit(x):
+        return balance + x
+    return deposit
+
+
+print(bank(100)(50))

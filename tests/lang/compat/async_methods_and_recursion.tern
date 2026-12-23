@@ -1,0 +1,38 @@
+def run(coro):
+    try:
+        coro.send(None)
+    except StopIteration as e:
+        return e.value
+
+class Counter:
+    def __init__(self):
+        self.value = 0
+
+    async def increment(self, by=1):
+        self.value += by
+        return self
+
+    @staticmethod
+    async def helper(x):
+        return x * 3
+
+    @classmethod
+    async def create(cls):
+        return cls()
+
+async def factorial(n):
+    if n <= 1:
+        return 1
+    return n * await factorial(n - 1)
+
+async def main():
+    c = await Counter.create()
+    await c.increment()
+    await (await c.increment(by=5)).increment()
+    print(c.value, await Counter.helper(4))
+    ops = [factorial, c.helper]
+    for op in ops:
+        print(await op(6))
+
+run(main())
+print(run(factorial(15)))

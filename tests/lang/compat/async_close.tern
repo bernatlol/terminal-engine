@@ -1,0 +1,30 @@
+class Pause:
+    def __await__(self):
+        try:
+            yield
+        finally:
+            print("awaitable closed")
+
+async def inner():
+    try:
+        await Pause()
+    finally:
+        print("inner finally")
+
+async def outer():
+    try:
+        await inner()
+    except Exception:
+        print("not reached")
+    finally:
+        print("outer finally")
+
+c = outer()
+c.send(None)
+c.close()
+print("closed")
+c.close()
+
+unstarted = outer()
+unstarted.close()
+print("unstarted closed")

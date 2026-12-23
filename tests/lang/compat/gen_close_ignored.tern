@@ -1,0 +1,15 @@
+def stubborn():
+    try:
+        yield 1
+    except BaseException:
+        print("ignoring close")
+        yield 2
+    print("after the handler")
+
+g = stubborn()
+print(next(g))
+try:
+    g.close()
+except RuntimeError as e:
+    print("RuntimeError:", e)
+print(next(g, "done"))

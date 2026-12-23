@@ -1,0 +1,24 @@
+class Cell:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def __eq__(self, other):
+        return (self.x, self.y) == (other.x, other.y)
+
+    def __hash__(self):
+        return hash((self.x, self.y))
+
+    def __repr__(self):
+        return f"Cell({self.x}, {self.y})"
+
+
+grid = {Cell(0, 0): "start", Cell(1, 2): "goal"}
+print(grid[Cell(1, 2)], grid.get(Cell(0, 0)), grid.get(Cell(5, 5), "none"))
+grid[Cell(0, 0)] = "moved"
+print(len(grid), grid)
+seen = {Cell(1, 1), Cell(1, 1), Cell(2, 2)}
+print(len(seen), Cell(1, 1) in seen, Cell(3, 3) in seen)
+print(hash(Cell(3, 4)) == hash((3, 4)))
+seen.discard(Cell(1, 1))
+print(seen)

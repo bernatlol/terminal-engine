@@ -1,0 +1,94 @@
+# f-strings, in every form.
+x = f""
+x = f"plain"
+x = f"{a}"
+x = f"before {a} after"
+x = f"{a}{b}{c}"
+x = f"{{}} {{a}} {{{a}}}"
+x = f"{a!r} {b!s}"
+x = f"{a:>8.2f}"
+x = f"{a!r:^20}"
+x = f"{a:}"
+x = f"{a:{width}}"
+x = f"{a:{width}.{precision}f}"
+x = f"{a:{fill}{align}{width}{kind}}"
+x = f"{a:{b:{c}}}"
+x = f"{a:{b!r:>{c}}<}"
+x = f"{a:=^10}"
+x = f"{a::>5}"
+x = f"{a:!<5}"
+x = f"{a:#x} {a:08.3f} {a:+,d} {a:%Y-%m-%d}"
+x = f"{a.b.c}"
+x = f"{a['key']}"
+x = f"{a["key"]}"
+x = f"{a[1:2]}"
+x = f"{f(a, b=1)}"
+x = f"{a if b else c}"
+x = f"{a + b * c}"
+x = f"{a != b}"
+x = f"{a == b}"
+x = f"{a <= b}"
+x = f"{a >= b}"
+x = f"{ {1: 2} }"
+x = f"{ {1, 2} }"
+x = f"{ [i for i in a] }"
+x = f"{(x := 5)}"
+x = f"{(lambda: 1)()}"
+x = f"{a, b}"
+x = f"{*a, b}"
+x = f"{not a}"
+x = f"{'nested'}"
+x = f'{"nested"}'
+x = f"{f'inner {a}'}"
+x = f"{f"same {a} quotes"}"
+x = f"{f"{f"{a}"}"}"
+x = f"""multi
+line {a}
+text"""
+x = f"""{a
++ b}"""
+x = f"{a
++ b}"
+x = f"{a  # comment inside a field
+}"
+x = f'{a:>{w}}' f' and ' 'plain {not a field}' f'{b}'
+x = 'start ' f'{a}'
+x = f'{a}' ' end'
+x = f'' 'only plain'
+x = rf"\d{a}\n"
+x = fr"\{a}"
+x = f"\{a}"
+x = f"tab\t{a}\n"
+x = f"\x41{a}\u00e9"
+x = f"{a}\\"
+x = rf"{a:\n>5}"
+x = f"{a:\x7b>5}"
+x = f"{x=}"
+x = f"{x = }"
+x = f"{ x=!s}"
+x = f"{x=:>10}"
+x = f"{x.y + 1 = !r:^12}"
+x = f"{f(a, b='=') = }"
+x = f"""{
+    total  # the sum
+    =}"""
+x = f"Score: {score:04d} / {máximo}"
+x = f'{a}{"}"}{b}'
+x = f"{'{'}"
+x = f"{a:{'>' if b else '<'}10}"
+x = F"{a}" Rf"{b}" rF"{c}" FR"{d}"
+x = f"""a "quoted" {b} 'word' """
+x = f"""{a:>10
+}"""
+print(f"{name}: {score:6.1f}")
+
+
+async def fields():
+    x = f"{await a}"
+    x = f"{await a!r:>{await b}}"
+
+
+def generator():
+    x = f"{yield}"
+    x = f"{yield a, b}"
+    x = f"{yield=}"

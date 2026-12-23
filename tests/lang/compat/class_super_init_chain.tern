@@ -1,0 +1,24 @@
+class Base:
+    def __init__(self, x):
+        print("Base init", x)
+        self.x = x
+
+
+class Middle(Base):
+    def __init__(self, x, y):
+        print("Middle before")
+        super().__init__(x)
+        print("Middle after")
+        self.y = y
+
+
+class Leaf(Middle):
+    def __init__(self):
+        print("Leaf before")
+        super().__init__(1, 2)
+        self.z = self.x + self.y
+        print("Leaf after")
+
+
+leaf = Leaf()
+print(leaf.x, leaf.y, leaf.z)

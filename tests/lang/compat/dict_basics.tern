@@ -1,0 +1,19 @@
+d = {"a": 1, "b": 2}
+d["c"] = 3
+d["a"] = 10
+print(d, len(d), d["a"], d.get("z"), d.get("z", 0), "a" in d, "z" in d, "z" not in d, list(d), list(d.keys()), list(d.values()), list(d.items()))
+print(d.pop("a"), d.pop("zz", "none"), d, d.setdefault("b", 99), d.setdefault("n", 5), d, d.popitem(), d)
+d.update({"x": 1, "y": 2})
+d.update(z=3)
+d.update([("w", 4)])
+print(d, d == {"b": 2, "x": 1, "y": 2, "z": 3, "w": 4}, d == {})
+e = d.copy()
+e["extra"] = 1
+del e["b"]
+print(len(d), len(e), "b" in e, d is e)
+print({}, dict(), dict(a=1, b=2), dict([("x", 1), ("y", 2)]), dict({"k": "v"}), dict.fromkeys("abc"), dict.fromkeys([1, 2], 0), {1: "a", 1.0: "b", True: "c"})
+print({k: v for k, v in zip("abc", range(3))}, {i: i * i for i in range(4)}, {k: v for k, v in {"a": 1, "b": 2}.items() if v > 1})
+d.clear()
+print(d, bool(d), len(d))
+inv = {v: k for k, v in {"a": 1, "b": 2}.items()}
+print(inv, {1: 2, 3: 4} | {3: 5, 6: 7}, {(1, 2): "t", 3: "i", "s": "s", 2.5: "f", None: "n", True: "b"})

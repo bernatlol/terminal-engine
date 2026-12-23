@@ -1,0 +1,31 @@
+def add_repr(cls):
+    def __repr__(self):
+        return f"<{cls.__name__} {self.name}>"
+
+    cls.__repr__ = __repr__
+    cls.version = 2
+    return cls
+
+
+def tag(label):
+    print("factory", label)
+
+    def apply(cls):
+        print("apply", label, cls.__name__)
+        cls.tags = [label] + getattr(cls, "tags", [])
+        return cls
+
+    return apply
+
+
+@tag("outer")
+@tag("inner")
+@add_repr
+class Item:
+    print("class body runs")
+
+    def __init__(self, name):
+        self.name = name
+
+
+print(Item("pen"), Item.version, Item.tags)

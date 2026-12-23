@@ -1,0 +1,35 @@
+def chain(e):
+    seen = []
+    while e is not None and len(seen) < 10:
+        seen.append(str(e))
+        e = e.__context__
+    return seen
+
+a = ValueError("a")
+b = TypeError("b")
+try:
+    try:
+        raise a
+    except ValueError:
+        try:
+            raise b
+        except TypeError:
+            raise a
+except ValueError as e:
+    print(chain(e))
+    print(chain(b))
+
+c = KeyError("c")
+try:
+    try:
+        raise c
+    except KeyError as e:
+        raise e
+except KeyError as e:
+    print(chain(e))
+
+d = IndexError("d")
+try:
+    raise d from d
+except IndexError as e:
+    print(e.__cause__ is e, chain(e))

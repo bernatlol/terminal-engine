@@ -1,0 +1,23 @@
+class Step:
+    def __init__(self, name, fail_enter=False):
+        print("create", name)
+        self.name = name
+        self.fail_enter = fail_enter
+
+    def __enter__(self):
+        print("enter", self.name)
+        if self.fail_enter:
+            raise RuntimeError("cannot enter " + self.name)
+        return self.name
+
+    def __exit__(self, exc_type, exc, tb):
+        print("exit", self.name, exc_type.__name__ if exc_type else None)
+
+with Step("a") as x, Step("b") as y:
+    print("body", x, y)
+
+try:
+    with Step("c"), Step("d", fail_enter=True), Step("e"):
+        print("not reached")
+except RuntimeError as e:
+    print(e)

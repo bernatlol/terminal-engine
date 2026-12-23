@@ -1,0 +1,22 @@
+def make_class(prefix):
+    count = 0
+
+    class Tagged:
+        label = prefix.upper()
+
+        def __init__(self, name):
+            nonlocal count
+            count += 1
+            self.name = prefix + ":" + name
+            self.number = count
+
+    return Tagged
+
+
+A = make_class("a")
+B = make_class("b")
+print(A is B, A.label, B.label)
+items = [A("one"), A("two"), B("three")]
+for item in items:
+    print(item.name, item.number, type(item).__name__)
+print(isinstance(items[0], A), isinstance(items[0], B))

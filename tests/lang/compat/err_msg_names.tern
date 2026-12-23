@@ -1,0 +1,40 @@
+try:
+    print(qqqq_unknown)
+except NameError as e:
+    print(type(e).__name__, e)
+
+def before_assignment():
+    try:
+        print(local_value)
+    except NameError as e:
+        print(type(e).__name__, isinstance(e, NameError))
+        print(e)
+    local_value = 1
+
+before_assignment()
+
+def deleted():
+    v = 1
+    del v
+    try:
+        return v
+    except UnboundLocalError as e:
+        print(e)
+
+deleted()
+
+def free_variable():
+    def read():
+        return later
+    try:
+        read()
+    except NameError as e:
+        print(e)
+    later = 1
+
+free_variable()
+
+try:
+    del never_defined_zz
+except NameError as e:
+    print(e)

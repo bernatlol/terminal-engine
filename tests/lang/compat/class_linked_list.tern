@@ -1,0 +1,53 @@
+class Node:
+    def __init__(self, value, nxt=None):
+        self.value = value
+        self.next = nxt
+
+
+class LinkedList:
+    def __init__(self, values=()):
+        self.head = None
+        self.size = 0
+        for v in reversed(values):
+            self.push(v)
+
+    def push(self, value):
+        self.head = Node(value, self.head)
+        self.size += 1
+
+    def pop(self):
+        if self.head is None:
+            raise IndexError("pop from empty list")
+        value = self.head.value
+        self.head = self.head.next
+        self.size -= 1
+        return value
+
+    def __len__(self):
+        return self.size
+
+    def __iter__(self):
+        node = self.head
+        while node:
+            yield node.value
+            node = node.next
+
+    def reverse(self):
+        prev = None
+        node = self.head
+        while node is not None:
+            node.next, prev, node = prev, node, node.next
+        self.head = prev
+
+
+items = LinkedList([1, 2, 3, 4])
+print(len(items), list(items))
+items.reverse()
+print(list(items))
+while items:
+    print(items.pop(), end=" ")
+print()
+try:
+    items.pop()
+except IndexError as err:
+    print(err)

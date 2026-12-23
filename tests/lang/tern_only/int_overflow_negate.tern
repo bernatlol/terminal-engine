@@ -1,0 +1,4 @@
+print("before")
+x = -9223372036854775808
+print(-x)
+print("after")

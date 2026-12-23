@@ -1,0 +1,32 @@
+//! Terminal layer of Terminal Engine: backends, capabilities, cell grid,
+//! frame-to-frame diff, run loop and diagnostics.
+//!
+//! Rule: standard output (stdout) is the screen. Messages go to the log (`logs/tern.log`).
+
+pub mod backend;
+pub mod caps;
+pub mod console;
+#[cfg(windows)]
+mod console_input;
+pub mod diff;
+pub mod doctor;
+pub mod graphics;
+pub mod headless;
+pub mod layer;
+pub mod probe;
+pub mod runner;
+#[cfg(unix)]
+mod signals;
+pub mod terminal;
+pub mod vt;
+
+pub use backend::{Backend, Event, Key, KeyEvent, KeyKind, MouseButton, MouseEvent, MouseKind};
+pub use caps::{Caps, GlyphSet, Glyphs};
+pub use cell::{Attrs, Cell, CellGrid, Color, Style};
+pub use console::Utf8Console;
+pub use graphics::{Graphics, PictureSize, Protocol};
+pub use headless::HeadlessBackend;
+pub use layer::Picture;
+pub use runner::{App, Control, FrameInfo, RunOptions, RunStats, run};
+pub use te_core::cell;
+pub use terminal::CrosstermBackend;

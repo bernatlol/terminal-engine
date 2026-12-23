@@ -1,0 +1,32 @@
+class Pause:
+    def __await__(self):
+        yield "paused"
+
+async def cleanup(label):
+    await Pause()
+    print("cleaned", label)
+
+async def work():
+    try:
+        try:
+            raise ValueError("original")
+        finally:
+            await cleanup("inner")
+    except ValueError as e:
+        await cleanup("handler")
+        print("handled", e)
+        try:
+            raise
+        except ValueError as again:
+            print("re-raised", again)
+    try:
+        return "returned value"
+    finally:
+        await cleanup("return")
+
+c = work()
+try:
+    while True:
+        print(c.send(None))
+except StopIteration as e:
+    print(e.value)

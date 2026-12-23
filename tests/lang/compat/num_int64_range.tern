@@ -1,0 +1,13 @@
+# Values near the signed 64-bit limits, staying inside the range.
+MAX = 9223372036854775807
+MIN = -9223372036854775807 - 1
+print(MAX, MIN, MAX + 0, MIN + 0, MAX - MAX, MIN + MAX)
+print(MAX // 2, MAX // -2, MIN // 2, MAX % 2, MIN % 2, MAX >> 1)
+print(MAX // MAX, 4611686018427387904 + 4611686018427387903)
+print(10 ** 18, 10 ** 18 * 9, 2 ** 62 + (2 ** 62 - 1), -(2 ** 62) * 2)
+print(MAX - 1 + 1 == MAX, MIN + 1 - 1 == MIN, abs(MIN + 1))
+print(MIN < MIN + 1 < MAX, hex(MIN), bin(MIN)[:4])
+x = 1
+for i in range(62):
+    x *= 2
+print(x, x + (x - 1))

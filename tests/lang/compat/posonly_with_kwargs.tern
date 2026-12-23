@@ -1,0 +1,24 @@
+# A positional-only name can be reused as a key of **kwargs.
+def tag(name, /, **attrs):
+    return name, attrs
+
+
+print(tag("a", name="b"))
+print(tag("a", **{"name": "c", "x": 1}))
+
+
+def mix(a, b=2, /, c=3, *, d=4):
+    return a, b, c, d
+
+
+print(mix(1))
+print(mix(1, 20, 30, d=40))
+print(mix(1, c=5))
+
+
+def both(a, /, b, *args, **kwargs):
+    return a, b, args, kwargs
+
+
+print(both(1, b=2, a=3))
+print(both(1, 2, 3, a=4, args=5, kwargs=6))

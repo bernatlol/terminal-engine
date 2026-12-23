@@ -1,0 +1,31 @@
+# Decorator expressions are evaluated top to bottom and applied bottom to top.
+def deco(name):
+    print("make", name)
+
+    def apply(fn):
+        print("apply", name)
+
+        def wrapper():
+            print("enter", name)
+            result = fn()
+            print("leave", name)
+            return result
+        return wrapper
+    return apply
+
+
+def default():
+    print("default evaluated")
+    return 1
+
+
+@deco("outer")
+@deco("middle")
+@deco("inner")
+def work(v=default()):
+    print("working")
+    return "result"
+
+
+print("---")
+print(work())

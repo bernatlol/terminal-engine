@@ -1,0 +1,5 @@
+# With four or more arguments OSError reads the fourth as a Windows error code on Windows only, so CPython is not
+# the same everywhere. Tern does what CPython does on Linux, on every system.
+e = OSError(1, 2, 3, 4, 5)
+print(type(e).__name__, str(e), repr(e), e.args)
+print(e, f"{e}", f"{e!r}", format(e))

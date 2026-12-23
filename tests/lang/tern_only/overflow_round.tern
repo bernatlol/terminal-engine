@@ -1,0 +1,2 @@
+# CPython answers with a big integer, which Tern does not have.
+print(round(9223372036854775807, -1))

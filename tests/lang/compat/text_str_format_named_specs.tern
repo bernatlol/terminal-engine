@@ -1,0 +1,11 @@
+print("{name} {age}".format(name="Bo", age=7), "{a}{b}{a}".format(a="x", b="y"))
+print("{:>5}|{:<5}|{:^5}|{:05d}|{:.3f}|{:,}".format("a", "b", "c", 42, 3.14159, 1234567))
+print("{0:{1}}|{0:>{1}}".format("x", 5), "{:{}{}}".format("a", ">", 4), "{:{}}".format("pad", 6) + "|")
+print("{:*^9}|{:-<6}|{:0>4}|{:.2}|{:8.2}|".format("mid", "l", "7", "abcdef", "abcdef"))
+print("{p[x]}:{p[y]:.1f}".format(p={"x": 1, "y": 2.25}), "{k}".format(**{"k": "unpacked"}))
+print("{0} {name}".format("pos", name="kw"), "{a[0]} {b.imag}".format(a=["first"], b=2))
+print("{:+d}|{:+d}|{: d}|{:+.2f}".format(5, -5, 5, 2.5), "{:x}|{:#X}|{:<#6x}|".format(3054, 3054, 255))
+width, prec = 9, 3
+print("{:{w}.{p}f}|{n:>{w}}|".format(3.14159, n="right", w=width, p=prec))
+print("{0!r:>8}|{1!s:<4}|".format("q", 3), "{x!r}".format(x=None), "{v!s}".format(v=[1]))
+print("{:>3}%".format(7), "{:,.2f}".format(12345.678))

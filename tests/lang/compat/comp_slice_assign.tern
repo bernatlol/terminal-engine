@@ -1,0 +1,29 @@
+# Slice assignment: replacing, inserting, growing and shrinking a list; extended slices need equal lengths.
+xs = list(range(6))
+xs[1:3] = ["a", "b", "c"]
+print(xs)
+xs[::2] = [0, 0, 0, 0]
+print(xs)
+xs[2:2] = [9, 9]
+print(xs)
+xs[:0] = ["start"]
+print(xs)
+xs[-2:] = []
+print(xs)
+ys = [1, 2, 3, 4, 5]
+ys[::-2] = [7, 8, 9]
+print(ys)
+ys[1:4] = (10, 11)
+print(ys)
+zs = list("abcdef")
+zs[1:5] = "X"
+print(zs)
+zs[10:12] = [1]
+print(zs)
+a = [1, 2]
+b = a
+b[:] = [3]
+print(a, a is b)
+c = a[:]
+c[0] = 99
+print(a, c)

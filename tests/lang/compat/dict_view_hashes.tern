@@ -1,0 +1,7 @@
+# A view of values is only equal to itself, so it has a hash; keys and items compare as sets.
+d = {1: 2}
+values = d.values()
+print(hash(values) == hash(values), len({values, values, d.values()}), {values: "v"}[values])
+pair = ("c", d.values())
+print(pair in {pair}, {pair: 1}[pair], {"c": values}.items() == {"a": 3}.keys())
+print(hash(("x", d.items())))

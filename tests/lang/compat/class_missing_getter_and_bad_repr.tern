@@ -1,0 +1,17 @@
+# Messages for a __repr__ that gives no string and for a property without a getter.
+class R:
+    def __repr__(s): return 5
+for f in (lambda: str(R()), lambda: f"{R()}", lambda: "%s" % (R(),), lambda: repr(R()), lambda: print([R()]), lambda: f"{R()!r}", lambda: print(R()), lambda: format(R()), lambda: "{}".format(R()), lambda: "%r" % R()):
+    try:
+        f()
+    except TypeError as e:
+        print(e)
+class Q:
+    b = property(None, lambda s, v: None)
+class P:
+    b = property()
+for o in (Q(), P()):
+    try:
+        o.b
+    except AttributeError as e:
+        print(e)

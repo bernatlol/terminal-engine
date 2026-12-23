@@ -1,0 +1,23 @@
+class Tree:
+    def __init__(self, value, left=None, right=None):
+        self.value = value
+        self.left = left
+        self.right = right
+
+    def __iter__(self):
+        if self.left:
+            yield from self.left
+        yield self.value
+        if self.right:
+            yield from self.right
+
+
+t = Tree(5, Tree(3, Tree(1)), Tree(8, Tree(7)))
+print(list(t))
+for v in t:
+    if v > 4:
+        print("first above four:", v)
+        break
+print(sum(t), min(t), 7 in t, 6 in t)
+a, b, *c = t
+print(a, b, c)

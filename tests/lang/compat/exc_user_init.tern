@@ -1,0 +1,22 @@
+class InsufficientFunds(Exception):
+    def __init__(self, balance, amount):
+        super().__init__(f"balance {balance} is less than {amount}")
+        self.balance = balance
+        self.amount = amount
+
+    def missing(self):
+        return self.amount - self.balance
+
+def withdraw(balance, amount):
+    if amount > balance:
+        raise InsufficientFunds(balance, amount)
+    return balance - amount
+
+print(withdraw(100, 30))
+try:
+    withdraw(50, 80)
+except InsufficientFunds as e:
+    print(e)
+    print(e.missing())
+    print(e.args)
+    print(repr(e))

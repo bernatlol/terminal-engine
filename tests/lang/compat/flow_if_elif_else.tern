@@ -1,0 +1,49 @@
+def classify(n):
+    if n < 0:
+        return "negative"
+    elif n == 0:
+        return "zero"
+    elif n < 10:
+        return "small"
+    else:
+        return "large"
+
+
+for v in [-5, 0, 3, 9, 10, 1000]:
+    print(v, classify(v))
+
+x = 7
+if x > 5:
+    print("big")
+if x > 10:
+    print("never")
+else:
+    print("not so big")
+
+if x % 2 == 0:
+    parity = "even"
+elif x % 3 == 0:
+    parity = "div3"
+else:
+    parity = "other"
+print(parity)
+
+if False:
+    print("no")
+elif None:
+    print("no")
+elif "":
+    print("no")
+elif 0.0:
+    print("no")
+else:
+    print("fell through")
+
+n = 3
+if n == 1:
+    print("one")
+elif n == 2:
+    print("two")
+elif n == 3:
+    print("three")
+print("end")

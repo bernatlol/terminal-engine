@@ -1,0 +1,29 @@
+# A closure looks its cell up when it runs, so it sees later bindings, rebindings and del.
+def make():
+    def call():
+        return helper(3)
+
+    try:
+        call()
+    except NameError:
+        print("helper is not there yet")
+
+    def helper(n):
+        return n * 2
+
+    print(call())
+
+    def helper(n):
+        return 0 if n == 0 else n + helper(n - 1)
+
+    print(call())
+    del helper
+    try:
+        call()
+    except NameError:
+        print("helper is gone")
+    helper = str
+    return call
+
+
+print(repr(make()()))

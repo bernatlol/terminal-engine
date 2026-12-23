@@ -1,0 +1,8 @@
+# A range may have more items than the largest integer.
+big = 9223372036854775807
+r = range(-big - 1, big)
+print(r[-1], r[0], r[1], r[big], r[-big])
+print(r[1:], r[-3:], r[:3], r[-1:-4:-1])
+print(r[::4], r[::big], list(r[::big]), r[::2][-1])
+print(big - 1 in r, -big - 1 in r, next(reversed(r)))
+print(range(10)[5:2], range(10)[::-3], range(5, 50, 7)[-2:])

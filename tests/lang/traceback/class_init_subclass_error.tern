@@ -1,0 +1,10 @@
+class Base:
+    def __init_subclass__(cls):
+        if not hasattr(cls, "name"):
+            raise TypeError(cls.__name__ + " needs a name")
+
+class Good(Base):
+    name = "g"
+
+class Bad(Base):
+    pass

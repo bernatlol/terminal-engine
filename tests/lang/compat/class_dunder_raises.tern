@@ -1,0 +1,47 @@
+class Fragile:
+    armed = False
+
+    def __init__(self, n):
+        self.n = n
+
+    def __hash__(self):
+        if Fragile.armed:
+            raise ValueError(f"hash {self.n}")
+        return self.n
+
+    def __eq__(self, other):
+        raise KeyError("eq")
+
+    def __lt__(self, other):
+        raise RuntimeError("lt")
+
+    def __bool__(self):
+        raise IndexError("bool")
+
+
+a = Fragile(1)
+b = Fragile(2)
+table = {a: "a"}
+Fragile.armed = True
+for action in [
+    lambda: table.get(b),
+    lambda: {b},
+    lambda: a == b,
+    lambda: a in [b],
+    lambda: [b].index(a),
+    lambda: sorted([a, b]),
+    lambda: max(a, b),
+    lambda: not a,
+    lambda: 1 if a else 2,
+    lambda: any([a]),
+]:
+    try:
+        action()
+        print("no error")
+    except (KeyError, ValueError, RuntimeError, IndexError) as err:
+        print(type(err).__name__, err)
+try:
+    table[b] = "b"
+except ValueError as err:
+    print(err)
+print(len(table), a in [a])

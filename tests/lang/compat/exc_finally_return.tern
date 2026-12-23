@@ -1,0 +1,30 @@
+def value_computed_before_finally():
+    x = 1
+    try:
+        return x
+    finally:
+        x = 2
+        print("finally sees", x)
+
+print(value_computed_before_finally())
+
+def nested():
+    try:
+        try:
+            return "value"
+        finally:
+            print("first")
+    finally:
+        print("second")
+
+print(nested())
+
+def return_in_handler():
+    try:
+        raise KeyError("k")
+    except KeyError:
+        return "from handler"
+    finally:
+        print("cleanup after handler")
+
+print(return_in_handler())

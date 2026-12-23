@@ -1,0 +1,21 @@
+def inner():
+    try:
+        yield 1
+        return "value"
+    finally:
+        print("inner cleanup")
+
+def outer():
+    try:
+        r = yield from inner()
+        print("r =", r)
+        return r + "!"
+    finally:
+        print("outer cleanup")
+
+g = outer()
+print(next(g))
+try:
+    next(g)
+except StopIteration as e:
+    print(e.value)

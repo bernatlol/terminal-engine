@@ -1,0 +1,28 @@
+def child():
+    while True:
+        try:
+            yield "child"
+        except ValueError as e:
+            print("child handled", e)
+        except KeyError:
+            return "child returned"
+
+def parent():
+    try:
+        r = yield from child()
+        print("parent got", r)
+        yield "parent"
+    except TypeError as e:
+        print("parent handled", e)
+        yield "recovered"
+
+g = parent()
+print(next(g))
+print(g.throw(ValueError("v")))
+print(g.throw(KeyError("k")))
+g.close()
+
+h = parent()
+next(h)
+print(h.throw(TypeError("t")))
+print(next(h, "end"))

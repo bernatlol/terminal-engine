@@ -1,0 +1,38 @@
+class Show:
+    def __getitem__(self, key):
+        return key
+
+    def __setitem__(self, key, value):
+        print("set", key, value)
+
+    def __delitem__(self, key):
+        print("del", key)
+
+
+s = Show()
+print(s[1])
+print(s[1:5])
+print(s[::2])
+print(s[1:2, ::-1, 7])
+print(s["x", :3])
+s[2:4] = [1]
+del s[:-1]
+part = s[1:10:3]
+print(part.start, part.stop, part.step)
+
+
+class Ring:
+    def __init__(self, items):
+        self.items = items
+
+    def __getitem__(self, key):
+        if isinstance(key, slice):
+            return Ring(self.items[key])
+        return self.items[key % len(self.items)]
+
+    def __len__(self):
+        return len(self.items)
+
+
+r = Ring([10, 20, 30, 40])
+print(r[5], r[-1], len(r[1:]), r[1:][0])

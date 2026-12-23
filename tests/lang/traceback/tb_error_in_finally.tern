@@ -1,0 +1,8 @@
+def main():
+    try:
+        raise ValueError("original")
+    finally:
+        raise TypeError("from the finally block")
+
+print("start")
+main()

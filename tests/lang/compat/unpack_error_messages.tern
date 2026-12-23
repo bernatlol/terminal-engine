@@ -1,0 +1,35 @@
+# The messages of the unpacking errors.
+def attempt(value):
+    try:
+        a, b, c = value
+        print("ok", a, b, c)
+    except ValueError as e:
+        print("ValueError:", e)
+    except TypeError as e:
+        print("TypeError:", e)
+
+
+attempt([1, 2, 3])
+attempt([1, 2])
+attempt([1, 2, 3, 4])
+attempt((1,))
+attempt("ab")
+attempt("abcd")
+attempt(range(10))
+attempt({"a": 1})
+attempt({"a": 1, "b": 2, "c": 3, "d": 4})
+attempt(x for x in range(2))
+attempt(x for x in range(9))
+attempt(5)
+attempt(None)
+attempt(1.5)
+
+try:
+    a, *b = 3
+except TypeError as e:
+    print("TypeError:", e)
+
+try:
+    a, b, *c = []
+except ValueError as e:
+    print("ValueError:", e)

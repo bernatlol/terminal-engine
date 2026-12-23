@@ -1,0 +1,27 @@
+# Required and optional keyword-only parameters in any order.
+def box(w, *, h, d=1, unit):
+    return "%d x %d x %d %s" % (w, h, d, unit)
+
+
+print(box(1, h=2, unit="cm"))
+print(box(unit="m", h=3, w=4, d=5))
+
+
+def tail(*items, sep="-", end):
+    return sep.join(items) + end
+
+
+print(tail("a", "b", end="."))
+print(tail(end="!", sep="+"))
+print(tail(*["x", "y"], **{"end": "?", "sep": ""}))
+
+
+def defaults(*, first=[], second=None):
+    first.append(len(first))
+    return first, second
+
+
+print(defaults())
+print(defaults())
+print(defaults(first=[9]))
+print(defaults(second=2))

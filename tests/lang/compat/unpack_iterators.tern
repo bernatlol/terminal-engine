@@ -1,0 +1,21 @@
+# Unpacking consumes any iterable: generators, map, zip, dict views.
+a, b, c = (x * 2 for x in range(3))
+print(a, b, c)
+d, *e = map(str, range(4))
+print(d, e)
+(f, g), (h, i) = zip([1, 2], [3, 4])
+print(f, g, h, i)
+j, k = {"p": 1, "q": 2}.items()
+print(j, k)
+*l, m = reversed([1, 2, 3])
+print(l, m)
+n, o = enumerate("ab")
+print(n, o)
+
+
+def pair():
+    return 1, 2
+
+
+p, q = pair()
+print(p, q)

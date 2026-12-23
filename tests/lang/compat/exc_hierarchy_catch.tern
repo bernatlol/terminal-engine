@@ -1,0 +1,16 @@
+classes = [ZeroDivisionError, OverflowError, IndexError, KeyError, UnboundLocalError,
+           ModuleNotFoundError, RecursionError, NotImplementedError, StopIteration,
+           StopAsyncIteration, FileNotFoundError, PermissionError, TimeoutError]
+
+def parent_that_catches(cls):
+    for base in (ArithmeticError, LookupError, NameError, ImportError, RuntimeError, OSError):
+        try:
+            raise cls("m")
+        except base:
+            return base.__name__
+        except Exception:
+            pass
+    return "only Exception"
+
+for cls in classes:
+    print(cls.__name__, parent_that_catches(cls))

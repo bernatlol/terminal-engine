@@ -1,0 +1,37 @@
+class Bag:
+    def __init__(self):
+        self.items = []
+        self.total = 0
+
+    def add(self, item, price):
+        self.items.append(item)
+        self.total += price
+        return self
+
+
+a = Bag()
+b = Bag()
+a.add("apple", 3).add("pear", 4)
+b.add("fig", 10)
+print(a.items, a.total)
+print(b.items, b.total)
+a.items += ["kiwi"]
+a.total *= 2
+print(a.items, a.total, b.items)
+a.pos = [1, 2, 3]
+a.pos[1] = 20
+a.pos[2:] = [30, 40]
+print(a.pos)
+del a.pos
+print(hasattr(a, "pos"), hasattr(a, "items"))
+try:
+    print(a.pos)
+except AttributeError as err:
+    print("caught:", err)
+try:
+    del a.pos
+except AttributeError:
+    print("cannot delete twice")
+a.x, a.y = 1, 2
+a.x, a.y = a.y, a.x
+print(a.x, a.y)

@@ -1,0 +1,29 @@
+d = {"a": 1, "b": 2, "c": 3}
+del d["b"]
+print(d, len(d))
+del d["a"], d["c"]
+print(d)
+
+d[1] = "one"
+d[(1, 2)] = "tuple"
+del d[(1, 2)]
+print(d)
+
+nested = {"x": {"y": 1, "z": 2}}
+del nested["x"]["y"]
+print(nested)
+
+ks = {"k": 1}
+del ks["k"]
+print(ks, "k" in ks)
+
+counts = {}
+for w in ["a", "b", "a"]:
+    counts[w] = counts.get(w, 0) + 1
+del counts["a"]
+print(counts)
+
+cache = {i: i * i for i in range(6)}
+for key in [0, 2, 4]:
+    del cache[key]
+print(cache, len(cache))

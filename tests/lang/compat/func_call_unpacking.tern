@@ -1,0 +1,24 @@
+def f(a, b=0, *rest, c=0, **kw):
+    return [a, b, rest, c, sorted(kw.items())]
+
+
+print(f(*[1, 2, 3, 4]))
+print(f(*(1,), **{"c": 9}))
+print(f(1, *[2, 3], c=4, **{"z": 5}))
+print(f(*"xy", **{}))
+first = [1, 2]
+extra = {"k": "v"}
+print(f(*first, **extra))
+print(f(*[], a=7))
+print(f(**{"a": 3, "b": 4}))
+
+
+def g(*args, **kwargs):
+    return args, sorted(kwargs.items())
+
+
+print(g(*[], **{}), g(*range(3), *"ab"), g(x=1, **{"y": 2}))
+print(max(*[3, 9, 4]), min(*[3, 9, 4]))
+print(list(zip(*[[1, 2, 3], ["a", "b", "c"]])))
+nested = [[1, 2], [3, 4]]
+print([sum(row) for row in nested])

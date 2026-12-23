@@ -1,0 +1,14 @@
+def walker(name, steps):
+    for i in range(steps):
+        yield f"{name}{i}"
+
+queue = [walker("a", 3), walker("b", 1), walker("c", 2)]
+order = []
+while queue:
+    current = queue.pop(0)
+    try:
+        order.append(next(current))
+    except StopIteration:
+        continue
+    queue.append(current)
+print(order)

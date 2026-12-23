@@ -1,0 +1,9 @@
+# Several for and if clauses run left to right, like nested loops.
+print([(a, b, c) for a in range(3) if a for b in range(a) if b % 2 == 0 for c in "xy"])
+print([(i, j) for i in range(5) if i % 2 if i > 1 for j in range(i) if j if j < 3])
+print([ch for word in ["ab", "", "cde"] for ch in word])
+print([x for row in [[1, [2, 3]], [[4], 5]] for x in row])
+print([(k, v) for k, v in {"one": 1, "two": 2}.items() if v > 0])
+print([a + b for a, b in zip([1, 2, 3], [10, 20, 30])])
+print([(i, a, b) for i, (a, b) in enumerate([(1, 2), (3, 4)])])
+print([(head, tail) for head, *tail in ["abc", "d", "ef"]])

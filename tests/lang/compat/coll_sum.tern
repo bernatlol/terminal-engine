@@ -1,0 +1,7 @@
+print(sum([1, 2, 3]), sum([]), sum((1.5, 2.5)), sum(range(5)))
+print(sum([1, 2], 10), sum([[1], [2, 3]], []), sum([], 0.5))
+print(sum([True, True, False]), sum([0.1] * 10) == 1.0, round(sum([0.1] * 10), 9))
+print(sum({"a": 2, "b": 5}.values()), sum(set([4])), sum(map(len, ["ab", "c"])))
+print(sum([x * x for x in range(4)]), sum([x for x in range(10) if x % 3 == 0]))
+print(sum([(1, 2), (3,)], ()), sum([1, -1, 2.0]))
+print(sum([1, 2, 3], start=-6))

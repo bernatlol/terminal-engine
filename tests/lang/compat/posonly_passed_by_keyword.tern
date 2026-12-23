@@ -1,0 +1,15 @@
+# Positional-only parameters passed by keyword.
+def div(a, b, /):
+    return a // b
+
+
+print(div(7, 2))
+try:
+    div(7, b=2)
+except TypeError as e:
+    print(e)
+try:
+    div(a=7, b=2)
+except TypeError as e:
+    print(e)
+print(div(a=1, b=1))

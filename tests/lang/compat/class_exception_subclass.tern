@@ -1,0 +1,22 @@
+class GameError(Exception):
+    pass
+
+
+class MoveError(GameError):
+    def __init__(self, x, y):
+        super().__init__(f"bad move to {x},{y}")
+        self.pos = (x, y)
+
+
+class Silent(GameError):
+    def __str__(self):
+        return "custom text"
+
+
+try:
+    raise MoveError(2, 3)
+except GameError as err:
+    print(type(err).__name__, err, err.pos, err.args)
+print(issubclass(MoveError, Exception), isinstance(MoveError(0, 0), GameError))
+for exc in [GameError(), GameError("one"), GameError(1, 2), Silent("ignored")]:
+    print(str(exc), repr(exc), exc.args)

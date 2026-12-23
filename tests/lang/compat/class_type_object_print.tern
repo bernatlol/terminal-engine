@@ -1,0 +1,15 @@
+class Thing:
+    pass
+
+
+class Other(Thing):
+    pass
+
+
+print(Thing)
+print(type(Thing()))
+print([Thing, Other])
+print(Thing.__name__, type(Other()).__name__)
+print(type(Thing).__name__, type(Thing) is type)
+kinds = {Thing: 1, Other: 2}
+print(kinds[type(Other())], kinds[Thing])

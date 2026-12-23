@@ -1,0 +1,9 @@
+class CM:
+    def __enter__(self):
+        return self
+    def __exit__(self, a, b, c):
+        raise ValueError("on the way out")
+def f():
+    with CM():
+        return 1
+f()

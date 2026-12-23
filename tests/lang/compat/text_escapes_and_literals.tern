@@ -1,0 +1,13 @@
+print("\x41\u0042\U00000043 \101 \60\61")
+print("\u00e9\U0001F600")
+print("tab\there", "nl\\n", 'single \'quoted\'', "double \"quoted\"", "back\\slash")
+print(r"raw\n\t", r"C:\path\to", len(r"\n"), len("\n"), r"\u0041" == "\\u0041", rf"{1 + 1}\n")
+print("""triple
+quoted""", len("""a
+b"""), '''single''', """with "quotes" inside""", '''it's''')
+print("multi" "part" 'string', "a" "b" "c" == "abc", ("implicit" " concat"))
+print("line one \
+continued", "\\", "\"", "\'", "\x20" == " ")
+print(len("\0"), len("\a\b\f\v"), "\r\n".split("\n"), "α")
+print(f"{1}\t{2}\\{3}", f"\x41{'b'}", "%s\t%s" % ("p", "q"), "{}\n{}".format("x", "y"))
+print(len(""" """), len("""\n"""), """""" == "", "\\\\" == chr(92) * 2)

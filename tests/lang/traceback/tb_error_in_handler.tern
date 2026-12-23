@@ -1,0 +1,14 @@
+def cleanup(resources):
+    resources.remove("socket")
+
+def main():
+    try:
+        raise ConnectionLost("link down")
+    except ConnectionLost:
+        cleanup([])
+
+class ConnectionLost(Exception):
+    pass
+
+print("start")
+main()

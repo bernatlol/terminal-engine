@@ -1,0 +1,15 @@
+def load(data, key):
+    try:
+        return int(data[key])
+    except KeyError as e:
+        raise RuntimeError("missing setting") from e
+    except ValueError as e:
+        raise RuntimeError("bad setting") from e
+
+for data in ({"port": "80"}, {}, {"port": "eighty"}):
+    try:
+        print(load(data, "port"))
+    except RuntimeError as e:
+        print(e, "| cause:", repr(e.__cause__))
+        print("context is cause:", e.__context__ is e.__cause__)
+        print("suppress:", e.__suppress_context__)

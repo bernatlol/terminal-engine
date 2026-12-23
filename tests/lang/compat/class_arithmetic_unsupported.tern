@@ -1,0 +1,26 @@
+class Plain:
+    pass
+
+
+def attempt(action):
+    try:
+        action()
+    except TypeError as err:
+        print(err)
+
+
+attempt(lambda: Plain() + 1)
+attempt(lambda: 1 - Plain())
+attempt(lambda: Plain() * Plain())
+attempt(lambda: Plain() / 2)
+attempt(lambda: Plain() // 2)
+attempt(lambda: Plain() % 2)
+attempt(lambda: Plain() @ Plain())
+attempt(lambda: -Plain())
+attempt(lambda: +Plain())
+attempt(lambda: abs(Plain()))
+x = Plain()
+try:
+    x += 1
+except TypeError as err:
+    print(err)

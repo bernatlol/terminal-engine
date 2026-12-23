@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="928" height="1216" viewBox="0 0 464 608">
+  <!-- Original artwork made for the Terminal Engine README: hot air balloons at dusk. Soft skies and
+       rounded shapes, so that the drawing modes and the dithering have something to differ on. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16205E"/>
+      <stop offset=".42" stop-color="#6B3FA8"/>
+      <stop offset=".68" stop-color="#E8607A"/>
+      <stop offset=".86" stop-color="#FFB86B"/>
+    </linearGradient>
+    <radialGradient id="sun" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#FFF6C8"/>
+      <stop offset=".45" stop-color="#FFE08A"/>
+      <stop offset=".5" stop-color="#FFD070" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#FFC060" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="round" cx=".34" cy=".3" r=".75">
+      <stop offset="0" stop-color="#fff" stop-opacity=".55"/>
+      <stop offset=".35" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#14003A" stop-opacity=".62"/>
+    </radialGradient>
+    <clipPath id="envelope">
+      <path d="M0-150C92-150 150-86 150-8C150 66 74 108 38 158H-38C-74 108-150 66-150-8C-150-86-92-150 0-150Z"/>
+    </clipPath>
+    <g id="balloon">
+      <g clip-path="url(#envelope)">
+        <rect x="-150" y="-150" width="300" height="308" fill="#FFD12E"/>
+        <path d="M-150-150H-92C-134-70-130 40-38 158H-150Z" fill="#E8503A"/>
+        <path d="M150-150H92C134-70 130 40 38 158H150Z" fill="#E8503A"/>
+        <path d="M-34-150C-86-70-78 50-20 158H20C78 50 86-70 34-150Z" fill="#E8503A"/>
+        <path d="M-150 6Q0 52 150 6V40Q0 86-150 40Z" fill="#F7F3EA"/>
+        <rect x="-150" y="-150" width="300" height="308" fill="url(#round)"/>
+      </g>
+      <path d="M-36 158L-24 206M36 158L24 206M-12 158L-8 206M12 158L8 206" stroke="#1B0F2E" stroke-width="5" fill="none"/>
+      <rect x="-30" y="204" width="60" height="40" rx="7" fill="#7A4523"/>
+      <rect x="-34" y="202" width="68" height="11" rx="4" fill="#A8672F"/>
+    </g>
+  </defs>
+  <rect width="464" height="608" fill="url(#sky)"/>
+  <g fill="#FFF3C0">
+    <circle cx="44" cy="52" r="4"/><circle cx="132" cy="24" r="3"/><circle cx="418" cy="44" r="4"/>
+    <circle cx="360" cy="112" r="3"/><circle cx="26" cy="160" r="3"/>
+  </g>
+  <circle cx="356" cy="452" r="118" fill="url(#sun)"/>
+  <path d="M0 470C60 420 96 402 138 430S216 486 262 462S372 396 464 440V608H0Z" fill="#7C3C8E"/>
+  <path d="M0 522C70 470 118 476 172 512S282 556 340 520S426 486 464 500V608H0Z" fill="#472368"/>
+  <path d="M0 570C82 536 150 546 226 572S380 586 464 548V608H0Z" fill="#1F1240"/>
+  <use href="#balloon" transform="translate(200 204) scale(1.18)"/>
+  <use href="#balloon" transform="translate(394 190) scale(.34)"/>
+  <use href="#balloon" transform="translate(62 376) scale(.25)"/>
+</svg>

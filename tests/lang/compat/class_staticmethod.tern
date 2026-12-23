@@ -1,0 +1,38 @@
+class Math:
+    factor = 3
+
+    @staticmethod
+    def add(a, b=1):
+        return a + b
+
+    @staticmethod
+    def scaled(n):
+        return n * Math.factor
+
+    def use(self, n):
+        return self.add(n, n) + self.scaled(n)
+
+
+class More(Math):
+    @staticmethod
+    def add(a, b=1):
+        return a * b
+
+
+print(Math.add(1), Math.add(2, 3), Math().add(4, 5))
+print(Math.scaled(2), Math().use(2), More().use(3))
+f = Math().add
+g = More.add
+print(f(10), g(10, 3))
+print(list(map(Math.scaled, [1, 2])))
+
+
+def free(x):
+    return "free " + str(x)
+
+
+class Holder:
+    helper = staticmethod(free)
+
+
+print(Holder.helper(1), Holder().helper(2))

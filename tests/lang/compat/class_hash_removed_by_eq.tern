@@ -1,0 +1,21 @@
+class Value:
+    def __eq__(self, other):
+        return True
+
+
+class Restored(Value):
+    def __hash__(self):
+        return 7
+
+
+class Again(Restored):
+    def __eq__(self, other):
+        return False
+
+
+for cls in [Value, Restored, Again]:
+    try:
+        print(cls.__name__, hash(cls()))
+    except TypeError as err:
+        print(err)
+print(hash(Restored()) == 7)

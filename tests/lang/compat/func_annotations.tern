@@ -1,0 +1,31 @@
+def area(w: int, h: int = 2) -> int:
+    return w * h
+
+
+print(area(3), area(3, 4), area(h=5, w=1))
+
+
+def label(x: "anything", *args: int, **kw: str) -> str:
+    return "%s:%d:%d" % (x, len(args), len(kw))
+
+
+print(label("a"), label("b", 1, 2, k="v"))
+
+
+def annotated_none(x: None = None) -> None:
+    return x
+
+
+print(annotated_none(), annotated_none(5))
+
+total: int = 0
+for i in range(4):
+    total += i
+print(total)
+
+
+def is_positive(x: int) -> bool:
+    return x > 0
+
+
+print(is_positive(3), is_positive(-1))

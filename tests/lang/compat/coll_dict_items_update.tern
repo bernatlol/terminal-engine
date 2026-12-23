@@ -1,0 +1,18 @@
+d = {"a": 1}
+d.update({"b": 2}, c=3)
+d.update([("d", 4), ("a", 10)])
+print(d)
+print(list(d.items())[1:3], list(d.keys()), list(d.values()))
+for k, v in d.items():
+    print(k, v, sep="=", end=" ")
+print()
+pairs = [(k, v * 2) for k, v in d.items() if v > 2]
+print(pairs)
+d.update()
+print(len(d), d.update({"z": 0}), d["z"])
+x = {"q": 1}
+y = x
+y.update(r=2)
+print(x, x is y)
+print(sorted(dict(sorted({"b": 2, "a": 1}.items())).items()))
+print(list({"k": 1}.items()), ([] + [("n", 0)]))

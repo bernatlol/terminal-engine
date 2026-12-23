@@ -1,0 +1,36 @@
+class Pair:
+    def __init__(self, a, b):
+        self.a = a
+        self.b = b
+
+    def __iter__(self):
+        return PairIterator(self)
+
+
+class PairIterator:
+    def __init__(self, pair):
+        self.values = [pair.a, pair.b]
+        self.index = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self.index == len(self.values):
+            raise StopIteration
+        value = self.values[self.index]
+        self.index += 1
+        return value
+
+
+p = Pair("x", "y")
+for a in p:
+    for b in p:
+        print(a + b)
+print(tuple(p), sorted(p, reverse=True), "-".join(p))
+x, y = p
+print(x, y)
+print(*p)
+print([*p, *p])
+it = iter(p)
+print(iter(it) is it, next(it), list(it), list(it))

@@ -1,0 +1,18 @@
+matrix = [[1, 2, 3], [4, 5, 6]]
+print(list(sum(x * x for x in row) for row in matrix))
+print(list(list(row[i] for row in matrix) for i in range(3)))
+
+g = (x for x in range(5))
+print(next(g))
+print(g.send(None))
+print(g.send("ignored"))
+g.close()
+print(next(g, "closed"))
+
+h = (x for x in range(3))
+next(h)
+try:
+    h.throw(KeyError("into genexp"))
+except KeyError as e:
+    print("caught", e)
+print(list(h))

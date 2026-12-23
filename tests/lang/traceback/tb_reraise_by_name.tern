@@ -1,0 +1,12 @@
+def inner():
+    raise KeyError("saved")
+
+def outer():
+    try:
+        inner()
+    except KeyError as e:
+        problem = e
+    print("handled, raising again later")
+    raise problem
+
+outer()

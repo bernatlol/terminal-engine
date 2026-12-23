@@ -1,0 +1,20 @@
+class Node:
+    def __init__(self, value):
+        self.value = value
+        self.children = []
+
+    def __repr__(self):
+        if self.children:
+            return f"Node({self.value}, {self.children})"
+        return f"Node({self.value})"
+
+
+root = Node(1)
+root.children.append(Node(2))
+root.children.append(Node(3))
+root.children[0].children.append(Node(4))
+print(root)
+print([root.children[1]] * 3)
+box = [Node(0)]
+box.append(box)
+print(box)

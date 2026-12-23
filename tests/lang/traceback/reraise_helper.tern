@@ -1,0 +1,7 @@
+def again():
+    raise
+
+try:
+    1 / 0
+except ZeroDivisionError:
+    again()

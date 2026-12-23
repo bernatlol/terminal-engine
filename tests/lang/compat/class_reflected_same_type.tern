@@ -1,0 +1,33 @@
+class OnlyReflected:
+    def __rsub__(self, other):
+        return "rsub"
+
+    def __radd__(self, other):
+        return "radd"
+
+
+class Child(OnlyReflected):
+    pass
+
+
+try:
+    OnlyReflected() - OnlyReflected()
+except TypeError as err:
+    print(err)
+try:
+    OnlyReflected() + OnlyReflected()
+except TypeError as err:
+    print(err)
+print(1 - OnlyReflected())
+print(1 + Child())
+
+
+class Other:
+    pass
+
+
+print(Other() - OnlyReflected())
+try:
+    OnlyReflected() - Other()
+except TypeError as err:
+    print(err)

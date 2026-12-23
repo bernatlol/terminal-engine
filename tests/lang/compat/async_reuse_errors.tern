@@ -1,0 +1,32 @@
+async def done():
+    return 1
+
+c = done()
+try:
+    c.send(None)
+except StopIteration as e:
+    print(e.value)
+try:
+    c.send(None)
+except RuntimeError as e:
+    print("RuntimeError:", e)
+
+async def twice():
+    inner = done()
+    print(await inner)
+    try:
+        await inner
+    except RuntimeError as e:
+        print("RuntimeError:", e)
+
+try:
+    twice().send(None)
+except StopIteration:
+    print("end")
+
+d = done()
+try:
+    d.send("value")
+except TypeError as e:
+    print("TypeError:", e)
+d.close()

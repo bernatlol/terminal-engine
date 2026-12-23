@@ -1,0 +1,23 @@
+def show(action):
+    try:
+        print(action())
+    except TypeError as e:
+        print(e)
+
+def loop():
+    for x in 5:
+        pass
+
+show(loop)
+show(lambda: list(5))
+show(lambda: iter(None))
+show(lambda: next([1]))
+show(lambda: len(5))
+show(lambda: len(None))
+show(lambda: reversed(5))
+show(lambda: 1 in 5)
+show(lambda: [*5])
+show(lambda: {**5})
+show(lambda: list(zip([1], 2)))
+show(lambda: list(map(len, 2)))
+show(lambda: enumerate(1.5))

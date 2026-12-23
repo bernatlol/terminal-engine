@@ -1,0 +1,13 @@
+names = ["ann", "bob", "cy"]
+print(list(enumerate(names)))
+print(list(enumerate(names, 1)), list(enumerate(names, start=10)))
+print(list(enumerate("ab")), list(enumerate([])), list(enumerate(range(3), -2)))
+for i, n in enumerate(names):
+    print(i, n, sep=":", end=";")
+print()
+pairs = [(i, v * i) for i, v in enumerate([5, 6, 7]) if i != 1]
+print(pairs)
+it = enumerate(["x", "y"])
+print(next(it), next(it), list(it))
+print(dict(enumerate("abc")), sorted(dict(enumerate([9, 8], 1)).items()))
+print([i for i, c in enumerate("a-b-c") if c == "-"])

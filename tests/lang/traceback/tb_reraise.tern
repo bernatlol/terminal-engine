@@ -1,0 +1,12 @@
+def parse():
+    return int("abc")
+
+def wrapper():
+    try:
+        parse()
+    except ValueError:
+        print("noting the failure")
+        raise
+
+print("start")
+wrapper()

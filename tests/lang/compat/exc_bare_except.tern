@@ -1,0 +1,19 @@
+def run(exc):
+    try:
+        raise exc
+    except ValueError:
+        print("value error")
+    except:
+        print("something else")
+
+run(ValueError("v"))
+run(TypeError("t"))
+run(KeyboardInterrupt())
+
+try:
+    try:
+        raise KeyboardInterrupt
+    except Exception:
+        print("not reached: KeyboardInterrupt is not an Exception")
+except BaseException as e:
+    print("caught by BaseException:", type(e).__name__)

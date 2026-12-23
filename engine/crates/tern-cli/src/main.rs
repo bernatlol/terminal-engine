@@ -1,0 +1,141 @@
+//! The `tern` binary: command-line interface of Terminal Engine.
+//!
+//! There are `tern doctor`, `tern view`, `tern run`, `tern check` and `tern lsp`. The other commands are not built yet (see
+//! `docs/DESIGN.md` §5.15).
+
+mod check;
+mod run;
+mod view;
+
+use std::io::{self, Write};
+use std::path::Path;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+use te_core::logging;
+use te_term::caps;
+use te_term::doctor;
+use te_term::{GlyphSet, Glyphs, Utf8Console};
+
+/// Command-line interface of `tern`.
+#[derive(Parser)]
+#[command(
+    name = "tern",
+    version,
+    about = "Terminal Engine: game and app engine for the terminal",
+    arg_required_else_help = true
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+/// Available commands.
+#[derive(Subcommand)]
+enum Commands {
+    /// Diagnostic: what this terminal supports, plus a glyph test
+    Doctor {
+        /// Repeat the glyph test even if it is already saved
+        #[arg(long)]
+        glyphs: bool,
+    },
+    /// Show a picture or an OBJ model: keys 1-7 change the drawing mode, D the dithering, C the colors
+    View(view::ViewArgs),
+    /// Run a Tern script (.tern); it prints to the terminal like any program
+    Run(run::RunArgs),
+    /// Find the errors of Tern files without running them: syntax, undefined names and annotated types
+    Check(check::CheckArgs),
+    /// Start the Tern language server on standard input and output (used by editors)
+    Lsp(check::LspArgs),
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match &cli.command {
+        Commands::Run(args) => return run::run_script(args),
+        Commands::Check(args) => return check::run_check(args),
+        Commands::Lsp(_) => return check::run_lsp(),
+        Commands::Doctor { .. } | Commands::View(_) => {}
+    }
+    let result = match cli.command {
+        Commands::Doctor { glyphs } => doctor(glyphs),
+        Commands::View(args) => {
+            init_log();
+            view::run_view(&args)
+        }
+        Commands::Run(_) | Commands::Check(_) | Commands::Lsp(_) => unreachable!("handled above"),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn init_log() {
+    if let Err(e) = logging::init_file(Path::new("logs/tern.log")) {
+        eprintln!("warning: no event log: {e}");
+    }
+}
+
+fn doctor(repeat_glyphs: bool) -> io::Result<()> {
+    let _utf8 = Utf8Console::enable();
+    init_log();
+    tracing::info!("tern doctor");
+
+    let mut caps = caps::load_or_detect();
+    let size = doctor::terminal_size();
+    let ffmpeg = doctor::ffmpeg_available();
+    let cache = caps::cache_path();
+    let report = doctor::report(&caps, size, ffmpeg, cache.as_deref());
+    println!("{report}");
+
+    if repeat_glyphs || !caps.glyphs.is_complete() {
+        glyph_test(&mut caps.glyphs)?;
+        caps::save_glyphs(&caps.glyphs)?;
+        println!("\nGlyph test saved.");
+    }
+    Ok(())
+}
+
+/// Shows each glyph set and asks whether it looks right.
+fn glyph_test(glyphs: &mut Glyphs) -> io::Result<()> {
+    println!("\nGlyph test. Look at each row and say whether it looks right.");
+    println!(
+        "\"Looks right\" = you see drawings. If you see empty squares or question marks, answer n.\n"
+    );
+    for set in GlyphSet::ALL {
+        let name = set.name();
+        println!("{name}:");
+        let chars = set.chars();
+        for row in chars.chunks(30) {
+            let text: String = row.iter().collect();
+            println!("  {text}");
+        }
+        let ok = ask(&format!("Do the {name} look right? [y/n]: "))?;
+        glyphs.set(set, ok);
+    }
+    Ok(())
+}
+
+/// Asks a yes/no question. Accepts y/yes and n/no.
+fn ask(question: &str) -> io::Result<bool> {
+    loop {
+        print!("{question}");
+        io::stdout().flush()?;
+        let mut line = String::new();
+        if io::stdin().read_line(&mut line)? == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "no answer on standard input",
+            ));
+        }
+        match line.trim().to_lowercase().as_str() {
+            "y" | "yes" => return Ok(true),
+            "n" | "no" => return Ok(false),
+            _ => println!("Please answer y or n."),
+        }
+    }
+}

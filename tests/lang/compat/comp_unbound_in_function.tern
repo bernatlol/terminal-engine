@@ -1,0 +1,11 @@
+# Using a local in a comprehension before it is assigned is an error for a free variable.
+def f():
+    try:
+        print([later for _ in range(2)])
+    except NameError as e:
+        print("NameError raised")
+    later = 1
+    return [later for _ in range(2)]
+
+
+print(f())

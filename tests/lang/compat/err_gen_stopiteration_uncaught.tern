@@ -1,0 +1,5 @@
+def first_of_empty():
+    yield next(iter([]))
+
+print("start")
+print(list(first_of_empty()))

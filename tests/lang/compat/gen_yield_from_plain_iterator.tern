@@ -1,0 +1,19 @@
+def over_list():
+    try:
+        yield from [1, 2, 3]
+    except ValueError as e:
+        print("handled in delegator:", e)
+        yield "after"
+
+g = over_list()
+print(next(g))
+try:
+    g.send("x")
+except AttributeError as e:
+    print("AttributeError")
+print(next(g, "closed"))
+
+h = over_list()
+print(next(h))
+print(h.throw(ValueError("list iterator has no throw")))
+print(list(h))

@@ -1,0 +1,30 @@
+def numbers():
+    try:
+        yield 1
+        yield 2
+    finally:
+        print("generator cleanup")
+
+for n in numbers():
+    print(n)
+
+def guarded():
+    for text in ("3", "x", "5"):
+        try:
+            yield int(text)
+        except ValueError:
+            yield -1
+
+print(list(guarded()))
+
+def explodes():
+    yield "a"
+    raise RuntimeError("generator failed")
+
+g = explodes()
+print(next(g))
+try:
+    next(g)
+except RuntimeError as e:
+    print(e)
+print(next(g, "exhausted"))

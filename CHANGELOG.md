@@ -1,0 +1,27 @@
+# Changes
+
+What is new in Terminal Engine. There is no release yet: the version is 0.0.1 and it can change a lot from
+one day to the next.
+
+## Not released yet · December 2026
+
+- **Pictures in the terminal.** `tern view` opens PNG, JPEG, GIF (also animated), BMP and WebP files in seven
+  drawing modes.
+- **3D.** OBJ models with textures in `tern view`, a spinning cube, a walk through a hall and a maze.
+- **Real pictures.** Terminals with Sixel, Kitty or iTerm2 pictures show pixels instead of characters: in
+  `tern view`, and with key 8 in the cube, the walk and the maze.
+- **Nodes and physics.** A platformer and a small 3D shooter. For now only programs written in Rust can
+  use them.
+- **A small game loop** with keyboard and mouse, and the square that walks where you click.
+- **Sound.** Music, effects and beeps, and pictures and sounds that change in a running program when their
+  files change.
+- **Menus and buttons.** A notes editor and a small game with an options menu. For now only programs
+  written in Rust can use these widgets.
+- **Tern, first steps.** `tern run` runs scripts with functions, classes, exceptions, generators,
+  `async`/`await` and the basic types. No modules or standard library yet, and no access to the engine.
+- **Tools for Tern.** `tern check` finds mistakes without running a script, `tern lsp` serves editors, and
+  there is a VS Code extension.
+- **`tern doctor`** tells you what your terminal can show.
+- **On Linux** the terminal is also given back when the program is ended by a signal or suspended.
+
+This is an early version: see the [known limits](ROADMAP.md#known-limits).

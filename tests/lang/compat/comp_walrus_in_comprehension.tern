@@ -1,0 +1,11 @@
+# The walrus operator inside comprehensions: the target is bound in the enclosing scope.
+data = [1, 2, 3, 4, 5, 6]
+evens = [y for x in data if (y := x * 2) > 6]
+print(evens, y)
+found = None
+print([found := x for x in range(3)], found)
+count = 0
+doubled = [count := count + x for x in [1, 2, 3]]
+print(doubled, count)
+seen = []
+print([v for v in "aabbc" if (v not in seen) and not seen.append(v)], seen)

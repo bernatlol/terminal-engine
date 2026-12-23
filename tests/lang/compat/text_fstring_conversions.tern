@@ -1,0 +1,13 @@
+name, n, x = "Ann", 42, 3.14159
+print(f"{name}", f"{name!r}", f"{name!s}", f"{n!r}", f"{x!s}", f"{None!r}", f"{True!s}")
+print(f"{n=}", f"{name=}", f"{x = }", f"{n * 2 = }", f"{name = !r}")
+print(f"{name.upper()}|{name[::-1]}|{len(name)}|{n + 1}|{n // 5}|{n % 5}|{n ** 2}")
+print(f"{'quoted'!r}|{'it'}|{'tab'!s}|{'x' * 3}|{'-'.join(['a', 'b'])}")
+print(f"{[1, 'two', 3.0]!r}|{(1,)!r}|{ {'k': 'v'}!r}|{{}}|")
+print(f"{n:d}|{n!r:>5}|{name!r:>7}|{x!s:.3}|")
+print(f"{n = !r}|{name = :>6}|")
+print(f"{'':>3}|{'':<3}|{'':^3}|")
+print(f"{name!r}" == "'Ann'", f"{n}" == "42", f"{x:.1f}" + "!", f"{name}{n}{x}")
+label = "total"
+amount = 1234
+print(f"{label}: {amount}", f"{label!r}: {amount!r}", f"{label=} {amount=}")

@@ -1,0 +1,32 @@
+class Box:
+    def __init__(self):
+        self._items = []
+
+    def get_size(self):
+        return len(self._items)
+
+    def set_size(self, n):
+        self._items = list(range(n))
+
+    size = property(get_size, set_size)
+    first = property(lambda self: self._items[0] if self._items else None)
+
+
+b = Box()
+print(b.size, b.first)
+b.size = 4
+print(b.size, b.first, b._items)
+try:
+    b.first = 1
+except AttributeError:
+    print("read-only")
+
+
+class Dynamic(Box):
+    pass
+
+
+Dynamic.last = property(lambda self: self._items[-1])
+d = Dynamic()
+d.size = 3
+print(d.last)

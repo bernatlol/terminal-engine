@@ -1,0 +1,17 @@
+def child():
+    try:
+        yield 1
+        yield 2
+    finally:
+        print("child closed")
+
+def parent():
+    try:
+        yield from child()
+    finally:
+        print("parent closed")
+
+g = parent()
+print(next(g))
+g.close()
+print(next(g, "done"))

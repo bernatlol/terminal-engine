@@ -1,0 +1,24 @@
+# Every kind of parameter can be captured by a closure or a comprehension.
+def capture(a, /, b, *args, c, **kwargs):
+    def read():
+        return a, b, args, c, kwargs
+
+    def write():
+        nonlocal a, b, args, c, kwargs
+        a, b, c = c, a, b
+        args = args + (a,)
+        kwargs = {k: v for k, v in kwargs.items() if k != "drop"}
+
+    write()
+    return read()
+
+
+print(capture(1, 2, 3, 4, c=5, drop=6, keep=7))
+
+
+def used_in_comp(a, *rest, k=10, **more):
+    return [a + r + k + more.get("z", 0) for r in rest]
+
+
+print(used_in_comp(1, 2, 3))
+print(used_in_comp(1, 2, 3, k=0, z=100))

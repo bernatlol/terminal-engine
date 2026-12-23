@@ -1,0 +1,24 @@
+log = []
+
+def inner():
+    try:
+        log.append("inner try")
+        raise RuntimeError("boom")
+    finally:
+        log.append("inner finally")
+
+def middle():
+    try:
+        inner()
+    finally:
+        log.append("middle finally")
+
+try:
+    middle()
+except RuntimeError as e:
+    log.append("caught " + str(e))
+finally:
+    log.append("outer finally")
+
+for line in log:
+    print(line)

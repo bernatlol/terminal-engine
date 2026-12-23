@@ -1,0 +1,16 @@
+square = lambda x: x * x
+print(square(4), square(-3), (lambda: "none")())
+
+pair = lambda a, b=2, *rest, **kw: (a, b, rest, sorted(kw.items()))
+print(pair(1), pair(1, 3, 4, z=5))
+
+nums = [5, 3, 8, 1]
+print(sorted(nums, key=lambda n: -n), max(nums, key=lambda n: n % 4))
+print(list(map(lambda x: x + 1, [1, 2, 3])), list(filter(lambda x: x % 2 == 0, range(10))))
+print((lambda x, y: x if x > y else y)(3, 9), (lambda *a: len(a))(1, 2, 3))
+print((lambda: 1 if True else 2)(), (lambda x: lambda y: x + y)(10)(5))
+
+fns = [lambda x, k=k: x + k for k in range(3)]
+print([f(100) for f in fns])
+print((lambda d: d["key"])({"key": "value"}), (lambda *, kw: kw)(kw="kw"))
+print((lambda x: (lambda y: x * y))(6)(7))

@@ -1,0 +1,15 @@
+# Slice assignment and del reach __setitem__ and __delitem__ with slice objects.
+class Log:
+    def __setitem__(self, key, value):
+        print("set", key, value)
+
+    def __delitem__(self, key):
+        print("del", key)
+
+
+log = Log()
+log[1:2] = "v"
+log[::-1] = [1]
+log[3, 4:5] = None
+del log[:-1]
+del log[1], log[2:8:3]

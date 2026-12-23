@@ -1,0 +1,12 @@
+# Nested dict comprehensions, dicts of lists and dicts of dicts built with comprehensions.
+grid = {r: {c: r * 10 + c for c in range(3)} for r in range(2)}
+print(grid)
+print(grid[1][2], sorted(grid.keys()))
+flat = {(r, c): v for r, row in grid.items() for c, v in row.items()}
+print(flat)
+print({k: sorted(v.values()) for k, v in grid.items() if k == 0})
+inv = {k: [c for c, v in row.items() if v % 2] for k, row in grid.items()}
+print(inv)
+print({k: [x for x in v] for k, v in {"a": "xy", "b": ""}.items()})
+print(len({k: {j for j in range(k)} for k in range(4)}))
+print({k: {j: [j] * 2 for j in range(k)} for k in range(3) if k != 1})

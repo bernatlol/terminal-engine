@@ -1,0 +1,39 @@
+def parse(text):
+    try:
+        number = int(text)
+    except ValueError:
+        print("except", repr(text))
+    else:
+        print("else", number)
+    finally:
+        print("finally", repr(text))
+
+parse("10")
+parse("ten")
+
+def else_errors_are_not_caught():
+    try:
+        try:
+            pass
+        except ValueError:
+            print("not reached")
+        else:
+            raise ValueError("raised in else")
+        finally:
+            print("inner finally")
+    except ValueError as e:
+        print("outer caught", e)
+
+else_errors_are_not_caught()
+
+def return_skips_else():
+    try:
+        return "returned from try"
+    except ValueError:
+        pass
+    else:
+        print("not reached")
+    finally:
+        print("finally still runs")
+
+print(return_skips_else())

@@ -1,0 +1,8 @@
+def make():
+    try:
+        [][0]
+    except IndexError as error:
+        return error
+
+stored = make()
+raise stored

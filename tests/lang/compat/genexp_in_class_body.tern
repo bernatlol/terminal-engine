@@ -1,0 +1,18 @@
+class Config:
+    sizes = [1, 2, 3]
+    scale = 10
+    doubled = list(n * 2 for n in sizes)
+    try:
+        scaled = list(n * scale for n in sizes)
+    except NameError as e:
+        print("NameError:", e)
+
+print(Config.doubled)
+
+scale = 5
+
+class Other:
+    scale = 10
+    values = list(n * scale for n in range(3))
+
+print(Other.values)

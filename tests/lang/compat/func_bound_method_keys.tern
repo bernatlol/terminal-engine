@@ -1,0 +1,10 @@
+# A method taken from the same object twice is equal to itself, and works as a key.
+x = []
+append = x.append
+print(append == x.append, x.append == x.append, hash(x.append) == hash(x.append))
+print(len({x.append, x.append, append}), {x.append: 1}[x.append])
+print(x.append == [].append, x.append == x.pop, len({x.append, x.pop, [].append}))
+print({"".join: 1}.get("".join), {(1).bit_length: 2}[(1).bit_length])
+handlers = {x.clear, append}
+handlers.discard(x.append)
+print(len(handlers), x.clear in handlers)

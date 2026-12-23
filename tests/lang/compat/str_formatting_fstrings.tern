@@ -1,0 +1,15 @@
+name, n, x = "Ann", 42, 3.14159
+print(f"{name}", f"{name!r}", f"{name!s}", f"{n}", f"{x}", f"{n+1}", f"{n * 2 = }", f"{name = }", f"{x=:.2f}")
+print(f"{name:>8}|{name:<8}|{name:^8}|{name:*^9}|{name:.2}|{name:8.2}|")
+print(f"{n:5d}|{n:<5d}|{n:05d}|{n:+d}|{-n:+d}|{n:x}|{n:X}|{n:#x}|{n:o}|{n:#o}|{n:b}|{n:#b}|{n:08b}|{n:c}")
+print(f"{1234567:,}|{1234567:_}|{1234567:,d}|{-1234567:,}|{1234:010,}|{0xffff:#_x}|{1234567:>12,}|")
+print(f"{x:.2f}|{x:10.4f}|{x:<10.4f}|{x:e}|{x:g}|{x:%}")
+print(f"{{literal}} {{{n}}} {'nested'} {name + '!'} {name[0]} {[1, 2][1]} {(1, 2)} {{}}")
+print(f"{n:{'>'}{8}}|{x:{10}.{3}f}|{name:{'*'}^{9}}|")
+print(f"{True} {None} {[1, 2]} {{'a': 1}} {'a' if n else 'b'} {n > 40}")
+w, p = 10, 2
+print(f"{x:{w}.{p}f}|{n:{w}}|{name:{w}}|")
+print(f"{'a'!r:>6}|{'b'!s:>6}|{1.5!r:>6}|{None!s:<6}|")
+print(f"multi {n}" f" part {name}" " plain")
+print(f"{n}", f"{3}{4}", f"{''}", f"", f"{n:}")
+print(f'{"nested {quotes}"}', f"{'a' + 'b':>4}", f"{ n }", f"{n:>{w}}")

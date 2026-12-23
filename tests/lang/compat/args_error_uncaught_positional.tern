@@ -1,0 +1,8 @@
+# An uncaught error with keyword-only arguments given alongside too many positional ones.
+def f(a, *, k=1):
+    return a + k
+
+
+print(f(1), f(1, k=5))
+f(1, 2, k=3)
+print("not reached")

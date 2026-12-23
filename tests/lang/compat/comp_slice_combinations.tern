@@ -1,0 +1,12 @@
+# Every combination of start, stop and step over a list of length 8, printed in a loop.
+xs = list(range(8))
+starts = [None, -9, -3, 0, 3, 8]
+stops = [None, -9, -2, 0, 5, 9]
+steps = [None, 1, -1, 2, -3]
+count = 0
+for step in steps:
+    for start in starts:
+        for stop in stops:
+            count += 1
+            print(start, stop, step, xs[start:stop:step])
+print(count)

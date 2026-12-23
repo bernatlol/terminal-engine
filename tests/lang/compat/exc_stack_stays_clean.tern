@@ -1,0 +1,23 @@
+def fail():
+    raise ValueError("x")
+
+def pick():
+    total = 0
+    for i in [1, 2, 3]:
+        for j in (10, 20):
+            try:
+                total += i * j + [0, fail()][0]
+            except ValueError:
+                total += i + j
+    return total
+
+print(pick())
+
+items = [1, 2, 3]
+result = []
+for item in items:
+    try:
+        result.append((item, {"k": item, "bad": 1 // 0}))
+    except ZeroDivisionError:
+        result.append(-item)
+print(result)

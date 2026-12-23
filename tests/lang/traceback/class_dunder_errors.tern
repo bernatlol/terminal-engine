@@ -1,0 +1,12 @@
+class A:
+    def __add__(self, o):
+        return self.value + o
+
+    @property
+    def value(self):
+        return {}["missing"]
+
+def run():
+    return A() + 1
+
+run()

@@ -1,0 +1,53 @@
+def greet():
+    return "hello"
+
+
+def nothing():
+    pass
+
+
+def add(a, b):
+    return a + b
+
+
+def early(n):
+    if n < 0:
+        return "negative"
+    return "non-negative"
+
+
+print(greet(), add(2, 3), add("a", "b"), add([1], [2]))
+print(nothing(), nothing() is None, early(-1), early(0))
+
+
+def multi():
+    return 1, 2, 3
+
+
+a, b, c = multi()
+print(multi(), a + b + c)
+
+
+def chain(x):
+    return add(x, add(x, x))
+
+
+print(chain(4), chain(0.5))
+
+
+def first_big(xs):
+    for x in xs:
+        if x > 2:
+            return x
+    return -1
+
+
+print(first_big([1, 2, 3, 4]), first_big([]))
+
+
+def truth(x):
+    return bool(x)
+
+
+print(truth(0), truth("x"), truth([]))
+print(add(add(1, 2), add(3, 4)), greet() + "!" * 3)

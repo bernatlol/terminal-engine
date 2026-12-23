@@ -1,0 +1,168 @@
+def show(e):
+    print(type(e).__name__, str(e), repr(e), e.args)
+
+for e in [Exception(), ValueError(1), KeyError("a"), KeyError(("a", 1)), KeyError(), KeyError(1, 2),
+          OSError(), OSError(1), OSError(2, "gone"), OSError(13, "denied", "f.txt"), OSError(99, "x", None),
+          FileNotFoundError(2, "no"), TimeoutError(), StopIteration(), StopIteration(5),
+          SystemExit(), SystemExit(3), SystemExit(1, 2), AssertionError(None), RuntimeError("a", [1], {2: 3}),
+          ImportError("m"), ModuleNotFoundError("x", name="y"), AttributeError("q", name="n", obj=1),
+          NameError("n", name="z")]:
+    show(e)
+    print(e, f"{e}", f"{e!r}", format(e))
+print(OSError(2, "gone").errno, OSError(2, "gone").strerror, OSError(2, "a", "b").filename, OSError().errno)
+print(StopIteration().value, StopIteration(4, 5).value, SystemExit(1, 2).code, SystemExit().code, SystemExit("x").code)
+print(ImportError("m").msg, ModuleNotFoundError("x", name="y").name, AttributeError("q").name)
+e = ValueError("v")
+e.extra = 10
+print(e.extra, hasattr(e, "extra"), hasattr(e, "other"), getattr(e, "other", 3))
+del e.extra
+print(hasattr(e, "extra"))
+e.args = [1, 2]
+print(e, e.args)
+e.__suppress_context__ = True
+print(e.__suppress_context__, e.__cause__, e.__context__)
+for action in ["e.args = 1", "e.__cause__ = 1", "e.__context__ = 'x'", "e.__suppress_context__ = 1",
+               "del e.args", "del e.__cause__", "del e.__context__", "del e.nothing", "e.nothing",
+               "ValueError.x = 1", "int.x = 1", "object().x = 1", "ValueError(x=1)", "AttributeError(x=1)",
+               "raise 1", "raise ValueError from 1", "raise", "[1][5]", "{}['k']", "{}.pop('k')", "set().pop()",
+               "{1}.remove(2)", "next(iter([]))", "isinstance(1, 2)", "issubclass(1, int)", "len(e)", "e + 1",
+               "e[0]", "for x in e: pass", "e < e", "int(e)"]:
+    try:
+        if action == "e.args = 1":
+            e.args = 1
+        elif action == "e.__cause__ = 1":
+            e.__cause__ = 1
+        elif action == "e.__context__ = 'x'":
+            e.__context__ = 'x'
+        elif action == "e.__suppress_context__ = 1":
+            e.__suppress_context__ = 1
+        elif action == "del e.args":
+            del e.args
+        elif action == "del e.__cause__":
+            del e.__cause__
+        elif action == "del e.__context__":
+            del e.__context__
+        elif action == "del e.nothing":
+            del e.nothing
+        elif action == "e.nothing":
+            e.nothing
+        elif action == "ValueError.x = 1":
+            ValueError.x = 1
+        elif action == "int.x = 1":
+            int.x = 1
+        elif action == "object().x = 1":
+            object().x = 1
+        elif action == "ValueError(x=1)":
+            ValueError(x=1)
+        elif action == "AttributeError(x=1)":
+            AttributeError(x=1)
+        elif action == "raise 1":
+            raise 1
+        elif action == "raise ValueError from 1":
+            raise ValueError from 1
+        elif action == "raise":
+            raise
+        elif action == "[1][5]":
+            [1][5]
+        elif action == "{}['k']":
+            {}['k']
+        elif action == "{}.pop('k')":
+            {}.pop('k')
+        elif action == "set().pop()":
+            set().pop()
+        elif action == "{1}.remove(2)":
+            {1}.remove(2)
+        elif action == "next(iter([]))":
+            next(iter([]))
+        elif action == "isinstance(1, 2)":
+            isinstance(1, 2)
+        elif action == "issubclass(1, int)":
+            issubclass(1, int)
+        elif action == "len(e)":
+            len(e)
+        elif action == "e + 1":
+            e + 1
+        elif action == "e[0]":
+            e[0]
+        elif action == "for x in e: pass":
+            for x in e:
+                pass
+        elif action == "e < e":
+            e < e
+        elif action == "int(e)":
+            int(e)
+    except BaseException as err:
+        print(action, "->", type(err).__name__, err, err.args)
+
+for bad in [1, (ValueError, 1), int, (int,), None, "x", ((ValueError,),)]:
+    try:
+        try:
+            raise ValueError("x")
+        except bad:
+            print("caught", bad)
+    except TypeError as err:
+        print(err, repr(err.__context__))
+    except ValueError as err:
+        print("escaped", err)
+
+print(issubclass(KeyError, LookupError), issubclass(bool, int), issubclass(int, object), issubclass(object, int))
+print(isinstance(KeyError(), (int, (str, LookupError))), isinstance(e, BaseException), isinstance(ValueError, type))
+print(type(e), type(ValueError), ValueError, KeyError.__name__, KeyError.__qualname__, KeyError.__module__)
+print(e.__class__.__name__, e.__class__ is ValueError, type(e) == ValueError, type(1).__name__, type(type))
+x = ValueError("self")
+x.args = (x,)
+try:
+    str(x)
+except RecursionError:
+    print("recursion")
+print({x: 1}[x], x in {x}, x == x, x == ValueError("self"), bool(x), hash(x) == hash(x))
+a = ValueError()
+a.args = ([a],)
+print(len(repr(a)) > 0)
+try:
+    raise KeyError((1, 2))
+except KeyError as k:
+    print(k, k.args[0])
+d = {}
+try:
+    d[frozenset([1])]
+except LookupError as k:
+    print(k)
+assert_values = [[], {}, "text", None, (1, 2)]
+for v in assert_values:
+    try:
+        assert False, v
+    except AssertionError as a:
+        print(repr(a), a)
+try:
+    int("zz")
+except ValueError as v:
+    print(v.args)
+def recurse():
+    return recurse()
+for i in range(3):
+    try:
+        recurse()
+    except RecursionError as r:
+        print(r)
+def stop(x):
+    return next(iter([]))
+print(list(map(stop, [1, 2])), list(filter(stop, [1])))
+try:
+    print([stop(1) for _ in [1]])
+except StopIteration as s:
+    print("comp", repr(s))
+def gen_error(x):
+    if x > 2:
+        raise ValueError(x)
+    return x
+for f in [lambda: sorted(range(5), key=gen_error), lambda: max(range(5), key=gen_error), lambda: list(map(gen_error, range(5))), lambda: sum(map(gen_error, range(5)))]:
+    try:
+        f()
+    except ValueError as v:
+        print("caught", v)
+items = [3, 1, 2]
+try:
+    items.sort(key=lambda v: gen_error(v))
+except ValueError as v:
+    print(sorted(items), v)

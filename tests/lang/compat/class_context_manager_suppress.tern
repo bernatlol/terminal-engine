@@ -1,0 +1,27 @@
+class Suppress:
+    def __init__(self, kind):
+        self.kind = kind
+
+    def __enter__(self):
+        return "value from enter"
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is None:
+            print("clean exit")
+            return True
+        print("saw", exc_type.__name__)
+        return issubclass(exc_type, self.kind)
+
+
+with Suppress(LookupError) as v:
+    print(v)
+with Suppress(LookupError):
+    {}["missing"]
+print("still running")
+with Suppress(LookupError):
+    [][0]
+try:
+    with Suppress(LookupError):
+        int("x")
+except ValueError:
+    print("not suppressed")

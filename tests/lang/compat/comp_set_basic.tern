@@ -1,0 +1,11 @@
+# Set comprehensions. Sets are printed through sorted() so the output does not depend on hash order.
+s = {x % 4 for x in range(20)}
+print(sorted(s), len(s))
+print(sorted({c for c in "mississippi"}))
+print(sorted({x * x for x in range(-3, 4)}))
+print(sorted({w.lower() for w in ["Ab", "aB", "c"]}))
+print(sorted({x for x in range(10) if x % 3 == 0}))
+print(sorted({(a, b) for a in range(2) for b in range(2)}))
+print({x for x in []} == set(), len({0 for _ in range(5)}))
+print(3 in {x for x in range(5)}, 9 in {x for x in range(5)})
+print(sorted({x * 10 for x in {1, 2, 3}}))

@@ -1,0 +1,7 @@
+# Modulo: the result takes the sign of the divisor, as in Python.
+print(7 % 3, -7 % 3, 7 % -3, -7 % -3, 0 % 5, 5 % 5)
+print(7.5 % 2, -7.5 % 2, 7.5 % -2, -7.5 % -2, 1.0 % 0.1)
+print(5.5 % 1, -5.5 % 1, 0.0 % 3)
+print(5 % float("inf"), -5 % float("inf"), 5 % -float("inf"))
+print(10 % 2.5, 10.25 % 0.5, 2 ** 40 % 1000, -2 ** 40 % 1000)
+print(9223372036854775807 % 1000, -9223372036854775807 % 1000)

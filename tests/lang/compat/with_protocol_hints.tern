@@ -1,0 +1,51 @@
+# The error of a with statement used on the other kind of context manager suggests the right one.
+class Async:
+    async def __aenter__(self):
+        pass
+
+    async def __aexit__(self, *args):
+        pass
+
+class Sync:
+    def __enter__(self):
+        pass
+
+    def __exit__(self, *args):
+        pass
+
+class AsyncAndExit(Async):
+    def __exit__(self, *args):
+        pass
+
+class AsyncAndEnter(Async):
+    def __enter__(self):
+        pass
+
+class HalfAsync:
+    async def __aexit__(self, *args):
+        pass
+
+class HalfSync:
+    def __exit__(self, *args):
+        pass
+
+def use(kind):
+    try:
+        with kind():
+            pass
+    except TypeError as error:
+        print(error)
+
+async def use_async(kind):
+    try:
+        async with kind():
+            pass
+    except TypeError as error:
+        print(error)
+
+for kind in [Async, Sync, AsyncAndExit, AsyncAndEnter, HalfAsync, HalfSync]:
+    use(kind)
+    try:
+        use_async(kind).send(None)
+    except StopIteration:
+        pass

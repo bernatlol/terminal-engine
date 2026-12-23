@@ -1,0 +1,33 @@
+class Base:
+    def __lt__(self, other):
+        print("Base.__lt__")
+        return True
+
+    def __gt__(self, other):
+        print("Base.__gt__")
+        return True
+
+    def __eq__(self, other):
+        print("Base.__eq__")
+        return True
+
+
+class Derived(Base):
+    def __gt__(self, other):
+        print("Derived.__gt__")
+        return False
+
+    def __eq__(self, other):
+        print("Derived.__eq__")
+        return False
+
+
+class Sibling(Base):
+    pass
+
+
+print(Base() < Derived())
+print(Derived() < Base())
+print(Base() == Derived())
+print(Derived() == Base())
+print(Base() < Sibling())

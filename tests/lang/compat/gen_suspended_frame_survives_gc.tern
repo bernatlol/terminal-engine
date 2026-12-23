@@ -1,0 +1,32 @@
+class Guard:
+    def __init__(self, tag):
+        self.tag = tag
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        print("exit", self.tag)
+        return False
+
+def holder(n):
+    local = [str(n) * 3]
+    with Guard("guard-" + str(n)):
+        for item in [[n], [n + 1]]:
+            try:
+                raise ValueError("kept " + str(n))
+            except ValueError as e:
+                total = [str(n) + "-stack"] + [(yield item), local[0]]
+                print(e, total)
+    yield "end"
+
+def churn():
+    for i in range(300):
+        junk = [str(i) * 5, {i: [i]}, (i, str(i))]
+
+g = holder(7)
+print(next(g))
+churn()
+print(g.send("first " * 2))
+churn()
+print(g.send("second " * 2))

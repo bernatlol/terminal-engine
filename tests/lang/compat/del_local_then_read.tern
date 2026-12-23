@@ -1,0 +1,12 @@
+# Reading a local after del raises UnboundLocalError.
+def f():
+    value = 1
+    print(value)
+    del value
+    value = 2
+    print(value)
+    del value
+    return value
+
+
+f()

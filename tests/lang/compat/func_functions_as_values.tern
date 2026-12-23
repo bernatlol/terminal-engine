@@ -1,0 +1,48 @@
+def double(x):
+    return x * 2
+
+
+def negate(x):
+    return -x
+
+
+table = {"double": double, "negate": negate}
+print(table["double"](4), table["negate"](4), [f(1) for f in [double, negate, abs]])
+
+ops = (double, negate)
+print(ops[0] is double, ops[1](5), len(ops))
+
+
+def apply_n(f, n, x):
+    for _ in range(n):
+        x = f(x)
+    return x
+
+
+print(apply_n(double, 3, 1), apply_n(negate, 3, 1), apply_n(str, 1, 42))
+
+
+def pick(flag):
+    return double if flag else negate
+
+
+print(pick(True)(10), pick(False)(10))
+print(list(map(double, [1, 2, 3])), list(map(str, [1, 2])))
+print(double == double, double == negate)
+
+pipeline = [double, double, negate]
+value = 3
+for step in pipeline:
+    value = step(value)
+print(value)
+print(sorted(["bb", "a", "ccc"], key=len), max([1, 3, 2], key=negate))
+
+
+def make_op(name):
+    if name == "add":
+        return lambda a, b: a + b
+    return lambda a, b: a * b
+
+
+print(make_op("add")(2, 3), make_op("mul")(2, 3))
+print(callable(double), callable(3))

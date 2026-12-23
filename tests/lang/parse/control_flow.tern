@@ -1,0 +1,89 @@
+# Compound statements.
+if a:
+    pass
+
+if a:
+    pass
+else:
+    pass
+
+if a:
+    pass
+elif b:
+    pass
+elif c:
+    pass
+else:
+    pass
+
+# An "else" holding only an "if" is the same tree as "elif".
+if a:
+    pass
+else:
+    if b:
+        pass
+
+if a:
+    pass
+else:
+    if b:
+        pass
+    c
+
+if a: b
+if a: b; c
+if a: b
+else: c
+
+while x:
+    x -= 1
+
+while x:
+    break
+else:
+    pass
+
+while True: continue
+
+while x := f():
+    pass
+
+for i in range(10):
+    continue
+
+for i in range(10):
+    pass
+else:
+    break_ = 1
+
+for a, b in c: pass
+for a, *b in c: pass
+for (a, b) in c: pass
+for [a, b] in c: pass
+for a.b in c: pass
+for a[0] in c: pass
+for *a, b in c: pass
+for x in 1, 2, 3: pass
+for x in *a, *b: pass
+
+for y in range(height):
+    for x in range(width):
+        if grid[y][x] == "#":
+            paint(x, y)  # wall
+        elif grid[y][x] == "@":
+            player = x, y
+    # end of the row
+
+
+    # two blank lines above
+    total += 1
+
+if (a and
+        b):
+    pass
+
+if x == 1:
+
+    y = 2
+
+    z = 3

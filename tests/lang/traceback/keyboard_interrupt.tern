@@ -1,0 +1,6 @@
+class Stopped(KeyboardInterrupt):
+    pass
+
+
+print("working")
+raise Stopped("by hand")

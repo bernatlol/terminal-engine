@@ -1,0 +1,19 @@
+def sign(n):
+    return "neg" if n < 0 else "zero" if n == 0 else "pos"
+
+
+print([sign(n) for n in [-3, 0, 4]])
+a = 3
+b = 9 if a > 5 else 1 if a == 3 else 0
+print(b)
+print("even" if a % 2 == 0 else "odd")
+x = [1, 2] if False else [3]
+print(x)
+print(1 if 0 else 2 if 0 else 3)
+print((10 if True else 20) + (1 if False else 2))
+print("yes" if [] == [] else "no", ("a" if "" else "b") * 2)
+v = None
+print(v if v is not None else "default")
+vals = [i if i % 2 else -i for i in range(5)]
+print(vals)
+print(max(3 if False else 1, 2 if True else 0))

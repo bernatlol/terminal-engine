@@ -1,0 +1,19 @@
+grid = [[0] * 3 for _ in range(2)]
+grid[0][1] = 5
+print(grid, grid[1][1], len(grid), len(grid[0]))
+shared = [[0] * 2] * 2
+shared[0][0] = 7
+print(shared)
+data = {"users": [{"name": "ann", "tags": ["a", "b"]}, {"name": "bob", "tags": []}], "n": None, "ok": True}
+print(data)
+print(data["users"][0]["tags"][1], data["users"][1]["tags"], len(data["users"]))
+data["users"][1]["tags"].append("z")
+print(data["users"][1])
+pair = ([1, 2], (3, [4]), {"k": (5,)})
+print(pair, pair[1][1][0], pair[2]["k"][0])
+matrix = [[r * 3 + c for c in range(3)] for r in range(3)]
+print(matrix, [row[1] for row in matrix], [matrix[i][i] for i in range(3)])
+print([[x for x in row if x % 2] for row in matrix])
+print(((1, 2), [3, (4, {5: "six"})]))
+print({(1, 2): [{"nested": (None,)}]}, [(), [], {}, ""])
+print([[[]]], [[{}]], ({"a": [1]},), (1,), ([],))

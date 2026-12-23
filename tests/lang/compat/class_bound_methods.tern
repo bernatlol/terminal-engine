@@ -1,0 +1,24 @@
+class Greeter:
+    def __init__(self, word):
+        self.word = word
+
+    def greet(self, who, mark="!"):
+        return f"{self.word}, {who}{mark}"
+
+
+g = Greeter("Hello")
+h = Greeter("Hi")
+f = g.greet
+print(f("Ann"), f(who="Bob", mark="?"))
+print(Greeter.greet(h, "Cid"))
+calls = [g.greet, h.greet]
+print([c("x") for c in calls])
+print(list(map(g.greet, ["a", "b"])))
+print(f == g.greet, f == h.greet)
+g.word = "Hey"
+print(f("Dee"))
+g.shout = lambda who: who.upper()
+print(g.shout("eve"))
+args = ("Fay",)
+kwargs = {"mark": "."}
+print(g.greet(*args, **kwargs))

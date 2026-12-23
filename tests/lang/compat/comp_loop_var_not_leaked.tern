@@ -1,0 +1,4 @@
+# The loop variable of a comprehension does not exist afterwards.
+squares = [hidden * hidden for hidden in range(4)]
+print(squares)
+print(hidden)

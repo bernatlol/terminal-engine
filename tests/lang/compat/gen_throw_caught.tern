@@ -1,0 +1,14 @@
+def resilient():
+    while True:
+        try:
+            x = yield "waiting"
+            print("value", x)
+        except ValueError as e:
+            print("handled", e)
+
+g = resilient()
+next(g)
+print(g.throw(ValueError("one")))
+print(g.send(1))
+print(g.throw(ValueError("two")))
+g.close()

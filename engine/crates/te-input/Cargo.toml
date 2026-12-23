@@ -1,0 +1,21 @@
+[package]
+name = "te-input"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Keyboard, mouse and gamepad state, and the action map"
+
+[features]
+default = ["gamepad"]
+gamepad = ["dep:gilrs"]
+
+[dependencies]
+# XInput rather than Windows.Gaming.Input, which gives nothing to a program without its own window.
+gilrs = { version = "0.11.2", default-features = false, features = ["xinput"], optional = true }
+serde = { version = "1.0.230", features = ["derive"] }
+te-core = { version = "0.0.1", path = "../te-core" }
+toml = "1.2.3"
+tracing = "0.1.44"

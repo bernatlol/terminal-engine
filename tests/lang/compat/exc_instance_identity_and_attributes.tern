@@ -1,0 +1,36 @@
+a = ValueError("same")
+b = ValueError("same")
+print(a == b, a != b, a == a)
+table = {a: 1, b: 2}
+print(len(table), table[a], table[b])
+
+a.extra = "note"
+print(a.extra, getattr(b, "extra", "missing"))
+
+a.args = ("changed", 2)
+print(a)
+print(repr(a))
+a.args = []
+print(a.args, repr(str(a)))
+
+errors = []
+error = KeyError("again")
+for i in range(3):
+    try:
+        raise error
+    except KeyError as e:
+        errors.append(e)
+print(errors[0] is errors[2], errors)
+
+class Tagged(Exception):
+    def __init__(self, *args, tag="none"):
+        super().__init__(*args)
+        self.tag = tag
+
+    def __bool__(self):
+        return False
+
+try:
+    raise Tagged(1, 2, tag="t")
+except Tagged as e:
+    print(e.tag, e.args, bool(e), e)

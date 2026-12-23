@@ -1,0 +1,36 @@
+class Pause:
+    def __init__(self, tag):
+        self.tag = tag
+
+    def __await__(self):
+        yield self.tag
+
+class Slow:
+    async def __aenter__(self):
+        await Pause("entering")
+        return "resource"
+
+    async def __aexit__(self, *exc_info):
+        await Pause("exiting")
+        print("exit info:", exc_info[0].__name__ if exc_info[0] else None)
+
+async def main():
+    async with Slow() as r:
+        await Pause("using " + r)
+    print("after")
+
+c = main()
+try:
+    while True:
+        print(c.send(None))
+except StopIteration:
+    print("done")
+
+d = main()
+print(d.send(None))
+print(d.send(None))
+print(d.throw(OSError("lost")))
+try:
+    d.send(None)
+except OSError as e:
+    print("OSError:", e)

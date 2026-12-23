@@ -1,0 +1,15 @@
+class Watch:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        print("type:", exc_type.__name__)
+        print("value:", repr(exc))
+        print("isinstance:", isinstance(exc, exc_type))
+        return None
+
+try:
+    with Watch():
+        raise KeyError("lost")
+except KeyError as e:
+    print("still propagates:", e)

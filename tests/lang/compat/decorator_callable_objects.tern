@@ -1,0 +1,33 @@
+# A class or an instance with __call__ can be the decorator.
+class CountCalls:
+    def __init__(self, fn):
+        self.fn = fn
+        self.calls = 0
+
+    def __call__(self, *args, **kwargs):
+        self.calls += 1
+        return self.fn(*args, **kwargs)
+
+
+class Prefix:
+    def __init__(self, text):
+        self.text = text
+
+    def __call__(self, fn):
+        return lambda *args: self.text + fn(*args)
+
+
+@CountCalls
+def add(a, b=1):
+    return a + b
+
+
+@Prefix(">> ")
+@Prefix("[x] ")
+def greet(name):
+    return "hi " + name
+
+
+print(add(1), add(1, b=2), add.calls)
+print(type(add) == CountCalls)
+print(greet("bo"))

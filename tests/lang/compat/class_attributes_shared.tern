@@ -1,0 +1,27 @@
+class Counter:
+    total = 0
+    log = []
+    step = 2
+
+    def bump(self, tag):
+        Counter.total += self.step
+        self.log.append(tag)
+
+
+a = Counter()
+b = Counter()
+a.bump("a")
+b.bump("b")
+print(Counter.total, a.total, b.total)
+print(a.log is b.log, Counter.log)
+b.step = 10
+b.bump("b2")
+print(Counter.total, a.step, b.step, Counter.step)
+del b.step
+print(b.step)
+Counter.step = 7
+print(a.step, b.step)
+Counter.extra = "new"
+print(a.extra, b.extra, hasattr(Counter, "extra"))
+del Counter.extra
+print(hasattr(a, "extra"))

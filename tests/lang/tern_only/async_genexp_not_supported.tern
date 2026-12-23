@@ -1,0 +1,2 @@
+async def total(source):
+    return (await x for x in source)

@@ -1,0 +1,15 @@
+print(sorted([3, 1, 2]), sorted("cab"), sorted((2, 1)))
+print(sorted({"b": 1, "a": 2}), sorted({"b": 1, "a": 2}.values()))
+print(sorted([1, 2, 3], reverse=True), sorted([], reverse=True))
+print(sorted(["Bob", "alice", "Carl"]), sorted(["Bob", "alice", "Carl"], key=str.lower))
+print(sorted([-3, 2, -1], key=abs), sorted([-3, 2, -1], key=abs, reverse=True))
+print(sorted(["aa", "b", "ccc"], key=len, reverse=True))
+people = [("ann", 30), ("bob", 25), ("cy", 30), ("dee", 25)]
+print(sorted(people, key=lambda p: p[1]))
+print(sorted(people, key=lambda p: p[1], reverse=True))
+print(sorted(people, key=lambda p: (-p[1], p[0])))
+src = [3, 1]
+out = sorted(src)
+print(src, out, out is src)
+print(sorted(range(6), key=lambda i: i % 3))
+print(sorted([[2, "b"], [1, "z"]]), sorted([(1, 2), (1,), ()]))

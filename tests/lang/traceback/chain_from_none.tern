@@ -1,0 +1,8 @@
+def read(config):
+    try:
+        return config["speed"]
+    except KeyError:
+        raise ValueError("speed is required") from None
+
+print("start")
+read({})

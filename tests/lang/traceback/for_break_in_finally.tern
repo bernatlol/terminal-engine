@@ -1,0 +1,8 @@
+for i in range(3):
+    try:
+        1 / i
+    except ZeroDivisionError:
+        print("zero")
+    finally:
+        print("done", i)
+raise ValueError(2)

@@ -1,0 +1,24 @@
+class Both:
+    def __repr__(self):
+        return "Both()"
+
+    def __str__(self):
+        return "a Both"
+
+
+class OnlyRepr:
+    def __repr__(self):
+        return "OnlyRepr()"
+
+
+b = Both()
+o = OnlyRepr()
+print(b)
+print(o)
+print(str(b), repr(b))
+print(str(o), repr(o))
+print([b, o], (b,), {"k": b})
+print(f"{b} {b!r} {b!s}")
+print("%s %r" % (b, b))
+print("{} {!r}".format(o, b))
+print(b, o, sep=" | ")

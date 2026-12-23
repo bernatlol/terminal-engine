@@ -1,0 +1,21 @@
+def make(kind, message):
+    return kind(message)
+
+pending = [make(ValueError, "a"), make(TypeError, "b"), make(KeyError, "c")]
+print("nothing raised yet")
+for error in pending:
+    try:
+        raise error
+    except Exception as caught:
+        print(type(caught).__name__, caught, caught is error)
+
+def safe(func, *args):
+    try:
+        return func(*args), None
+    except Exception as e:
+        return None, e
+
+value, error = safe(int, "7")
+print(value, error)
+value, error = safe(int, "seven")
+print(value, repr(error))

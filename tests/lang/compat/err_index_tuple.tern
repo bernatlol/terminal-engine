@@ -1,0 +1,5 @@
+pair = (1, 2)
+print("start")
+print(pair[0], pair[1], pair[:1])
+print(pair[2])
+print("not reached")

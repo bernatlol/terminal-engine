@@ -1,0 +1,7 @@
+def total(values):
+    accumulator = 0
+    for value in values:
+        accumulator += value
+    return acumulator
+
+total([1, 2])

@@ -1,0 +1,2 @@
+PermissionError [Errno 1] 2: 3 -> 5 PermissionError(1, 2) (1, 2)
+[Errno 1] 2: 3 -> 5 [Errno 1] 2: 3 -> 5 PermissionError(1, 2) [Errno 1] 2: 3 -> 5

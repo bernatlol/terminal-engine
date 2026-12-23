@@ -1,0 +1,33 @@
+def capture():
+    try:
+        raise ValueError("captured")
+    except ValueError as err:
+        def read():
+            return err
+        print("inside handler:", read())
+    try:
+        read()
+    except NameError as e:
+        print(e)
+    err = "bound again"
+    print("after rebinding:", read())
+
+capture()
+
+def rebind_outer():
+    err = "before"
+
+    def handle():
+        nonlocal err
+        try:
+            raise KeyError("k")
+        except KeyError as err:
+            print("handler sees", err)
+
+    handle()
+    try:
+        print(err)
+    except NameError as e:
+        print(e)
+
+rebind_outer()

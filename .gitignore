@@ -1,0 +1,13 @@
+# Rust build output
+target/
+
+# Run data (logs, snapshots, screenshots)
+logs/
+out/
+
+# System files
+Thumbs.db
+.DS_Store
+
+# Python caches of the README picture scripts
+__pycache__/

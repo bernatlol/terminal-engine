@@ -1,0 +1,8 @@
+# divmod returns (quotient, remainder) with floor semantics.
+print(divmod(17, 5), divmod(-17, 5), divmod(17, -5), divmod(-17, -5))
+print(divmod(7.5, 2), divmod(-7.5, 2), divmod(7.5, -2))
+print(divmod(0, 3), divmod(6, 3), divmod(1, 7))
+q, r = divmod(100, 7)
+print(q, r, q * 7 + r)
+print(divmod(9223372036854775807, 2), divmod(-9223372036854775807, 10))
+print(divmod(5, float("inf")), divmod(-5, float("inf")))

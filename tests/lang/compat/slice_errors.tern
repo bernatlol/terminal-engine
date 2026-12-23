@@ -1,0 +1,49 @@
+# Errors raised by bad slices and slice targets.
+def attempt(action):
+    try:
+        action()
+    except (TypeError, ValueError) as e:
+        print(type(e) == TypeError, e)
+
+
+def zero_step():
+    return [1, 2][::0]
+
+
+def str_bound():
+    return [1, 2]["a":]
+
+
+def assign_not_iterable():
+    xs = [1, 2]
+    xs[0:1] = 5
+
+
+def tuple_assign():
+    t = (1, 2)
+    t[0:1] = [3]
+
+
+def str_delete():
+    s = "abc"
+    del s[1:]
+
+
+def tuple_delete():
+    t = (1, 2)
+    del t[0]
+
+
+def float_index():
+    index = 1.0
+    return [1, 2][index]
+
+
+def str_index():
+    index = "0"
+    return (1, 2)[index]
+
+
+for fn in [zero_step, str_bound, assign_not_iterable, tuple_assign, str_delete,
+           tuple_delete, float_index, str_index]:
+    attempt(fn)

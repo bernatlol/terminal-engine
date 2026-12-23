@@ -1,0 +1,28 @@
+# A decorator factory with positional, keyword and default arguments.
+def tagged(tag, times=1, *, sep=""):
+    def decorate(fn):
+        def wrapper(*args, **kwargs):
+            body = fn(*args, **kwargs)
+            return sep.join([tag + body] * times)
+        return wrapper
+    return decorate
+
+
+@tagged("#")
+def a(x):
+    return str(x)
+
+
+@tagged("*", 3, sep=",")
+def b(x, y=0):
+    return str(x + y)
+
+
+@tagged(times=2, tag="~")
+def c():
+    return "c"
+
+
+print(a(1))
+print(b(1), b(1, y=2))
+print(c())

@@ -1,0 +1,24 @@
+class Pause:
+    def __await__(self):
+        yield "paused"
+
+async def cancellable():
+    count = 0
+    while True:
+        try:
+            await Pause()
+            count += 1
+        except TimeoutError as e:
+            print("timeout:", e)
+            return count
+        except ValueError:
+            print("ignored")
+
+c = cancellable()
+print(c.send(None))
+print(c.send(None))
+print(c.throw(ValueError("x")))
+try:
+    c.throw(TimeoutError("too slow"))
+except StopIteration as e:
+    print("count", e.value)

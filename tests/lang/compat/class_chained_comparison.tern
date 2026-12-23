@@ -1,0 +1,20 @@
+class N:
+    def __init__(self, n):
+        self.n = n
+
+    def __lt__(self, other):
+        print("lt", self.n, other.n)
+        return self.n < other.n
+
+    def __gt__(self, other):
+        print("gt", self.n, other.n)
+        return self.n > other.n
+
+
+def make(n):
+    print("make", n)
+    return N(n)
+
+
+print(make(1) < make(2) < make(3))
+print(make(5) < make(2) < make(9))

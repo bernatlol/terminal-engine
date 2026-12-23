@@ -1,0 +1,528 @@
+//! The virtual machine: a stack interpreter over the bytecode of [`crate::bytecode`].
+//!
+//! All frames share one value stack. The locals of a frame start at its `base`, followed by its
+//! temporary values, so a call between Tern functions does not copy arguments or recurse in Rust.
+//! A suspended generator is such a slice of the stack moved into the heap.
+
+mod args;
+mod attr;
+mod builtins;
+mod call;
+mod class;
+mod code;
+mod containers;
+mod context;
+mod dict;
+mod error;
+mod exceptions;
+mod fmt_spec;
+mod generator;
+mod hash;
+mod heap;
+mod interp;
+mod iter;
+mod keys;
+mod methods;
+mod model;
+mod object;
+mod operators;
+mod ops;
+mod pystr;
+mod report;
+mod repr;
+mod set;
+mod special;
+mod suggest;
+mod unicode;
+#[rustfmt::skip]
+mod unicode_tables;
+mod value;
+
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::io::Write;
+use std::rc::Rc;
+
+use crate::bytecode::{CodeObject, Const, Program, Suspends};
+
+pub use code::SourceFile;
+pub use error::{ExcKind, PyError, TraceEntry, VmResult};
+pub use value::{Args, Native, NativeFn, ObjRef, Value};
+
+use class::Symbols;
+use code::Code;
+use heap::Heap;
+use object::{Object, TypeId};
+
+/// An output buffer that can be read after the machine wrote to it: for tests and embedding.
+#[derive(Clone, Debug, Default)]
+pub struct SharedBuffer(Rc<RefCell<Vec<u8>>>);
+
+impl SharedBuffer {
+    /// Everything written so far, as text.
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.borrow()).into_owned()
+    }
+}
+
+impl Write for SharedBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Frames of Tern code at once, the module included: CPython's default recursion limit.
+const RECURSION_LIMIT: usize = 1000;
+/// Calls from native code back into Tern that may be nested: as many as there can be frames, as in
+/// CPython, where the recursion limit counts both kinds of call alike. Each one uses the Rust stack,
+/// which is why a script runs on a thread of [`SCRIPT_STACK_SIZE`] bytes.
+const NATIVE_DEPTH_LIMIT: u32 = RECURSION_LIMIT as u32;
+/// The Rust stack that the thread running a script needs: a debug build recurses 1000 deep through
+/// built-ins in less than 24 MiB. It is only reserved address space until it is used, but it counts
+/// against a limit on that space, and with much more of it a script that fills the memory can end in
+/// an abort of the allocator before its `MemoryError`.
+pub const SCRIPT_STACK_SIZE: usize = 32 << 20;
+
+struct Frame {
+    code: Rc<Code>,
+    /// Index of the module whose globals the code sees.
+    module: u32,
+    /// Stack position of the first local.
+    base: usize,
+    /// Next instruction, saved while an inner frame runs.
+    ip: usize,
+    /// The function object, or `None` for a module.
+    function: Value,
+    /// What returning from it means.
+    ret: Ret,
+}
+
+/// What the frame below does with the end of a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ret {
+    /// It gets the value returned.
+    Call,
+    /// An `__init__` that the call of a class runs: the instance is below it, and is what the call
+    /// gives.
+    Init,
+    /// A generator that a `for` loop resumed: when it returns, the loop goes to the instruction.
+    ForIter(u32),
+    /// A generator that `yield from` resumed: what it returns replaces it, and the instruction is
+    /// next.
+    Send(u32),
+    /// A generator that native code resumed.
+    Resume,
+}
+
+impl Ret {
+    /// Whether the frame is that of a generator, which is below it.
+    fn resumes(self) -> bool {
+        matches!(self, Ret::ForIter(_) | Ret::Send(_) | Ret::Resume)
+    }
+}
+
+struct ModuleData {
+    names: Vec<Rc<str>>,
+    values: Vec<Value>,
+    /// The built-in each global shadows, if any: read when the global is not set.
+    fallback: Vec<Value>,
+}
+
+pub struct Vm {
+    heap: Heap,
+    stack: Vec<Value>,
+    frames: Vec<Frame>,
+    modules: Vec<ModuleData>,
+    /// The classes of the built-in types, indexed by [`TypeId`].
+    types: Vec<ObjRef>,
+    /// The classes of the built-in exceptions, indexed by [`ExcKind`].
+    exc_types: Vec<ObjRef>,
+    /// Attribute names.
+    symbols: Symbols,
+    /// The names of the special methods, in the order of [`special::Special`].
+    special_names: Box<[class::Symbol]>,
+    /// The exception that an `except` or `finally` clause is handling, or `None`.
+    handled: Value,
+    /// Those of the callers of the generators that are running, the outermost first.
+    outer_handled: Vec<Value>,
+    builtins: HashMap<&'static str, Value>,
+    /// String constants, one object for each text.
+    interned: HashMap<Rc<str>, Value>,
+    /// Constants and singletons: never collected.
+    pinned: Vec<Value>,
+    /// New values that native code holds while it calls into Tern.
+    roots: Vec<Value>,
+    empty_tuple: Value,
+    /// What a special method returns to say that it cannot answer.
+    not_implemented: Value,
+    /// Next instruction of the innermost frame.
+    ip: usize,
+    native_depth: u32,
+    /// Iterators that are advancing another one right now.
+    iterator_depth: u32,
+    /// How deep the comparison that is running is in nested containers.
+    compare_depth: u32,
+    /// How deep the hashing that asks the machine is in tuples and slices, across the calls of
+    /// `__hash__` that hash again.
+    hash_depth: u32,
+    /// Containers being printed, to show a recursive one as `[...]`.
+    repr_stack: Vec<ObjRef>,
+    out: Box<dyn Write>,
+}
+
+impl Vm {
+    /// A new machine whose `print` writes to `out`.
+    pub fn new(out: Box<dyn Write>) -> Vm {
+        let mut heap = Heap::new();
+        let (types, exc_types) = class::builtin_classes(&mut heap);
+        let empty_tuple = heap.value(Object::Tuple(Box::default()));
+        let not_implemented = heap.value(Object::NotImplemented);
+        let mut symbols = Symbols::default();
+        let special_names = special::SPECIAL_NAMES
+            .iter()
+            .map(|name| symbols.intern(name))
+            .collect();
+        let mut vm = Vm {
+            heap,
+            stack: Vec::with_capacity(1024),
+            frames: Vec::with_capacity(64),
+            modules: Vec::new(),
+            types,
+            exc_types,
+            symbols,
+            special_names,
+            handled: Value::None,
+            outer_handled: Vec::new(),
+            builtins: HashMap::new(),
+            interned: HashMap::new(),
+            pinned: vec![empty_tuple, not_implemented],
+            roots: Vec::new(),
+            empty_tuple,
+            not_implemented,
+            ip: 0,
+            native_depth: 0,
+            iterator_depth: 0,
+            compare_depth: 0,
+            hash_depth: 0,
+            repr_stack: Vec::new(),
+            out,
+        };
+        vm.define_builtins();
+        vm
+    }
+
+    /// Runs a compiled module as `__main__`. `source` is the text it was compiled from.
+    pub fn run(&mut self, program: &Program, filename: &str, source: &str) -> VmResult<()> {
+        let source = Rc::new(SourceFile::new(filename, source));
+        let code = self.load(&program.code, &source);
+        let names: Vec<Rc<str>> = program.globals.iter().map(|n| n.as_str().into()).collect();
+        let fallback = names
+            .iter()
+            .map(|n| self.builtins.get(&**n).copied().unwrap_or_default())
+            .collect();
+        let mut values = vec![Value::Undefined; names.len()];
+        if let Some(slot) = names.iter().position(|n| &**n == "__name__") {
+            values[slot] = self.intern("__main__");
+        }
+        let module = self.modules.len() as u32;
+        self.modules.push(ModuleData {
+            names,
+            values,
+            fallback,
+        });
+
+        // A module frame has a slot below its locals too, as a function has its callee there.
+        let bottom = self.stack.len();
+        self.stack.push(Value::None);
+        let base = self.stack.len();
+        let depth = self.frames.len();
+        self.frames.push(Frame {
+            code,
+            module,
+            base,
+            ip: 0,
+            function: Value::None,
+            ret: Ret::Call,
+        });
+        self.ip = 0;
+        self.heap.eq_overflow.set(false);
+        self.heap.out_of_memory.set(false);
+        self.handled = Value::None;
+        let mut result = self.run_frames(depth);
+        self.stack.truncate(bottom);
+        self.roots.clear();
+        self.native_depth = 0;
+        self.repr_stack.clear();
+        self.handled = Value::None;
+        self.outer_handled.clear();
+        if let Err(e) = &mut result {
+            self.write_report(e);
+        }
+        let flushed = self.flush();
+        result?;
+        flushed
+    }
+
+    pub fn flush(&mut self) -> VmResult<()> {
+        self.out.flush().map_err(|e| Self::output_error(&e))
+    }
+
+    fn output_error(e: &std::io::Error) -> Box<PyError> {
+        error::error(ExcKind::OSError, format!("cannot write the output: {e}"))
+    }
+
+    fn write_out(&mut self, text: &str) -> VmResult<()> {
+        self.out
+            .write_all(text.as_bytes())
+            .map_err(|e| Self::output_error(&e))
+    }
+
+    fn intern(&mut self, text: &str) -> Value {
+        if let Some(&value) = self.interned.get(text) {
+            return value;
+        }
+        let text: Rc<str> = text.into();
+        let value = self.heap.string(text.clone());
+        self.interned.insert(text, value);
+        self.pinned.push(value);
+        value
+    }
+
+    fn load(&mut self, code: &CodeObject, source: &Rc<SourceFile>) -> Rc<Code> {
+        let consts = code
+            .consts
+            .iter()
+            .map(|c| match c {
+                Const::Int(i) => Value::Int(*i),
+                Const::Float(f) => Value::Float(*f),
+                Const::Str(s) => self.intern(s),
+            })
+            .collect();
+        let children = code
+            .children
+            .iter()
+            .map(|child| self.load(child, source))
+            .collect();
+        let doc = match &code.doc {
+            Some(text) => self.intern(text),
+            None => Value::None,
+        };
+        let shared = |names: &[String]| -> Box<[Rc<str>]> {
+            names.iter().map(|n| n.as_str().into()).collect()
+        };
+        Rc::new(Code {
+            name: code.name.as_str().into(),
+            qualname: code.qualname.as_str().into(),
+            doc,
+            kind: code.kind,
+            suspends: code.suspends,
+            instrs: code.instrs.as_slice().into(),
+            spans: code.spans.as_slice().into(),
+            consts,
+            names: shared(&code.names),
+            kwnames: code.kwnames.iter().map(|k| shared(k)).collect(),
+            children,
+            signature: code.signature.clone(),
+            slot_names: shared(&code.slot_names),
+            free: code.free,
+            outer_locals: code.outer_locals.as_slice().into(),
+            cells: code.cells.as_slice().into(),
+            handlers: code.handlers.as_slice().into(),
+            source: source.clone(),
+        })
+    }
+
+    // ----- Garbage collection -----
+
+    /// Frees every object that the program can no longer reach.
+    pub fn collect_garbage(&mut self) {
+        let mut work = Vec::new();
+        for &value in self
+            .stack
+            .iter()
+            .chain(&self.pinned)
+            .chain(&self.roots)
+            .chain(self.frames.iter().map(|f| &f.function))
+            .chain([&self.handled])
+            .chain(&self.outer_handled)
+        {
+            self.heap.mark(value, &mut work);
+        }
+        for module in &self.modules {
+            for &value in &module.values {
+                self.heap.mark(value, &mut work);
+            }
+        }
+        for &r in self.types.iter().chain(&self.exc_types) {
+            self.heap.mark_ref(r, &mut work);
+        }
+        self.heap.trace(&mut work);
+        self.heap.sweep();
+    }
+
+    /// Collects if a collection is due, and raises the error of a comparison that could not finish or
+    /// of a heap that could not grow.
+    /// The interpreter does it between two instructions, and native loops between two items: every
+    /// live value must be reachable from the roots.
+    #[inline]
+    fn safepoint(&mut self) -> VmResult<()> {
+        if self.heap.pending.get() {
+            self.attend()?;
+        }
+        Ok(())
+    }
+
+    #[cold]
+    fn attend(&mut self) -> VmResult<()> {
+        if self.heap.eq_overflow.replace(false) {
+            return Err(ops::too_deep());
+        }
+        if self.heap.out_of_memory.replace(false) {
+            return Err(error::error(ExcKind::MemoryError, "out of memory"));
+        }
+        self.collect_garbage();
+        Ok(())
+    }
+
+    /// Collects after every allocation and never reuses freed memory: for tests of the collector.
+    pub fn set_gc_stress(&mut self, stress: bool) {
+        self.heap.set_stress(stress);
+    }
+
+    pub fn live_objects(&self) -> usize {
+        self.heap.live_objects()
+    }
+
+    /// The most values native code has held at once, or a little more: for tests.
+    pub fn root_capacity(&self) -> usize {
+        self.roots.capacity()
+    }
+
+    /// Size of the heap's slab, in objects.
+    pub fn heap_slots(&self) -> usize {
+        self.heap.slots()
+    }
+
+    pub fn collections(&self) -> u64 {
+        self.heap.collections()
+    }
+
+    // ----- Helpers for native code -----
+
+    fn type_object(&self, id: TypeId) -> Value {
+        Value::Obj(self.types[id as usize])
+    }
+
+    fn type_of(&self, value: Value) -> TypeId {
+        use object::{Iter, ViewKind};
+        match value {
+            Value::Undefined => TypeId::Object,
+            Value::None => TypeId::NoneType,
+            Value::Bool(_) => TypeId::Bool,
+            Value::Int(_) => TypeId::Int,
+            Value::Float(_) => TypeId::Float,
+            Value::Native(_) => TypeId::BuiltinFunction,
+            Value::Obj(r) => match self.heap.get(r) {
+                Object::Free => TypeId::Object,
+                Object::Str(_) => TypeId::Str,
+                Object::List(_) => TypeId::List,
+                Object::Tuple(_) => TypeId::Tuple,
+                Object::Dict(_) => TypeId::Dict,
+                Object::Set(set) if set.frozen => TypeId::FrozenSet,
+                Object::Set(_) => TypeId::Set,
+                Object::Range(_) => TypeId::Range,
+                Object::Slice(_) => TypeId::Slice,
+                Object::Cell(_) => TypeId::Cell,
+                Object::Function(_) => TypeId::Function,
+                Object::Generator(generator) => match generator.code.suspends {
+                    Suspends::Coroutine => TypeId::Coroutine,
+                    _ => TypeId::Generator,
+                },
+                Object::CoroutineWrapper(_) => TypeId::CoroutineWrapper,
+                &Object::BoundMethod { function, .. } => match self.heap.object(function) {
+                    Some(Object::Function(_)) => TypeId::Method,
+                    _ => TypeId::BuiltinFunction,
+                },
+                Object::Property(_) => TypeId::Property,
+                Object::StaticMethod(_) => TypeId::StaticMethod,
+                Object::ClassMethod(_) => TypeId::ClassMethod,
+                Object::Super(_) => TypeId::Super,
+                Object::Class(_) => TypeId::Type,
+                Object::Instance(_) => TypeId::Object,
+                Object::NotImplemented => TypeId::NotImplementedType,
+                Object::View { kind, .. } => match kind {
+                    ViewKind::Keys => TypeId::DictKeys,
+                    ViewKind::Values => TypeId::DictValues,
+                    ViewKind::Items => TypeId::DictItems,
+                },
+                Object::Iter(iter) => match iter {
+                    Iter::Seq { object, .. } => match self.heap.get(*object) {
+                        Object::Tuple(_) => TypeId::TupleIterator,
+                        _ => TypeId::ListIterator,
+                    },
+                    Iter::SeqReverse { object, .. } => match self.heap.get(*object) {
+                        Object::List(_) => TypeId::ListReverseIterator,
+                        _ => TypeId::Reversed,
+                    },
+                    Iter::Str { string, .. } if self.is_ascii_str(*string) => {
+                        TypeId::StrAsciiIterator
+                    }
+                    Iter::Str { .. } => TypeId::StrIterator,
+                    Iter::Range { .. } => TypeId::RangeIterator,
+                    Iter::Dict { kind, .. } => match kind {
+                        ViewKind::Keys => TypeId::DictKeyIterator,
+                        ViewKind::Values => TypeId::DictValueIterator,
+                        ViewKind::Items => TypeId::DictItemIterator,
+                    },
+                    Iter::DictReverse { kind, .. } => match kind {
+                        ViewKind::Keys => TypeId::DictReverseKeyIterator,
+                        ViewKind::Values => TypeId::DictReverseValueIterator,
+                        ViewKind::Items => TypeId::DictReverseItemIterator,
+                    },
+                    Iter::Set { .. } => TypeId::SetIterator,
+                    Iter::Enumerate { .. } => TypeId::Enumerate,
+                    Iter::Zip { .. } => TypeId::Zip,
+                    Iter::Map { .. } => TypeId::Map,
+                    Iter::Filter { .. } => TypeId::Filter,
+                    Iter::GetItem { .. } => TypeId::SeqIterator,
+                    Iter::GetItemReverse { .. } => TypeId::Reversed,
+                    Iter::Done(id) => *id,
+                },
+            },
+        }
+    }
+
+    fn is_ascii_str(&self, string: ObjRef) -> bool {
+        matches!(self.heap.get(string), Object::Str(s) if s.is_ascii())
+    }
+
+    /// The name of the class of a value, as the error messages give it.
+    fn type_name(&self, value: Value) -> Cow<'static, str> {
+        match self.instance(value) {
+            Some(instance) => Cow::Owned(self.class(instance.class).name.to_string()),
+            None => Cow::Borrowed(self.type_of(value).name()),
+        }
+    }
+
+    fn tuple(&mut self, items: Vec<Value>) -> Value {
+        if items.is_empty() {
+            self.empty_tuple
+        } else {
+            self.heap.value(Object::Tuple(items.into_boxed_slice()))
+        }
+    }
+
+    fn list(&mut self, items: Vec<Value>) -> Value {
+        self.heap.value(Object::List(items))
+    }
+
+    fn string(&mut self, text: impl Into<Rc<str>>) -> Value {
+        self.heap.string(text)
+    }
+}

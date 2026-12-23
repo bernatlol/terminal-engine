@@ -1,0 +1,38 @@
+def raise_replaces_return():
+    try:
+        return "try"
+    finally:
+        raise KeyError("from finally")
+
+def raise_replaces_error():
+    try:
+        raise ValueError("first")
+    finally:
+        raise TypeError("second")
+
+def inner_loop_in_finally():
+    try:
+        return "return survives the loop in finally"
+    finally:
+        for i in range(5):
+            if i == 1:
+                continue
+            if i == 3:
+                break
+            print("finally loop", i)
+
+def handled_error_in_finally():
+    try:
+        raise ValueError("survives")
+    finally:
+        try:
+            raise TypeError("temporary")
+        except TypeError as e:
+            print("handled inside finally:", e)
+
+for func in (raise_replaces_return, raise_replaces_error, inner_loop_in_finally,
+             handled_error_in_finally):
+    try:
+        print(func())
+    except Exception as e:
+        print(type(e).__name__, e, "| context:", repr(e.__context__))

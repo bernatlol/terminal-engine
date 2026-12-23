@@ -1,0 +1,8 @@
+print(format(42, "d"), format(42, "05d"), format(42, ">6"), format(-42, "+"), format(3.5, "08.3f"))
+print(format("text", "*^10"), format("text", "<8") + "|", format(True, ""), format(None, "") == "None")
+print(format(1234.5, ",.1f"), format(0.75, ".0%"), format(255, "#06x"), format(5, "b"), format(-5, "b"))
+print(format("", ">3") + "|", format(12, "x").upper(), format(7, "c"), format(65, "c"))
+print(ascii("plain"), ascii("tab\there"), ascii("é"), ascii([1, "ü"]), ascii(("x", "y")))
+print(ascii(None), ascii(3.5), ascii(""), len(ascii("日本")), ascii("\\"))
+items = ["one", "two", "three"]
+print([format(i, ">6") for i in items], [ascii(i) for i in items])

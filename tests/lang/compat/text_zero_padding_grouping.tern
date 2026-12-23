@@ -1,0 +1,7 @@
+# Zero padding counts the grouping separators, and never starts with one.
+for width in range(0, 17):
+    print(width, f"{1234:0{width},}", f"{-1234:0{width},}", f"{5:0{width}_x}", f"{3000000000:0{width}_b}")
+    print(width, f"{1234.5:0{width},.1f}", f"{-0.25:0{width},}", f"{7:+0{width}_o}", f"{255:#0{width}_X}")
+    print(width, f"{1234567.0:0{width}_.2e}", f"{12.5:0{width},%}", f"{1:0{width}d}", f"{float('inf'):0{width},}")
+for precision in range(0, 8):
+    print(precision, "%.*d" % (precision, -42), "%#.*x" % (precision, 255), "%+08.*d" % (precision, 7))

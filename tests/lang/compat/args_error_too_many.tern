@@ -1,0 +1,42 @@
+# Messages for too many positional arguments.
+def none():
+    pass
+
+
+def one(a):
+    pass
+
+
+def two(a, b):
+    pass
+
+
+def optional(a, b=1):
+    pass
+
+
+def all_optional(a=1, b=2):
+    pass
+
+
+def with_kwonly(a, *, k=0, j=0):
+    pass
+
+
+def attempt(fn, *args, **kwargs):
+    try:
+        fn(*args, **kwargs)
+        print("ok")
+    except TypeError as e:
+        print(e)
+
+
+attempt(none, 1)
+attempt(none, 1, 2)
+attempt(one, 1, 2)
+attempt(two, 1, 2, 3)
+attempt(optional, 1, 2, 3)
+attempt(all_optional, 1, 2, 3)
+attempt(with_kwonly, 1, 2)
+attempt(with_kwonly, 1, 2, k=1)
+attempt(with_kwonly, 1, 2, 3, k=1, j=2)

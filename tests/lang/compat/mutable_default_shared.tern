@@ -1,0 +1,16 @@
+# Default values are created once per def execution and shared between calls.
+def make(tag):
+    def push(x, seen=[], meta={"tag": tag}):
+        seen.append(x)
+        meta[x] = len(seen)
+        return seen, meta
+    return push
+
+
+p = make("p")
+q = make("q")
+p(1)
+print(p(2))
+print(q(3))
+print(p(4, []))
+print(p(5, meta={}))

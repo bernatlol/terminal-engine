@@ -1,0 +1,18 @@
+class Grid:
+    def __init__(self, w, h):
+        self.w = w
+        self.h = h
+
+    def __iter__(self):
+        for y in range(self.h):
+            for x in range(self.w):
+                yield (x, y)
+
+    def __contains__(self, point):
+        return any(p == point for p in self)
+
+grid = Grid(3, 2)
+for x, y in grid:
+    print(x, y)
+print((2, 1) in grid, (3, 0) in grid)
+print([(a, b) for a in Grid(2, 1) for b in Grid(1, 2)])

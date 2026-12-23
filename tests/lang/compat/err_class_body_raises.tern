@@ -1,0 +1,10 @@
+print("before")
+
+
+class Loading:
+    print("in body")
+    ratio = 1 / 0
+    print("not reached")
+
+
+print("not reached")

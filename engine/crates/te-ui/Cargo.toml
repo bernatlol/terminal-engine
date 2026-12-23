@@ -1,0 +1,22 @@
+[package]
+name = "te-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "UI widgets and layout"
+
+[dependencies]
+# Without "content_size": with it, taffy 0.17.0 fails a debug assertion on some trees (tests/random.rs).
+taffy = { version = "0.17.0", default-features = false, features = [
+    "std",
+    "taffy_tree",
+    "flexbox",
+    "grid",
+] }
+te-core = { version = "0.0.1", path = "../te-core" }
+te-gfx = { version = "0.0.1", path = "../te-gfx" }
+unicode-segmentation = "1.14"
+unicode-width = "0.2.3"

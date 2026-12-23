@@ -1,0 +1,42 @@
+# Messages for missing arguments: one, two and more names are joined differently.
+def one(a):
+    pass
+
+
+def three(a, b, c):
+    pass
+
+
+def five(a, b, c, d, e=1):
+    pass
+
+
+def keys(*, x, y, z):
+    pass
+
+
+def both(a, *, k):
+    pass
+
+
+def attempt(fn, *args, **kwargs):
+    try:
+        fn(*args, **kwargs)
+        print("ok")
+    except TypeError as e:
+        print(e)
+
+
+attempt(one)
+attempt(three)
+attempt(three, 1)
+attempt(three, 1, 2)
+attempt(three, b=2)
+attempt(five)
+attempt(five, 1, d=2)
+attempt(keys)
+attempt(keys, y=1)
+attempt(keys, x=1, z=1)
+attempt(both)
+attempt(both, 1)
+attempt(both, k=1)

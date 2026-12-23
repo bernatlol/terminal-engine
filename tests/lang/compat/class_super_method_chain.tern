@@ -1,0 +1,23 @@
+class Shape:
+    def describe(self, prefix="a"):
+        return f"{prefix} shape"
+
+
+class Polygon(Shape):
+    def describe(self, prefix="a"):
+        return super().describe(prefix) + " with sides"
+
+
+class Square(Polygon):
+    def describe(self, prefix="a"):
+        inner = super().describe(prefix=prefix.upper())
+        return f"[{inner}]"
+
+
+class Plain(Polygon):
+    pass
+
+
+print(Shape().describe())
+print(Square().describe("one"))
+print(Plain().describe("the"))

@@ -1,0 +1,58 @@
+try:
+    pass
+except:
+    pass
+
+try:
+    a()
+except ValueError:
+    pass
+except (TypeError, KeyError) as e:
+    print(e)
+except errors.Custom as err: raise
+except Exception:
+    pass
+else:
+    ok()
+finally:
+    close()
+
+try:
+    a()
+finally:
+    b()
+
+try: a()
+except E: b()
+else: c()
+finally: d()
+
+try:
+    try:
+        inner()
+    except A:
+        pass
+    # after the inner handler
+except B:
+    pass  # trailing
+# before else
+else:
+    pass
+# before finally
+finally:
+    pass
+
+
+def f():
+    try:
+        return 1
+    finally:
+        cleanup()
+
+
+class MyError(Exception):
+    pass
+
+
+raise MyError("something") from error
+assert isinstance(e, MyError), "type"

@@ -1,0 +1,22 @@
+a = {1, 2, 3, 4}
+b = {3, 4, 5}
+print(sorted(a | b), sorted(a & b), sorted(a - b), sorted(b - a), sorted(a ^ b))
+print(a.union(b) == a | b, a.intersection([2, 9]), sorted(a.difference([1, 2])))
+print(sorted(a.symmetric_difference(b)), a.issubset({1, 2, 3, 4, 5}), {1} <= a, a >= {2, 4})
+print({1, 2} < {1, 2}, {1, 2} < {1, 2, 3}, {1, 2}.isdisjoint({3}), a.isdisjoint(b))
+s = set()
+for n in [5, 5, 6, 1, 6]:
+    s.add(n)
+s.discard(7)
+s.remove(5)
+print(sorted(s), len(s), 6 in s, 5 in s)
+print(sorted(set("mississippi")), sorted({"a", "b"} | {"c"}))
+t = {1, 2}
+t |= {9}
+t &= {1, 9, 10}
+t -= {10}
+t ^= {1, 4}
+print(sorted(t))
+print(set() == set(), {1, 2} == {2, 1}, {1} != {2}, set([3, 3]) == {3})
+print(sorted({x % 4 for x in range(10)}), sorted({k: 0 for k in "ab"}))
+print(sorted(frozenset([2, 1]) | {3}), len(frozenset()))

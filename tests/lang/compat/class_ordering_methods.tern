@@ -1,0 +1,30 @@
+class Version:
+    def __init__(self, major, minor):
+        self.key = (major, minor)
+
+    def __lt__(self, other):
+        return self.key < other.key
+
+    def __le__(self, other):
+        return self.key <= other.key
+
+    def __gt__(self, other):
+        return self.key > other.key
+
+    def __ge__(self, other):
+        return self.key >= other.key
+
+    def __repr__(self):
+        return "v%d.%d" % self.key
+
+
+a = Version(1, 2)
+b = Version(1, 10)
+c = Version(1, 2)
+print(a < b, a > b, a <= c, a >= c, b >= a, b <= a)
+versions = [Version(2, 0), b, a, Version(0, 9)]
+print(sorted(versions))
+print(sorted(versions, reverse=True))
+print(min(versions), max(versions))
+versions.sort()
+print(versions)

@@ -1,0 +1,9 @@
+# A run of floats is added with compensation, and the ints among them take part in it. Bools and ints beyond
+# 32 bits are left to tern_only/num_sum_exact.tern: there CPython differs between versions and systems.
+print(sum([1e16, 1, -1e16]))
+print(sum([1e16, 1, 1], 0.0))
+print(sum([19.99, 5, 0.01, 3, 0.7, 12, 0.1]))
+print(sum([1, 2, 0.1, 3, 0.2, -6]))
+for a in [1, -7, 0.3, 1e8]:
+    for b in [3, 0.2, -2.5e-7]:
+        print(a, b, sum([a, b, a, 0.1, 1e16, -1e16]), sum([1e16, a, b, -1e16], 0.0))

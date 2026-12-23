@@ -1,0 +1,41 @@
+# Recursive calls go through the decorated name.
+def memo(fn):
+    cache = {}
+    calls = [0]
+
+    def wrapper(*args):
+        if args not in cache:
+            calls[0] += 1
+            cache[args] = fn(*args)
+        return cache[args]
+
+    def stats():
+        return calls[0], len(cache)
+
+    return wrapper, stats
+
+
+fib, fib_stats = memo(lambda n: n if n < 2 else fib(n - 1) + fib(n - 2))
+print(fib(60), fib_stats())
+
+
+def depth(fn):
+    level = 0
+
+    def wrapper(n):
+        nonlocal level
+        print("  " * level + "call " + str(n))
+        level += 1
+        result = fn(n)
+        level -= 1
+        print("  " * level + "ret " + str(result))
+        return result
+    return wrapper
+
+
+@depth
+def fact(n):
+    return 1 if n <= 1 else n * fact(n - 1)
+
+
+print(fact(4))

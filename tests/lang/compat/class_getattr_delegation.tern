@@ -1,0 +1,34 @@
+class Engine:
+    def __init__(self):
+        self.power = 90
+
+    def start(self, mode="normal"):
+        return "started " + mode
+
+
+class Car:
+    def __init__(self):
+        self.engine = Engine()
+
+    def __getattr__(self, name):
+        return getattr(self.engine, name)
+
+
+car = Car()
+print(car.power, car.start(), car.start(mode="sport"))
+try:
+    car.wings
+except AttributeError as err:
+    print(err)
+
+
+class FromProperty:
+    @property
+    def broken(self):
+        raise AttributeError("inside the property")
+
+    def __getattr__(self, name):
+        return "fallback for " + name
+
+
+print(FromProperty().broken)

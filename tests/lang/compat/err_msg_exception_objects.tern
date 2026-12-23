@@ -1,0 +1,19 @@
+class Custom(Exception):
+    pass
+
+def show(action):
+    try:
+        print(action())
+    except (TypeError, AttributeError) as e:
+        print(type(e).__name__, e)
+
+show(lambda: ValueError(message="x"))
+show(lambda: Custom(message="x"))
+show(lambda: ValueError("x").message)
+show(lambda: Custom().code)
+show(lambda: ValueError() + 1)
+show(lambda: len(KeyError("k")))
+show(lambda: KeyError("k")[0])
+show(lambda: list(ValueError(1, 2)))
+show(lambda: f"{ValueError('v'):>10}")
+show(lambda: ValueError("a") < ValueError("b"))

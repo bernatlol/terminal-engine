@@ -1,0 +1,42 @@
+def scale(value, *, factor=2, offset=0):
+    return value * factor + offset
+
+
+print(scale(3), scale(3, factor=10), scale(3, offset=1, factor=3))
+
+
+def only_kw(*, a, b):
+    return a - b
+
+
+print(only_kw(a=10, b=4), only_kw(b=1, a=0))
+
+
+def star_then(*args, last):
+    return args, last
+
+
+print(star_then(1, 2, last=3), star_then(last="x"))
+
+
+def kw_defaults(*, name="anon", id=0):
+    return "%s#%d" % (name, id)
+
+
+print(kw_defaults(), kw_defaults(id=7), kw_defaults(name="ana"))
+
+
+def nested(x, *, cb=None):
+    if cb is None:
+        return x
+    return cb(x)
+
+
+print(nested(5), nested(5, cb=lambda v: v * v))
+
+
+def all_kinds(a, b=1, *args, k, m=3, **rest):
+    return a, b, args, k, m, rest
+
+
+print(all_kinds(0, k=9), all_kinds(0, 1, 2, 3, k=4, m=5, z=6))

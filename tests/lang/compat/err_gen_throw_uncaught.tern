@@ -1,0 +1,10 @@
+def waiting():
+    try:
+        yield 1
+    finally:
+        print("cleanup before the traceback")
+
+g = waiting()
+print(next(g))
+g.throw(RuntimeError("thrown from outside"))
+print("not reached")

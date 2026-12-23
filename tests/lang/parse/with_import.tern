@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import a
+import a.b.c
+import a as b
+import a.b as c, d, e.f as g
+from a import b
+from a.b import c as d, e
+from a import (b, c,)
+from a import (
+    b,  # one
+    c as d,
+)
+from . import x
+from .. import y as z
+from ... import w
+from .... import v
+from .mod import f
+from ..pkg.mod import g
+
+with a:
+    pass
+with a as b:
+    pass
+with a as b, c as d:
+    pass
+with a, b:
+    pass
+with open("f") as fh: fh.read()
+with a as (b, c):
+    pass
+with a as [b, *c]:
+    pass
+with a as b.c:
+    pass
+with a as b[0]:
+    pass
+with (a as b, c as d):
+    pass
+with (a as b, c as d,):
+    pass
+with (a, b):
+    pass
+with (a):
+    pass
+with (a) as b:
+    pass
+with (a, b) as c:
+    pass
+with ((a, b)):
+    pass
+with ((a, b) as c):
+    pass
+with (a) if b else c:
+    pass
+with (a + b) * c, d:
+    pass
+with (a for b in c):
+    pass
+with ():
+    pass
+with (a := b):
+    pass
+with (
+    open("a") as f,
+    open("b") as g,
+):
+    pass
+with (yield_ := a) as b:
+    pass
+
+
+async def main():
+    async with a as b:
+        pass
+    async with (a as b, c as d):
+        await b

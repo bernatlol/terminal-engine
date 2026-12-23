@@ -1,0 +1,24 @@
+def body():
+    print("body runs")
+    yield 1
+
+g = body()
+try:
+    g.throw(ValueError("before start"))
+except ValueError as e:
+    print(e)
+print(next(g, "closed"))
+
+h = body()
+print(list(h))
+try:
+    h.throw(TypeError("after end"))
+except TypeError as e:
+    print(e)
+
+k = body()
+next(k)
+try:
+    k.throw(IndexError)
+except IndexError as e:
+    print("class thrown:", type(e).__name__, e.args)

@@ -1,0 +1,9 @@
+print("before")
+async def fetch():
+    return 1
+coro = fetch()
+print(type(coro).__name__)
+try:
+    coro.send(None)
+except StopIteration as e:
+    print(e.value)

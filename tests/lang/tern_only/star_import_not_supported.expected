@@ -1,0 +1,1 @@
+--- error: SyntaxError: 'from ... import *' is not supported in Tern

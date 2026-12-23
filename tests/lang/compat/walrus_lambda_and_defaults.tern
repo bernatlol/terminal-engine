@@ -1,0 +1,19 @@
+# A walrus in a lambda body binds inside the lambda; in a default value it binds outside.
+y = "outer"
+f = lambda v: (y := v * 2) + y
+print(f(4), y)
+
+
+def g(a=(z := 10)):
+    return a
+
+
+print(g(), z)
+
+
+def h(v):
+    check = lambda: (w := v + 1) * w
+    return check()
+
+
+print(h(2))

@@ -1,0 +1,50 @@
+class Acc:
+    def __init__(self, n):
+        self.n = n
+
+    def __iadd__(self, other):
+        print("iadd", other)
+        self.n += other
+        return self
+
+    def __isub__(self, other):
+        self.n -= other
+        return self
+
+    def __imul__(self, other):
+        self.n *= other
+        return self
+
+    def __itruediv__(self, other):
+        self.n /= other
+        return self
+
+    def __ifloordiv__(self, other):
+        self.n //= other
+        return self
+
+    def __imod__(self, other):
+        self.n %= other
+        return self
+
+    def __ipow__(self, other):
+        self.n **= other
+        return self
+
+
+a = Acc(10)
+alias = a
+a += 5
+a -= 3
+a *= 4
+print(a.n, a is alias)
+a //= 5
+print(a.n)
+a **= 2
+a %= 30
+print(a.n)
+a /= 4
+print(a.n, alias.n, a is alias)
+items = [Acc(1)]
+items[0] += 2
+print(items[0].n)

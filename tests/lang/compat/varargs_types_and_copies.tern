@@ -1,0 +1,23 @@
+# args is always a new tuple and kwargs a new dict that keeps the call order.
+def f(*args, **kwargs):
+    return args, kwargs
+
+
+source = [1, 2]
+names = {"z": 1, "a": 2}
+args, kwargs = f(*source, **names)
+print(args, kwargs)
+print(type(args) == tuple, type(kwargs) == dict)
+source.append(3)
+kwargs["new"] = True
+print(args, names)
+print(f(q=1, b=2, m=3)[1])
+print(f(1, k=0, *[2, 3], j=1, **{"i": 2}))
+
+
+def mutate(**kw):
+    kw.pop("a")
+    return kw
+
+
+print(mutate(**names), names)

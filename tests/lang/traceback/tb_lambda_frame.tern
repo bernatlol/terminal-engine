@@ -1,0 +1,7 @@
+half = lambda x: x / 0
+
+def apply(f, value):
+    return f(value)
+
+print("start")
+apply(half, 4)

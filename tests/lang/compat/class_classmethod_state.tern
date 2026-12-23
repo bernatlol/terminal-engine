@@ -1,0 +1,32 @@
+class Registry:
+    count = 0
+
+    @classmethod
+    def next_id(cls):
+        cls.count += 1
+        return cls.count
+
+
+class Users(Registry):
+    pass
+
+
+print(Registry.next_id(), Registry.next_id())
+print(Users.next_id(), Users.next_id())
+print(Registry.next_id())
+print(Registry.count, Users.count)
+
+
+class Parser:
+    @classmethod
+    def from_text(cls, text):
+        obj = cls()
+        obj.parts = text.split(",")
+        return obj
+
+    @classmethod
+    def from_many(cls, *texts):
+        return [cls.from_text(t).parts for t in texts]
+
+
+print(Parser.from_many("a,b", "c"))

@@ -1,0 +1,28 @@
+# A function decorator applied to methods still receives self.
+def logged(fn):
+    def wrapper(*args, **kwargs):
+        print("call with", len(args), "positional and", sorted(kwargs))
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+class Acc:
+    def __init__(self):
+        self.total = 0
+
+    @logged
+    def add(self, *values, scale=1):
+        for v in values:
+            self.total += v * scale
+        return self
+
+    @property
+    @logged
+    def doubled(self):
+        return self.total * 2
+
+
+acc = Acc()
+print(acc.add(1, 2).add(3, scale=10).total)
+print(acc.doubled)
+print(Acc.add(acc).total)

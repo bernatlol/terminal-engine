@@ -1,0 +1,4 @@
+print("before")
+base = 2
+print(base ** 63)
+print("after")

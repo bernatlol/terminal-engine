@@ -1,0 +1,21 @@
+def run():
+    factor = 2
+    g = (x * factor for x in range(4))
+    print(next(g))
+    factor = 100
+    print(list(g))
+
+run()
+
+gens = [(i * 10 + j for j in range(2)) for i in range(3)]
+for g in gens:
+    print(list(g))
+
+i = "untouched"
+print(list(i for i in range(3)))
+print(i)
+
+data = [1, 2, 3]
+g = (v for v in data)
+data = [9, 9]
+print(list(g))

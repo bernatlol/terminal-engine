@@ -1,0 +1,7 @@
+# Slicing a list with start, stop and step: positive steps, omitted bounds, out-of-range bounds.
+xs = list(range(10))
+print(xs[2:8], xs[2:8:2], xs[:4], xs[6:], xs[:], xs[::3])
+print(xs[1:9:4], xs[0:10:10], xs[3:3], xs[7:3], xs[9:0:-4])
+print(xs[100:], xs[:100], xs[2:100:3], xs[-100:2], xs[::1] == xs)
+print(xs[:] is xs, xs[5:5], xs[10:], xs[0:0:1], xs[9::5])
+print(list(range(20))[15::-7], [1, 2, 3][1:2:1], [][::2])

@@ -1,0 +1,21 @@
+x = 5
+print(0 < x < 10, 0 < x < 5, 10 > x > 0, 1 <= x <= 5, 5 < x <= 5)
+print(1 < 2 < 3 < 4, 1 < 2 > 1, 1 == 1 == 1.0, 1 < 2 == 2 != 3)
+
+calls = []
+
+
+def val(n):
+    calls.append(n)
+    return n
+
+
+print(val(1) < val(0) < val(5), calls)
+calls.clear()
+print(val(3) > val(4) > val(0), calls)
+calls.clear()
+print(val(0) <= val(0) < val(2), calls)
+print("a" < "b" < "c", "b" < "a" < "c", "abc" == "ab" + "c" != "x")
+print(1 in [1, 2] == True, (1 < 2) == True)
+print(-1 < 0 <= 0 < 1, 2 * 2 == 4 == 2 + 2)
+print(0 <= -0.0 == 0, None is None is True, None is None is None)

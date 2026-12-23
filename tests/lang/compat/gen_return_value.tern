@@ -1,0 +1,22 @@
+def with_value():
+    yield 1
+    return "finished"
+
+def without_value():
+    yield 1
+    return
+
+def falls_off():
+    yield 1
+
+for make in (with_value, without_value, falls_off):
+    g = make()
+    next(g)
+    try:
+        next(g)
+    except StopIteration as e:
+        print(repr(e), e.value, e.args)
+    try:
+        next(g)
+    except StopIteration as e:
+        print("again:", e.value, e.args)

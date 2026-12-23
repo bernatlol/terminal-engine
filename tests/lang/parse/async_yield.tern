@@ -1,0 +1,67 @@
+import te
+
+
+async def blink(node):
+    while True:
+        node.visible = not node.visible
+        await te.wait(0.5)
+
+
+async def f():
+    await a
+    x = await a.b(c)
+    x = await a ** 2
+    x = -await a
+    x = [await a for a in b]
+    x = [a async for a in b]
+    x = [a async for a in b if await c]
+    x = {a async for a in b}
+    x = {a: 1 async for a in b}
+    x = (a async for a in b)
+    async for item in stream():
+        process(item)
+    else:
+        done()
+    async for a, b in c: pass
+    async with lock:
+        pass
+    return await gather()
+
+
+async def generator():
+    yield 1
+    await a
+    yield
+    return
+
+
+def genexp_with_await():
+    return (await a for a in b)
+
+
+def gen():
+    yield
+    yield 1
+    yield 1, 2
+    yield *a, b
+    x = yield
+    x = yield a
+    x += yield a
+    x = (yield a)
+    x = (yield a) + 1
+    x = [(yield)]
+    f((yield a), b)
+    yield from range(3)
+    result = yield from other()
+    return result
+
+
+def delegating():
+    total = yield from (yield from gen())
+    if (yield total):
+        pass
+    while (yield):
+        pass
+
+
+x = lambda: (yield)

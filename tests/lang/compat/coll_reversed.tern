@@ -1,0 +1,10 @@
+print(list(reversed([1, 2, 3])), list(reversed("abc")), list(reversed((9, 8))))
+print(list(reversed(range(4))), list(reversed(range(10, 0, -3))))
+print(list(reversed([])), list(reversed([[1], [2]])))
+d = {"a": 1, "b": 2}
+print(list(reversed(list(d.keys()))), list(reversed(d)))
+xs = [1, 2, 3]
+r = reversed(xs)
+print(next(r), list(r))
+print(list(reversed(xs))[0], xs)
+print(sorted(reversed([3, 1, 2])), [x * 2 for x in reversed(range(3))])

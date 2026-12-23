@@ -1,0 +1,177 @@
+class Suspend:
+    def __init__(self, v):
+        self.v = v
+    def __await__(self):
+        got = yield self.v
+        return got
+
+def run(coro, *sends):
+    out = []
+    value = None
+    i = 0
+    while True:
+        try:
+            out.append(coro.send(value))
+        except StopIteration as e:
+            return out, e.value
+        value = sends[i] if i < len(sends) else i
+        i += 1
+
+async def leaf(x):
+    return await Suspend(x)
+
+async def add(a, b):
+    return await leaf(a) + await leaf(b)
+
+print(run(add(1, 2), 10, 20))
+
+async def comps():
+    a = [await leaf(i) for i in range(3)]
+    b = {i: await leaf(i) for i in range(3) if await leaf(i) != 1}
+    c = {await leaf(i) % 2 for i in range(3)}
+    d = [[await leaf(i + j) for i in range(2)] for j in range(2)]
+    e = [x for x in [await leaf(5)]]
+    return a, b, c, d, e
+print(run(comps()))
+
+class AR:
+    def __init__(self, n):
+        self.n = n
+        self.i = 0
+    def __aiter__(self):
+        return self
+    async def __anext__(self):
+        if self.i >= self.n:
+            raise StopAsyncIteration
+        self.i += 1
+        await Suspend("n" + str(self.i))
+        return self.i
+
+async def fors():
+    out = [x async for x in AR(3)]
+    out2 = [(x, y) async for x in AR(2) async for y in AR(2) if x <= y]
+    out3 = {x: y for y in "ab" async for x in AR(2)}
+    out4 = [(x, y) async for x in AR(2) for y in "ab"]
+    async for i in AR(5):
+        if i == 2:
+            continue
+        if i == 4:
+            break
+        out.append(i)
+    else:
+        out.append("else")
+    async for i in AR(2):
+        out.append(i)
+    else:
+        out.append("else")
+    for k in range(2):
+        async for i in AR(5):
+            if i > k:
+                break
+        out.append(("broke", k, i))
+    return out, out2, out3, out4
+print(run(fors())[1])
+
+class CM:
+    def __init__(self, swallow=False, name="cm"):
+        self.swallow = swallow
+        self.name = name
+    async def __aenter__(self):
+        await Suspend("enter " + self.name)
+        return self
+    async def __aexit__(self, t, v, tb):
+        await Suspend("exit " + self.name)
+        print("exit", self.name, t.__name__ if t else None, v)
+        return self.swallow
+
+async def withs():
+    async with CM() as a, CM(name="b"):
+        pass
+    async with CM(True):
+        raise KeyError("swallowed")
+    try:
+        async with CM():
+            raise KeyError("passes")
+    except KeyError as e:
+        print("caught", e)
+    for i in range(3):
+        async with CM(name=str(i)):
+            if i == 0:
+                continue
+            break
+    async with CM(name="ret"):
+        return "returned"
+print(run(withs()))
+
+async def cleanup():
+    try:
+        await Suspend(1)
+    finally:
+        print("cleanup runs")
+c = cleanup(); c.send(None); c.close()
+async def keeps():
+    try:
+        await Suspend(1)
+    except GeneratorExit:
+        await Suspend(2)
+c = keeps(); c.send(None)
+try:
+    c.close()
+except RuntimeError as e:
+    print(e)
+async def thrown():
+    try:
+        await Suspend(1)
+    except ValueError as e:
+        print("got", e)
+        return await Suspend(2)
+c = thrown(); print(c.send(None)); print(c.throw(ValueError("v")))
+try:
+    c.send("done")
+except StopIteration as e:
+    print(e.value)
+async def stop():
+    raise StopIteration(1)
+try:
+    stop().send(None)
+except RuntimeError as e:
+    print(e, repr(e.__cause__))
+async def me():
+    await Suspend(1)
+m = me(); m.send(None)
+async def other():
+    await m
+try:
+    other().send(None)
+except RuntimeError as e:
+    print(e)
+w = me().__await__()
+print(type(w).__name__, next(w), type(me()).__name__)
+for x in [1]:
+    pass
+def gen():
+    r = yield from me().__await__()
+    print("r", r)
+print(list(gen()))
+async def deep(n):
+    if n:
+        return await deep(n - 1)
+    return await Suspend("deepest")
+print(run(deep(900)))
+try:
+    run(deep(5000))
+except RecursionError:
+    print("RecursionError")
+m.close()
+class Weird:
+    def __await__(self):
+        return iter([1, 2, 3])
+async def weird():
+    return await Weird()
+print(run(weird()))
+async def fails():
+    await Suspend(1)
+    raise OSError("inside")
+async def mid():
+    await fails()
+run(mid())

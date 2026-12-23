@@ -1,0 +1,36 @@
+class Logged:
+    def __init__(self):
+        self.history = []
+        self.x = 1
+
+    def __setattr__(self, name, value):
+        print("set", name)
+        super().__setattr__(name, value)
+
+
+obj = Logged()
+obj.x = 2
+obj.x += 10
+setattr(obj, "y", 5)
+print(obj.x, obj.y, obj.history)
+
+
+class Frozen:
+    def __init__(self, v):
+        object.__setattr__(self, "v", v)
+
+    def __setattr__(self, name, value):
+        raise AttributeError("frozen: " + name)
+
+
+f = Frozen(3)
+print(f.v)
+try:
+    f.v = 4
+except AttributeError as err:
+    print(err)
+try:
+    setattr(f, "w", 1)
+except AttributeError as err:
+    print(err)
+print(f.v, hasattr(f, "w"))

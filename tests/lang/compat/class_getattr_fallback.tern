@@ -1,0 +1,28 @@
+class Lazy:
+    real = "class attribute"
+
+    def __init__(self):
+        self.own = "instance attribute"
+
+    def __getattr__(self, name):
+        print("getattr", name)
+        if name.startswith("no_"):
+            raise AttributeError("nothing called " + name)
+        return name.upper()
+
+    def method(self):
+        return "method"
+
+
+x = Lazy()
+print(x.own, x.real, x.method())
+print(x.other)
+print(getattr(x, "third"))
+print(hasattr(x, "fourth"), hasattr(x, "no_fifth"))
+print(getattr(x, "no_sixth", "default"))
+try:
+    x.no_seventh
+except AttributeError as err:
+    print(err)
+x.other = "now set"
+print(x.other)

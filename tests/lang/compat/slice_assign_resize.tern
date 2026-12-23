@@ -1,0 +1,22 @@
+# Assigning to a simple slice can grow or shrink the list.
+xs = [0, 1, 2, 3, 4, 5]
+xs[1:3] = ["a", "b", "c", "d"]
+print(xs)
+xs[1:5] = []
+print(xs)
+xs[2:2] = [9, 8]
+print(xs)
+xs[:0] = "hi"
+print(xs)
+xs[len(xs):] = range(2)
+print(xs)
+xs[-2:] = (x * 7 for x in range(3))
+print(xs)
+xs[5:1] = ["mid"]
+print(xs)
+xs[100:200] = ["end"]
+print(xs)
+xs[-100:-50] = ["start"]
+print(xs)
+xs[:] = {"k": 1}
+print(xs, len(xs))

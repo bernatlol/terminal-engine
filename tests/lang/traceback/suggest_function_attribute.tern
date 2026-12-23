@@ -1,0 +1,5 @@
+def f():
+    pass
+
+f.color = 1
+print(f.colr)

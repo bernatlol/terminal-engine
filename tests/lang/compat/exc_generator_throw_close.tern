@@ -1,0 +1,30 @@
+def echo():
+    try:
+        while True:
+            try:
+                received = yield "ready"
+                print("received", received)
+            except ValueError as e:
+                print("handled inside:", e)
+    finally:
+        print("closed")
+
+g = echo()
+print(next(g))
+print(g.send("hi"))
+print(g.throw(ValueError("thrown in")))
+g.close()
+print(next(g, "nothing left"))
+
+def stubborn():
+    try:
+        yield 1
+    finally:
+        print("stubborn cleanup")
+
+s = stubborn()
+next(s)
+try:
+    s.throw(KeyError("out"))
+except KeyError as e:
+    print("came back out:", e)

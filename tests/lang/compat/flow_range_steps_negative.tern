@@ -1,0 +1,18 @@
+print(list(range(10, 0, -2)))
+print(list(range(0, -5, -1)))
+print(list(range(-5, 0)))
+print(list(range(-10, 10, 7)))
+print(list(range(5, -5, -3)))
+print(list(range(1, 2, 5)), list(range(2, 1, 1)), list(range(2, 1, -1)))
+print(len(range(10, 0, -3)), len(range(0, 10, -1)))
+print(range(10, 0, -3)[0], range(10, 0, -3)[-1], range(0, -10, -4)[1])
+print(list(range(9, -1, -4)))
+total = 0
+for i in range(20, 0, -5):
+    total += i
+print("total", total)
+for i in range(3, -3, -2):
+    print("step", i)
+print(list(range(0, 1, 1)), list(range(0, 0, 1)))
+print(list(range(-1, -10, -3)))
+print(list(range(7, 2, -1))[::2])

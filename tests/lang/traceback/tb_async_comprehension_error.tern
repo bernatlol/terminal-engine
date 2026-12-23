@@ -1,0 +1,18 @@
+class Pause:
+    def __await__(self):
+        yield 1
+
+class Items:
+    def __aiter__(self):
+        return self
+    async def __anext__(self):
+        await Pause()
+        raise OSError("no more")
+
+async def collect():
+    return [x async
+            for x in Items()]
+
+coroutine = collect()
+coroutine.send(None)
+coroutine.send(None)

@@ -1,0 +1,5 @@
+scores = {"ann": 3}
+print("start")
+print(scores["ann"], scores.get("bob"), scores.get("bob", 0))
+print(scores["bob"])
+print("not reached")

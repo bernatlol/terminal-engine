@@ -1,0 +1,25 @@
+e = "module value"
+try:
+    raise ValueError("x")
+except ValueError as e:
+    saved = e
+
+print(saved)
+try:
+    print(e)
+except NameError as err:
+    print(type(err).__name__, err)
+
+def inside():
+    try:
+        raise KeyError("y")
+    except KeyError as problem:
+        pass
+    try:
+        return problem
+    except UnboundLocalError as err:
+        print(type(err).__name__)
+        print(err)
+    return "done"
+
+print(inside())

@@ -1,0 +1,15 @@
+class Grid:
+    def __init__(self):
+        self.cells = [0, 1, 2]
+
+    def __getitem__(self, index):
+        return self.cells[index]
+
+    @property
+    def last(self):
+        return self[3]
+
+print("start")
+grid = Grid()
+print(grid[2])
+print(grid.last)

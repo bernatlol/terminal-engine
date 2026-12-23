@@ -1,0 +1,7 @@
+# Two missing keyword-only arguments end the script.
+def connect(host, *, port, user):
+    return host
+
+
+print(connect("h", port=1, user="u"))
+connect("h")

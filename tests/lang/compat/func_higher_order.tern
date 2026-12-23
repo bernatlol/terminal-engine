@@ -1,0 +1,56 @@
+def compose_all(*fns):
+    def run(x):
+        for f in fns:
+            x = f(x)
+        return x
+    return run
+
+
+pipeline = compose_all(lambda x: x + 1, lambda x: x * 3, str)
+print(pipeline(1), pipeline(4), compose_all()(9))
+
+
+def reduce_with(fn, items, start):
+    acc = start
+    for item in items:
+        acc = fn(acc, item)
+    return acc
+
+
+print(reduce_with(lambda a, b: a + b, [1, 2, 3, 4], 0), reduce_with(max, [3, 8, 2], -1))
+print(reduce_with(lambda a, b: a + [b * b], [1, 2, 3], []))
+
+
+def counter_by(key):
+    counts = {}
+
+    def add(item):
+        k = key(item)
+        counts[k] = counts.get(k, 0) + 1
+        return counts
+    return add
+
+
+by_len = counter_by(len)
+by_len("aa")
+by_len("bbb")
+print(by_len("cc"))
+
+
+def apply_to_all(fn, data):
+    return {k: fn(v) for k, v in data.items()}
+
+
+print(apply_to_all(lambda v: v * 10, {"a": 1, "b": 2}))
+words = ["pear", "fig", "banana"]
+print(sorted(words, key=lambda w: (len(w), w)), list(filter(None, [0, 1, "", "x", None])))
+print(list(map(lambda a, b: a * b, [1, 2, 3], [10, 20, 30])), list(map(max, [1, 5], [4, 2])))
+
+
+def make_multiplier_table(n):
+    return [lambda x, m=m: x * m for m in range(1, n + 1)]
+
+
+table = make_multiplier_table(3)
+print([fn(7) for fn in table])
+print(sum(map(lambda v: v ** 2, range(5))), any(map(lambda v: v > 3, [1, 2, 4])), all([]))

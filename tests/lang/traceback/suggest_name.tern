@@ -1,0 +1,3 @@
+# A misspelled name gets a suggestion on the last line.
+counter = 1
+print(countr)

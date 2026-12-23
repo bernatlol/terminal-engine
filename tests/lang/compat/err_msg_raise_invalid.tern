@@ -1,0 +1,29 @@
+class Plain:
+    pass
+
+def run(action):
+    try:
+        action()
+    except TypeError as e:
+        print(e)
+
+def raise_int():
+    raise 5
+
+def raise_str():
+    raise "message"
+
+def raise_object():
+    raise Plain()
+
+def raise_class():
+    raise Plain
+
+def bad_cause():
+    raise ValueError("x") from 5
+
+run(raise_int)
+run(raise_str)
+run(raise_object)
+run(raise_class)
+run(bad_cause)

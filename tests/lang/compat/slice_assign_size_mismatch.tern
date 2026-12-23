@@ -1,0 +1,17 @@
+# A stepped slice needs a sequence of the same size.
+xs = list(range(6))
+try:
+    xs[::2] = [1, 2]
+except ValueError as e:
+    print(e)
+try:
+    xs[::-1] = []
+except ValueError as e:
+    print(e)
+try:
+    xs[0:0:2] = [1]
+except ValueError as e:
+    print(e)
+print(xs)
+xs[1::2] = "toolong"
+print("not reached")

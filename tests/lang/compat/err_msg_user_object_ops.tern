@@ -1,0 +1,24 @@
+class Thing:
+    pass
+
+class OnlyEq:
+    def __eq__(self, other):
+        return True
+
+def show(action):
+    try:
+        print(action())
+    except TypeError as e:
+        print(e)
+
+show(lambda: Thing() + 1)
+show(lambda: 1 - Thing())
+show(lambda: Thing() < Thing())
+show(lambda: -Thing())
+show(lambda: len(Thing()))
+show(lambda: Thing()[0])
+show(lambda: Thing()())
+show(lambda: list(Thing()))
+show(lambda: 1 in Thing())
+show(lambda: {OnlyEq()})
+show(lambda: hash(OnlyEq()))

@@ -1,0 +1,8 @@
+class LevelError(Exception):
+    pass
+
+def load_level(n):
+    raise LevelError(f"level {n} does not exist")
+
+print("start")
+load_level(9)

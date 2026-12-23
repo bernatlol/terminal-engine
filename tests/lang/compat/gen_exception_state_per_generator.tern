@@ -1,0 +1,36 @@
+def handling():
+    try:
+        raise ValueError("generator error")
+    except ValueError:
+        yield "inside except"
+        yield "still inside"
+    yield "outside except"
+
+def reraiser():
+    try:
+        raise
+    except KeyError as e:
+        print("generator sees the caller's", e)
+    except RuntimeError as e:
+        print("RuntimeError:", e)
+    yield
+
+g = handling()
+print(next(g))
+try:
+    raise
+except RuntimeError as e:
+    print("caller has nothing to re-raise:", e)
+
+try:
+    raise KeyError("caller error")
+except KeyError:
+    print(next(g))
+    try:
+        raise
+    except KeyError as e:
+        print("caller still handles", e)
+    next(reraiser())
+
+print(next(g))
+next(reraiser())

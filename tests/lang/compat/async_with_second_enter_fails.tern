@@ -1,0 +1,31 @@
+class Ctx:
+    def __init__(self, name, fail=False, suppress=False):
+        self.name = name
+        self.fail = fail
+        self.suppress = suppress
+
+    async def __aenter__(self):
+        print("enter", self.name)
+        if self.fail:
+            raise OSError("no " + self.name)
+        return self.name
+
+    async def __aexit__(self, exc_type, exc, tb):
+        print("exit", self.name, exc)
+        return self.suppress
+
+async def main():
+    try:
+        async with Ctx("a") as a, Ctx("b", fail=True) as b:
+            print("must not run")
+    except OSError as e:
+        print("caught", e)
+    b = "unbound"
+    async with Ctx("c", suppress=True) as a, Ctx("d", fail=True) as b:
+        print("must not run")
+    print("suppressed", a, b)
+
+try:
+    main().send(None)
+except StopIteration:
+    print("done")

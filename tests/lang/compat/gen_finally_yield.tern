@@ -1,0 +1,23 @@
+def cleanup_yields():
+    try:
+        yield "body"
+        return "returned"
+    finally:
+        yield "from finally"
+        print("after finally yield")
+
+g = cleanup_yields()
+print(next(g))
+print(next(g))
+try:
+    next(g)
+except StopIteration as e:
+    print("value:", e.value)
+
+h = cleanup_yields()
+print(next(h))
+print(h.throw(KeyError("pending")))
+try:
+    next(h)
+except KeyError as e:
+    print("re-raised", e)

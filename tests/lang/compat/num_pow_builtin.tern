@@ -1,0 +1,5 @@
+# The pow() builtin, with and without the modulus argument.
+print(pow(2, 10), pow(2, -1), pow(3, 4, 5), pow(7, 2, 3), pow(10, 9, 7))
+print(pow(2.0, 3), pow(4, 0.5), pow(0, 0), pow(-2, 3), pow(5, 0, 7))
+print(pow(3, 40, 1000000007), pow(12345, 6789, 1000), pow(2, 62, 1000000007))
+print(pow(-3, 3, 5), pow(-3, 2, 5), pow(3, 2, -5))

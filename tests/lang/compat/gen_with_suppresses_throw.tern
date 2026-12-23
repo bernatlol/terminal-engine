@@ -1,0 +1,35 @@
+class Suppress:
+    def __init__(self, kind):
+        self.kind = kind
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        print("exit", None if exc_type is None else exc_type.__name__)
+        return exc_type is self.kind
+
+def worker():
+    for i in range(3):
+        with Suppress(ValueError):
+            yield i
+            print("resumed normally", i)
+    with Suppress(ValueError):
+        return "finished"
+
+g = worker()
+print(next(g))
+print(g.throw(ValueError("skip")))
+print(next(g))
+try:
+    next(g)
+except StopIteration as e:
+    print(e.value)
+
+h = worker()
+next(h)
+try:
+    h.throw(KeyError("not suppressed"))
+except KeyError as e:
+    print("caught", e)
+print(next(h, "closed"))

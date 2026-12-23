@@ -1,0 +1,33 @@
+def one():
+    "One line."
+
+def block():
+    """  Hello
+        world
+    	tab
+
+      end
+    """
+    return 1
+
+def below():
+    """
+    one
+      two"""
+
+def none():
+    x = 1
+    "not a docstring"
+
+def formatted():
+    f"not one either"
+
+def outer():
+    def inner():
+        ("parenthesized")
+    return inner
+
+for f in [one, block, below, none, formatted, outer(), lambda: 1]:
+    print(f.__name__, repr(f.__doc__))
+one.__doc__ = "changed"
+print(one.__doc__)

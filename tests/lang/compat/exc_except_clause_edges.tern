@@ -1,0 +1,37 @@
+def run(label, kinds, error):
+    try:
+        try:
+            raise error
+        except kinds:
+            print(label, "caught")
+    except Exception as e:
+        print(label, "escaped:", type(e).__name__, e)
+
+run("empty tuple", (), ValueError("v"))
+run("single", (ValueError,), ValueError("v"))
+run("no match", (KeyError, IndexError), ValueError("v"))
+run("not a class", 5, ValueError("v"))
+run("other class", int, ValueError("v"))
+run("instance", ValueError("x"), ValueError("v"))
+run("none", None, ValueError("v"))
+
+try:
+    try:
+        raise ValueError("first clause wins")
+    except ValueError as e:
+        print(e)
+        raise TypeError("not caught by a sibling clause")
+    except TypeError:
+        print("not reached")
+except TypeError as e:
+    print(e)
+
+class Special(ValueError):
+    pass
+
+kinds = [Special, ValueError]
+for kind in kinds:
+    try:
+        raise Special("s")
+    except kind as e:
+        print(kind.__name__, type(e).__name__)

@@ -1,0 +1,14 @@
+# The order of a set depends on how it was built, not only on what it holds.
+a = {100, 200, 300, -1, -2}
+print(a, set([100, 200, 300, -1, -2]))
+print({8, 16, 0, 24, 1}, {10 ** 12, 7, 2 ** 40, 15, 31})
+print({64, 33, 1, 96, 32, 0, 128, 7, 40, 65, 97, 129, 2, 34, 66, 98, 130, 3, 35, 67, 99, 131, 4, 36, 68, 100, 132, 5, 37, 69, 101})
+for n in {304, -1, 64, 469570250966, 128}:
+    print(n, end=" ")
+print([n for n in {40, 8, 72, 1}], 8 in {40, 8, 72}, 9 not in {40, 8, 72})
+r = set(range(38, 123, 32))
+e = set()
+print(e ^ r, r ^ e, e.symmetric_difference([70, 38, 102]), r.copy(), e | r, frozenset(r))
+x = set(range(25, 221, 8))
+print(x)
+print(e ^ x)

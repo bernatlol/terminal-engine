@@ -1,0 +1,102 @@
+def first_negative(xs):
+    for i, x in enumerate(xs):
+        if x < 0:
+            return i
+    else:
+        return "none"
+
+
+print(first_negative([1, -2, 3]), first_negative([1, 2]), first_negative([]))
+
+
+def search(grid, target):
+    for r in range(len(grid)):
+        for c in range(len(grid[r])):
+            if grid[r][c] == target:
+                return (r, c)
+    return None
+
+
+g = [[1, 2], [3, 4]]
+print(search(g, 3), search(g, 9))
+
+
+def countdown(n):
+    while True:
+        if n <= 0:
+            return "liftoff"
+        n -= 1
+
+
+print(countdown(3), countdown(-1))
+
+
+def no_explicit():
+    x = 1
+
+
+print(no_explicit())
+
+
+def bare_return():
+    return
+
+
+print(bare_return(), bare_return() is None)
+
+
+def loop_with_else(n):
+    i = 0
+    while i < n:
+        i += 1
+        if i == 99:
+            break
+    else:
+        return ("finished", i)
+    return ("broke", i)
+
+
+print(loop_with_else(3), loop_with_else(0))
+
+
+def guard(x):
+    if x is None:
+        return "none"
+    elif x == 0:
+        return "zero"
+    elif x > 0:
+        return "pos"
+    return "neg"
+
+
+print([guard(v) for v in [None, 0, 5, -5]])
+
+
+def early_sum(xs):
+    total = 0
+    for x in xs:
+        if x == "stop":
+            return total
+        total += x
+    return total
+
+
+print(early_sum([1, 2, "stop", 100]), early_sum([4, 5]))
+
+
+def size_label(n):
+    if n > 2:
+        return "big"
+    return "small"
+
+
+print(size_label(3), size_label(1))
+
+
+def nested_returns(x):
+    def inner(y):
+        return y * 2
+    return inner(x) + 1
+
+
+print(nested_returns(20))

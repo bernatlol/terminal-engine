@@ -1,0 +1,13 @@
+class Resource:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        print("released")
+
+def use():
+    with Resource():
+        raise ValueError("use failed")
+
+print("start")
+use()

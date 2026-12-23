@@ -1,0 +1,8 @@
+class Strange:
+    def __init__(self):
+        return 1
+
+
+print("start")
+Strange()
+print("not reached")

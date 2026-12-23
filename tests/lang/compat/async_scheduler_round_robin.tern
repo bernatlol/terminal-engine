@@ -1,0 +1,24 @@
+class NextFrame:
+    def __await__(self):
+        yield
+
+async def worker(name, frames, log):
+    for i in range(frames):
+        log.append(f"{name}:{i}")
+        await NextFrame()
+    return name + " done"
+
+def schedule(tasks):
+    frame = 0
+    while tasks:
+        frame += 1
+        for task in list(tasks):
+            try:
+                task.send(None)
+            except StopIteration as e:
+                print("frame", frame, e.value)
+                tasks.remove(task)
+
+log = []
+schedule([worker("a", 3, log), worker("b", 1, log), worker("c", 2, log)])
+print(log)

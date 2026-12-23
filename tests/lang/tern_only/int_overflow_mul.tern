@@ -1,0 +1,4 @@
+print("before")
+x = 4294967296
+print(x * x)
+print("after")

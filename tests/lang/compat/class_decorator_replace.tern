@@ -1,0 +1,42 @@
+def singleton(cls):
+    instances = []
+
+    def get():
+        if not instances:
+            instances.append(cls())
+        return instances[0]
+
+    return get
+
+
+@singleton
+class Settings:
+    def __init__(self):
+        print("building")
+        self.values = {}
+
+
+a = Settings()
+a.values["x"] = 1
+b = Settings()
+print(a is b, b.values)
+print(type(a).__name__)
+
+
+class Wrapper:
+    def __init__(self, cls):
+        self.cls = cls
+        self.made = 0
+
+    def __call__(self, *args, **kwargs):
+        self.made += 1
+        return self.cls(*args, **kwargs)
+
+
+@Wrapper
+class Thing:
+    def __init__(self, a, b=0):
+        self.sum = a + b
+
+
+print(Thing(1).sum, Thing(2, b=3).sum, Thing.made)

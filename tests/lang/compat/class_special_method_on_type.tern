@@ -1,0 +1,35 @@
+class Box:
+    def __len__(self):
+        return 1
+
+    def __str__(self):
+        return "class str"
+
+    def __call__(self):
+        return "class call"
+
+
+box = Box()
+box.__len__ = lambda: 99
+box.__str__ = lambda: "instance str"
+box.__call__ = lambda: "instance call"
+print(len(box), str(box), box())
+print(box.__len__(), box.__str__(), box.__call__())
+
+
+class Bare:
+    pass
+
+
+bare = Bare()
+bare.__len__ = lambda: 5
+bare.__add__ = lambda other: "never"
+try:
+    len(bare)
+except TypeError as err:
+    print(err)
+try:
+    bare + 1
+except TypeError as err:
+    print(err)
+print(bare.__len__(), bool(bare))

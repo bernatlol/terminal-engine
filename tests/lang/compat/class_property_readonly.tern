@@ -1,0 +1,27 @@
+class Circle:
+    def __init__(self, r):
+        self.r = r
+
+    @property
+    def area(self):
+        print("computing")
+        return 3 * self.r * self.r
+
+    @property
+    def diameter(self):
+        return 2 * self.r
+
+
+c = Circle(2)
+print(c.area, c.diameter)
+c.r = 5
+print(c.area, c.diameter)
+try:
+    c.area = 1
+except AttributeError as err:
+    print(err)
+try:
+    del c.area
+except AttributeError as err:
+    print(err)
+print(type(Circle.area).__name__, type(c.diameter).__name__)

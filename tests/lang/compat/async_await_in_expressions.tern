@@ -1,0 +1,32 @@
+def run(coro):
+    try:
+        coro.send(None)
+    except StopIteration as e:
+        return e.value
+
+async def value(x):
+    print("value", x)
+    return x
+
+async def main():
+    print(f"{await value(1)} + {await value(2)}")
+    print([await value(i) for i in range(5) if await value(i % 2 == 0)])
+    print(await value("yes") if await value(False) else await value("no"))
+    print(await value(0) or await value("fallback"))
+    print(await value(0) and await value("skipped"))
+    print(await value(1) < await value(2) < await value(3))
+    data = [10, 20]
+    data[await value(1)] += await value(5)
+    total = 100
+    total -= await value(1)
+    print(data, total)
+    print({await value("k"): await value("v")})
+
+    async def with_default(x=await value("default")):
+        return x
+
+    print("defined")
+    print(await with_default())
+    return "end"
+
+print(run(main()))

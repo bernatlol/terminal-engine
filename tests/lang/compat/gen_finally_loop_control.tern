@@ -1,0 +1,16 @@
+def loop():
+    for i in range(5):
+        try:
+            if i == 1:
+                continue
+            if i == 3:
+                break
+            yield i
+        finally:
+            print("finally", i)
+    else:
+        print("no break")
+    yield "end"
+
+for v in loop():
+    print("got", v)

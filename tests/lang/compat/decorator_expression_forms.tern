@@ -1,0 +1,45 @@
+# Any expression can be a decorator: attribute, subscript, lambda, method call.
+class Registry:
+    def __init__(self):
+        self.names = []
+
+    def add(self, fn):
+        self.names.append("add")
+        return fn
+
+    def named(self, name):
+        def decorate(fn):
+            self.names.append(name)
+            return fn
+        return decorate
+
+
+reg = Registry()
+
+
+@reg.add
+def a():
+    return "a"
+
+
+@reg.named("bee")
+def b():
+    return "b"
+
+
+decorators = [lambda fn: lambda: "[" + fn() + "]", lambda fn: lambda: "<" + fn() + ">"]
+
+
+@decorators[0]
+@decorators[1]
+def c():
+    return "c"
+
+
+@lambda fn: lambda x: fn(x) + 1
+def d(x):
+    return x * 2
+
+
+print(a(), b(), c(), d(5))
+print(reg.names)

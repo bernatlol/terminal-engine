@@ -1,0 +1,21 @@
+class Named:
+    def __init__(self, name):
+        self.name = name
+
+    def __repr__(self):
+        return f"{type(self).__name__}({self.name!r})"
+
+
+class Cat(Named):
+    def __str__(self):
+        return "cat " + self.name
+
+
+class Lion(Cat):
+    pass
+
+
+items = [Named("a"), Cat("b"), Lion("c'd")]
+print(items)
+for item in items:
+    print(item, repr(item))

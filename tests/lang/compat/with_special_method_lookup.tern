@@ -1,0 +1,52 @@
+class Bare:
+    pass
+
+def enter():
+    print("not reached")
+
+def leave(*args):
+    print("not reached")
+
+instance_only = Bare()
+instance_only.__enter__ = enter
+instance_only.__exit__ = leave
+try:
+    with instance_only:
+        print("not reached")
+except TypeError as e:
+    print(e)
+
+class Real:
+    def __enter__(self):
+        return "class enter"
+
+    def __exit__(self, *args):
+        print("class exit")
+
+shadowed = Real()
+shadowed.__enter__ = enter
+shadowed.__exit__ = leave
+with shadowed as value:
+    print(value)
+
+class Base:
+    def __enter__(self):
+        print("base enter")
+        return self
+
+    def __exit__(self, *args):
+        print("base exit")
+
+class Child(Base):
+    def __exit__(self, *args):
+        print("child exit")
+        return super().__exit__(*args)
+
+with Child():
+    pass
+
+replaced = Real()
+manager = replaced
+with manager:
+    manager = None
+    print("body")

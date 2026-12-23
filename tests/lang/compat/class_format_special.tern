@@ -1,0 +1,25 @@
+class Money:
+    def __init__(self, cents):
+        self.cents = cents
+
+    def __format__(self, spec):
+        print("format spec:", repr(spec))
+        if spec == "short":
+            return f"{self.cents // 100}e"
+        if not spec:
+            return str(self)
+        return format(self.cents / 100, spec)
+
+    def __str__(self):
+        return f"{self.cents} cents"
+
+
+m = Money(1234)
+print(f"{m}")
+print(f"{m:short}")
+print(f"{m:8.3f}|")
+print("{:short} {}".format(m, m))
+print(format(m), format(m, ".1f"))
+width = 10
+print(f"{m:>{width}.2f}|")
+print(f"{m!s:>14}|")

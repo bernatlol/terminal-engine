@@ -1,0 +1,23 @@
+class AppError(Exception):
+    prefix = "app"
+
+    def describe(self):
+        return f"[{self.prefix}] {self}"
+
+class NetError(AppError):
+    prefix = "net"
+
+class Timeout(NetError):
+    def describe(self):
+        return super().describe() + " (retry)"
+
+class DiskError(AppError):
+    prefix = "disk"
+
+for cls in (AppError, NetError, Timeout, DiskError):
+    try:
+        raise cls("failed")
+    except NetError as e:
+        print("network:", e.describe())
+    except AppError as e:
+        print("general:", e.describe())

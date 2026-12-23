@@ -1,0 +1,20 @@
+# Bounds and steps far outside the sequence are clamped; bool works as an index.
+xs = [0, 1, 2, 3, 4]
+big = 10 ** 18
+print(xs[-big:big], xs[big:-big], xs[big:-big:-1])
+print(xs[::big], xs[::-big], xs[1::big], xs[-big::-1], xs[:big:-1])
+print(xs[True:], xs[:True], xs[False:big:True + True], xs[True])
+s = "hello"
+print(repr(s[big:]), s[:big], s[::-big], s[-big:-big + 1] == "")
+r = range(10)
+print(r[-big:big], r[::big], r[big::-1])
+ys = list(xs)
+ys[big:] = [5]
+ys[-big:-big] = [-1]
+print(ys)
+del ys[-big:2]
+print(ys)
+ys[::big] = [100]
+print(ys)
+del ys[::-big]
+print(ys)

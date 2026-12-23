@@ -1,0 +1,16 @@
+s = "Hello, World"
+print(len(s), s[0], s[-1], s[7], s[1:5], s[:5], s[7:], s[::2], s[::-1], s[-5:-1])
+print(s[100:], s[5:2], s[-100:3], s[3:-100], s[::3], s[1:10:4], s[::-3], s[-1:-4:-1])
+print("a" + "b", "ab" * 3, 3 * "ab", "ab" * 0, "ab" * -1, "" * 5 == "")
+print("x" in "xyz", "q" in "xyz", "" in "abc", "xyz" not in "abc", "lo, W" in s)
+print("abc" < "abd", "abc" < "abcd", "B" < "a", "a" == "a", "a" != "b", "" < "a", "Z" < "a")
+print("10" < "9", 10 < 9, "apple" <= "apple", "b" >= "a", "abc" > "abd")
+print(("a", "b") < ("a", "c"), ["x"] == ["x"], "x" == ["x"][0], "1" == 1)
+print(s.lower() == "hello, world", s.lower() != s, (s + "!")[-1], s + "" == s)
+t = "abc"
+t += "def"
+t = t * 2
+print(t, len(t), t[::-1], t[3:6] == "def")
+print("%s" % s[:2] + "…", s[2:4].upper() + s[4:5].lower())
+print([c for c in "abc"], [c * 2 for c in "xy"], "".join([c for c in s if c.isupper()]))
+print(sorted("dcba"), "".join(sorted("dcba")), "".join(reversed("stressed")), s.index(s[-1]))

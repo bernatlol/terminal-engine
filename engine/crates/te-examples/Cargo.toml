@@ -1,0 +1,68 @@
+[package]
+name = "te-examples"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Rust examples of the engine. The sources live in the examples/rust folder of the repository."
+
+[dev-dependencies]
+te-3d = { version = "0.0.1", path = "../te-3d" }
+te-assets = { version = "0.0.1", path = "../te-assets" }
+te-audio = { version = "0.0.1", path = "../te-audio" }
+libm = "0.2"
+te-core = { version = "0.0.1", path = "../te-core" }
+te-gfx = { version = "0.0.1", path = "../te-gfx" }
+te-input = { version = "0.0.1", path = "../te-input" }
+te-scene = { version = "0.0.1", path = "../te-scene" }
+te-term = { version = "0.0.1", path = "../te-term" }
+te-ui = { version = "0.0.1", path = "../te-ui" }
+
+[[example]]
+name = "noise"
+path = "../../../examples/rust/noise/main.rs"
+
+[[example]]
+name = "square"
+path = "../../../examples/rust/square/main.rs"
+
+[[example]]
+name = "cube"
+path = "../../../examples/rust/cube/main.rs"
+
+[[example]]
+name = "walk"
+path = "../../../examples/rust/walk/main.rs"
+test = true
+
+[[example]]
+name = "maze"
+path = "../../../examples/rust/maze/main.rs"
+test = true
+
+[[example]]
+name = "jukebox"
+path = "../../../examples/rust/jukebox/main.rs"
+test = true
+
+[[example]]
+name = "notes"
+path = "../../../examples/rust/notes/main.rs"
+test = true
+
+[[example]]
+name = "menu"
+path = "../../../examples/rust/menu/main.rs"
+test = true
+
+[[example]]
+name = "platformer"
+path = "../../../examples/rust/platformer/main.rs"
+test = true
+
+[[example]]
+name = "arena"
+path = "../../../examples/rust/arena/main.rs"
+test = true

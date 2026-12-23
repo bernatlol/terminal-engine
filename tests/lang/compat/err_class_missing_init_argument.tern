@@ -1,0 +1,9 @@
+class Enemy:
+    def __init__(self, name, hp):
+        self.name = name
+        self.hp = hp
+
+
+print(Enemy("orc", 5).hp)
+Enemy("bat")
+print("not reached")

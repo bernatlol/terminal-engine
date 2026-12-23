@@ -1,0 +1,15 @@
+class Player:
+    def __init__(self):
+        self.inventory = {}
+
+    @property
+    def weapon(self):
+        return self.inventory["weapon"]
+
+    def attack(self):
+        return f"attack with {self.weapon}"
+
+
+print("start")
+Player().attack()
+print("not reached")

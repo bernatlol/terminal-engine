@@ -1,0 +1,48 @@
+class Base:
+    def __init__(self):
+        self._v = 1
+
+    @property
+    def v(self):
+        return self._v
+
+    @v.setter
+    def v(self, value):
+        self._v = value
+
+
+class Reader(Base):
+    @property
+    def v(self):
+        return "read " + str(self._v)
+
+
+class Scaled(Base):
+    @property
+    def v(self):
+        return self._v
+
+    @v.setter
+    def v(self, value):
+        self._v = value * 100
+
+
+class Plain(Base):
+    pass
+
+
+p = Plain()
+p.v = 2
+print(p.v)
+s = Scaled()
+s.v = 3
+print(s.v)
+r = Reader()
+print(r.v)
+try:
+    r.v = 5
+except AttributeError:
+    print("override without setter is read-only")
+b = Base()
+b.v = 8
+print(b.v)

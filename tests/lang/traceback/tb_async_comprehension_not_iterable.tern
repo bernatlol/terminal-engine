@@ -1,0 +1,41 @@
+class It:
+    def __aiter__(self):
+        return self
+    def __anext__(self):
+        return 5
+class CM:
+    async def __aenter__(self):
+        pass
+    async def __aexit__(self, *a):
+        raise OSError("x")
+async def d():
+    return [x
+            async for x
+            in
+            5]
+async def d2():
+    return [x
+            async for x
+            in
+            It()]
+async def e():
+    async for x in (
+            5):
+        pass
+async def e2():
+    async for x in (
+            It()):
+        pass
+async def w():
+    async with (
+            CM()):
+        pass
+async def w2():
+    async with (
+            5):
+        pass
+async def w3():
+    async with (
+            CM()) as a:
+        raise KeyError
+d().send(None)

@@ -1,0 +1,8 @@
+class Point:
+    def __eq__(self, other):
+        return True
+
+
+print("start")
+print(hash(Point()))
+print("not reached")

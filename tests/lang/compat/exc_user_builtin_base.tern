@@ -1,0 +1,16 @@
+class MissingAsset(KeyError):
+    pass
+
+class BadFrame(IndexError):
+    pass
+
+class TooBig(ValueError):
+    limit = 10
+
+for exc in (MissingAsset("hero.png"), BadFrame("frame 9"), TooBig(99)):
+    try:
+        raise exc
+    except LookupError as e:
+        print("lookup:", type(e).__name__, e)
+    except ValueError as e:
+        print("value:", e, "limit", e.limit, TooBig.limit)

@@ -1,0 +1,16 @@
+values = [0, 1, -1, 0.0, 0.5, "", "x", " ", [], [0], (), (None,), {}, {"k": 0}, set(), {1}, None, True, False]
+for v in values:
+    print(bool(v), "T" if v else "F")
+
+print(not 0, not "a", not [], not [1], 0 or "default", "" or 0 or None, 5 and 6, 0 and 1, None and 1)
+print([] or [1, 2], 1 and "yes", "" and "no")
+x = None
+print(x or "fallback", (x is None) and "none")
+print(not not 3, bool(not None))
+print(0 == False, 1 == True, "" == False, None == False, [] == False)
+print(1 if [] else 2, 1 if [0] else 2, 3 if {"a": 1} else 4)
+count = 0
+for v in [0, 2, "", "z", None]:
+    if v:
+        count += 1
+print("truthy count", count)

@@ -1,0 +1,27 @@
+class Pair:
+    def __enter__(self):
+        return (1, [2, 3])
+
+    def __exit__(self, *args):
+        print("exit got", len(args), "arguments")
+
+with Pair() as (first, (second, third)):
+    print(first, second, third)
+
+with Pair() as value:
+    print(value)
+
+target = {}
+with Pair() as target["key"]:
+    pass
+print(target)
+
+class NoValue:
+    def __enter__(self):
+        pass
+
+    def __exit__(self, *args):
+        pass
+
+with NoValue() as nothing:
+    print(nothing)

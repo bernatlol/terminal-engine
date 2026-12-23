@@ -1,0 +1,12 @@
+class Token:
+    pass
+
+
+a = Token()
+b = Token()
+table = {a: "first", b: "second"}
+print(table[a], table[b], len(table))
+print(hash(a) == hash(a), a == a, a == b, a != b)
+group = {a, b, a}
+print(len(group), a in group, Token() in group)
+print(id(a) == id(a), id(a) != id(b))

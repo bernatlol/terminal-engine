@@ -1,0 +1,28 @@
+def count(n):
+    for i in range(n):
+        print("produce", i)
+        yield i
+
+try:
+    a, b = count(5)
+except ValueError as e:
+    print(e)
+try:
+    a, b, c = count(1)
+except ValueError as e:
+    print(e)
+try:
+    a, *b, c = count(1)
+except ValueError as e:
+    print(e)
+
+def broken():
+    yield 1
+    raise KeyError("half way")
+
+a = "unchanged"
+try:
+    a, b = broken()
+except KeyError as e:
+    print("KeyError:", e)
+print(a)

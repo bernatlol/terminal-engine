@@ -1,0 +1,28 @@
+class Evens:
+    def __contains__(self, n):
+        print("contains", n)
+        return n % 2 == 0
+
+
+class Truthy:
+    def __contains__(self, item):
+        return item
+
+
+e = Evens()
+print(4 in e, 3 in e)
+print(3 not in e)
+print("x" in Truthy(), "" in Truthy(), 5 in Truthy(), 0 not in Truthy())
+
+
+class Only:
+    def __iter__(self):
+        print("iter")
+        return iter([1, 2, 3])
+
+
+print(2 in Only(), 9 in Only())
+try:
+    1 in object()
+except TypeError:
+    print("not a container")

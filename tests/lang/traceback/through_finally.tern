@@ -1,0 +1,7 @@
+def risky():
+    try:
+        [1, 2][5]
+    finally:
+        print("cleanup runs before the traceback")
+
+risky()

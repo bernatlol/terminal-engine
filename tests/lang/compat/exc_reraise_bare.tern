@@ -1,0 +1,27 @@
+def handler():
+    try:
+        int("zzz")
+    except ValueError:
+        print("logging then re-raising")
+        raise
+
+try:
+    handler()
+except ValueError as e:
+    print(e)
+
+def helper():
+    raise
+
+try:
+    try:
+        raise KeyError("active")
+    except KeyError:
+        helper()
+except KeyError as e:
+    print("re-raised from a helper:", e)
+
+try:
+    raise
+except RuntimeError as e:
+    print(e)

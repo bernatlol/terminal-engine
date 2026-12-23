@@ -1,0 +1,11 @@
+s = "héllo, 日本語 😀!"
+print(len(s), s[0], s[1], s[6], s[7], s[8], s[-1], s[-2])
+print(s[1:5], s[7:10], s[::-1], s[-3:], s.index("日"), s.find("😀"), s.count("l"))
+print(len("é"), len("😀"), len("e\u0301"), len("日本"), len("\U0001F600" * 3), len("👍🏽"))
+print("é" == "\u00e9", "e\u0301" == "é", "e\u0301" == "\u00e9", "😀" == "\U0001F600")
+print(s.upper(), "é".upper(), "ÀÉÎ".lower(), "straße".upper(), "ǆ".upper())
+print([c for c in "añb"], list("日本"), [ord(c) for c in "aé😀"])
+print("ö" * 3, "ö" in "Schön", "ö" in "Schon", "日" < "本", "a" < "é", "é" < "f")
+print(sorted(["é", "e", "z", "a", "日"]), max("aé😀"), min("é", "e"))
+print("naïve café".split(), "naïve café".title(), "x😀y".replace("😀", "smile"))
+print("Ω".isalpha(), "π".isalpha(), "٣".isdigit(), "😀".isalpha(), "日本".isalnum())

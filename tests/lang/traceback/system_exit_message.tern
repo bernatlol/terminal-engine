@@ -1,0 +1,8 @@
+print("start")
+try:
+    raise SystemExit("first")
+except Exception:
+    print("not reached")
+except SystemExit as e:
+    print("caught exit", e)
+raise SystemExit("goodbye")

@@ -1,0 +1,30 @@
+[package]
+name = "te-audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Sound, music and synthesis"
+
+[features]
+default = ["device"]
+# Plays through the sound card. Without it the mixer still works, silently, and nothing needs the
+# system's audio libraries (libasound2-dev on Linux) to build.
+device = ["rodio/playback", "dep:alsa"]
+
+[dependencies]
+rodio = { version = "0.23", default-features = false, features = [
+    "flac",
+    "mp3",
+    "tracing",
+    "vorbis",
+    "wav",
+] }
+te-core = { version = "0.0.1", path = "../te-core" }
+tracing = "0.1.44"
+
+# The same version that cpal uses, to keep ALSA's messages off the screen.
+[target.'cfg(target_os = "linux")'.dependencies]
+alsa = { version = "0.11", optional = true }

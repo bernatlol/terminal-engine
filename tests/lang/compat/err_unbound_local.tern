@@ -1,0 +1,11 @@
+counter = 10
+
+def bump():
+    print("inside bump")
+    counter = counter + 1
+    return counter
+
+print("start")
+print(counter)
+print(bump())
+print("not reached")

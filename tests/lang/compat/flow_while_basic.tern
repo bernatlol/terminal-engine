@@ -1,0 +1,44 @@
+i = 0
+total = 0
+while i < 5:
+    total += i
+    i += 1
+print(i, total)
+
+n = 27
+steps = 0
+while n != 1:
+    if n % 2 == 0:
+        n = n // 2
+    else:
+        n = 3 * n + 1
+    steps += 1
+print("collatz steps", steps)
+
+k = 9
+while k:
+    k -= 3
+print("k", k)
+
+stack = [1, 2, 3]
+while stack:
+    print("pop", stack.pop())
+
+count = 0
+while True:
+    count += 1
+    if count >= 4:
+        break
+print("count", count)
+
+a, b = 0, 1
+fibs = []
+while a < 50:
+    fibs.append(a)
+    a, b = b, a + b
+print(fibs)
+
+x = 1
+while x < 1000:
+    x *= 3
+print("x", x)

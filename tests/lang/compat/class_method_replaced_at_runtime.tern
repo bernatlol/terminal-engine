@@ -1,0 +1,26 @@
+class Door:
+    def open(self):
+        return "open v1"
+
+
+d = Door()
+for i in range(5):
+    if i == 2:
+        Door.open = lambda self: "open v2"
+    if i == 3:
+        d.open = lambda: "open on instance"
+    if i == 4:
+        del d.open
+    print(i, d.open())
+
+
+class Sub(Door):
+    pass
+
+
+s = Sub()
+print(s.open())
+Sub.open = lambda self: "sub version"
+print(s.open(), d.open())
+del Sub.open
+print(s.open())

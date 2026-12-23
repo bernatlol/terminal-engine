@@ -1,0 +1,53 @@
+total = 0
+
+def counter():
+    count = 0
+
+    def bump():
+        nonlocal count
+        count += 1
+        return count
+
+    yield bump
+    yield count
+    bump()
+    yield count
+
+g = counter()
+bump = next(g)
+bump()
+bump()
+print(next(g))
+print(next(g), bump())
+
+def adds_global():
+    global total
+    for i in range(3):
+        total += i
+        yield total
+
+print(list(adds_global()), total)
+
+def unbound():
+    try:
+        print(later)
+    except UnboundLocalError:
+        print("unbound")
+    later = 1
+    yield later
+
+print(list(unbound()))
+
+def outer():
+    x = "before"
+
+    def inner():
+        while True:
+            yield x
+
+    g = inner()
+    print(next(g))
+    x = "after"
+    print(next(g))
+
+outer()

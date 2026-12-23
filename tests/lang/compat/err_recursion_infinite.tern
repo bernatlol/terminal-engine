@@ -1,0 +1,7 @@
+def countdown(n):
+    return countdown(n - 1)
+
+print("start")
+print("deep")
+print(countdown(3))
+print("not reached")

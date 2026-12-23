@@ -1,0 +1,16 @@
+d = {"a": 1, "b": 2, "c": 3}
+print(d.pop("a"), d)
+print(d.pop("zz", "none"), d.pop("zz", None), d)
+print(d.pop("b", 0), d.pop("c"), d, len(d))
+e = {"x": [1], "y": {"z": 2}}
+inner = e.pop("x")
+inner.append(2)
+print(inner, e)
+q = {1: "one", 2: "two", 3: "three"}
+popped = [q.pop(k) for k in sorted(list(q.keys()))[:2]]
+print(popped, q)
+print({}.pop("k", "default"))
+m = {"p": 1}
+m.pop("p")
+m["p"] = 9
+print(m, list(m.items()))

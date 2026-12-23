@@ -1,0 +1,16 @@
+class Countdown:
+    def __init__(self):
+        self.n = 2
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        self.n -= 1
+        if self.n < 0:
+            raise RuntimeError("done badly")
+        return self.n
+
+total = 0
+for x in Countdown():
+    total += x

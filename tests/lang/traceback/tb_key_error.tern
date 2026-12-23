@@ -1,0 +1,5 @@
+def lookup(table, key):
+    return table[key]
+
+print("start")
+lookup({"a": 1}, "b")

@@ -1,0 +1,40 @@
+class Item:
+    def __init__(self, n):
+        self.n = n
+
+
+a = Item(1)
+b = Item(2)
+
+
+def combine():
+    try:
+        return a + b
+    except TypeError:
+        return "unsupported"
+
+
+for step in range(6):
+    if step == 1:
+        Item.__add__ = lambda self, other: self.n + other.n
+    if step == 2:
+        Item.__add__ = lambda self, other: self.n * 10 + other.n
+    if step == 3:
+        del Item.__add__
+    if step == 4:
+        Item.__radd__ = lambda self, other: "radd"
+    if step == 5:
+        Item.__add__ = lambda self, other: "add again"
+    print(step, combine())
+
+
+class Child(Item):
+    pass
+
+
+c = Child(3)
+print(c + a, len([c]))
+Item.__len__ = lambda self: self.n
+print(len(c), bool(Child(0)))
+del Item.__len__
+print(bool(Child(0)))

@@ -1,0 +1,18 @@
+def watched():
+    try:
+        while True:
+            yield "tick"
+    finally:
+        print("finally")
+
+g = watched()
+print(next(g))
+print(next(g))
+g.close()
+print("closed")
+g.close()
+print(next(g, "nothing"))
+
+unused = watched()
+unused.close()
+print(next(unused, "never ran"))

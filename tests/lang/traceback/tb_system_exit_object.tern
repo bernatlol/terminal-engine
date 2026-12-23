@@ -1,0 +1,20 @@
+def check(value):
+    try:
+        raise SystemExit(value)
+    except BaseException as e:
+        print(repr(e), e.code)
+
+check(None)
+check(2)
+check("text")
+try:
+    raise SystemExit
+except SystemExit as e:
+    print(repr(e), e.code)
+try:
+    raise SystemExit(1, 2)
+except SystemExit as e:
+    print(repr(e), e.code)
+
+print("start")
+raise SystemExit([1, "two"])

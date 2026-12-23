@@ -1,0 +1,29 @@
+# Missing positional-only and positional arguments when keywords or *args are also present.
+def only(a, /, **kw):
+    return a, kw
+
+
+def rest(a, b, *items):
+    return items
+
+
+def late(a, /, b, c=0, *, d):
+    return a
+
+
+def attempt(action):
+    try:
+        print(action())
+    except TypeError as e:
+        print(e)
+
+
+attempt(lambda: only(a=1))
+attempt(lambda: only(1, a=2))
+attempt(lambda: rest())
+attempt(lambda: rest(b=1))
+attempt(lambda: rest(1, 2))
+attempt(lambda: late(d=1))
+attempt(lambda: late(1, d=1))
+attempt(lambda: late(1, 2))
+attempt(lambda: late(1, b=2, d=3))

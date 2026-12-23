@@ -1,0 +1,34 @@
+class Ticker:
+    def __init__(self, limit):
+        self.n = 0
+        self.limit = limit
+
+    def __aiter__(self):
+        print("aiter")
+        return self
+
+    async def __anext__(self):
+        if self.n >= self.limit:
+            raise StopAsyncIteration
+        self.n += 1
+        return self.n
+
+
+async def main():
+    async for n in Ticker(3):
+        print("tick", n)
+    else:
+        print("finished")
+    found = [n * 10 async for n in Ticker(4) if n % 2 == 0]
+    return found
+
+
+def run(coro):
+    try:
+        while True:
+            coro.send(None)
+    except StopIteration as stop:
+        return stop.value
+
+
+print(run(main()))

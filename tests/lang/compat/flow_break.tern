@@ -1,0 +1,42 @@
+for i in range(100):
+    if i * i > 50:
+        print("first square over 50:", i)
+        break
+
+found = None
+for row in range(4):
+    for col in range(4):
+        if row * col == 6:
+            found = (row, col)
+            break
+    if found is not None:
+        break
+print("found", found)
+
+count = 0
+while True:
+    count += 1
+    if count == 7:
+        break
+print("count", count)
+
+result = [x for x in range(3)]
+for x in result:
+    if x == 1:
+        break
+print("x", x)
+
+i = 0
+while i < 10:
+    i += 1
+    for j in range(3):
+        break
+    if i == 3:
+        break
+print("i", i, "j", j)
+
+for ch in "hello world":
+    if ch == " ":
+        break
+    print(ch, end="")
+print()

@@ -1,0 +1,7 @@
+# sum() where CPython itself is not the same everywhere: 3.14 stopped compensating bools in a bugfix release,
+# and on Windows an int beyond 32 bits ends the compensated run early. Tern does what the current CPython does
+# on Linux, on every system.
+print(sum([1e16, True, -1e16]), sum([True, 0.1, 1e16, True, -1e16]))
+for a in [12345678901, True]:
+    for b in [3, 0.2, -2.5e-7, False]:
+        print(a, b, sum([a, b, a, 0.1, 1e16, -1e16]), sum([1e16, a, b, -1e16], 0.0))

@@ -1,0 +1,5 @@
+def a(n):
+    if n == 0:
+        raise OSError("deep")
+    yield from a(n - 1)
+print(sum(a(3)))

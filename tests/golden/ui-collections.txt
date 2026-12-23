@@ -1,0 +1,22 @@
+┌ List ──────────┐  ╔ Text ════════════════════════════════╗
+│  north       █ │  ║ A text area wraps long lines at      ║
+│  south       █ │  ║ spaces and scrolls when it has more  ║
+│  east        █ │  ║ lines than it can show at once.      ║
+│  west        █ │  ║                                      ║
+│  up          █ │  ║ Second paragraph.                    ║
+│  down        █ │  ║ More                                 ║
+│  in          │ │  ║ And more                             ║
+└────────────────┘  ╚══════════════════════════════════════╝
+ Table   Other
+ name  age
+ Ada   36
+ Linus 55
+ Grace 85
+
+┏━━━━━━━━━━━━━━━━┓  row 1        █  one          two
+┃ New     ctrl+n ┃  row 2        █
+┃ Open    ctrl+o ┃  row 3        │
+┃ Quit         q ┃  row 4        │
+┗━━━━━━━━━━━━━━━━┛                  three        four
+
+

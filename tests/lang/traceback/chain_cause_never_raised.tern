@@ -1,0 +1,5 @@
+def check():
+    raise RuntimeError("wrapper") from OSError("never raised")
+
+print("start")
+check()

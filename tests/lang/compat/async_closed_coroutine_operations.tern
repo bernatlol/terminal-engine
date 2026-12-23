@@ -1,0 +1,37 @@
+class Pause:
+    def __await__(self):
+        yield "paused"
+
+async def job():
+    print("body runs")
+    await Pause()
+    return 1
+
+c = job()
+c.close()
+try:
+    c.send(None)
+except RuntimeError as e:
+    print("RuntimeError:", e)
+c.close()
+
+d = job()
+try:
+    d.throw(KeyError("before start"))
+except KeyError as e:
+    print("KeyError:", e)
+try:
+    d.send(None)
+except RuntimeError as e:
+    print("RuntimeError:", e)
+
+e_coro = job()
+print(e_coro.send(None))
+try:
+    e_coro.throw(OSError("while waiting"))
+except OSError as e:
+    print("OSError:", e)
+try:
+    e_coro.throw(ValueError("after the end"))
+except RuntimeError as e:
+    print("RuntimeError:", e)

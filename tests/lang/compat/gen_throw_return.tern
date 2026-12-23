@@ -1,0 +1,13 @@
+def stops_on_error():
+    try:
+        yield 1
+    except RuntimeError:
+        print("returning")
+        return "bye"
+
+g = stops_on_error()
+next(g)
+try:
+    g.throw(RuntimeError("stop"))
+except StopIteration as e:
+    print("value:", e.value)

@@ -1,0 +1,6 @@
+# bool is a subclass of int: it takes part in arithmetic and indexing.
+print(True + True, True * 5, False - 1, True + 0.5, -True, ~int(True), ~int(False))
+print(True / 2, False // 1, True ** 3, True << 4, True | 6, sum([True, True, False]))
+print(isinstance(True, int), isinstance(True, bool), isinstance(1, bool))
+print(int(True) + int(False), float(True), str(True), repr(False))
+print(10 * True, [1, 2, 3][True], "ab" * True, max(False, -1))

@@ -1,0 +1,14 @@
+# A failed unpacking assigns nothing.
+a, b = "old", "old"
+try:
+    a, b = [1, 2, 3]
+except ValueError:
+    print("failed")
+print(a, b)
+
+items = [0, 0]
+try:
+    items[0], items[1] = (1,)
+except ValueError:
+    print("failed")
+print(items)

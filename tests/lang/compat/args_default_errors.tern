@@ -1,0 +1,40 @@
+# Defaults run each time def runs; an error in one leaves the name unbound or unchanged.
+def build(label):
+    def item(x, tag=label.upper()):
+        return tag + str(x)
+    return item
+
+
+print([build(name)(i) for i, name in enumerate(["a", "b"])])
+
+
+def keep():
+    return "old"
+
+
+try:
+    def keep(x=1 // 0):
+        return "new"
+except ZeroDivisionError as e:
+    print(e)
+print(keep())
+
+try:
+    def never(a, b=a):
+        return b
+except NameError as e:
+    print("NameError raised")
+
+try:
+    never(1)
+except NameError as e:
+    print(e)
+
+limit = 1
+fns = []
+while limit <= 3:
+    def get(value=limit * 10):
+        return value
+    fns.append(get)
+    limit += 1
+print([fn() for fn in fns], get())

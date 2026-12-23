@@ -1,0 +1,36 @@
+# If a decorator fails, the name keeps its old value; all decorators are evaluated before def runs.
+def work():
+    return "old"
+
+
+def broken(fn):
+    print("broken got a function")
+    raise ValueError("no")
+
+
+def note(tag):
+    print("eval", tag)
+    return lambda fn: print("apply", tag) or fn
+
+
+try:
+    @note("top")
+    @broken
+    @note("bottom")
+    def work(x=print("default")):
+        return "new"
+except ValueError as e:
+    print(e)
+print(work())
+
+not_callable = 3
+try:
+    @not_callable
+    def fresh():
+        pass
+except TypeError as e:
+    print(e)
+try:
+    fresh()
+except NameError as e:
+    print(e)

@@ -1,0 +1,21 @@
+def show(action):
+    try:
+        print(action())
+    except TypeError as e:
+        print(e)
+
+show(lambda: 1 + "a")
+show(lambda: "a" + 1)
+show(lambda: [1] + (2,))
+show(lambda: (1,) + [2])
+show(lambda: None - 1)
+show(lambda: {} * 2)
+show(lambda: "a" * "b")
+show(lambda: [1] * 1.5)
+show(lambda: -"a")
+show(lambda: ~1.5)
+show(lambda: abs("a"))
+show(lambda: 1 & 1.0)
+show(lambda: None + None)
+show(lambda: 2 ** "x")
+show(lambda: {1} + {2})

@@ -1,0 +1,29 @@
+class Store:
+    def __init__(self):
+        self.data = {}
+
+    def __getitem__(self, key):
+        print("get", key)
+        return self.data.get(key, 0)
+
+    def __setitem__(self, key, value):
+        print("set", key, value)
+        self.data[key] = value
+
+    def __delitem__(self, key):
+        print("del", key)
+        del self.data[key]
+
+
+s = Store()
+s["a"] = 1
+s["a"] += 5
+print(s["a"], s["b"])
+s[1, 2] = "tuple key"
+print(s[(1, 2)])
+del s["a"]
+print(s.data)
+try:
+    del s["zzz"]
+except KeyError as err:
+    print("missing", err)

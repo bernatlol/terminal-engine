@@ -1,0 +1,10 @@
+*.png binary
+# cmd misreads launchers with other line endings, also in a ZIP download.
+*.bat text eol=crlf
+*.sh text eol=lf
+*.wav binary
+*.ogg binary
+*.mp3 binary
+*.flac binary
+*.ternpak binary
+*.webp binary

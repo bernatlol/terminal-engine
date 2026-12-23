@@ -1,0 +1,28 @@
+def leave(how):
+    for i in range(3):
+        try:
+            try:
+                for j in (10, 20):
+                    try:
+                        if how == "return":
+                            return f"returned at {i} {j}"
+                        if how == "break":
+                            break
+                        if how == "raise":
+                            raise ValueError(f"{i} {j}")
+                    finally:
+                        print(" level 3", i, j)
+                if how == "break":
+                    continue
+            finally:
+                print(" level 2", i)
+        finally:
+            print(" level 1", i)
+    return "end of loop"
+
+for how in ("return", "break", "raise", "none"):
+    print(how)
+    try:
+        print(leave(how))
+    except ValueError as e:
+        print("error", e)

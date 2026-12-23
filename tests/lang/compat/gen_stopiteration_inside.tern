@@ -1,0 +1,22 @@
+def bad():
+    yield 1
+    raise StopIteration("oops")
+
+g = bad()
+print(next(g))
+try:
+    next(g)
+except RuntimeError as e:
+    print("RuntimeError:", e)
+print(next(g, "closed"))
+
+def also_bad():
+    it = iter([1, 2])
+    while True:
+        yield next(it)
+
+try:
+    for x in also_bad():
+        print(x)
+except RuntimeError as e:
+    print("RuntimeError:", e)

@@ -1,0 +1,5 @@
+print("before")
+value = 2
+match value:
+    case 2:
+        print("two")

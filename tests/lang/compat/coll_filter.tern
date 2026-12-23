@@ -1,0 +1,10 @@
+xs = [0, 1, "", "a", None, [], [0], 2.5]
+print(list(filter(None, xs)))
+print(list(filter(lambda x: x % 2 == 0, range(10))))
+print(list(filter(lambda s: s.startswith("b"), ["bob", "ann", "bea"])))
+print(list(filter(lambda kv: kv[1] > 1, {"a": 1, "b": 2, "c": 3}.items())))
+f = filter(lambda x: x > 2, [1, 5, 3])
+print(list(f), list(f))
+print(list(filter(lambda x: False, [1])), len(list(filter(bool, "a b"))))
+print([x for x in filter(None, [None, 3, 0, 4])])
+print(list(filter(lambda t: t[0] != t[1], zip([1, 2, 3], [1, 0, 3]))))

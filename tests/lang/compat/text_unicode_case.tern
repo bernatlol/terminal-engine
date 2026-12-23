@@ -1,0 +1,9 @@
+# Case of letters outside ASCII, with titlecase, multi-letter results and the final sigma.
+words = ["ǅ ǆ Ǆ ǈ ǋ ǲ", "Straße ﬁn ﬄ ŉ ǰ ΐ և", "ᾳ ᾴ ῳ ῼ ᾈ", "ΟΔΟΣ ΟΔΟΣ. ΑΣ'Α Σ", "İstanbul ısı ſ µ K", "აბგ ᲐᲑ ꮳ Ꮳ"]
+for w in words:
+    print(w.upper(), w.lower(), w.title(), w.capitalize(), w.swapcase(), w.casefold(), sep="|")
+for c in "aAǅʰⅫⒶ①½²٣三ａ_\u0345\u00a0\u3000\u200b\u0378\U0001f600":
+    print(ascii(c), c.isalpha(), c.isalnum(), c.isdecimal(), c.isdigit(), c.isnumeric(), c.isspace(), c.isupper(), c.islower(), c.istitle(), c.isprintable(), c.isidentifier(), ("a" + c).isidentifier())
+print("ǅungla".istitle(), "Aǅ".istitle(), "ǅ".isupper(), "ǅ".islower(), "A1ǅ".isupper())
+print(int("١٢٣"), int(" ４２ "), float("١٢.٥"), int("-७८", 10), int("１Ｆ".replace("Ｆ", "f"), 16))
+print(repr("\u0378 é \u200b \ue000 \U000e0001 ½"))

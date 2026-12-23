@@ -1,0 +1,12 @@
+class Base:
+    pass
+
+
+class Child(Base):
+    def go(self):
+        return super().go()
+
+
+print("start")
+Child().go()
+print("not reached")

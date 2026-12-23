@@ -1,0 +1,51 @@
+def check(label, func):
+    func()
+    try:
+        print(e)
+    except NameError as missing:
+        print(label, missing)
+
+def leave_by_return():
+    global e
+    try:
+        raise ValueError("r")
+    except ValueError as e:
+        return
+
+def leave_by_break():
+    global e
+    for i in range(2):
+        try:
+            raise ValueError("b")
+        except ValueError as e:
+            break
+
+def leave_by_continue():
+    global e
+    for i in range(2):
+        try:
+            raise ValueError("c")
+        except ValueError as e:
+            continue
+
+def leave_by_raise():
+    global e
+    try:
+        try:
+            raise ValueError("x")
+        except ValueError as e:
+            raise TypeError("y")
+    except TypeError:
+        pass
+
+def deleted_by_handler():
+    global e
+    try:
+        raise ValueError("d")
+    except ValueError as e:
+        del e
+
+for func in (leave_by_return, leave_by_break, leave_by_continue, leave_by_raise,
+             deleted_by_handler):
+    e = "old value"
+    check(func.__name__, func)

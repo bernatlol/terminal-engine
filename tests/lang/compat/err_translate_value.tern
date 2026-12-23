@@ -1,0 +1,1 @@
+print("abc".translate({97: 3.5}))

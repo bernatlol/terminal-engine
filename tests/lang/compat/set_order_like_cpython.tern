@@ -1,0 +1,17 @@
+print(set(range(0, 100, 7)))
+print({i * i for i in range(30)})
+print({x ^ 0x55 for x in range(40)})
+print(set([i * 1000003 % 1021 for i in range(50)]))
+s = set()
+for i in range(40):
+    s.add((i * 17) % 53)
+print(s)
+for i in range(0, 53, 3):
+    s.discard(i)
+print(s)
+s.add(7)
+s.add(1000)
+print(s, sorted(s)[:5])
+print(frozenset([3, 1, 2]) == frozenset({1, 2, 3}), frozenset(), frozenset([1]) | frozenset([2]), type(frozenset([1]) & {1}) is frozenset, {1, 2} | frozenset([5]))
+print({1, 2, 3} - {2}, {i for i in range(5)} ^ {3, 4, 5, 6}, {-1, -2, -3, 0}, {10 ** 12, 10 ** 13})
+print(set("a b c d".split()) == {"a", "b", "c", "d"}, len(set(map(str, range(100)))), {1: "a"}.keys() | {2})

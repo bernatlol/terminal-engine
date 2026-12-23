@@ -1,0 +1,92 @@
+def fact(n):
+    if n <= 1:
+        return 1
+    return n * fact(n - 1)
+
+
+print(fact(0), fact(1), fact(5), fact(10))
+
+
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+
+print([fib(i) for i in range(12)])
+
+
+def hanoi(n, src, dst, via, moves):
+    if n == 0:
+        return moves
+    hanoi(n - 1, src, via, dst, moves)
+    moves.append((src, dst))
+    hanoi(n - 1, via, dst, src, moves)
+    return moves
+
+
+print(len(hanoi(4, "A", "C", "B", [])), hanoi(2, "A", "C", "B", [])[:3])
+
+
+def flatten(x):
+    if isinstance(x, list):
+        out = []
+        for item in x:
+            out = out + flatten(item)
+        return out
+    return [x]
+
+
+print(flatten([1, [2, [3, [4]]], [], 5]))
+
+
+def is_even(n):
+    if n == 0:
+        return True
+    return is_odd(n - 1)
+
+
+def is_odd(n):
+    if n == 0:
+        return False
+    return is_even(n - 1)
+
+
+print(is_even(10), is_odd(7), is_even(7))
+
+
+def ackermann(m, n):
+    if m == 0:
+        return n + 1
+    if n == 0:
+        return ackermann(m - 1, 1)
+    return ackermann(m - 1, ackermann(m, n - 1))
+
+
+print(ackermann(2, 3), ackermann(1, 5))
+
+
+def power_set(items):
+    if not items:
+        return [[]]
+    rest = power_set(items[1:])
+    return rest + [[items[0]] + s for s in rest]
+
+
+print(power_set([1, 2, 3]))
+
+
+def depth(t):
+    if not isinstance(t, tuple):
+        return 0
+    return 1 + max([depth(c) for c in t] + [0])
+
+
+print(depth(1), depth(((1,), (2, (3,)))), depth(()))
+
+
+def gcd(a, b):
+    return a if b == 0 else gcd(b, a % b)
+
+
+print(gcd(48, 18), gcd(17, 5), gcd(0, 9))

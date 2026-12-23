@@ -1,0 +1,8 @@
+async def load(name):
+    raise FileNotFoundError(name)
+
+async def main():
+    print("loading")
+    await load("level.map")
+
+main().send(None)

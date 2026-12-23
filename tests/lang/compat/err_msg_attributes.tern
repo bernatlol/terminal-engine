@@ -1,0 +1,33 @@
+class Sprite:
+    size = 1
+
+    @property
+    def area(self):
+        return self.size * self.size
+
+def run(action):
+    try:
+        action()
+    except AttributeError as e:
+        print(e)
+
+def set_area():
+    Sprite().area = 4
+
+def set_int():
+    n = 5
+    n.real_name = 1
+
+def delete_missing():
+    del Sprite().missing
+
+run(lambda: Sprite().velocity)
+run(lambda: Sprite.velocity)
+run(lambda: (5).velocity)
+run(lambda: None.velocity)
+run(lambda: [].velocity())
+run(lambda: "".velocity)
+run(set_area)
+run(set_int)
+run(delete_missing)
+print(getattr(Sprite(), "velocity", None), hasattr(Sprite(), "area"))

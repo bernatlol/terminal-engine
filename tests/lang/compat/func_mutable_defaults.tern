@@ -1,0 +1,59 @@
+def append_default(item, bucket=[]):
+    bucket.append(item)
+    return bucket
+
+
+print(append_default(1), append_default(2), append_default(3, []))
+
+
+def fresh(item, bucket=None):
+    if bucket is None:
+        bucket = []
+    bucket.append(item)
+    return bucket
+
+
+print(fresh(1), fresh(2))
+
+
+def count_calls(cache={}):
+    cache["n"] = cache.get("n", 0) + 1
+    return cache["n"]
+
+
+print(count_calls(), count_calls(), count_calls())
+
+d1 = {}
+
+
+def share(d=d1):
+    d["k"] = len(d)
+    return d
+
+
+share()
+share()
+print(d1, d1 is share())
+
+
+def mutable_default_list():
+    return [1]
+
+
+print(mutable_default_list() is mutable_default_list())
+
+
+def add_to(x, acc=[]):
+    acc = acc + [x]
+    return acc
+
+
+print(add_to(1), add_to(2), add_to(3))
+
+
+def nested_default(seq=[[0]]):
+    seq[0].append(len(seq[0]))
+    return seq[0]
+
+
+print(nested_default(), nested_default())

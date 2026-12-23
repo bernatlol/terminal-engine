@@ -1,0 +1,28 @@
+class Resource:
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        print("enter", self.name)
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        kind = None if exc_type is None else exc_type.__name__
+        print("exit", self.name, kind)
+        return False
+
+def use():
+    with Resource("a"), Resource("b") as b:
+        yield b.name
+        yield "second"
+
+print(list(use()))
+g = use()
+print(next(g))
+g.close()
+h = use()
+next(h)
+try:
+    h.throw(OSError("disk"))
+except OSError as e:
+    print("caught", e)

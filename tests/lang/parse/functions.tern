@@ -1,0 +1,60 @@
+def f(): pass
+def f(a): pass
+def f(a, b,): pass
+def f(a=1): pass
+def f(a, b=2, c=3): pass
+def f(*args): pass
+def f(**kwargs): pass
+def f(*args, **kwargs): pass
+def f(a, *args, b, c=1, **kw): pass
+def f(*, a): pass
+def f(a, *, b=1, c): pass
+def f(a, /): pass
+def f(a, /, b): pass
+def f(a=1, /, b=2): pass
+def f(a, b=1, /, c=2, *d, e, f=3, **g): pass
+def f(a, /, *, b): pass
+def f(a: int): pass
+def f(a: int = 1, *args: str, b: "B" = None, **kw: dict) -> list[int]: pass
+def f() -> None: pass
+def f(a, b=[], c={}): pass
+def f(x=lambda: 0, y=-1, z=1 if a else 2): pass
+def f(
+    first,   # the first
+    second=(1,
+            2),
+) -> int:
+    """Docstring."""
+    return first
+
+
+def outer():
+    count = 0
+
+    def inner():
+        nonlocal count
+        count += 1
+        return count
+
+    return inner
+
+
+lambda: 0
+lambda a: a
+lambda a, b=1: a + b
+lambda *a: a
+lambda **k: k
+lambda *a, **k: (a, k)
+lambda *, a: a
+lambda a, /: a
+lambda a, /, b=1, *c, d, e=2, **f: 0
+x = lambda: (1, 2)
+x = lambda: 1, 2
+x = sorted(a, key=lambda p: (p.y, p.x))
+x = f(lambda x: x, y)
+
+
+def recurse(n):
+    if n <= 1:
+        return 1
+    return n * recurse(n - 1)

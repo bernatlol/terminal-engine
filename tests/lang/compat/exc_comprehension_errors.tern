@@ -1,0 +1,30 @@
+data = ["1", "2", "three"]
+try:
+    numbers = [int(x) for x in data]
+except ValueError as e:
+    print(e)
+try:
+    print(numbers)
+except NameError as e:
+    print(e)
+
+try:
+    total = sum(10 // x for x in [5, 2, 0])
+except ZeroDivisionError as e:
+    print(e)
+
+def check(x):
+    if x > 1:
+        raise OverflowError(f"too big: {x}")
+    return x
+
+try:
+    print({x: check(x) for x in range(5)})
+except ArithmeticError as e:
+    print(type(e).__name__, e)
+
+x = "outer"
+try:
+    [1 // 0 for x in range(3)]
+except ZeroDivisionError:
+    print(x)

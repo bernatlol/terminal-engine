@@ -1,0 +1,34 @@
+class Immutable:
+    def __init__(self, n):
+        self.n = n
+
+    def __add__(self, other):
+        print("add")
+        return Immutable(self.n + other)
+
+    def __mul__(self, other):
+        return Immutable(self.n * other)
+
+
+class Returns:
+    def __iadd__(self, other):
+        return "replaced by " + str(other)
+
+
+a = Immutable(1)
+alias = a
+a += 4
+a *= 3
+print(a.n, alias.n, a is alias)
+r = Returns()
+r += 9
+print(r)
+
+
+class Holder:
+    total = Immutable(100)
+
+
+h = Holder()
+h.total += 1
+print(h.total.n, Holder.total.n)

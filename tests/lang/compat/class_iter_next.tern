@@ -1,0 +1,28 @@
+class Countdown:
+    def __init__(self, start):
+        self.current = start
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self.current <= 0:
+            raise StopIteration
+        self.current -= 1
+        return self.current + 1
+
+
+for n in Countdown(3):
+    print(n)
+print(list(Countdown(4)), sum(Countdown(4)), max(Countdown(5)))
+c = Countdown(2)
+print(next(c), next(c), next(c, "done"))
+try:
+    next(c)
+except StopIteration:
+    print("stopped")
+first, *rest = Countdown(4)
+print(first, rest)
+print(list(zip(Countdown(3), "abc")))
+print(list(enumerate(Countdown(2))))
+print([x * 2 for x in Countdown(3)])

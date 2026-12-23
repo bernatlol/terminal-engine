@@ -1,0 +1,41 @@
+for i in range(8):
+    if i % 3 == 0:
+        continue
+    print("i", i)
+
+evens = []
+n = 0
+while n < 10:
+    n += 1
+    if n % 2:
+        continue
+    evens.append(n)
+print(evens)
+
+for word in ["", "skip", "", "keep"]:
+    if not word:
+        continue
+    print("word", word)
+
+total = 0
+for x in [5, -1, 3, -2, 7]:
+    if x < 0:
+        continue
+    total += x
+print("total", total)
+
+count = 0
+i = 0
+while i < 5:
+    i += 1
+    if i == 3:
+        continue
+    count += 1
+print("count", count, "i", i)
+
+for a in range(3):
+    for b in range(3):
+        if a == b:
+            continue
+        print(a, b, end="; ")
+print()

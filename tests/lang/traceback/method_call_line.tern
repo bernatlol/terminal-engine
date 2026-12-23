@@ -1,0 +1,4 @@
+value = [1]
+(value
+ .remove(
+     5))

@@ -1,0 +1,5 @@
+# Not enough values with a starred target.
+a, *b, c = [1, 2]
+print(a, b, c)
+x, *y, z = [1]
+print("not reached")

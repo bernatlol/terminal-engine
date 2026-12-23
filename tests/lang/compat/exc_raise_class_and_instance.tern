@@ -1,0 +1,20 @@
+def show(thing):
+    try:
+        raise thing
+    except Exception as e:
+        print(type(e).__name__, repr(str(e)), e.args, repr(e))
+
+show(ValueError)
+show(ValueError())
+show(ValueError(""))
+show(ValueError("one"))
+show(ValueError("one", 2))
+show(TypeError(None))
+show(RuntimeError([1, "a"]))
+show(KeyError)
+show(KeyError("name"))
+show(KeyError(""))
+show(KeyError(42))
+show(KeyError((1, 2)))
+show(KeyError("a", "b"))
+show(Exception(3.5, True))

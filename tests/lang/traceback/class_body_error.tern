@@ -1,0 +1,6 @@
+def outer():
+    class Config:
+        size = 10
+        ratio = size / 0
+
+outer()

@@ -1,0 +1,21 @@
+# Nested targets, mixed brackets, subscripts and attributes of containers as targets.
+(a, (b, c)), d = (1, [2, 3]), 4
+print(a, b, c, d)
+[e, [f, [g]]] = "x", ("y", "z")
+print(e, f, g)
+slots = [0, 0, 0]
+table = {}
+slots[0], table["k"], slots[-1] = "abc"
+print(slots, table)
+i = 0
+i, slots[i + 1] = 1, "set"
+print(i, slots)
+m, n = n, m = 1, 2
+print(m, n)
+h = [j, k] = 7, 8
+print(h, j, k)
+() = []
+[] = ()
+print("done")
+for (p, q), r in [((1, 2), 3), ([4, 5], 6)]:
+    print(p, q, r)

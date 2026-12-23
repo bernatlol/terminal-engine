@@ -1,0 +1,40 @@
+class Base:
+    def __init__(self):
+        super().__init__()
+        self.ready = True
+
+    def __eq__(self, other):
+        return super().__eq__(other) is True
+
+    def __hash__(self):
+        return 11
+
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+
+
+class Child(Base):
+    def __eq__(self, other):
+        print("Child eq")
+        return super().__eq__(other)
+
+    def __hash__(self):
+        return super().__hash__() + 1
+
+
+a = Child()
+b = Child()
+print(a.ready, a == a, a == b)
+print(hash(a), hash(Base()))
+
+
+class Text:
+    def __str__(self):
+        return "[" + super().__str__() + "]"
+
+    def __repr__(self):
+        return "Text()"
+
+
+print(Text())
+print(str(Text()), repr(Text()))

@@ -1,0 +1,37 @@
+limit = 5
+
+
+class Table:
+    base = 10
+    doubled = base * 2
+    bound = limit + base
+    rows = []
+    for i in range(limit):
+        rows.append(i * base)
+    if doubled > 15:
+        size = "big"
+    else:
+        size = "small"
+
+    def read(self):
+        return limit
+
+    def read_base(self):
+        return Table.base
+
+
+print(Table.doubled, Table.bound, Table.rows, Table.size, Table.i)
+print(Table().read(), Table().read_base())
+
+
+class Hidden:
+    secret = 1
+
+    def peek(self):
+        return secret
+
+
+try:
+    Hidden().peek()
+except NameError as err:
+    print(err)

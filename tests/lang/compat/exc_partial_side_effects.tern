@@ -1,0 +1,66 @@
+def fail():
+    raise ValueError("fail")
+
+def attempt(action):
+    try:
+        action()
+    except (ValueError, KeyError, ZeroDivisionError, IndexError) as e:
+        print(type(e).__name__, e)
+
+a = b = "old"
+log = []
+
+def assign_tuple():
+    global a, b
+    a, b = "new", fail()
+
+attempt(assign_tuple)
+print(a, b)
+
+values = [1, 2]
+
+def augmented():
+    values[0] += fail()
+
+attempt(augmented)
+print(values)
+
+counts = {}
+
+def missing_key():
+    counts["x"] += 1
+
+attempt(missing_key)
+print(counts)
+
+def chained():
+    xs = [0]
+    try:
+        log.append("first")
+        xs[0] = xs[5] = 7
+    finally:
+        print(xs)
+
+attempt(chained)
+
+def arguments():
+    print(log.append("evaluated"), fail(), log.append("skipped"))
+
+attempt(arguments)
+
+def display():
+    result = [log.append("item"), 1 / 0]
+
+attempt(display)
+print(log)
+
+def extend_from_generator():
+    def source():
+        yield 1
+        yield 2
+        fail()
+
+    values.extend(source())
+
+attempt(extend_from_generator)
+print(values)

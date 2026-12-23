@@ -1,0 +1,22 @@
+def door():
+    state = "closed"
+    while True:
+        event = yield state
+        if state == "closed" and event == "push":
+            state = "open"
+        elif state == "open" and event == "push":
+            state = "closed"
+        elif state == "closed" and event == "lock":
+            state = "locked"
+        elif state == "locked" and event == "unlock":
+            state = "closed"
+        elif event == "quit":
+            return "final state: " + state
+
+d = door()
+print(next(d))
+try:
+    for event in ["push", "lock", "push", "lock", "push", "unlock", "quit"]:
+        print(event, "->", d.send(event))
+except StopIteration as stop:
+    print(stop.value)

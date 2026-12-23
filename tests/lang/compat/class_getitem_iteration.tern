@@ -1,0 +1,17 @@
+class Squares:
+    def __init__(self, limit):
+        self.limit = limit
+
+    def __getitem__(self, index):
+        print("getitem", index)
+        if index >= self.limit:
+            raise IndexError(index)
+        return index * index
+
+
+for value in Squares(3):
+    print(value)
+print(list(Squares(2)))
+print(4 in Squares(5))
+a, b = Squares(2)
+print(a, b)

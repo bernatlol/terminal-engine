@@ -1,0 +1,5 @@
+def inverses(values):
+    return [1 / v for v in values]
+
+print(inverses([1, 2]))
+print(inverses([1, 0]))

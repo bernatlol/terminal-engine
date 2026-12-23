@@ -1,0 +1,18 @@
+n, x, name = 9, 2.5, "Bo"
+w, p = 10, 2
+print(f"{n:{'>'}{8}}|{x:{10}.{3}f}|{name:{'*'}^{9}}|")
+print(f"{x:{w}.{p}f}|{n:{w}}|{name:{w}}|{name:>{w}}|{n:0{w}d}|")
+print(f"{{literal}} {{{n}}} {'nested'} {name + '!'} {name[0]} {[1, 2][1]} {(1, 2)} {{}}")
+print(f"{{}}{{{{}}}}{n}{{", f"}}}}{{{{", "{}".format(f"{n}{{}}"))
+print(f"{True} {None} {[1, 2]} {{'a': 1}} {'a' if n else 'b'} {n > 40}")
+print(f"{'yes' if n > 5 else 'no'}|{'big' if n > 100 else 'small'}|{n if n else 0}|")
+print(f"{ n }|{ n + 1 :>4}|{name!s:^6}|{ x :.1f}|")
+print(f"{sorted([3, 1, 2])}|{max(n, 20)}|{sum([1, 2, 3]):03d}|{len(name) * 2}|")
+print(f"{'a' + 'b':>4}|{'-' * 5}|{n:{'<'}{4}}|{ {'k': n}['k'] }|")
+print(f"{'nested {braces}'}|{'single' + 'dq'}|")
+d = {"key": "val", "n": 3}
+print(f"{d['key']}|{d['n'] + 1}|{d.get('zz', 'none')}|{list(d.keys())}")
+rows = [[1, 2], [3, 4]]
+print(f"{rows[0][1]}|{rows[1]}|{[r[0] for r in rows]}|{len(rows):>3}|")
+print(f"multi {n}" f" part {name}" " plain", f"{n}{n}{n}", f"{''}|{f''}|")
+print(f"{n:}|{name:}|{x:}|", f"{'é'}|{'日本'}|{'😀'}|{len('😀')}|")

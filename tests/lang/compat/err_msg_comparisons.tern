@@ -1,0 +1,17 @@
+def show(action):
+    try:
+        print(action())
+    except TypeError as e:
+        print(e)
+
+show(lambda: 1 < "a")
+show(lambda: "a" >= 2)
+show(lambda: None > None)
+show(lambda: [1] < (1,))
+show(lambda: sorted([2, "b", 1]))
+show(lambda: max(1, None))
+show(lambda: min(["a", 3]))
+show(lambda: [1, "x"] < [1, 2])
+show(lambda: {} <= {})
+show(lambda: 1 == "1")
+show(lambda: None != 0)

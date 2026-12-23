@@ -1,0 +1,24 @@
+# Deleting slices of a list: plain, stepped, negative-step, open-ended and empty ranges.
+xs = list(range(10))
+del xs[2:5]
+print(xs)
+del xs[::3]
+print(xs)
+del xs[-2:]
+print(xs)
+del xs[::-1]
+print(xs)
+ys = list(range(10))
+del ys[7:2:-2]
+print(ys)
+zs = list(range(6))
+del zs[1:]
+print(zs)
+ws = [1, 2, 3]
+del ws[10:]
+print(ws)
+del ws[:]
+print(ws, len(ws))
+vs = list(range(12))
+del vs[-9:-2:2]
+print(vs)

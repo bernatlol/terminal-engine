@@ -1,0 +1,21 @@
+# What is thrown into a generator that has not started goes out as it is; once it has started,
+# a StopIteration that leaves it is a RuntimeError.
+def g():
+    yield 1
+
+def show(x, value):
+    try:
+        x.throw(value)
+    except BaseException as e:
+        print(type(e).__name__, e, repr(e.__cause__), repr(e.__context__))
+
+show(g(), StopIteration("unstarted"))
+started = g()
+next(started)
+show(started, StopIteration("started"))
+show(started, StopIteration("finished"))
+
+async def c():
+    return 1
+
+show(c(), StopIteration("coroutine"))

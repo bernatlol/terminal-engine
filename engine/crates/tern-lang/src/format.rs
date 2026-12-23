@@ -1,0 +1,937 @@
+//! Turns a tree back into source code.
+//!
+//! The output has four-space indentation, PEP 8 spacing and only the parentheses that are needed.
+//! What the author wrote is kept where the tree alone would lose it: comments, blank lines, the
+//! spelling of literals, and statements that span several lines.
+
+use std::fmt::Write;
+
+use crate::ast::*;
+use crate::lexer;
+use crate::parser::parse_syntax;
+use crate::token::Tok;
+
+/// Formats a parsed module. Parsing the result gives a tree equal to `module`.
+pub fn format_module(module: &Module) -> String {
+    crate::stack::run(|| {
+        let mut formatter = Formatter {
+            module,
+            lines: Vec::new(),
+            used: vec![false; module.comments.len()],
+            next_comment: 0,
+            columns: Vec::new(),
+            last_level: 0,
+            block_start: true,
+            line_has_comment: false,
+            last_line: 0,
+        };
+        formatter.block(&module.body, 0);
+        formatter.flush_comments(u32::MAX, 0);
+        let mut out = formatter.lines.join("\n");
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out
+    })
+}
+
+// How tightly each form binds. A sub-expression is parenthesized when it binds less than its place
+// requires.
+const YIELD: u8 = 0;
+const TUPLE: u8 = 1;
+/// Places where an unparenthesized `name := value` is written.
+const NAMED: u8 = 2;
+/// Any single expression.
+const TEST: u8 = 3;
+const OR: u8 = 4;
+const AND: u8 = 5;
+const NOT: u8 = 6;
+const COMPARISON: u8 = 7;
+const BIT_OR: u8 = 8;
+const BIT_XOR: u8 = 9;
+const BIT_AND: u8 = 10;
+const SHIFT: u8 = 11;
+const ARITH: u8 = 12;
+const TERM: u8 = 13;
+const FACTOR: u8 = 14;
+const POWER: u8 = 15;
+const AWAIT: u8 = 16;
+const ATOM: u8 = 17;
+
+const INDENT: &str = "    ";
+
+struct Formatter<'m> {
+    module: &'m Module,
+    lines: Vec<String>,
+    /// Comments already written.
+    used: Vec<bool>,
+    next_comment: usize,
+    /// Source column of the last line written at each level.
+    columns: Vec<u32>,
+    last_level: usize,
+    block_start: bool,
+    line_has_comment: bool,
+    /// Source line of the last code or comment written.
+    last_line: u32,
+}
+
+fn binary_level(op: BinOp) -> u8 {
+    match op {
+        BinOp::BitOr => BIT_OR,
+        BinOp::BitXor => BIT_XOR,
+        BinOp::BitAnd => BIT_AND,
+        BinOp::LShift | BinOp::RShift => SHIFT,
+        BinOp::Add | BinOp::Sub => ARITH,
+        BinOp::Mul | BinOp::MatMul | BinOp::Div | BinOp::FloorDiv | BinOp::Mod => TERM,
+        BinOp::Pow => POWER,
+    }
+}
+
+fn level_of(e: &Expr) -> u8 {
+    match &e.kind {
+        ExprKind::Yield(_) | ExprKind::YieldFrom(_) => YIELD,
+        ExprKind::Tuple(items) if !items.is_empty() => TUPLE,
+        ExprKind::NamedExpr { .. } => NAMED,
+        ExprKind::Lambda { .. } | ExprKind::IfExp { .. } => TEST,
+        ExprKind::BoolOp { op: BoolOp::Or, .. } => OR,
+        ExprKind::BoolOp {
+            op: BoolOp::And, ..
+        } => AND,
+        ExprKind::UnaryOp {
+            op: UnaryOp::Not, ..
+        } => NOT,
+        ExprKind::Compare { .. } => COMPARISON,
+        ExprKind::BinOp { op, .. } => binary_level(*op),
+        ExprKind::UnaryOp { .. } => FACTOR,
+        ExprKind::Constant(Constant::Int(value)) if *value < 0 => FACTOR,
+        ExprKind::Await(_) => AWAIT,
+        _ => ATOM,
+    }
+}
+
+impl Formatter<'_> {
+    // ----- Lines and comments -----
+
+    fn column_of(&self, offset: u32) -> u32 {
+        let before = self
+            .module
+            .source
+            .get(..offset as usize)
+            .unwrap_or_default();
+        (before.len() - before.rfind(['\n', '\r']).map_or(0, |i| i + 1)) as u32
+    }
+
+    fn blank_lines_before(&mut self, line: u32, level: usize) {
+        // `a; b` puts two statements on one source line: the blank lines go before the first.
+        let same_line = line <= self.last_line;
+        self.last_line = line;
+        if same_line || self.block_start || self.lines.is_empty() {
+            return;
+        }
+        let limit = if level == 0 { 2 } else { 1 };
+        let blank = &self.module.blank_lines;
+        let mut count = 0;
+        while count < limit && line > count + 1 && blank.binary_search(&(line - count - 1)).is_ok()
+        {
+            count += 1;
+        }
+        for _ in 0..count {
+            self.lines.push(String::new());
+        }
+    }
+
+    fn push_line(&mut self, level: usize, text: &str) {
+        self.lines.push(format!("{}{text}", INDENT.repeat(level)));
+        self.block_start = false;
+        self.line_has_comment = false;
+    }
+
+    /// Writes the comments that come before `before`. A comment that followed code stays at the end of
+    /// a line; the others get their own line, at the level of the block they were written in.
+    fn flush_comments(&mut self, before: u32, level: usize) {
+        while let Some(comment) = self.module.comments.get(self.next_comment)
+            && comment.span.start < before
+        {
+            let index = self.next_comment;
+            self.next_comment += 1;
+            if self.used[index] {
+                continue;
+            }
+            if !comment.own_line
+                && !self.line_has_comment
+                && let Some(last) = self.lines.last_mut()
+            {
+                let _ = write!(last, "  {}", comment.text);
+                self.line_has_comment = true;
+                continue;
+            }
+            // The end of a deeper block may hold comments indented like that block.
+            let mut own_level = level;
+            for deeper in (level + 1..=self.last_level).rev() {
+                if self
+                    .columns
+                    .get(deeper)
+                    .is_some_and(|&c| c <= comment.column)
+                {
+                    own_level = deeper;
+                    break;
+                }
+            }
+            self.blank_lines_before(comment.span.line, own_level);
+            self.push_line(own_level, &comment.text);
+            self.line_has_comment = true;
+        }
+    }
+
+    /// Writes a line of code that comes from the source position `at`.
+    fn line(&mut self, level: usize, at: Span, text: &str) {
+        self.flush_comments(at.start, level);
+        self.blank_lines_before(at.line, level);
+        if self.columns.len() <= level {
+            self.columns.resize(level + 1, u32::MAX);
+        }
+        self.columns[level] = self.column_of(at.start);
+        self.last_level = level;
+        self.push_line(level, text);
+    }
+
+    /// Marks the comments inside `span` as written, because its source is copied as it is.
+    fn use_comments(&mut self, span: Span) {
+        let comments = &self.module.comments;
+        let first = comments.partition_point(|c| c.span.start < span.start);
+        for (i, comment) in comments.iter().enumerate().skip(first) {
+            if comment.span.start >= span.end {
+                break;
+            }
+            self.used[i] = true;
+        }
+    }
+
+    /// The position of the `else`, `elif` or `finally` that follows `previous`.
+    fn clause_after(&self, previous: u32) -> Span {
+        let keywords = &self.module.clause_keywords;
+        let next = keywords.partition_point(|k| k.start < previous);
+        keywords.get(next).copied().unwrap_or(Span {
+            start: previous,
+            ..Span::default()
+        })
+    }
+
+    // ----- Statements -----
+
+    fn block(&mut self, body: &[Stmt], level: usize) {
+        for stmt in body {
+            self.statement(stmt, level);
+        }
+    }
+
+    /// A header line and its indented body.
+    fn suite(&mut self, level: usize, at: Span, header: &str, body: &[Stmt]) {
+        self.line(level, at, header);
+        self.block_start = true;
+        self.block(body, level + 1);
+    }
+
+    fn else_suite(&mut self, level: usize, previous: &[Stmt], keyword: &str, body: &[Stmt]) {
+        if body.is_empty() {
+            return;
+        }
+        let at = self.clause_after(previous.last().map_or(0, |s| s.span.end));
+        self.suite(level, at, keyword, body);
+    }
+
+    fn statement(&mut self, s: &Stmt, level: usize) {
+        match &s.kind {
+            StmtKind::If { test, body, orelse } => {
+                let header = format!("if {}:", self.expr(test, NAMED));
+                self.suite(level, s.span, &header, body);
+                let (mut body, mut orelse) = (body, orelse);
+                // An `else` holding only an `if` is written as `elif`.
+                while let [next] = orelse.as_slice()
+                    && let StmtKind::If {
+                        test,
+                        body: next_body,
+                        orelse: next_orelse,
+                    } = &next.kind
+                {
+                    let header = format!("elif {}:", self.expr(test, NAMED));
+                    self.suite(level, next.span, &header, next_body);
+                    (body, orelse) = (next_body, next_orelse);
+                }
+                self.else_suite(level, body, "else:", orelse);
+            }
+            StmtKind::While { test, body, orelse } => {
+                let header = format!("while {}:", self.expr(test, NAMED));
+                self.suite(level, s.span, &header, body);
+                self.else_suite(level, body, "else:", orelse);
+            }
+            StmtKind::For {
+                target,
+                iter,
+                body,
+                orelse,
+                is_async,
+            } => {
+                let header = format!(
+                    "{}for {} in {}:",
+                    if *is_async { "async " } else { "" },
+                    self.expr(target, TUPLE),
+                    self.expr(iter, TUPLE)
+                );
+                self.suite(level, s.span, &header, body);
+                self.else_suite(level, body, "else:", orelse);
+            }
+            StmtKind::With {
+                items,
+                body,
+                is_async,
+            } => {
+                let mut parts = Vec::new();
+                for item in items {
+                    let mut part = self.expr(&item.context, TEST);
+                    if let Some(target) = &item.target {
+                        part = format!("{part} as {}", self.expr(target, TEST));
+                    }
+                    parts.push(part);
+                }
+                let mut text = parts.join(", ");
+                // `with (a, b):` means two items; one item that is a tuple needs another pair.
+                if let [item] = items.as_slice()
+                    && item.target.is_none()
+                    && level_of(&item.context) == TUPLE
+                {
+                    text = format!("({text})");
+                }
+                let keyword = if *is_async { "async with" } else { "with" };
+                self.suite(level, s.span, &format!("{keyword} {text}:"), body);
+            }
+            StmtKind::Try {
+                body,
+                handlers,
+                orelse,
+                finalbody,
+            } => {
+                self.suite(level, s.span, "try:", body);
+                let mut previous = body;
+                for handler in handlers {
+                    let mut header = "except".to_string();
+                    if let Some(typ) = &handler.typ {
+                        let _ = write!(header, " {}", self.expr(typ, TEST));
+                    }
+                    if let Some(name) = &handler.name {
+                        let _ = write!(header, " as {name}");
+                    }
+                    header.push(':');
+                    self.suite(level, handler.span, &header, &handler.body);
+                    previous = &handler.body;
+                }
+                self.else_suite(level, previous, "else:", orelse);
+                if !orelse.is_empty() {
+                    previous = orelse;
+                }
+                self.else_suite(level, previous, "finally:", finalbody);
+            }
+            StmtKind::FunctionDef(def) => {
+                self.decorators(level, &def.decorators);
+                let params = self.params(&def.params);
+                let mut header = format!(
+                    "{}def {}({params})",
+                    if def.is_async { "async " } else { "" },
+                    def.name
+                );
+                if let Some(returns) = &def.returns {
+                    let _ = write!(header, " -> {}", self.expr(returns, TEST));
+                }
+                header.push(':');
+                self.suite(level, s.span, &header, &def.body);
+            }
+            StmtKind::ClassDef(def) => {
+                self.decorators(level, &def.decorators);
+                let header = match &def.base {
+                    Some(base) => format!("class {}({}):", def.name, self.expr(base, TEST)),
+                    None => format!("class {}:", def.name),
+                };
+                self.suite(level, s.span, &header, &def.body);
+            }
+            _ => self.simple_statement(s, level),
+        }
+    }
+
+    fn decorators(&mut self, level: usize, decorators: &[Expr]) {
+        for decorator in decorators {
+            let text = format!("@{}", self.expr(decorator, NAMED));
+            self.line(level, decorator.span, &text);
+        }
+    }
+
+    fn simple_statement(&mut self, s: &Stmt, level: usize) {
+        if let Some(mut lines) = self.as_written(s, level) {
+            let first = lines.remove(0);
+            self.line(level, s.span, &first);
+            self.lines.append(&mut lines);
+            self.use_comments(s.span);
+            return;
+        }
+        let text = match &s.kind {
+            StmtKind::Expr(e) => self.expr(e, YIELD),
+            StmtKind::Assign { targets, value } => {
+                let mut text = String::new();
+                for target in targets {
+                    let _ = write!(text, "{} = ", self.expr(target, TUPLE));
+                }
+                text + &self.expr(value, YIELD)
+            }
+            StmtKind::AugAssign { target, op, value } => format!(
+                "{} {}= {}",
+                self.expr(target, TUPLE),
+                op.symbol(),
+                self.expr(value, YIELD)
+            ),
+            StmtKind::AnnAssign {
+                target,
+                annotation,
+                value,
+                simple,
+            } => {
+                let mut text = self.expr(target, TEST);
+                if !simple && target.as_name().is_some() {
+                    text = format!("({text})");
+                }
+                let _ = write!(text, ": {}", self.expr(annotation, TEST));
+                if let Some(value) = value {
+                    let _ = write!(text, " = {}", self.expr(value, YIELD));
+                }
+                text
+            }
+            StmtKind::Return(None) => "return".to_string(),
+            StmtKind::Return(Some(value)) => format!("return {}", self.expr(value, TUPLE)),
+            StmtKind::Delete(targets) => format!("del {}", self.join(targets, TEST)),
+            StmtKind::Pass => "pass".to_string(),
+            StmtKind::Break => "break".to_string(),
+            StmtKind::Continue => "continue".to_string(),
+            StmtKind::Raise { exc, cause } => {
+                let mut text = "raise".to_string();
+                if let Some(exc) = exc {
+                    let _ = write!(text, " {}", self.expr(exc, TEST));
+                }
+                if let Some(cause) = cause {
+                    let _ = write!(text, " from {}", self.expr(cause, TEST));
+                }
+                text
+            }
+            StmtKind::Assert { test, msg } => {
+                let mut text = format!("assert {}", self.expr(test, TEST));
+                if let Some(msg) = msg {
+                    let _ = write!(text, ", {}", self.expr(msg, TEST));
+                }
+                text
+            }
+            StmtKind::Import(names) => format!("import {}", aliases(names)),
+            StmtKind::ImportFrom {
+                module,
+                names,
+                level,
+            } => format!(
+                "from {}{} import {}",
+                ".".repeat(*level as usize),
+                module.as_deref().unwrap_or_default(),
+                aliases(names)
+            ),
+            StmtKind::Global(names) => format!("global {}", names.join(", ")),
+            StmtKind::Nonlocal(names) => format!("nonlocal {}", names.join(", ")),
+            // Compound statements are handled by `statement`.
+            StmtKind::If { .. }
+            | StmtKind::While { .. }
+            | StmtKind::For { .. }
+            | StmtKind::With { .. }
+            | StmtKind::Try { .. }
+            | StmtKind::FunctionDef(_)
+            | StmtKind::ClassDef(_) => String::new(),
+        };
+        self.line(level, s.span, &text);
+    }
+
+    /// A simple statement that spans several lines keeps its layout, moved to the new indentation.
+    /// Returns `None` if the source no longer says the same as the tree.
+    fn as_written(&self, s: &Stmt, level: usize) -> Option<Vec<String>> {
+        let source = &self.module.source;
+        let text = source.get(s.span.range())?;
+        if !text.contains(['\n', '\r']) {
+            return None;
+        }
+        let parsed = parse_syntax(text, "").ok()?;
+        if parsed.body.len() != 1 || parsed.body[0] != *s {
+            return None;
+        }
+        // Lines that start inside a string are part of its value and must not move.
+        // Only the outermost ones are kept, so they are in order.
+        let mut strings = Vec::new();
+        let mut open = Vec::new();
+        for token in lexer::lex(text, "").tokens {
+            match token.tok {
+                Tok::Str(_) if open.is_empty() => strings.push(token.span.range()),
+                Tok::FStringStart => open.push(token.span.start as usize),
+                Tok::FStringEnd => {
+                    if let Some(start) = open.pop()
+                        && open.is_empty()
+                    {
+                        strings.push(start..token.span.end as usize);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let before = &source[..s.span.start as usize];
+        let line_start = before.rfind(['\n', '\r']).map_or(0, |i| i + 1);
+        let old_indent = source[line_start..]
+            .chars()
+            .take_while(|&c| c == ' ' || c == '\t')
+            .count();
+        let new_indent = level * INDENT.len();
+
+        let mut lines = Vec::new();
+        let mut offset = 0;
+        for piece in text.split_inclusive('\n') {
+            let line = piece.trim_end_matches(['\n', '\r']);
+            let before_line = strings.partition_point(|r| r.start < offset);
+            let in_string = before_line > 0 && offset < strings[before_line - 1].end;
+            if offset == 0 || in_string {
+                lines.push(line.to_string());
+            } else {
+                let code = line.trim_start_matches([' ', '\t']);
+                let width = line.len() - code.len();
+                if code.is_empty() {
+                    lines.push(String::new());
+                } else {
+                    let width = (width + new_indent).saturating_sub(old_indent);
+                    lines.push(format!("{}{code}", " ".repeat(width)));
+                }
+            }
+            offset += piece.len();
+        }
+        Some(lines)
+    }
+
+    // ----- Expressions -----
+
+    fn join(&mut self, items: &[Expr], level: u8) -> String {
+        let parts: Vec<String> = items.iter().map(|e| self.expr(e, level)).collect();
+        parts.join(", ")
+    }
+
+    /// The elements of a tuple without parentheses; one element keeps its comma.
+    fn elements(&mut self, items: &[Expr]) -> String {
+        let mut parts = Vec::new();
+        for item in items {
+            parts.push(match &item.kind {
+                ExprKind::Slice { .. } => self.render(item),
+                _ => self.expr(item, TEST),
+            });
+        }
+        let mut text = parts.join(", ");
+        if items.len() == 1 {
+            text.push(',');
+        }
+        text
+    }
+
+    /// The expression, parenthesized if it binds less tightly than `required`.
+    fn expr(&mut self, e: &Expr, required: u8) -> String {
+        let text = self.render(e);
+        let level = level_of(e);
+        // `yield` and `:=` are only written bare where the grammar takes exactly them.
+        let parenthesize = match level {
+            YIELD => required != YIELD,
+            NAMED => required != NAMED,
+            _ => level < required,
+        };
+        if parenthesize {
+            format!("({text})")
+        } else {
+            text
+        }
+    }
+
+    /// The source of a literal, if it still means the same as the node.
+    fn literal_as_written(&mut self, e: &Expr) -> Option<String> {
+        let text = self.module.source.get(e.span.range())?;
+        let wrapped = format!("({text})");
+        let parsed = parse_syntax(&wrapped, "").ok()?;
+        let same = matches!(
+            parsed.body.as_slice(),
+            [Stmt { kind: StmtKind::Expr(value), .. }] if value == e
+        );
+        if !same {
+            return None;
+        }
+        // Only literals may be in it: no parentheses, no minus sign.
+        let tokens = lexer::lex(&wrapped, "").tokens;
+        let close = tokens.iter().position(|t| t.tok == Tok::Newline)?;
+        let inside = tokens.get(1..close.checked_sub(1)?)?;
+        let mut fstring = 0;
+        let mut pieces = 0;
+        for token in inside {
+            match token.tok {
+                Tok::FStringStart => fstring += 1,
+                Tok::FStringEnd => {
+                    fstring -= 1;
+                    pieces += usize::from(fstring == 0);
+                }
+                Tok::Str(_) | Tok::Int(_) | Tok::Float(_) => pieces += usize::from(fstring == 0),
+                _ if fstring > 0 => {}
+                _ => return None,
+            }
+        }
+        let text = text.to_string();
+        self.use_comments(e.span);
+        // Adjacent strings on several lines need to stay inside parentheses.
+        if pieces > 1 && text.contains(['\n', '\r']) {
+            Some(format!("({text})"))
+        } else {
+            Some(text)
+        }
+    }
+
+    fn render(&mut self, e: &Expr) -> String {
+        if matches!(
+            e.kind,
+            ExprKind::FString(_)
+                | ExprKind::Constant(Constant::Str(_) | Constant::Int(_) | Constant::Float(_))
+        ) && let Some(text) = self.literal_as_written(e)
+        {
+            return text;
+        }
+        match &e.kind {
+            ExprKind::Constant(constant) => match constant {
+                Constant::None => "None".to_string(),
+                Constant::Bool(true) => "True".to_string(),
+                Constant::Bool(false) => "False".to_string(),
+                Constant::Int(value) => value.to_string(),
+                // Only a literal too large for a float can be infinite.
+                Constant::Float(value) if value.is_infinite() => "1e999".to_string(),
+                Constant::Float(value) => format!("{value:?}"),
+                Constant::Str(value) => quote(value),
+            },
+            ExprKind::FString(parts) => self.fstring(parts),
+            ExprKind::Name(name) => name.clone(),
+            ExprKind::Tuple(items) if items.is_empty() => "()".to_string(),
+            ExprKind::Tuple(items) => self.elements(items),
+            ExprKind::List(items) => format!("[{}]", self.join(items, TEST)),
+            ExprKind::Set(items) => format!("{{{}}}", self.join(items, TEST)),
+            ExprKind::Dict(entries) => {
+                let mut parts = Vec::new();
+                for entry in entries {
+                    parts.push(match &entry.key {
+                        Some(key) => format!(
+                            "{}: {}",
+                            self.expr(key, TEST),
+                            self.expr(&entry.value, TEST)
+                        ),
+                        None => format!("**{}", self.expr(&entry.value, BIT_OR)),
+                    });
+                }
+                format!("{{{}}}", parts.join(", "))
+            }
+            ExprKind::ListComp {
+                element,
+                generators,
+            } => format!(
+                "[{}{}]",
+                self.expr(element, TEST),
+                self.generators(generators)
+            ),
+            ExprKind::SetComp {
+                element,
+                generators,
+            } => format!(
+                "{{{}{}}}",
+                self.expr(element, TEST),
+                self.generators(generators)
+            ),
+            ExprKind::DictComp {
+                key,
+                value,
+                generators,
+            } => format!(
+                "{{{}: {}{}}}",
+                self.expr(key, TEST),
+                self.expr(value, TEST),
+                self.generators(generators)
+            ),
+            ExprKind::GeneratorExp {
+                element,
+                generators,
+            } => format!(
+                "({}{})",
+                self.expr(element, TEST),
+                self.generators(generators)
+            ),
+            ExprKind::BinOp { left, op, right } => {
+                let level = binary_level(*op);
+                let (left_level, right_level) = if *op == BinOp::Pow {
+                    (AWAIT, FACTOR)
+                } else {
+                    (level, level + 1)
+                };
+                format!(
+                    "{} {} {}",
+                    self.expr(left, left_level),
+                    op.symbol(),
+                    self.expr(right, right_level)
+                )
+            }
+            ExprKind::UnaryOp { op, operand } => match op {
+                UnaryOp::Not => format!("not {}", self.expr(operand, NOT)),
+                _ => format!("{}{}", op.symbol(), self.expr(operand, FACTOR)),
+            },
+            ExprKind::BoolOp { op, values } => {
+                let level = level_of(e) + 1;
+                let parts: Vec<String> = values.iter().map(|v| self.expr(v, level)).collect();
+                parts.join(&format!(" {} ", op.symbol()))
+            }
+            ExprKind::Compare { left, rest } => {
+                let mut text = self.expr(left, BIT_OR);
+                for (op, value) in rest {
+                    let _ = write!(text, " {} {}", op.symbol(), self.expr(value, BIT_OR));
+                }
+                text
+            }
+            ExprKind::IfExp { test, body, orelse } => format!(
+                "{} if {} else {}",
+                self.expr(body, OR),
+                self.expr(test, OR),
+                self.expr(orelse, TEST)
+            ),
+            ExprKind::Lambda { params, body } => {
+                let params = self.params(params);
+                let space = if params.is_empty() { "" } else { " " };
+                format!("lambda{space}{params}: {}", self.expr(body, TEST))
+            }
+            ExprKind::NamedExpr { target, value } => {
+                format!("{} := {}", self.expr(target, ATOM), self.expr(value, TEST))
+            }
+            ExprKind::Attribute { value, attr } => {
+                let mut base = self.expr(value, ATOM);
+                // `1.real` would be read as a float.
+                if base.bytes().all(|b| b.is_ascii_digit() || b == b'_') {
+                    base = format!("({base})");
+                }
+                format!("{base}.{attr}")
+            }
+            ExprKind::Subscript { value, index } => {
+                let value = self.expr(value, ATOM);
+                let index = match &index.kind {
+                    ExprKind::Tuple(items) if !items.is_empty() => self.elements(items),
+                    ExprKind::Slice { .. } => self.render(index),
+                    _ => self.expr(index, TEST),
+                };
+                format!("{value}[{index}]")
+            }
+            ExprKind::Slice { lower, upper, step } => {
+                let mut text = String::new();
+                if let Some(lower) = lower {
+                    text = self.expr(lower, TEST);
+                }
+                text.push(':');
+                if let Some(upper) = upper {
+                    text += &self.expr(upper, TEST);
+                }
+                if let Some(step) = step {
+                    let _ = write!(text, ":{}", self.expr(step, TEST));
+                }
+                text
+            }
+            ExprKind::Starred(value) => format!("*{}", self.expr(value, BIT_OR)),
+            ExprKind::Call {
+                func,
+                args,
+                keywords,
+            } => {
+                let func = self.expr(func, ATOM);
+                if let ([argument], []) = (args.as_slice(), keywords.as_slice())
+                    && matches!(argument.kind, ExprKind::GeneratorExp { .. })
+                {
+                    return format!("{func}{}", self.render(argument));
+                }
+                let mut parts = Vec::new();
+                for argument in args {
+                    parts.push(match &argument.kind {
+                        ExprKind::Starred(value) => format!("*{}", self.expr(value, TEST)),
+                        _ => self.expr(argument, TEST),
+                    });
+                }
+                for keyword in keywords {
+                    let value = self.expr(&keyword.value, TEST);
+                    parts.push(match &keyword.name {
+                        Some(name) => format!("{name}={value}"),
+                        None => format!("**{value}"),
+                    });
+                }
+                format!("{func}({})", parts.join(", "))
+            }
+            ExprKind::Await(value) => format!("await {}", self.expr(value, ATOM)),
+            ExprKind::Yield(None) => "yield".to_string(),
+            ExprKind::Yield(Some(value)) => format!("yield {}", self.expr(value, TUPLE)),
+            ExprKind::YieldFrom(value) => format!("yield from {}", self.expr(value, TEST)),
+        }
+    }
+
+    fn generators(&mut self, generators: &[Comprehension]) -> String {
+        let mut text = String::new();
+        for g in generators {
+            let _ = write!(
+                text,
+                " {}for {} in {}",
+                if g.is_async { "async " } else { "" },
+                self.expr(&g.target, TUPLE),
+                self.expr(&g.iter, OR)
+            );
+            for condition in &g.ifs {
+                let _ = write!(text, " if {}", self.expr(condition, OR));
+            }
+        }
+        text
+    }
+
+    fn param(&mut self, prefix: &str, p: &Param) -> String {
+        let mut text = format!("{prefix}{}", p.name);
+        if let Some(annotation) = &p.annotation {
+            let _ = write!(text, ": {}", self.expr(annotation, TEST));
+        }
+        if let Some(default) = &p.default {
+            let equals = if p.annotation.is_some() { " = " } else { "=" };
+            let _ = write!(text, "{equals}{}", self.expr(default, TEST));
+        }
+        text
+    }
+
+    fn params(&mut self, params: &Params) -> String {
+        let mut parts = Vec::new();
+        for p in &params.posonly {
+            parts.push(self.param("", p));
+        }
+        if !params.posonly.is_empty() {
+            parts.push("/".to_string());
+        }
+        for p in &params.args {
+            parts.push(self.param("", p));
+        }
+        if let Some(vararg) = &params.vararg {
+            parts.push(self.param("*", vararg));
+        } else if !params.kwonly.is_empty() {
+            parts.push("*".to_string());
+        }
+        for p in &params.kwonly {
+            parts.push(self.param("", p));
+        }
+        if let Some(kwarg) = &params.kwarg {
+            parts.push(self.param("**", kwarg));
+        }
+        parts.join(", ")
+    }
+
+    // ----- F-strings built from the tree -----
+
+    /// Used when the source of an f-string cannot be copied (several pieces, or a built tree).
+    fn fstring(&mut self, parts: &[FStringPart]) -> String {
+        let mut text = "f\"".to_string();
+        self.fstring_parts(parts, false, &mut text);
+        text.push('"');
+        text
+    }
+
+    fn fstring_parts(&mut self, parts: &[FStringPart], in_spec: bool, out: &mut String) {
+        for part in parts {
+            match part {
+                FStringPart::Literal(literal) => {
+                    for c in literal.chars() {
+                        match c {
+                            // Braces cannot be doubled in a format specification.
+                            '{' if in_spec => out.push_str("\\x7b"),
+                            '}' if in_spec => out.push_str("\\x7d"),
+                            '{' => out.push_str("{{"),
+                            '}' => out.push_str("}}"),
+                            _ => escape(c, '"', out),
+                        }
+                    }
+                }
+                FStringPart::Field(field) => {
+                    let mut value = self.expr(&field.value, YIELD);
+                    // `:` would start the format specification.
+                    if matches!(
+                        field.value.kind,
+                        ExprKind::Lambda { .. } | ExprKind::NamedExpr { .. }
+                    ) && !value.starts_with('(')
+                    {
+                        value = format!("({value})");
+                    }
+                    out.push('{');
+                    if value.starts_with('{') {
+                        out.push(' ');
+                    }
+                    out.push_str(&value);
+                    match field.conversion {
+                        Some(Conversion::Str) => out.push_str("!s"),
+                        Some(Conversion::Repr) => out.push_str("!r"),
+                        None => {}
+                    }
+                    if let Some(spec) = &field.format_spec {
+                        out.push(':');
+                        self.fstring_parts(spec, true, out);
+                    }
+                    out.push('}');
+                }
+            }
+        }
+    }
+}
+
+fn aliases(names: &[Alias]) -> String {
+    let parts: Vec<String> = names
+        .iter()
+        .map(|a| match &a.asname {
+            Some(asname) => format!("{} as {asname}", a.name),
+            None => a.name.clone(),
+        })
+        .collect();
+    parts.join(", ")
+}
+
+fn escape(c: char, quote: char, out: &mut String) {
+    match c {
+        '\\' => out.push_str("\\\\"),
+        '\n' => out.push_str("\\n"),
+        '\r' => out.push_str("\\r"),
+        '\t' => out.push_str("\\t"),
+        c if c == quote => {
+            out.push('\\');
+            out.push(c);
+        }
+        // Control and invisible characters.
+        c if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{feff}') => {
+            let code = c as u32;
+            let _ = if code <= 0xff {
+                write!(out, "\\x{code:02x}")
+            } else {
+                write!(out, "\\u{code:04x}")
+            };
+        }
+        c => out.push(c),
+    }
+}
+
+/// A string literal: double quotes, unless single quotes need less escaping.
+fn quote(value: &str) -> String {
+    let quote = if value.contains('"') && !value.contains('\'') {
+        '\''
+    } else {
+        '"'
+    };
+    let mut out = String::from(quote);
+    for c in value.chars() {
+        escape(c, quote, &mut out);
+    }
+    out.push(quote);
+    out
+}

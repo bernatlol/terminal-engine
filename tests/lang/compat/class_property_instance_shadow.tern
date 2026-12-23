@@ -1,0 +1,21 @@
+class P:
+    @property
+    def value(self):
+        return "from property"
+
+    def method(self):
+        return "from method"
+
+
+p = P()
+p.method = "instance wins over method"
+print(p.method, P().method())
+try:
+    p.value = 1
+except AttributeError:
+    print("property wins over instance")
+print(p.value)
+P.value = "plain class attribute now"
+print(p.value)
+p.value = "instance"
+print(p.value, P.value)

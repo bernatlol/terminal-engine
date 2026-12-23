@@ -1,0 +1,15 @@
+def show(action):
+    try:
+        print(action())
+    except (IndexError, ValueError, TypeError) as e:
+        print(type(e).__name__, e)
+
+show(lambda: [].pop())
+show(lambda: [1].pop(5))
+show(lambda: [1].remove(2))
+show(lambda: [1].index(2))
+show(lambda: (1, 2).index(3))
+show(lambda: [1].pop("a"))
+show(lambda: [].insert(0))
+show(lambda: [1, 2].append(1, 2))
+show(lambda: [1].extend(5))

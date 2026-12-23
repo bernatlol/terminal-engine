@@ -1,0 +1,27 @@
+# The list is empty while it sorts, and changing it is an error.
+def peek(v):
+    print(len(a), a)
+    return v
+
+a = [3, 1, 2]
+a.sort(key=peek)
+print(a)
+
+def harmless(v):
+    a.clear()
+    a.reverse()
+    a.sort()
+    a.extend([])
+    return v
+
+a = [3, 1, 2]
+a.sort(key=harmless, reverse=True)
+print(a, sorted(a, key=peek))
+
+def nosy(v):
+    a.append(v)
+    a.pop()
+    return v
+
+a = [3, 1, 2]
+a.sort(key=nosy)

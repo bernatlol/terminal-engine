@@ -1,0 +1,24 @@
+# Swapping values: names, list items, dict values, rotations of three names and a targets-order check.
+a, b = 1, 2
+a, b = b, a
+print(a, b)
+xs = [1, 2, 3, 4]
+xs[0], xs[3] = xs[3], xs[0]
+print(xs)
+i, j = 0, 2
+xs[i], xs[j], i = xs[j], xs[i], 3
+print(xs, i)
+t = ("left", "right")
+l, r = t[::-1]
+print(l, r)
+d = {"a": 1, "b": 2}
+d["a"], d["b"] = d["b"], d["a"]
+print(d)
+a, b, c = "abc"
+a, b, c = c, a, b
+print(a, b, c)
+x = 5
+x, = [x * 2]
+print(x)
+p, q = q0 = 7, 8
+print(p, q, q0)

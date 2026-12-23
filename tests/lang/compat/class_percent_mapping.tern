@@ -1,0 +1,8 @@
+class M:
+    def __getitem__(self, k):
+        return k.upper()
+    def __str__(self):
+        return "M!"
+print("%(a)s-%(b)s" % M())
+print("no args" % M())
+print("%s" % M())

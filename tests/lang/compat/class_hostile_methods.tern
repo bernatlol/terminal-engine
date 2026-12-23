@@ -1,0 +1,137 @@
+# Special methods that change the containers that are being walked, and drop the last references
+# to what is being compared, printed or searched.
+box = []
+
+
+def refill():
+    box.clear()
+    for i in range(40):
+        box.append([i, str(i) * 5])
+
+
+class Printer:
+    def __init__(self, name):
+        self.name = name
+
+    def __repr__(self):
+        junk = [str(i) * 3 for i in range(30)]
+        box.clear()
+        return "P(" + self.name + ")"
+
+
+box.extend([Printer("a" + str(1)), Printer("b" + str(2)), [1, 2, 3], "text" + str(4)])
+print(box)
+box.extend([(Printer("c" + str(3)), "d" + str(4)), {"k" + str(1): Printer("e" + str(5))}])
+print(box, len(box))
+
+
+class Eraser:
+    def __init__(self, name, value):
+        self.name = name
+        self.value = value
+
+    def __eq__(self, other):
+        box.clear()
+        junk = [[i] for i in range(30)]
+        return self.value == getattr(other, "value", None)
+
+    def __lt__(self, other):
+        box.clear()
+        junk = [str(i) for i in range(30)]
+        return self.value < other.value
+
+    def __repr__(self):
+        return self.name
+
+
+def fill():
+    box.clear()
+    box.extend([Eraser("x" + str(i), i % 3) for i in range(8)])
+    return box
+
+
+print(Eraser("s", 2) in fill(), len(box))
+print(fill().count(Eraser("s", 1)), len(box))
+try:
+    fill().remove(Eraser("s", 0))
+except ValueError as e:
+    print("remove", e)
+try:
+    print(fill().index(Eraser("s", 2)))
+except ValueError as e:
+    print("index", e)
+print(fill() == [Eraser("y", 0)], len(box))
+print(min(fill()), len(box))
+print(max(fill()), len(box))
+print(sorted(fill()), len(box))
+try:
+    fill().sort()
+except ValueError as e:
+    print("sort", e)
+print(len(box))
+fill()
+print(tuple(box) < tuple(box))
+fill()
+print([box[0], box[1]] == [box[0], box[1]])
+
+
+class Vanish:
+    holder = None
+
+    def __add__(self, other):
+        self = None
+        other_type = type(other).__name__
+        other = None
+        junk = [str(i) for i in range(50)]
+        return NotImplemented
+
+    def __radd__(self, other):
+        return "radd saw " + type(other).__name__
+
+    def __eq__(self, other):
+        other = None
+        self = None
+        junk = [str(i) for i in range(50)]
+        return NotImplemented
+
+
+class Other(Vanish):
+    def __radd__(self, other):
+        return "other"
+
+
+def pair():
+    return [Vanish() + Other(), Vanish() == Vanish(), [Vanish()] == [Vanish()]]
+
+
+print(pair())
+
+
+class Shrinks:
+    def __init__(self, items):
+        self.items = items
+
+    def __getitem__(self, i):
+        junk = [str(n) for n in range(20)]
+        if self.items:
+            return self.items.pop() + "!"
+        raise IndexError
+
+    def __len__(self):
+        return len(self.items)
+
+
+print(list(Shrinks(["a" + str(i) for i in range(5)])))
+print(list(zip(Shrinks(["b" + str(i) for i in range(4)]), Shrinks(["c" + str(i) for i in range(4)]))))
+print(list(map(lambda a, b: a + b, Shrinks(["d" + str(i) for i in range(3)]), Shrinks(["e" + str(i) for i in range(3)]))))
+print(sorted(Shrinks(["f" + str(i) for i in range(6)])))
+
+
+class Source:
+    def __iter__(self):
+        junk = [str(n) for n in range(20)]
+        return iter(["s" + str(n) for n in range(3)])
+
+
+print(list(zip(Source(), Source(), Source())))
+print(list(enumerate(Source())), list(map(str.upper, Source())), list(filter(None, Source())))

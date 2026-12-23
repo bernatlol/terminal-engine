@@ -1,0 +1,19 @@
+def show(action):
+    try:
+        print(action())
+    except (ValueError, TypeError) as e:
+        print(type(e).__name__, e)
+
+show(lambda: min([]))
+show(lambda: max([]))
+show(lambda: min([], default=0))
+show(lambda: range(1, 5, 0))
+show(lambda: chr(-1))
+show(lambda: chr(1114112))
+show(lambda: ord("ab"))
+show(lambda: ord(""))
+show(lambda: ord(5))
+show(lambda: pow(2, 3, 0))
+show(lambda: round("a"))
+show(lambda: sum(["a", "b"], ""))
+show(lambda: sum(5))

@@ -1,0 +1,30 @@
+class Base:
+    greeting = "hello"
+
+    @property
+    def title(self):
+        return "base title"
+
+    @staticmethod
+    def helper(n):
+        return n * 2
+
+
+class Child(Base):
+    greeting = "bye"
+
+    @property
+    def title(self):
+        return "child of " + super().title
+
+    def both(self):
+        return (self.greeting, super().greeting)
+
+    def doubled(self, n):
+        return super().helper(n) + 1
+
+
+c = Child()
+print(c.title)
+print(c.both())
+print(c.doubled(10))

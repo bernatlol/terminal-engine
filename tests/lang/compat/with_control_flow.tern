@@ -1,0 +1,40 @@
+class Note:
+    def __init__(self, label):
+        self.label = label
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        print("exit", self.label, exc_type)
+        return True
+
+def early_return():
+    with Note("return"):
+        return "value"
+
+print(early_return())
+
+for i in range(4):
+    with Note(i):
+        if i == 1:
+            continue
+        if i == 2:
+            break
+        print("body", i)
+
+def through_finally():
+    try:
+        with Note("inner"):
+            return "r"
+    finally:
+        print("outer finally")
+
+print(through_finally())
+
+def in_generator():
+    with Note("generator"):
+        yield 1
+        yield 2
+
+print(list(in_generator()))

@@ -1,0 +1,29 @@
+# A comprehension inside a function sees the locals of that function and hides its own loop variable.
+x = "global"
+
+
+def build(n):
+    x = "local"
+    pairs = [(x, i) for i in range(n)]
+    names = [x for x in ["a", "b"]]
+    return pairs, names, x
+
+
+print(build(3))
+print(x)
+
+
+def scale(factor):
+    offset = 1
+    return [v * factor + offset for v in range(4)]
+
+
+print(scale(10))
+
+
+def grid(w, h):
+    return [[w * row + col for col in range(w)] for row in range(h)]
+
+
+print(grid(3, 2))
+print(grid(0, 2))

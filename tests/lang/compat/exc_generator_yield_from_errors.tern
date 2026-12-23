@@ -1,0 +1,58 @@
+def inner():
+    try:
+        while True:
+            try:
+                got = yield "waiting"
+                print("inner got", got)
+            except KeyError as e:
+                print("inner handles", e)
+    finally:
+        print("inner finally")
+
+def outer():
+    try:
+        yield from inner()
+    finally:
+        print("outer finally")
+
+g = outer()
+print(next(g))
+print(g.send(1))
+print(g.throw(KeyError("thrown")))
+try:
+    g.throw(ValueError("fatal"))
+except ValueError as e:
+    print("caller caught", e)
+print(next(g, "done"))
+
+g = outer()
+next(g)
+g.close()
+print("closed")
+
+def failing():
+    yield 1
+    raise IndexError("from the subgenerator")
+
+def recovering():
+    try:
+        result = yield from failing()
+        print("not reached", result)
+    except IndexError as e:
+        print("delegator caught", e)
+    yield 2
+
+print(list(recovering()))
+
+def returning():
+    try:
+        yield "a"
+        return "value"
+    finally:
+        print("returning finally")
+
+def collect():
+    result = yield from returning()
+    print("result", result)
+
+print(list(collect()))

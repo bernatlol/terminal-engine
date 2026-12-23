@@ -1,0 +1,8 @@
+def read(config):
+    try:
+        return config["speed"]
+    except KeyError:
+        return int("fast")
+
+print("start")
+read({})

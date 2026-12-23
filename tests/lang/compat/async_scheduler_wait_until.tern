@@ -1,0 +1,39 @@
+class Wait:
+    def __init__(self, frames):
+        self.frames = frames
+
+    def __await__(self):
+        for _ in range(self.frames):
+            yield
+
+class Until:
+    def __init__(self, condition):
+        self.condition = condition
+
+    def __await__(self):
+        while not self.condition():
+            yield
+
+state = {"door": "closed"}
+events = []
+
+async def opener():
+    await Wait(3)
+    state["door"] = "open"
+    events.append("opened")
+
+async def walker():
+    events.append("waiting")
+    await Until(lambda: state["door"] == "open")
+    events.append("walked through")
+
+tasks = [walker(), opener()]
+frame = 0
+while tasks:
+    for t in tasks[:]:
+        try:
+            t.send(None)
+        except StopIteration:
+            tasks.remove(t)
+    print(frame, events)
+    frame += 1

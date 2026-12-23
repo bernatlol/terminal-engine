@@ -1,0 +1,19 @@
+# Unpacking assignment without starred targets: lists, tuples, nested sequences, strings and ranges.
+a, b, c = [1, 2, 3]
+print(a, b, c)
+(x, y), z = (4, 5), 6
+print(x, y, z)
+[p, q] = "hi"
+print(p, q)
+first, *rest = [10, 20, 30, 40]
+print(first, rest)
+*init, last = (1, 2, 3)
+print(init, last)
+h, *m, t = range(6)
+print(h, m, t)
+s, *e = "x"
+print(s, e)
+k1 = k2 = 0
+print(k1, k2)
+(u, v), (w2, w3) = "ab", range(2)
+print(u, v, w2, w3)

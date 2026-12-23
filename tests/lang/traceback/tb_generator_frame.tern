@@ -1,0 +1,10 @@
+def frames():
+    yield 1
+    yield 2
+    raise RuntimeError("out of frames")
+
+def play():
+    for frame in frames():
+        print(frame)
+
+play()

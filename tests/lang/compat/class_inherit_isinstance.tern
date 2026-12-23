@@ -1,0 +1,28 @@
+class A:
+    pass
+
+
+class B(A):
+    pass
+
+
+class C(B):
+    pass
+
+
+class D(A):
+    pass
+
+
+classes = [A, B, C, D]
+for cls in classes:
+    print(cls.__name__, [issubclass(cls, other) for other in classes])
+obj = C()
+print([isinstance(obj, other) for other in classes])
+print(isinstance(obj, (D, B)), isinstance(obj, (D, int)), isinstance(obj, object))
+print(issubclass(C, object), issubclass(object, C), issubclass(C, (D, A)))
+print(type(obj) is C, type(obj) is A, type(obj) == C)
+try:
+    isinstance(obj, 3)
+except TypeError:
+    print("bad second argument")

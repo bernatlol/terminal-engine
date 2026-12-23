@@ -1,0 +1,27 @@
+class Stream:
+    def __init__(self, n):
+        self.n = n
+        self.i = 0
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self.i == self.n:
+            raise StopAsyncIteration
+        self.i += 1
+        return self.i
+
+async def main():
+    i = "untouched"
+    print([i async for i in Stream(4)])
+    print({i * i async for i in Stream(3)})
+    print({i: str(i) async for i in Stream(3) if i != 2})
+    print([(a, b) async for a in Stream(2) for b in "xy"])
+    print([(a, b) for a in "xy" async for b in Stream(2)])
+    print(i)
+
+try:
+    main().send(None)
+except StopIteration:
+    print("done")

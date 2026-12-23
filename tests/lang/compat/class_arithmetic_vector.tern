@@ -1,0 +1,32 @@
+class Vec2:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def __add__(self, other):
+        return Vec2(self.x + other.x, self.y + other.y)
+
+    def __mul__(self, k):
+        return Vec2(self.x * k, self.y * k)
+
+    def __rmul__(self, k):
+        return self * k
+
+    def __eq__(self, other):
+        return (self.x, self.y) == (other.x, other.y)
+
+    def __repr__(self):
+        return f"Vec2({self.x}, {self.y})"
+
+
+pos = Vec2(0, 0)
+vel = Vec2(1.5, -2)
+for _ in range(4):
+    pos += vel * 0.5
+print(pos)
+print(2 * vel, vel * 2, 2 * vel == vel * 2)
+path = [Vec2(i, i * i) for i in range(4)]
+total = Vec2(0, 0)
+for p in path:
+    total = total + p
+print(total, total in path, Vec2(1, 1) in path)

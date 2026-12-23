@@ -1,0 +1,2 @@
+55295 57344
+--- error: ValueError: chr() arg is a surrogate code point, which a str of Tern cannot hold

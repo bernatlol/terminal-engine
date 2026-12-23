@@ -1,0 +1,17 @@
+# Unpacking targets in for loops, with enumerate, dict items and starred targets.
+pairs = [("a", 1), ("b", 2), ("c", 3)]
+for name, value in pairs:
+    print(name, value)
+for i, (name, value) in enumerate(pairs):
+    print(i, name, value)
+for head, *others in [[1], [2, 3], [4, 5, 6]]:
+    print(head, others)
+d = {"x": 10, "y": 20}
+for k, v in d.items():
+    print(k, v)
+keys = [k for k, _ in d.items()]
+print(keys)
+total = sum([v for k, v in d.items()])
+print(total)
+for (a, b), c in [((1, 2), 3), ((4, 5), 6)]:
+    print(a + b + c)

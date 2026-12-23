@@ -1,0 +1,7 @@
+print("start")
+f = len
+print(f("xy"), f([1, 2, 3]))
+n = 5
+print(n + 1)
+print(n())
+print("not reached")

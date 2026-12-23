@@ -1,0 +1,27 @@
+def forever(n):
+    return forever(n + 1)
+
+try:
+    forever(0)
+except RecursionError as e:
+    print(type(e).__name__)
+    print(e)
+    print(isinstance(e, RuntimeError))
+
+depth = 0
+
+def count():
+    global depth
+    depth += 1
+    try:
+        count()
+    except RecursionError:
+        pass
+
+count()
+print(depth > 100)
+
+def ok(n):
+    return 0 if n == 0 else 1 + ok(n - 1)
+
+print(ok(200))

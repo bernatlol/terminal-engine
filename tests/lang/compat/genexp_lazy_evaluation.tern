@@ -1,0 +1,15 @@
+# A generator expression runs only as it is consumed.
+def noisy(x):
+    print("visit", x)
+    return x * x
+
+
+gen = (noisy(x) for x in range(4))
+print("created")
+print(next(gen))
+print("between")
+print(next(gen))
+for value in gen:
+    print("got", value)
+print(list(gen))
+print(next(gen, "empty"))

@@ -1,0 +1,43 @@
+def logged(func):
+    def wrapper(*args, **kwargs):
+        print("creating", func.__name__)
+        for value in func(*args, **kwargs):
+            print("  passing", value)
+            yield value
+    return wrapper
+
+class Bag:
+    size = 2
+
+    def __init__(self, items):
+        self.items = items
+
+    def __iter__(self):
+        for item in self.items:
+            yield item
+
+    @staticmethod
+    def fixed():
+        yield "s1"
+        yield "s2"
+
+    @classmethod
+    def sized(cls):
+        for i in range(cls.size):
+            yield i
+
+    @property
+    def doubled(self):
+        return (i * 2 for i in self.items)
+
+    @logged
+    def reversed_items(self):
+        yield from self.items[::-1]
+
+b = Bag([1, 2, 3])
+print(list(b), list(b))
+print(list(Bag.fixed()), list(b.sized()))
+print(list(b.doubled))
+g = b.reversed_items()
+print("lazy")
+print(list(g))

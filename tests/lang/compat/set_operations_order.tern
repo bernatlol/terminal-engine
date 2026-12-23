@@ -1,0 +1,16 @@
+# Operators and methods between sets, views and other iterables keep CPython's order.
+a = {616985435639, 40, 14, 64, 65, 160}
+print(a.union(a), a | a, a & a, a - a, a ^ a, a.intersection(a))
+big = set(range(0, 400, 8))
+small = {8, 3, 256, 1024}
+print(big & small, small & big, big - small, small - big, big ^ small, small ^ big)
+print(big.difference({1, 2}), big.difference([8, 16]), big.difference({8: 1}), big.difference(range(0, 300, 16)))
+print(big.intersection(range(0, 300, 16), small), big.union([1, 2], {3}), small.symmetric_difference([3, 4, 4]))
+c = set(big)
+c.difference_update(range(0, 400, 16))
+print(c)
+c.intersection_update(range(0, 200, 8))
+print(c)
+c.symmetric_difference_update({1: 0, 8: 0, 9: 0})
+print(c)
+print(frozenset([1, 2, 3]) | {4}, {4} | frozenset([1]), type(frozenset() ^ {1}))

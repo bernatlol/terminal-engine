@@ -1,0 +1,13 @@
+class It:
+    def __aiter__(self):
+        return self
+    async def __anext__(self):
+        raise StopAsyncIteration
+async def body():
+    async for x in It():
+        pass
+    else:
+        print([y async
+               for y in It()])
+        raise OSError("after")
+body().send(None)

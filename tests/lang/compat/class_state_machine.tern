@@ -1,0 +1,29 @@
+class State:
+    name = "state"
+
+    def handle(self, event):
+        return self
+
+
+class Idle(State):
+    name = "idle"
+
+    def handle(self, event):
+        if event == "go":
+            return Running()
+        return super().handle(event)
+
+
+class Running(State):
+    name = "running"
+
+    def handle(self, event):
+        if event == "stop":
+            return Idle()
+        return super().handle(event)
+
+
+state = Idle()
+for event in ["noop", "go", "go", "stop", "stop", "go"]:
+    state = state.handle(event)
+    print(event, "->", state.name)

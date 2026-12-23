@@ -1,0 +1,5 @@
+# A slice of a range keeps the bounds of the slice, even when it is empty.
+r = range(10)
+print(r[5:2], r[2:5], r[::-1], r[8:100], r[-3:], r[::3], r[9:0:-3], r[20:30], r[-30:2])
+q = range(20, -5, -3)
+print(q[1:4], q[4:1], q[::-2], q[::-2][1:], q[100:], len(q[4:1]), list(q[::-2]))

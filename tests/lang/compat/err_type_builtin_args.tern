@@ -1,0 +1,4 @@
+print("start")
+print(len("abc"), len([1, 2]), abs(-4))
+print(len("a", "b"))
+print("not reached")

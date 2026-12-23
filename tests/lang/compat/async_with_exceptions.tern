@@ -1,0 +1,39 @@
+class Guard:
+    def __init__(self, suppress):
+        self.suppress = suppress
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        name = exc_type.__name__ if exc_type else None
+        print("aexit", name, exc)
+        return self.suppress
+
+async def main():
+    async with Guard(True):
+        raise ValueError("swallowed")
+    print("continued")
+    try:
+        async with Guard(False):
+            raise KeyError("propagated")
+    except KeyError as e:
+        print("caught", e)
+    for i in range(3):
+        async with Guard(False):
+            if i == 0:
+                continue
+            if i == 1:
+                break
+    print("i =", i)
+
+    async def early():
+        async with Guard(False):
+            return "returned from body"
+
+    print(await early())
+
+try:
+    main().send(None)
+except StopIteration:
+    print("done")

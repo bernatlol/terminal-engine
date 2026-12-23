@@ -1,0 +1,87 @@
+def make_counter():
+    count = 0
+
+    def inc(step=1):
+        nonlocal count
+        count += step
+        return count
+    return inc
+
+
+c = make_counter()
+print(c(), c(), c(5))
+
+
+def make_pair():
+    value = "start"
+
+    def set_value(v):
+        nonlocal value
+        old = value
+        value = v
+        return old
+
+    def get_value():
+        return value
+    return set_value, get_value
+
+
+setter, getter = make_pair()
+print(getter(), setter("next"), getter(), setter("last"), getter())
+
+
+def level_one():
+    x = 1
+
+    def level_two():
+        def level_three():
+            nonlocal x
+            x = x * 10
+        level_three()
+        level_three()
+        return x
+    return level_two()
+
+
+print(level_one())
+
+
+def toggle():
+    state = False
+
+    def flip():
+        nonlocal state
+        state = not state
+        return state
+    return flip
+
+
+t = toggle()
+print([t(), t(), t(), t()])
+
+
+def shadow():
+    v = "outer"
+
+    def inner():
+        v = "inner"
+        return v
+    return inner(), v
+
+
+print(shadow())
+
+
+def accumulate_list():
+    items = []
+
+    def add(x):
+        nonlocal items
+        items = items + [x]
+        return len(items)
+    add(1)
+    add(2)
+    return add(3), items
+
+
+print(accumulate_list())

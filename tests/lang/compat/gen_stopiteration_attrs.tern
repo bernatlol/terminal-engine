@@ -1,0 +1,20 @@
+a = StopIteration()
+print(a.value, a.args, repr(a))
+b = StopIteration(5)
+print(b.value, b.args, repr(b), b)
+c = StopIteration(1, 2)
+print(c.value, c.args, repr(c))
+
+def returns_tuple():
+    return 1, 2
+    yield
+
+def returns_none_explicit():
+    return None
+    yield
+
+for f in (returns_tuple, returns_none_explicit):
+    try:
+        next(f())
+    except StopIteration as e:
+        print(e.value, e.args)

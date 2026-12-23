@@ -1,0 +1,24 @@
+class Vec:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def __neg__(self):
+        return Vec(-self.x, -self.y)
+
+    def __pos__(self):
+        print("pos")
+        return self
+
+    def __abs__(self):
+        return (self.x ** 2 + self.y ** 2) ** 0.5
+
+    def __repr__(self):
+        return f"Vec({self.x}, {self.y})"
+
+
+v = Vec(3, -4)
+print(-v, --v)
+print(+v is v)
+print(abs(v), abs(-v))
+print(max([Vec(1, 1), Vec(5, 0), v], key=abs))

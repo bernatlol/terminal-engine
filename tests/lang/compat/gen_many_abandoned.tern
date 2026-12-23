@@ -1,0 +1,26 @@
+def chunks(n):
+    buffer = []
+    for i in range(n):
+        buffer.append([i] * 3)
+        yield buffer[-1]
+
+kept = []
+for i in range(2000):
+    g = chunks(5)
+    first = next(g)
+    second = next(g)
+    if i % 500 == 0:
+        kept.append(g)
+for g in kept:
+    print(list(g))
+
+def keeper():
+    data = {"items": [str(i) * 2 for i in range(5)]}
+    while True:
+        yield data["items"]
+
+k = keeper()
+for i in range(3000):
+    junk = [str(i)] * 4
+    items = next(k)
+print(items, junk)

@@ -1,0 +1,33 @@
+def one():
+    yield 1
+    return "value"
+
+def fails():
+    yield 1
+    raise ValueError("broken")
+
+g = one()
+print(list(g))
+for attempt in range(2):
+    try:
+        g.send("late")
+    except StopIteration as e:
+        print("send:", e.value)
+try:
+    g.throw(KeyError("late"))
+except KeyError as e:
+    print("throw:", e)
+g.close()
+print(next(g, "default"))
+
+f = fails()
+next(f)
+try:
+    next(f)
+except ValueError as e:
+    print("first:", e)
+print(next(f, "finished after the error"))
+try:
+    f.send(None)
+except StopIteration as e:
+    print("send:", e.value)

@@ -1,0 +1,46 @@
+log = []
+
+
+class Store:
+    def __init__(self):
+        self.data = [10, 20]
+        self.total = 0
+
+    def __getitem__(self, i):
+        log.append(f"get {i}")
+        return self.data[i]
+
+    def __setitem__(self, i, value):
+        log.append(f"set {i} {value}")
+        self.data[i] = value
+
+
+store = Store()
+
+
+def target():
+    log.append("target")
+    return store
+
+
+def index():
+    log.append("index")
+    return 1
+
+
+def value():
+    log.append("value")
+    return 5
+
+
+target()[index()] += value()
+print(log)
+log.clear()
+target()[index()] = value()
+print(log)
+log.clear()
+target().total += value()
+print(log, store.total, store.data)
+log.clear()
+target().total = value()
+print(log)

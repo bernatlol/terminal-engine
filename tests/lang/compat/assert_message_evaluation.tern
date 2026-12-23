@@ -1,0 +1,30 @@
+def message():
+    print("building message")
+    return "failed check"
+
+assert 1 < 2, message()
+print("message not built on success")
+try:
+    assert 2 < 1, message()
+except AssertionError as e:
+    print(e)
+
+class Falsy:
+    def __bool__(self):
+        print("__bool__ called")
+        return False
+
+try:
+    assert Falsy(), f"value was {1 + 2}"
+except AssertionError as e:
+    print(e)
+
+def positive(x):
+    assert x > 0, f"{x} is not positive"
+    return x
+
+print(positive(3))
+try:
+    positive(-2)
+except AssertionError as e:
+    print(e)

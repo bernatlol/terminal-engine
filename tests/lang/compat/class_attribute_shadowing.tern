@@ -1,0 +1,26 @@
+class Config:
+    depth = 1
+    name = "base"
+
+
+c = Config()
+d = Config()
+c.depth += 5
+print(c.depth, d.depth, Config.depth)
+Config.depth = 100
+print(c.depth, d.depth)
+del c.depth
+print(c.depth)
+try:
+    del d.name
+except AttributeError:
+    print("instance has no own name")
+print(d.name)
+try:
+    print(Config.missing)
+except AttributeError as err:
+    print(err)
+try:
+    print(d.missing)
+except AttributeError as err:
+    print(err)

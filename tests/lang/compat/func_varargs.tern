@@ -1,0 +1,45 @@
+def total(*nums):
+    s = 0
+    for n in nums:
+        s += n
+    return s
+
+
+print(total(), total(1), total(1, 2, 3), total(*[4, 5], 6))
+
+
+def shape(first, *rest):
+    return first, len(rest), rest
+
+
+print(shape(1), shape(1, 2, 3), shape("a", "b"))
+print(total(*range(5)), total(*(2, 2)))
+
+
+def collect(*args):
+    return args
+
+
+print(collect(), collect(None), collect([1], (2,)), collect(*"ab"))
+
+
+def with_default(a=10, *rest):
+    return a, rest
+
+
+print(with_default(), with_default(1, 2), with_default(*[5, 6, 7]))
+
+
+def join_all(sep, *parts):
+    return sep.join([str(p) for p in parts])
+
+
+print(join_all("-", 1, 2, 3), join_all("+"))
+
+
+def unpack_back(*args):
+    a, *b = args
+    return a, b
+
+
+print(unpack_back(1, 2, 3), unpack_back(9))

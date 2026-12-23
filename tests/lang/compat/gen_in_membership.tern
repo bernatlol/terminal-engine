@@ -1,0 +1,10 @@
+def digits():
+    for d in range(10):
+        print("  produce", d)
+        yield d
+
+g = digits()
+print(2 in g)
+print(next(g))
+print(5 not in g)
+print(next(g))

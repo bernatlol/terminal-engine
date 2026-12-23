@@ -1,0 +1,12 @@
+class CM:
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        return False
+def f():
+    with CM() as a, CM() as b:
+        for i in range(3):
+            with CM():
+                if i == 2:
+                    raise IndexError("x")
+f()

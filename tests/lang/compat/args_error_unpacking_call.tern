@@ -1,0 +1,19 @@
+# Bad values after * and ** in a call, and repeated keywords from two mappings.
+def f(*args, **kwargs):
+    return args, kwargs
+
+
+def attempt(action):
+    try:
+        print(action())
+    except TypeError as e:
+        print(e)
+
+
+attempt(lambda: f(*5))
+attempt(lambda: f(*None))
+attempt(lambda: f(**[1, 2]))
+attempt(lambda: f(**3))
+attempt(lambda: f(a=1, **{"a": 2}))
+attempt(lambda: f(**{"a": 1}, **{"a": 2}))
+attempt(lambda: f(**{1: 2}))

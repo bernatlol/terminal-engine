@@ -1,0 +1,33 @@
+class Adder:
+    def __init__(self, amount):
+        self.amount = amount
+        self.calls = 0
+
+    def __call__(self, value, scale=1, *rest, **extra):
+        self.calls += 1
+        return (value + self.amount) * scale + len(rest) + len(extra)
+
+
+add = Adder(10)
+print(add(1), add(1, 2), add(1, scale=3))
+print(add(1, 1, 2, 3, extra=4))
+print(list(map(Adder(1), [1, 2, 3])))
+print(sorted([3, 1, 2], key=Adder(0)))
+print(add.calls)
+print(callable(add), callable(Adder), callable(5), callable(add.__call__))
+number = 5
+try:
+    number()
+except TypeError as err:
+    print(err)
+
+
+class Plain:
+    pass
+
+
+try:
+    Plain()()
+except TypeError as err:
+    print(err)
+print(callable(Plain()))

@@ -1,0 +1,21 @@
+# Dict comprehensions keep the first insertion position of a repeated key; set comprehensions deduplicate.
+d = {i % 3: i for i in range(8)}
+print(d)
+print(list(d), list(d.values()))
+
+
+def show(tag, v):
+    print(tag, v)
+    return v
+
+
+e = {show("key", k): show("value", k * k) for k in range(3)}
+print(e)
+
+s = {i % 4 for i in range(20)}
+print(sorted(s), len(s))
+t = {(i % 2, i % 3) for i in range(12)}
+print(sorted(t))
+inverted = {v: k for k, v in {"a": 1, "b": 2, "c": 1}.items()}
+print(inverted)
+print({c: [j for j in range(n)] for n, c in enumerate("abc")})

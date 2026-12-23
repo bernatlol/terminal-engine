@@ -1,0 +1,17 @@
+# Generators and lazy built-ins unpacked into calls and displays.
+def count(n):
+    for i in range(n):
+        print("yield", i)
+        yield i
+
+
+def f(*args):
+    return args
+
+
+print(f(*count(3)))
+print(f(*(i for i in range(2)), *map(str, [1, 2])))
+print([*count(2), *zip("ab", "cd")])
+print(*filter(None, [0, 1, "", 2]))
+a, *b = count(3)
+print(a, b)

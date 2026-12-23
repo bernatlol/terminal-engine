@@ -1,0 +1,22 @@
+class Calculator:
+    def add(self, a, b):
+        return a + b
+
+    def mul(self, a, b):
+        return a * b
+
+    def run(self, name, a, b):
+        return getattr(self, name)(a, b)
+
+
+c = Calculator()
+for name in ["add", "mul"]:
+    print(name, c.run(name, 6, 7))
+print(getattr(c, "missing", "fallback"))
+print(hasattr(c, "add"), hasattr(c, "sub"))
+setattr(c, "offset", 3)
+print(c.offset, getattr(c, "offset"))
+setattr(Calculator, "sub", lambda self, a, b: a - b)
+print(c.run("sub", 10, 4))
+ops = {"+": Calculator.add, "*": Calculator.mul}
+print(ops["+"](c, 2, 3), ops["*"](c, 2, 3))

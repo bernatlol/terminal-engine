@@ -1,0 +1,14 @@
+a = [1, 2]
+a.append(a)
+print(a, len(a))
+print(a[2] is a, a[2][2][0], repr(a) == "[1, 2, [...]]")
+d = {"name": "root"}
+d["me"] = d
+print(d)
+t = [0]
+t.append([t])
+print(t)
+print(a == a, a.count(a), a.index(a))
+x = {"items": []}
+x["items"].append(x)
+print(x, x["items"][0]["items"] is x["items"])

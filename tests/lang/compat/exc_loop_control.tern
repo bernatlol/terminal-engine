@@ -1,0 +1,27 @@
+for i in range(6):
+    try:
+        if i == 1:
+            continue
+        if i == 4:
+            break
+        if i == 2:
+            raise ValueError("two")
+        print("body", i)
+    except ValueError as e:
+        print("handled", e)
+        continue
+    finally:
+        print("finally", i)
+else:
+    print("not reached")
+
+n = 0
+while True:
+    try:
+        n += 1
+        if n < 3:
+            raise IndexError(n)
+        break
+    except IndexError as e:
+        print("retry", e)
+print("done", n)

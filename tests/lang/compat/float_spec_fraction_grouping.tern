@@ -1,0 +1,13 @@
+# Separators after the precision group the decimals, and infinities have no digits to group.
+x = 1234567.89012345
+specs = [".,f", "._f", ".4,f", ".4_f", ",._f", "_.,f", ".3,", ".,", "._", ".,e", ".,g", ".10,g",
+         ".,%", ".12,f", ",.,f", "015.,f", "020,.5,f", ">20.5,f", ".0,f", "#.,f", ".,F", ".,E",
+         "010.,", "+.,"]
+for spec in specs:
+    print(spec, format(x, spec), format(3.5, spec))
+print(format(12, ".,f"), format(12, ".,d"), format(12, ".,"), format("abc", ".3,"), f"{x:.4,f}")
+for v in [float("inf"), -float("inf"), float("nan")]:
+    for spec in ["010,.2f", "+,.1%", "012,", "015,.,f", "012_", "06", "<08,", "^+9,", "=8,"]:
+        print(spec, format(v, spec) + "|")
+    print("%05.1f|%+08.2F|%-07f|%07s|% 06e|" % (v, v, v, v, v))
+print(format(3.5, ".,,f"))

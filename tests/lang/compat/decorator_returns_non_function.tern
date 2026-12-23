@@ -1,0 +1,48 @@
+# A decorator may replace the function with any value.
+def call_now(fn):
+    return fn()
+
+
+@call_now
+def answer():
+    return 42
+
+
+print(answer)
+
+
+def register(table):
+    def decorate(fn):
+        table[fn(None)] = fn
+        return len(table)
+    return decorate
+
+
+handlers = {}
+
+
+@register(handlers)
+def on_start(event):
+    return "start" if event is None else "started " + event
+
+
+@register(handlers)
+def on_stop(event):
+    return "stop" if event is None else "stopped " + event
+
+
+print(on_start, on_stop)
+print(list(handlers))
+print(handlers["start"]("now"), handlers["stop"]("then"))
+
+
+def forget(fn):
+    return None
+
+
+@forget
+def gone():
+    pass
+
+
+print(gone)

@@ -1,0 +1,5 @@
+async def f():
+    await 3
+def g():
+    f().send(None)
+g()

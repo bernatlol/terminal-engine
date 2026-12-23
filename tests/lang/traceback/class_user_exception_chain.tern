@@ -1,0 +1,22 @@
+class GameError(Exception):
+    def __init__(self, level, message="broken"):
+        super().__init__(message)
+        self.level = level
+
+    def __str__(self):
+        return f"level {self.level}: {super().__str__()}"
+
+class Game:
+    def load(self, level):
+        try:
+            return {}[level]
+        except KeyError as missing:
+            raise GameError(level) from missing
+
+    def start(self):
+        try:
+            self.load(2)
+        except GameError:
+            self.load(3)
+
+Game().start()

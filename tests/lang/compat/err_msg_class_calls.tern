@@ -1,0 +1,28 @@
+class Empty:
+    pass
+
+class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def move(self, dx):
+        self.x += dx
+
+    def broken():
+        pass
+
+def show(action):
+    try:
+        action()
+    except TypeError as e:
+        print(e)
+
+show(lambda: Empty(1))
+show(lambda: Point())
+show(lambda: Point(1))
+show(lambda: Point(1, 2, 3))
+show(lambda: Point(1, 2).move())
+show(lambda: Point(1, 2).move(1, 2))
+show(lambda: Point(1, 2).broken())
+show(lambda: Point.move())

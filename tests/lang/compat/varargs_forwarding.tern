@@ -1,0 +1,20 @@
+# *args and **kwargs forwarded through several layers.
+def target(a, b=2, *rest, c=3, **extra):
+    return a, b, rest, c, extra
+
+
+def middle(*args, **kwargs):
+    return target(*args, **kwargs)
+
+
+def outer(*args, **kwargs):
+    kwargs["added"] = len(args)
+    return middle(*args, **kwargs)
+
+
+print(outer(1))
+print(outer(1, 2, 3, 4))
+print(outer(b=5, a=4, c=6, d=7))
+print(outer(*"xy", **{"c": "C", "with space": 1}))
+print(target(*[1], *(2, 3), *{4: None}, c=0, **{"m": 1}, **{"n": 2}))
+print(target(0, *[], **{}))

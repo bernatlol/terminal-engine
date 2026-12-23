@@ -1,0 +1,18 @@
+# Starred targets in unpacking: the starred name always receives a list, even when it is empty.
+a, *b, c, d = range(7)
+print(a, b, c, d)
+*a2, = (9,)
+print(a2)
+(a3, *b3), c3 = [1, 2, 3], 4
+print(a3, b3, c3)
+[*lst] = "abc"
+print(lst)
+d4 = {"k": [7, 8, 9]}
+kk, (*vv,) = "q", d4["k"]
+print(kk, vv)
+first, *_, last = "hello"
+print(first, last, _)
+x, *y, z = [1, 2]
+print(x, y, z)
+*empty, only = [5]
+print(empty, only)

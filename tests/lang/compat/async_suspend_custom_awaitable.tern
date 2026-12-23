@@ -1,0 +1,22 @@
+class Suspend:
+    def __init__(self, tag):
+        self.tag = tag
+
+    def __await__(self):
+        reply = yield self.tag
+        return reply
+
+async def talk():
+    a = await Suspend("first")
+    print("a =", a)
+    b = await Suspend("second")
+    print("b =", b)
+    return a + b
+
+c = talk()
+print(c.send(None))
+print(c.send(10))
+try:
+    c.send(32)
+except StopIteration as e:
+    print(e.value)

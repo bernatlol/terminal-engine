@@ -1,0 +1,10 @@
+# Dict comprehensions with conditions and conditional values.
+scores = {"ann": 7, "bob": 3, "cy": 9, "dee": 5}
+print({k: v for k, v in scores.items() if v >= 5})
+print({k.upper(): v * 10 for k, v in scores.items() if len(k) == 3})
+print({k: v for k, v in scores.items() if k.startswith("a") or v == 9})
+print({k: ("big" if v > 4 else "small") for k, v in scores.items()})
+print({k: v for k, v in scores.items() if v % 2 == 1 and k != "dee"})
+print({n: n % 5 for n in range(8) if n % 2 == 0})
+print({x: y for x in range(3) for y in range(x) if y < x})
+print({k: v for k, v in scores.items() if not v > 6})

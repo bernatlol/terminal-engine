@@ -1,0 +1,28 @@
+class Circle:
+    def __init__(self, n):
+        self.n = n
+
+    def area(self):
+        return 3 * self.n * self.n
+
+
+class Square:
+    def __init__(self, n):
+        self.n = n
+
+    def area(self):
+        return self.n * self.n
+
+
+shapes = {"circle": Circle, "square": Square}
+for name in ["square", "circle"]:
+    print(name, shapes[name](2).area())
+print([cls(3).area() for cls in (Circle, Square)])
+
+
+def build(factory, *args):
+    return factory(*args)
+
+
+print(build(Square, 5).area())
+print(list(map(lambda s: s.area(), map(Circle, [1, 2]))))

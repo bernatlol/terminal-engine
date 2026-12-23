@@ -1,0 +1,44 @@
+# Decorators keeping state with nonlocal, one independent counter per function.
+def counted(fn):
+    count = 0
+
+    def wrapper(*args):
+        nonlocal count
+        count += 1
+        return count, fn(*args)
+    return wrapper
+
+
+@counted
+def inc(x):
+    return x + 1
+
+
+@counted
+def neg(x):
+    return -x
+
+
+print(inc(1), inc(2), neg(3), inc(4), neg(5))
+
+
+def limit(n):
+    def decorate(fn):
+        left = n
+
+        def wrapper(x):
+            nonlocal left
+            if left == 0:
+                return "limit reached"
+            left -= 1
+            return fn(x)
+        return wrapper
+    return decorate
+
+
+@limit(2)
+def echo(x):
+    return x
+
+
+print([echo(i) for i in range(4)])

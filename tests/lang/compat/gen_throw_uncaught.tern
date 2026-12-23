@@ -1,0 +1,14 @@
+def plain():
+    try:
+        yield 1
+        yield 2
+    finally:
+        print("cleanup")
+
+g = plain()
+print(next(g))
+try:
+    g.throw(KeyError("missing"))
+except KeyError as e:
+    print("caller got", e)
+print(next(g, "closed"))

@@ -1,0 +1,8 @@
+print("%(a)s %(b)d" % {"a": "x", "b": 3}, "%(a)s" % {"a": 1, "b": 2}, "%(a)s-%(a)s" % {"a": "rep"})
+print("%(name)-6s|%(qty)5d|%(price).2f|" % {"name": "pen", "qty": 12, "price": 1.5})
+print("%(x)x %(x)X %(x)o" % {"x": 255}, "%(pct)s%%" % {"pct": 50}, "%(n)05d" % {"n": 42})
+print("%(s)r %(s)s" % {"s": "q"}, "%(a)s" % {"a": [1, 2]}, "%(none)s" % {"none": None})
+record = {"first": "Ada", "last": "Lovelace", "year": 1843}
+print("%(last)s, %(first)s (%(year)d)" % record)
+print("%(first)s" % record, "%(year)4d|" % record)
+print("%%(literal)s %%d" % (), "%s%%" % ("done",), "%c" % 9731 == chr(9731))

@@ -1,0 +1,20 @@
+# Strings long enough to be built in a buffer behave like any other.
+base = "añ€😀-" * 300
+s = base
+kept = []
+for i in range(5):
+    kept.append(s)
+    s += "x%d€" % i
+fork = kept[2] + "other"
+twice = s + s
+s = s + ""
+print([len(t) for t in kept], len(s), len(fork), len(twice))
+print(kept[1][-8:], fork[-12:], twice[len(s) - 3:len(s) + 3])
+print(s[-1], s[1500], s[1499:1503], s[::401], s[-5::-700])
+print(s.find("x3€"), s.rfind("😀"), s.count("€"), s.index("x", 1501), s.endswith("x4€"))
+print(kept[0] == base, kept[4] + "x4€" == s, {s: 1}[kept[4] + "x4€"], s > kept[4], "x4€x" in twice)
+print(sorted([s, kept[0], fork])[0][-3:], (s * 2)[-4:], s.upper()[-4:], s.split("-")[-1])
+u = ""
+for c in s:
+    u += c
+print(u == s, len(u), "".join(reversed(u))[:10])

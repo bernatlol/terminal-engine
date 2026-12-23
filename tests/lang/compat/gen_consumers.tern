@@ -1,0 +1,19 @@
+def nums():
+    yield 3
+    yield 1
+    yield 2
+
+print(list(nums()))
+print(tuple(nums()))
+print(sorted(nums()))
+print(sum(nums()), min(nums()), max(nums()))
+a, b, c = nums()
+print(a, b, c)
+first, *rest = nums()
+print(first, rest)
+print([*nums(), *nums()])
+print(list(enumerate(nums())))
+print(list(zip(nums(), "abc")))
+print(list(map(lambda v: v * 10, nums())))
+print(list(filter(lambda v: v > 1, nums())))
+print(",".join(str(v) for v in nums()))

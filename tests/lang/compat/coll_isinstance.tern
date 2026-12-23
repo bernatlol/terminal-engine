@@ -1,0 +1,10 @@
+print(isinstance(1, int), isinstance(1, float), isinstance(True, int), isinstance(True, bool))
+print(isinstance(1.5, float), isinstance("s", str), isinstance("s", (int, str)))
+print(isinstance([], list), isinstance((), list), isinstance((), (list, tuple)), isinstance({}, dict))
+print(isinstance({1}, set), isinstance(range(2), range), isinstance(None, type(None)))
+print(isinstance(1, (str, float)), isinstance(2.0, (str, float, int)))
+print(isinstance([1], object), isinstance(len, object), isinstance(int, type))
+class_like = [1, "x", 2.0, None, [], {}]
+print([type(v).__name__ for v in class_like])
+print([isinstance(v, (int, float)) for v in class_like])
+print(isinstance(list, type), isinstance(5, type))

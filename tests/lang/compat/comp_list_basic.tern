@@ -1,0 +1,14 @@
+# List comprehensions: basic forms, with and without a condition.
+squares = [x * x for x in range(6)]
+print(squares)
+print([x for x in "hello"])
+print([c.upper() for c in "abc"])
+print([x for x in range(10) if x % 3 == 0])
+print([x if x % 2 else -x for x in range(6)])
+print([(i, v) for i, v in enumerate("xyz")])
+print([x for x in []])
+print(len([x for x in range(100) if x > 200]))
+print([n + 0.5 for n in [1, 2]])
+words = ["apple", "kiwi", "banana"]
+print([w[0] for w in words], [len(w) for w in words])
+print([[0] * n for n in range(3)])

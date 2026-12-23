@@ -1,0 +1,21 @@
+class Recorder:
+    def record(self, a, b=2, *rest, c, d=4, **extra):
+        return (a, b, rest, c, d, sorted(extra.items()))
+
+    def only(self, x, /, y, *, z):
+        return x + y + z
+
+
+r = Recorder()
+print(r.record(1, c=3))
+print(r.record(1, 5, 6, 7, c=3, d=9, z=1, a2=2))
+print(r.only(1, 2, z=3))
+print(r.only(1, y=20, z=300))
+try:
+    r.only(x=1, y=2, z=3)
+except TypeError:
+    print("positional-only rejected")
+try:
+    r.record(1)
+except TypeError as err:
+    print(err)

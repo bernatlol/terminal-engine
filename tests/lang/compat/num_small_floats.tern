@@ -1,0 +1,10 @@
+# Very small floats: subnormals, underflow and tiny differences.
+print(5e-324, 2.2250738585072014e-308, 1e-300 * 1e-300)
+print(1e-5, 1e-4, 0.0001234, 2.5e-10, 1e-7 * 3)
+print(5e-324 / 2, 5e-324 * 2, 1e-320 + 1e-320, 1e-310 > 0)
+print(1e-20 + 1 == 1, 1.0 + 2.0 ** -52 > 1.0, 1.0 + 2.0 ** -53 == 1.0)
+print(-1e-9, 1e-9 * -1, 0.001, 0.00001)
+n = 0.0
+for i in range(100):
+    n += 1e-3
+print(n, n == 0.1)

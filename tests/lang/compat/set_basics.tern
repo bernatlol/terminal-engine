@@ -1,0 +1,22 @@
+s = {3, 1, 2, 3, 1}
+print(s, len(s), 2 in s, 5 in s, 5 not in s, set(), set([1, 1, 2]), set("hello") == {"h", "e", "l", "o"}, {1, 2} == {2, 1}, {1.0, 1, True})
+s.add(10)
+s.add(1)
+s.discard(2)
+s.discard(99)
+s.remove(3)
+print(s, len(s))
+a, b = {1, 2, 3, 4}, {3, 4, 5, 6}
+print(a | b, a & b, a - b, b - a, a ^ b, a.union(b), a.intersection(b), a.difference(b), a.symmetric_difference(b))
+print(a <= b, {3, 4} <= a, {3, 4} < a, a < a, a <= a, a >= {1}, a > {1}, a.issubset({1, 2, 3, 4, 5}), a.issuperset({1, 2}), a.isdisjoint({7, 8}), a.isdisjoint(b))
+c = set(a)
+c |= {9}
+c &= {1, 9, 100}
+print(c, a)
+c.update([5, 6], {7})
+c.difference_update({5})
+print(c, c.pop() in {1, 9, 6, 7}, len(c))
+c.clear()
+print(c, bool(c), a.copy() == a, a.copy() is a)
+print({x for x in range(10) if x % 3 == 0}, {x % 4 for x in range(20)}, {(x, y) for x in range(2) for y in range(2)}, sorted({3, 1, 2}), len({1, 1.0, True}))
+print(set(range(20)), {100, 200, 300, -1, -2}, {2 ** 40, 7, 15, 31, 63}, {0.5, 1.5, 2.5}, {(1, 2), (2, 1), (0, 0)}, {None, 0, False})

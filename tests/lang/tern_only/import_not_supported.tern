@@ -1,0 +1,3 @@
+print("before")
+import math
+print(math.sqrt(4))

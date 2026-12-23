@@ -1,0 +1,71 @@
+class A: pass
+
+
+class B():
+    pass
+
+
+class C(A):
+    """Docstring."""
+
+    count: int = 0
+    name = "c"
+
+    def __init__(self, x, y=0):
+        super().__init__()
+        self.x = x
+        self.y = y
+
+    @property
+    def size(self) -> float:
+        return (self.x ** 2 + self.y ** 2) ** 0.5
+
+    @size.setter
+    def size(self, value):
+        self.x = value
+
+    @staticmethod
+    def zero():
+        return C(0)
+
+    @classmethod
+    def make(cls, *args):
+        return cls(*args)
+
+    def __eq__(self, other): return self.x == other.x
+    def __repr__(self): return f"C({self.x!r}, {self.y!r})"
+
+
+@dataclass
+class D(module.Base,):
+    x: int
+    y: int = 0
+
+
+@decorator
+@other.decorator(1, a=2)
+# between decorators and class
+class E:
+    class Inner(Enum):
+        ONE = auto()
+        TWO = auto()
+
+    for i in range(3):
+        pass
+
+
+@a[0]
+@b if c else d
+@(e := f)
+def decorated():
+    pass
+
+
+@ spaced
+async def decorated_async():
+    pass
+
+
+class F(f(A)):
+    if True:
+        x = 1

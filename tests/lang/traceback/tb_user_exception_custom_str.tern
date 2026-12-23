@@ -1,0 +1,10 @@
+class ScriptError(Exception):
+    def __init__(self, line):
+        super().__init__(line)
+        self.line = line
+
+    def __str__(self):
+        return f"script broke at line {self.line}"
+
+print("start")
+raise ScriptError(12)

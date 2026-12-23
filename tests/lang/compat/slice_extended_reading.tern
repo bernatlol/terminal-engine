@@ -1,0 +1,15 @@
+# Extended slices with negative and out-of-range bounds on lists, tuples, strings and ranges.
+xs = list(range(10))
+print(xs[1:8:2], xs[8:1:-2], xs[::-3])
+print(xs[-3:], xs[:-7], xs[100:], xs[-100:3])
+print(xs[5:2], xs[2:5:-1], xs[100::-4], xs[:-100:-3])
+s = "abcdefg"
+print(s[::2], s[::-1], s[-2::-2], s[1:100], s[100:1:-1])
+t = (1, 2, 3, 4, 5)
+print(t[1::2], t[::-1], t[3:3])
+r = range(20)
+print(r[2:10:3], r[::-1], r[-5:], r[15:5:-4])
+print(list(r[::-1][2:6]))
+a = None
+print(xs[a:a:a])
+print(xs[slice(2, 8, 2)], xs[slice(3)], s[slice(None, None, -1)])

@@ -1,0 +1,9 @@
+class Player:
+    def __init__(self):
+        self.health = 3
+
+
+p = Player()
+print(p.health)
+print(p.mana)
+print("not reached")

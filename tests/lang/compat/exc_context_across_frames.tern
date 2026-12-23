@@ -1,0 +1,41 @@
+def fail(kind, message):
+    raise kind(message)
+
+def cleanup():
+    try:
+        fail(KeyError, "handled in cleanup")
+    except KeyError as e:
+        print("cleanup sees context", repr(e.__context__))
+
+def lookup():
+    try:
+        fail(ValueError, "outer")
+    except ValueError:
+        cleanup()
+        fail(TypeError, "while handling")
+
+def chain(e):
+    names = []
+    while e is not None:
+        names.append(type(e).__name__)
+        e = e.__context__
+    return names
+
+try:
+    lookup()
+except TypeError as e:
+    print(chain(e))
+    saved = e
+
+try:
+    raise IndexError("unrelated")
+except IndexError as e:
+    print(chain(e))
+
+try:
+    try:
+        raise OSError("new handler")
+    except OSError:
+        raise saved
+except TypeError as e:
+    print(chain(e))

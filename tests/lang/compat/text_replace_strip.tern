@@ -1,0 +1,12 @@
+s = "banana bandana"
+print(s.replace("an", "AN"), s.replace("an", "AN", 1), s.replace("an", "AN", 0), s.replace("zz", "y"))
+print(s.replace("a", ""), s.replace("", "."), "".replace("", "x"), "abc".replace("abc", ""))
+print("aaa".replace("aa", "b"), "x.y.z".replace(".", "::"), "tab\tend".replace("\t", "    "))
+print("  pad  ".strip(), "  pad  ".lstrip(), "  pad  ".rstrip() + "|")
+print("xxpadxx".strip("x"), "xxpadxx".lstrip("x"), "xxpadxx".rstrip("x"), "abcpadcba".strip("abc"))
+print("\t\n spam \r\n".strip(), "...".strip("."), "".strip(), "   ".strip() == "", "x".strip("x") == "")
+print("prefix_name".removeprefix("prefix_"), "name.py".removesuffix(".py"), "abc".removeprefix("x"))
+print("abc".removesuffix(""), "abc".removeprefix("abc"), "abc.tar.gz".removesuffix(".gz"), "test_x".removeprefix("test_").removesuffix("x"))
+print("   indent".lstrip() == "indent", "\u00a0nbsp".strip() == "nbsp", "x\x0b".rstrip() == "x")
+lines = ["  a  ", "\tb", "c \n"]
+print([line.strip() for line in lines], [line.rstrip("\n") for line in lines])

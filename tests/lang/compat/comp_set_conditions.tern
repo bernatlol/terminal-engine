@@ -1,0 +1,12 @@
+# Set comprehensions with conditions, set operators applied to comprehension results.
+evens = {x for x in range(10) if x % 2 == 0}
+odds = {x for x in range(10) if x % 2}
+print(sorted(evens | odds) == list(range(10)), sorted(evens & {0, 4, 5}))
+print(sorted({x for x in "hello world" if x not in " lo"}))
+print(sorted({x for x in [1, -1, 2, -2, 3] if abs(x) > 1}))
+print(sorted({len(w) for w in "the quick brown fox".split() if len(w) > 3}))
+print(sorted({x for x in range(6) if x > 2 if x < 5}))
+print(sorted({(x, y) for x in range(3) for y in range(3) if x == y}))
+print(len({x // 2 for x in range(10)}))
+print(sorted({x for x in range(8)} - {v for v in range(8) if v % 3}))
+print(sorted({"a" if x else "b" for x in range(3)}))

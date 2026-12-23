@@ -1,0 +1,23 @@
+# The loop variable of a comprehension is local to it: it does not replace or leak out of an outer name.
+x = "outer"
+ys = [x * 2 for x in range(3)]
+print(ys, x)
+zs = [x for x in range(4) if x > 1]
+print(zs, x)
+del x
+i = 99
+print([i for i in "ab"], i)
+total = 0
+values = [total + v for v in range(5)]
+print(values, total)
+
+
+def f():
+    ws = [k for k in range(3)]
+    return ws
+
+
+print(f())
+names = ["n1", "n2"]
+print([names[0] for names in [["a"], ["b"]]], names)
+print([j for j in range(2)] + [j for j in range(3, 5)])

@@ -1,0 +1,23 @@
+events = []
+
+
+def mark(cls):
+    events.append("decorator " + cls.__name__)
+    return cls
+
+
+class Base:
+    def __init_subclass__(cls):
+        events.append("hook " + cls.__name__ + " " + str(cls.ready))
+
+
+@mark
+class Child(Base):
+    events.append("body start")
+    ready = True
+    events.append("body end")
+
+
+events.append("after")
+for event in events:
+    print(event)

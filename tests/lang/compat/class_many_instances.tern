@@ -1,0 +1,25 @@
+class Particle:
+    alive = 0
+
+    def __init__(self, n):
+        self.n = n
+        self.history = [n]
+        Particle.alive += 1
+
+    def step(self):
+        self.n = (self.n * 31 + 7) % 1009
+        self.history = self.history[-2:] + [self.n]
+
+
+kept = []
+for i in range(3000):
+    p = Particle(i)
+    p.step()
+    if i % 500 == 0:
+        kept.append(p)
+for _ in range(20):
+    for p in kept:
+        p.step()
+print(Particle.alive)
+print([p.n for p in kept])
+print([p.history for p in kept[:2]])

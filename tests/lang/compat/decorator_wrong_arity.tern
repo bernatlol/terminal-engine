@@ -1,0 +1,35 @@
+# A wrapper with a fixed signature reports its own qualified name.
+def fixed(fn):
+    def wrapper(x):
+        return fn(x)
+    return wrapper
+
+
+@fixed
+def two(a, b):
+    return a + b
+
+
+try:
+    two(1, 2)
+except TypeError as e:
+    print(e)
+try:
+    two(1)
+except TypeError as e:
+    print(e)
+
+
+def needs_argument(prefix):
+    def decorate(fn):
+        return fn
+    return decorate
+
+
+@needs_argument
+def oops():
+    pass
+
+
+print(oops(len)("ab"))
+oops()

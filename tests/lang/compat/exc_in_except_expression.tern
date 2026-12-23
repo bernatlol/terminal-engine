@@ -1,0 +1,23 @@
+def which():
+    print("evaluating handler type")
+    return ValueError
+
+try:
+    pass
+except which():
+    print("not reached")
+print("no error: handler type not evaluated")
+
+try:
+    raise ValueError("v")
+except which() as e:
+    print("caught", e)
+
+try:
+    try:
+        raise ValueError("v")
+    except 5:
+        print("not reached")
+except TypeError as e:
+    print(e)
+    print(repr(e.__context__))

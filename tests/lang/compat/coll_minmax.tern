@@ -1,0 +1,10 @@
+print(min(3, 1, 2), max(3, 1, 2), min([4, 9, 2]), max("hello"))
+print(min([], default=-1), max([], default="none"), max([], default=None))
+words = ["kiwi", "banana", "fig", "apples"]
+print(min(words, key=len), max(words, key=len))
+print(min(words, key=lambda w: w[-1]), max(words, key=lambda w: w[0]))
+print(max([1, 3, 3], key=lambda x: x), min([(1, "b"), (1, "a")]))
+print(max({"a": 5, "b": 9}), min({"a": 5, "b": 9}, key=lambda k: -{"a": 5, "b": 9}[k]))
+print(min([2.5, 1, True]), max(-1, -1.0), min("bca"))
+print(max([[1, 2], [1, 3], [0, 9]]), min(range(5, 2, -1)))
+print(max(["a", "B"], key=str.lower), max([], key=len, default=0))

@@ -1,0 +1,5 @@
+values = [10, 20, 30]
+g = (values[i] for i in [2, 0, 7])
+print("created")
+for value in g:
+    print(value)

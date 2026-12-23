@@ -1,0 +1,21 @@
+class Key:
+    def __init__(self, name):
+        self.name = name
+
+    def __hash__(self):
+        return 1
+
+    def __eq__(self, other):
+        return self.name == other.name
+
+
+keys = [Key("a"), Key("b"), Key("c")]
+table = {}
+for number, key in enumerate(keys):
+    table[key] = number
+print(len(table), [table[Key(n)] for n in ["c", "a", "b"]])
+del table[Key("b")]
+print(len(table), Key("b") in table, Key("c") in table)
+group = set(keys + [Key("a")])
+print(len(group), sorted(k.name for k in group))
+print(hash(keys[0]))

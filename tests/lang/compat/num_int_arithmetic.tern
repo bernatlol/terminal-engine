@@ -1,0 +1,19 @@
+# Integer arithmetic: + - * and the types of the results.
+a, b = 1234, 567
+print(a + b, a - b, b - a, a * b, -a * b, a * -b)
+print(0 + 0, 0 * 99, -0, 1 - 1, 10 - 20 + 30)
+print(a * 1000000007, 999999999 * 999999999, 123456789 * 987654321)
+print(isinstance(a + b, int), isinstance(a * b, float), isinstance(a / b, float))
+total = 0
+for i in range(1, 101):
+    total += i * i
+print(total, total % 7, total // 11)
+n = 10
+n += 5
+n -= 3
+n *= 4
+n //= 3
+n %= 7
+print(n)
+n **= 3
+print(n)

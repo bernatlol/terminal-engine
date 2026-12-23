@@ -1,0 +1,22 @@
+# Removing members leaves marks in the table that change where later ones go.
+c = {n * 8 for n in range(38)}
+for n in list(c)[::2]:
+    c.remove(n)
+for n in {54, -2, 256, 40, -1, 96, -14, 152, 190, 480, 0, 167, 192, 320, 8, 81, -8, 3, 544, 80, 128, 196}:
+    c.add(n % 11)
+print(c)
+b = {640, 9, -2, 56, 38, -1, 95, 1, 5, 152, 18, 248, 96, -3, 112}
+for n in list(b)[::3]:
+    b.remove(n)
+b |= {-2, 208, -1, 96, 4}
+print(b)
+d = set(range(0, 200, 3))
+d -= set(range(0, 200, 6))
+d.add(0)
+d.add(6)
+print(d)
+e = {1, 9, 17, 25, 33}
+print(e.pop(), e.pop())
+e.clear()
+e.update([2, 10, 18, 26])
+print(e.pop(), e)

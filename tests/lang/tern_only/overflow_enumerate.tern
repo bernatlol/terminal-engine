@@ -1,0 +1,3 @@
+# The count after the largest integer does not wrap around.
+for pair in enumerate("abc", 9223372036854775807):
+    print(pair)

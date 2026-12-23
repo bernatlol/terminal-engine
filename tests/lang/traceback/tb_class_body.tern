@@ -1,0 +1,9 @@
+def build():
+    class Settings:
+        width = 80
+        height = width // 0
+
+    return Settings
+
+print("start")
+build()

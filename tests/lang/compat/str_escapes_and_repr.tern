@@ -1,0 +1,12 @@
+print("tab\there", "nl\\n", 'single \'quoted\'', "double \"quoted\"", "back\\slash", "bell\a|".isprintable())
+print(repr("it's"), repr('say "hi"'), repr("both ' and \""), repr("tab\t nl\n cr\r bs\\"), repr("\x00\x1f\x7f"))
+print(repr("é"), repr("日本語"), repr("😀"), repr("\xa0"), repr("\u200b"), repr("\u2028"), repr(""))
+print("\x41\u0042\U00000043 \101")
+print(r"raw\n\t", r"C:\path", len(r"\n"), "multi" "part" 'string')
+print("""triple
+quoted""", len("""a
+b"""), '''single''')
+print(ascii("é"), ascii("abc"), ascii("日"), ascii("😀"))
+print("%s" % "é", "é".upper(), "ß".upper(), "İ".lower() == "i̇", "ǅ".lower(), len("é"), len("😀"), len("e\u0301"))
+print(["a", 'b'], ("it's",), {"k": "v"}, {"it's": 1})
+print("a\\b" == "a" + chr(92) + "b", "\n" == chr(10), "\0" == chr(0))

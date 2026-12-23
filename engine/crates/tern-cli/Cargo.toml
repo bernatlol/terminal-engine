@@ -1,0 +1,26 @@
+[package]
+name = "tern-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The `tern` binary: command-line interface of Terminal Engine"
+
+[[bin]]
+name = "tern"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+te-3d = { version = "0.0.1", path = "../te-3d" }
+te-core = { version = "0.0.1", path = "../te-core" }
+te-gfx = { version = "0.0.1", path = "../te-gfx" }
+te-term = { version = "0.0.1", path = "../te-term" }
+tern-lang = { version = "0.0.1", path = "../tern-lang" }
+tern-lsp = { version = "0.0.1", path = "../tern-lsp" }
+tracing = "0.1.44"
+
+[target."cfg(unix)".dev-dependencies]
+libc = "0.2.191"

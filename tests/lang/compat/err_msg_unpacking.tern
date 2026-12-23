@@ -1,0 +1,27 @@
+def attempt(value):
+    try:
+        a, b = value
+        print(a, b)
+    except (TypeError, ValueError) as e:
+        print(type(e).__name__, e)
+
+attempt((1, 2))
+attempt((1,))
+attempt([1, 2, 3])
+attempt("abc")
+attempt(5)
+attempt(None)
+
+try:
+    a, *b, c = [1]
+except ValueError as e:
+    print(e)
+try:
+    (a, (b, c)) = (1, (2,))
+except ValueError as e:
+    print(e)
+try:
+    for a, b in [(1, 2), (3,)]:
+        print(a, b)
+except ValueError as e:
+    print(e)

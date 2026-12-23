@@ -1,0 +1,5 @@
+print("start")
+a, b = [1, 2]
+print(a, b)
+x, y = [1, 2, 3]
+print("not reached")

@@ -1,0 +1,35 @@
+def trace(label, value):
+    print("evaluating", label)
+    return value
+
+def gen(a, items=[]):
+    print("body starts")
+    items.append(a)
+    yield list(items)
+
+first = gen(trace("first", 1))
+second = gen(trace("second", 2))
+print("both created")
+print(next(second))
+print(next(first))
+
+try:
+    gen(1, 2, 3)
+except TypeError as e:
+    print("TypeError:", e)
+try:
+    gen()
+except TypeError as e:
+    print("TypeError:", e)
+try:
+    gen(1, wrong=2)
+except TypeError as e:
+    print("TypeError:", e)
+
+def show(x):
+    yield x
+
+value = "old"
+s = show(value)
+value = "new"
+print(next(s))

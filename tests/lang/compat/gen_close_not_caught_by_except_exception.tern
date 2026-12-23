@@ -1,0 +1,15 @@
+def careful():
+    try:
+        yield 1
+    except Exception:
+        print("this must not print")
+    except BaseException as e:
+        print("BaseException handler, is an Exception:", isinstance(e, Exception))
+        raise
+    finally:
+        print("finally")
+
+g = careful()
+print(next(g))
+g.close()
+print("closed")

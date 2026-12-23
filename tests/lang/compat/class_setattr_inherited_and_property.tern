@@ -1,0 +1,26 @@
+class Upper:
+    def __setattr__(self, name, value):
+        if isinstance(value, str):
+            value = value.upper()
+        super().__setattr__(name, value)
+
+
+class Person(Upper):
+    def __init__(self, name):
+        self.name = name
+
+    @property
+    def nick(self):
+        return self._nick
+
+    @nick.setter
+    def nick(self, value):
+        self._nick = value + "!"
+
+
+p = Person("ann")
+print(p.name)
+p.nick = "bo"
+print(p.nick)
+p.age = 4
+print(p.age)

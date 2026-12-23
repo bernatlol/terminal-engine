@@ -1,0 +1,20 @@
+# Comprehensions inside methods use self and parameters as free variables.
+class Board:
+    def __init__(self, size):
+        self.size = size
+        self.cells = {(x, y): x * y for x in range(size) for y in range(size)}
+
+    def row(self, y):
+        return [self.cells[(x, y)] for x in range(self.size)]
+
+    def rows(self):
+        return [self.row(y) for y in range(self.size)]
+
+    def total(self, weight):
+        return sum(v * weight for v in self.cells.values())
+
+
+b = Board(4)
+print(b.row(2))
+print(b.rows())
+print(b.total(10))

@@ -1,0 +1,30 @@
+def f(a, b=2, *, c=3):
+    return a + b + c
+
+def g(x, y, z):
+    pass
+
+def h(p, /, q):
+    pass
+
+def show(action):
+    try:
+        print(action())
+    except TypeError as e:
+        print(e)
+
+show(lambda: f())
+show(lambda: f(1, 2, 3))
+show(lambda: f(1, d=4))
+show(lambda: f(1, a=4))
+show(lambda: g())
+show(lambda: g(1))
+show(lambda: g(1, 2, 3, 4))
+show(lambda: h(p=1, q=2))
+show(lambda: f(**{"a": 1}, **{"a": 2}))
+show(lambda: f(*5))
+show(lambda: f(**5))
+text = "text"
+show(lambda: text())
+nothing = None
+show(lambda: nothing())

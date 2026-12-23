@@ -1,0 +1,8 @@
+# Very large floats: exponents, overflow to inf and exact integers in floats.
+print(1e15, 1e16, 1e17, 123456789012345678.0, 1.7976931348623157e308)
+print(float(10 ** 15), float(10 ** 16), 2.0 ** 53, 2.0 ** 63, 2.0 ** 64)
+print(1e308 * 10, -1e308 * 10, 1e308 + 1e308 > 1e308, 1e200 * 1e100)
+print(1e22, 1e23, 9007199254740993.0, 9007199254740992.0 + 1)
+print(12345.6789e10, 1.5e300 / 1e299, 3e15 // 1, 4.5e15 % 7)
+print(int(1e10), int(-1e10), 1e10 // 1, int(2.0 ** 62))
+print(float(2 ** 53) + 1, 2 ** 53 + 1.0, int(1e18))

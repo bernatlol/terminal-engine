@@ -1,0 +1,28 @@
+class Session:
+    def __init__(self, suppress):
+        self.suppress = suppress
+
+    async def __aenter__(self):
+        print("aenter")
+        return "session"
+
+    async def __aexit__(self, exc_type, exc, tb):
+        print("aexit", exc)
+        return self.suppress
+
+async def main():
+    async with Session(False) as s:
+        print(s)
+    async with Session(True):
+        raise ValueError("hidden")
+    try:
+        async with Session(False):
+            raise KeyError("shown")
+    except KeyError as e:
+        print("caught", e)
+    return "done"
+
+try:
+    main().send(None)
+except StopIteration as e:
+    print(e.value)

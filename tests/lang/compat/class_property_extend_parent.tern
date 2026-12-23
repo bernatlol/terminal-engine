@@ -1,0 +1,41 @@
+class Base:
+    def __init__(self):
+        self._v = 1
+
+    @property
+    def v(self):
+        return self._v
+
+
+class Writable(Base):
+    @Base.v.setter
+    def v(self, value):
+        print("child setter", value)
+        self._v = value
+
+
+w = Writable()
+w.v = 4
+w.v += 1
+print(w.v)
+try:
+    Base().v = 2
+except AttributeError as err:
+    print(err)
+
+
+class Manual:
+    def read(self):
+        return self.stored
+
+    def write(self, value):
+        self.stored = value * 2
+
+    value = property(read)
+    value = value.setter(write)
+
+
+m = Manual()
+m.value = 21
+print(m.value)
+print(type(Writable.v).__name__, type(Manual.value).__name__)

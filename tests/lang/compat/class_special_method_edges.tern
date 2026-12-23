@@ -1,0 +1,301 @@
+class V:
+    def __init__(self, x):
+        self.x = x
+    def __repr__(self):
+        return f"V({self.x})"
+    def __eq__(self, other):
+        print("eq", self, other)
+        return isinstance(other, V) and self.x == other.x
+    def __lt__(self, other):
+        print("lt", self, other)
+        return self.x < other.x
+
+a, b, c = V(1), V(2), V(1)
+print(a == c, a != c, a == b, a < b, a > b)
+print([a, b] == [c, b], (a, 1) < (c, 2), [a, b] < [c, b], (b,) > (a,))
+print(a in [b, c], [b, c, a].index(a), [a, b, c].count(a), a not in (b,))
+print(sorted([b, a, c]), min(b, a), max([a, b, c]))
+print(slice(1, 2) == slice(1, 2), slice(1) == slice(2), {slice(1): 2}[slice(1)])
+print(1 == a, a == 1, None == a, a != None)
+try:
+    a <= b
+except TypeError as e:
+    print(e)
+try:
+    1 < a
+except TypeError as e:
+    print(e)
+
+class Sub(V):
+    def __eq__(self, other):
+        print("Sub eq", self, other)
+        return NotImplemented
+    def __lt__(self, other):
+        return "sub-lt"
+    def __gt__(self, other):
+        return "sub-gt"
+
+s = Sub(1)
+print(a == s)
+print(s == a)
+print(a < s, s < a, s > a, a > s)
+print(s != s)
+
+class Weird:
+    def __eq__(self, other):
+        return [other]
+    def __lt__(self, other):
+        return 0
+    def __ne__(self, other):
+        return "ne!"
+
+w = Weird()
+print(w == 3, w != 3, w < 3, 3 == w, sorted([w, w]) == [w, w], not (w == 1))
+print(w > Weird() if False else "ok", [w] == [w])
+
+class N:
+    def __add__(self, o):
+        print("add", type(o).__name__)
+        return NotImplemented
+    def __radd__(self, o):
+        print("radd", type(o).__name__)
+        return NotImplemented
+
+for x, y in [(N(), 1), (1, N()), (N(), N()), ([1], N()), ("a", N())]:
+    try:
+        x + y
+    except TypeError as e:
+        print(e)
+for x, y in [(N(), 1), (1, N())]:
+    try:
+        x += y
+    except TypeError as e:
+        print(e)
+
+class Acc:
+    def __init__(self):
+        self.items = []
+    def __iadd__(self, other):
+        self.items.append(other)
+        return self
+    def __mul__(self, other):
+        return ("mul", other)
+    def __rmul__(self, other):
+        return ("rmul", other)
+    def __mod__(self, other):
+        return ("mod", other)
+    def __rmod__(self, other):
+        return ("rmod", other)
+
+x = Acc()
+y = x
+x += 1
+x += [2]
+print(x is y, x.items)
+print(x * 2, 2 * x, "ab" * x, [1] * x, (1,) * x)
+print(x % "s", "%s" % (x is y), 5 % x, "fmt {}".format(1) % () if False else "")
+lst = [0]
+class R:
+    def __radd__(self, other):
+        return ("radd", other)
+lst += R()
+print(lst)
+d = {}
+try:
+    d |= R()
+except TypeError as e:
+    print(e)
+
+class Vec:
+    def __init__(self, x, y):
+        self.x, self.y = x, y
+    def __add__(self, o):
+        return Vec(self.x + o.x, self.y + o.y)
+    def __neg__(self):
+        return Vec(-self.x, -self.y)
+    def __abs__(self):
+        return (self.x ** 2 + self.y ** 2) ** 0.5
+    def __bool__(self):
+        return bool(self.x or self.y)
+    def __str__(self):
+        return f"<{self.x}, {self.y}>"
+    def __format__(self, spec):
+        if spec == "p":
+            return f"({self.x:+}, {self.y:+})"
+        return format(str(self), spec)
+
+v = Vec(3, 4)
+print(v, -v, abs(v), v + v, bool(v), bool(Vec(0, 0)), not v)
+print(f"{v}|{v:p}|{v:>10}|{v!s:>10}|{v!r:.20}" if False else f"{v}|{v:p}|{v:>10}")
+print("{}|{:p}|{x:p}".format(v, v, x=v))
+print(sum([v, v], Vec(0, 0)), "%s|%10s|" % (v, v))
+try:
+    +v
+except TypeError as e:
+    print(e)
+try:
+    ~v
+except TypeError as e:
+    print(e)
+
+class Seq:
+    def __init__(self, n):
+        self.n = n
+    def __len__(self):
+        print("len")
+        return self.n
+    def __getitem__(self, i):
+        print("get", i)
+        if isinstance(i, slice):
+            return ("slice", i.start, i.stop, i.step)
+        if i >= self.n:
+            raise IndexError(i)
+        return i * 10
+
+s = Seq(3)
+print(list(s))
+print(20 in s, 99 in s)
+for q in reversed(s):
+    print(q)
+p, q, r = s
+print(p, q, r, bool(s), len(s), s[1:5], s[::2])
+print(sorted(Seq(2), reverse=True), max(Seq(2)), sum(Seq(3)), tuple(Seq(1)))
+it = iter(Seq(2))
+print(next(it), next(it), next(it, "end"), next(it, "end2"), type(it).__name__)
+print([*Seq(2)], {*Seq(2)}, dict(zip(Seq(2), "ab")), list(map(str, Seq(2))), list(enumerate(Seq(1))))
+
+class It:
+    def __init__(self):
+        self.n = 0
+    def __iter__(self):
+        return self
+    def __next__(self):
+        self.n += 1
+        if self.n > 3:
+            raise StopIteration("done")
+        return self.n
+
+print(list(It()), sum(It()), max(It()), list(zip(It(), It())), all(It()), 2 in It())
+i = It()
+for v in i:
+    print(v, end=" ")
+print()
+try:
+    next(i)
+except StopIteration as e:
+    print(e, e.value, e.args)
+print(next(i, "d"))
+a1, *rest = It()
+print(a1, rest)
+
+class M:
+    def keys(self):
+        return ["x", "y"]
+    def __getitem__(self, k):
+        return k.upper()
+
+def kw(**k):
+    return k
+
+d = dict(M())
+d2 = {}
+d2.update(M())
+print(d, d2, kw(**M()), {**M()}, dict([Seq(0)]) if False else {})
+
+class Store:
+    def __init__(self):
+        self.d = {}
+    def __setitem__(self, k, v):
+        print("set", k, v)
+        self.d[k] = v
+    def __getitem__(self, k):
+        return self.d[k]
+    def __delitem__(self, k):
+        print("del", k)
+        del self.d[k]
+    def __contains__(self, k):
+        return k in self.d and "yes"
+
+st = Store()
+st["a"] = 1
+st[1, 2] = 3
+st["a"] += 10
+print(st["a"], st[1, 2], "a" in st, "z" in st, "a" not in st)
+del st["a"]
+try:
+    st["a"]
+except KeyError as e:
+    print("KeyError", e)
+
+class Key:
+    def __repr__(self):
+        print("repr called")
+        return "Key!"
+try:
+    try:
+        {}[Key()]
+    except KeyError as e:
+        print("caught")
+        print(e)
+except Exception as e:
+    print(e)
+
+class CM:
+    def __call__(self, *a, **k):
+        return (a, k)
+class Holder:
+    f = CM()
+print(Holder().f(1, x=2), Holder.f(3))
+
+class Recur:
+    pass
+Recur.__call__ = Recur()
+try:
+    Recur()()
+except RecursionError as e:
+    print("RecursionError")
+print(NotImplemented, repr(NotImplemented), type(NotImplemented), NotImplemented is NotImplemented)
+try:
+    bool(NotImplemented)
+except TypeError as e:
+    print(e)
+class B1:
+    def __bool__(self):
+        return 1
+class L1:
+    def __len__(self):
+        return -1
+class L2:
+    def __len__(self):
+        return "x"
+for o in (B1(), L1(), L2()):
+    try:
+        if o:
+            print("true")
+    except (TypeError, ValueError) as e:
+        print(e)
+class Ob:
+    pass
+print(Ob() == Ob(), object().__eq__(1), Ob().__ne__(1), Ob.__repr__(Ob()).split(" object")[0] if False else "x")
+o = Ob()
+print(o == o, o != o, o in [o], format(o) == str(o) == repr(o), o.__str__() == repr(o))
+try:
+    format(o, "x")
+except TypeError as e:
+    print(e)
+class BadStr:
+    def __str__(self):
+        return 5
+    def __repr__(self):
+        return None
+for f in (str, repr):
+    try:
+        f(BadStr())
+    except TypeError as e:
+        print(e)
+class E(Exception):
+    def __eq__(self, o):
+        return True
+    def __str__(self):
+        return "E!"
+print(E() == 5, E(), [E(1)], str(E()))

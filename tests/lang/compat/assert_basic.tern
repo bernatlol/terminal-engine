@@ -1,0 +1,20 @@
+assert True
+assert 1 + 1 == 2, "math works"
+try:
+    assert False
+except AssertionError as e:
+    print("caught", repr(e), e.args)
+try:
+    assert [], "list is empty"
+except AssertionError as e:
+    print(e)
+    print(repr(e))
+try:
+    assert 0, ("tuple", "message")
+except AssertionError as e:
+    print(e)
+    print(e.args)
+try:
+    assert None, 404
+except Exception as e:
+    print(type(e).__name__, e)

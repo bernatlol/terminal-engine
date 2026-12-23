@@ -1,0 +1,17 @@
+def step_one():
+    raise KeyError("first")
+
+def step_two():
+    try:
+        step_one()
+    except KeyError as e:
+        raise ValueError("second") from e
+
+def step_three():
+    try:
+        step_two()
+    except ValueError:
+        raise RuntimeError("third")
+
+print("start")
+step_three()

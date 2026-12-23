@@ -1,0 +1,10 @@
+classes = [BaseException, Exception, ArithmeticError, ZeroDivisionError, OverflowError,
+           LookupError, IndexError, KeyError, ValueError, TypeError, NameError,
+           UnboundLocalError, AttributeError, ImportError, ModuleNotFoundError,
+           RuntimeError, RecursionError, NotImplementedError, StopIteration,
+           StopAsyncIteration, AssertionError, OSError, FileNotFoundError,
+           PermissionError, KeyboardInterrupt, SystemExit, TimeoutError]
+
+for cls in classes:
+    ancestors = [base.__name__ for base in classes if base is not cls and issubclass(cls, base)]
+    print(cls.__name__, ancestors)

@@ -1,0 +1,43 @@
+class Suppress:
+    def __init__(self, *kinds):
+        self.kinds = kinds
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return exc_type is not None and issubclass(exc_type, self.kinds)
+
+with Suppress(ZeroDivisionError):
+    print("before")
+    1 / 0
+    print("not reached")
+print("after")
+
+with Suppress(LookupError):
+    [][1]
+print("after lookup")
+
+try:
+    with Suppress(KeyError):
+        raise ValueError("not suppressed")
+except ValueError as e:
+    print(e)
+
+def returns_after_suppress():
+    with Suppress(Exception):
+        raise TypeError("x")
+    return "reached the end"
+
+print(returns_after_suppress())
+
+class Truthy:
+    def __enter__(self):
+        pass
+
+    def __exit__(self, *args):
+        return "yes"
+
+with Truthy():
+    raise RuntimeError("swallowed by a truthy string")
+print("done")

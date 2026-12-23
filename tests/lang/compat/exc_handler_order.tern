@@ -1,0 +1,19 @@
+def classify(exc):
+    try:
+        raise exc
+    except KeyError:
+        return "KeyError"
+    except LookupError:
+        return "LookupError"
+    except ZeroDivisionError:
+        return "ZeroDivisionError"
+    except ArithmeticError:
+        return "ArithmeticError"
+    except Exception:
+        return "Exception"
+    except BaseException:
+        return "BaseException"
+
+for exc in (KeyError("k"), IndexError("i"), ZeroDivisionError(), OverflowError(),
+            ValueError(), KeyboardInterrupt(), SystemExit(2), Exception("e")):
+    print(type(exc).__name__, "->", classify(exc))

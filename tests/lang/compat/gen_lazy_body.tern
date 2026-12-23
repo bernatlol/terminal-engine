@@ -1,0 +1,13 @@
+def check(x):
+    print("checking", x)
+    if x < 0:
+        raise ValueError("negative")
+    yield x
+
+g = check(-1)
+print("no error yet")
+try:
+    next(g)
+except ValueError as e:
+    print("caught:", e)
+print(next(g, "finished"))

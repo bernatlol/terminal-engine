@@ -1,0 +1,51 @@
+def run(label, action):
+    try:
+        action()
+    except Exception as e:
+        print(label, type(e).__name__, e)
+
+def assign_tuple():
+    t = (1, 2)
+    t[0] = 5
+
+def assign_str():
+    s = "abc"
+    s[0] = "z"
+
+def assign_list_range():
+    xs = [1]
+    xs[1] = 2
+
+def delete_list_range():
+    xs = []
+    del xs[0]
+
+def delete_missing_key():
+    d = {}
+    del d["gone"]
+
+def delete_tuple():
+    t = (1,)
+    del t[0]
+
+def assign_int():
+    n = 1
+    n[0] = 1
+
+def augmented_tuple():
+    t = (1, 2)
+    t[0] += 1
+
+def extended_slice():
+    xs = [1, 2, 3, 4]
+    xs[::2] = [9]
+
+run("tuple", assign_tuple)
+run("str", assign_str)
+run("list", assign_list_range)
+run("del list", delete_list_range)
+run("del dict", delete_missing_key)
+run("del tuple", delete_tuple)
+run("int", assign_int)
+run("augmented", augmented_tuple)
+run("slice", extended_slice)

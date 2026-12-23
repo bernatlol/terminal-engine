@@ -1,0 +1,66 @@
+# Roadmap
+
+Where Terminal Engine stands and where it is going. There is no release yet. The design behind each item is in
+[docs/DESIGN.md](docs/DESIGN.md).
+
+## Works today
+
+- **The terminal**: detection of what it can show, `tern doctor`, fast redrawing of only what changed, and the
+  terminal given back as it was.
+- **2D graphics**: seven character modes, dithering and reduced palettes, `tern view` for pictures and
+  animated GIFs.
+- **Input and game loop**: held keys, mouse, a fixed-step loop and a performance overlay.
+- **Tern, the language core**: functions, classes, exceptions, generators, `async`/`await`, `with` and the
+  basic types, run with `tern run` and compared against CPython 3.14.
+
+## Built, still being finished
+
+These work and pass the automated tests, but are not complete or have not been tried by hand on Windows.
+
+- **3D**: software renderer, raycaster, OBJ models. Missing: particles and glTF.
+- **Sound and assets**: effects, music, synthesis, hot reload of pictures and sounds. Missing: hot reload of
+  3D models.
+- **Real pictures**: Sixel, Kitty and iTerm2. Tried on Linux only.
+- **Node tree and physics**: from Rust only. Missing: tweens, a 3D grid map, pushing between bodies, platforms
+  that carry their rider.
+- **Widgets**: from Rust only.
+- **Tools for Tern**: `tern check`, the language server and the VS Code extension. Missing: `tern fmt` and
+  `tern doc` as commands, and opening `.tern` files with a double click.
+
+## Next
+
+1. **Speed of Tern**: faster attribute and method lookups, and the interface the engine needs to hold on to
+   script objects.
+2. **Tern modules, standard library and REPL**, with a way to interrupt a running script and a memory limit.
+3. **Tern inside the engine**: the `te` module, `tern run` for games, `tern new`, reload on save, an error
+   overlay, and example games written in Tern. This is what turns the engine into something to write games
+   with.
+
+## Later
+
+- A light web browser in the terminal.
+- A full browser mode that drives Edge or Chrome.
+- Video and a music player.
+- The same API from real Python, as a package (not published yet).
+- Networking and multiplayer.
+- Standalone builds, packages and native plugins, with permissions for scripts.
+- Tern Home, a desktop inside the terminal.
+
+Possible after that, in no order: a GPU renderer, a voxel renderer, skeletal animation, JavaScript in the
+light browser, a visual scene editor, a debugger for Tern, the engine in a web page, and importing Scratch
+projects.
+
+## Known limits
+
+- Made for Windows, with automated tests on Windows and Linux. The newer parts (3D and the model viewer,
+  sound, widgets, the platformer and the shooter, real pictures, `tern check` and the VS Code extension) have
+  not been tried by hand on Windows yet: reports are welcome.
+- macOS has not been tried at all.
+- Flicker in large windows is still to be checked, and a slow terminal may stutter in full-screen 3D.
+- In a window 80 columns wide, the help line of `cube`, `walk`, `maze` and `noise` is cut short.
+- Some drawing modes need a font that has their characters.
+- Tern scripts cannot read or write files yet: there is no `open`.
+- A script's memory is not limited and there are no permissions yet: run only scripts you trust.
+- Tern differs from Python in a few places: integers are 64-bit, tracebacks have no `^^^^` marker lines, and
+  there are no asynchronous generators. The details are in [docs/LANGUAGE.md](docs/LANGUAGE.md) and
+  [docs/decisions/](docs/decisions/).

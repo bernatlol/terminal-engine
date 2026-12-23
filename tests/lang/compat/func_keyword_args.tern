@@ -1,0 +1,30 @@
+def make(name, age, city):
+    return f"{name}/{age}/{city}"
+
+
+print(make("ann", 30, "rome"))
+print(make(city="oslo", name="bo", age=5))
+print(make("cy", city="paris", age=1))
+
+
+def kw_only_names(**opts):
+    return sorted(opts.items())
+
+
+print(kw_only_names(b=2, a=1, c=3))
+
+
+def mixed(a, b=2, *, c=3):
+    return a, b, c
+
+
+print(mixed(1), mixed(1, c=9), mixed(a=5, b=6, c=7), mixed(b=0, a=-1))
+
+
+def label(text, sep=": "):
+    return text + sep + "end"
+
+
+print(label("x"), label("y", sep=" -> "), label(sep="|", text="z"))
+print(make(**{"name": "d", "age": 4, "city": "kyiv"}))
+print(make("e", **{"age": 6, "city": "bern"}))

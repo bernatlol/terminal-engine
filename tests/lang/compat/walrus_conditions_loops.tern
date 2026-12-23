@@ -1,0 +1,27 @@
+# Walrus in while and if conditions, in call arguments and in f-strings.
+data = [5, 4, 3, 0, 9]
+index = 0
+while (item := data[index]) != 0:
+    print("item", item)
+    index += 1
+print(index, item)
+
+if (n := len(data)) > 3:
+    print(f"long: {n}")
+
+print(max(a := 4, a * 2), a)
+print(f"{(b := 7)} {b + 1}")
+print([c := 1, c + 1, c := 10, c])
+d = {(k := "key"): k + "!"}
+print(d)
+
+
+def classify(x):
+    if (r := x % 3) == 0:
+        return "fizz"
+    elif (q := r * 2) > 2:
+        return "big " + str(q)
+    return "small " + str(q)
+
+
+print([classify(i) for i in range(1, 6)])

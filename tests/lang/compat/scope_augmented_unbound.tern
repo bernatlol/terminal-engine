@@ -1,0 +1,31 @@
+# Augmented assignment makes a name local, even when a global of the same name is a list.
+items = [1]
+count = 0
+
+
+def append():
+    items.append(2)
+    items[0] += 10
+
+
+def extend():
+    items += [3]
+
+
+def shadow_in_loop():
+    print(count)
+    for count in range(2):
+        pass
+
+
+append()
+print(items)
+for fn in [extend, shadow_in_loop]:
+    try:
+        fn()
+    except UnboundLocalError as e:
+        print(e)
+print(items, count)
+count += 1
+print(count)
+extend()

@@ -1,0 +1,18 @@
+def selfish():
+    try:
+        next(me)
+    except ValueError as e:
+        print("ValueError:", e)
+    try:
+        me.send(None)
+    except ValueError as e:
+        print("ValueError:", e)
+    try:
+        me.close()
+    except ValueError as e:
+        print("ValueError:", e)
+    yield "ok"
+
+me = selfish()
+print(next(me))
+print(next(me, "end"))

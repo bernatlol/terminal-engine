@@ -1,0 +1,3960 @@
+
+def f1():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(1, f1())
+except Exception as e:
+    print(1, repr(e), repr(e.__context__))
+
+def f2():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(2, f2())
+except Exception as e:
+    print(2, repr(e), repr(e.__context__))
+
+def f3():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(3, f3())
+except Exception as e:
+    print(3, repr(e), repr(e.__context__))
+
+def f4():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(4, f4())
+except Exception as e:
+    print(4, repr(e), repr(e.__context__))
+
+def f5():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(5, f5())
+except Exception as e:
+    print(5, repr(e), repr(e.__context__))
+
+def f6():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(6, f6())
+except Exception as e:
+    print(6, repr(e), repr(e.__context__))
+
+def f7():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(7, f7())
+except Exception as e:
+    print(7, repr(e), repr(e.__context__))
+
+def f8():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(8, f8())
+except Exception as e:
+    print(8, repr(e), repr(e.__context__))
+
+def f9():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(9, f9())
+except Exception as e:
+    print(9, repr(e), repr(e.__context__))
+
+def f10():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(10, f10())
+except Exception as e:
+    print(10, repr(e), repr(e.__context__))
+
+def f11():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(11, f11())
+except Exception as e:
+    print(11, repr(e), repr(e.__context__))
+
+def f12():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(12, f12())
+except Exception as e:
+    print(12, repr(e), repr(e.__context__))
+
+def f13():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(13, f13())
+except Exception as e:
+    print(13, repr(e), repr(e.__context__))
+
+def f14():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(14, f14())
+except Exception as e:
+    print(14, repr(e), repr(e.__context__))
+
+def f15():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(15, f15())
+except Exception as e:
+    print(15, repr(e), repr(e.__context__))
+
+def f16():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(16, f16())
+except Exception as e:
+    print(16, repr(e), repr(e.__context__))
+
+def f17():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(17, f17())
+except Exception as e:
+    print(17, repr(e), repr(e.__context__))
+
+def f18():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(18, f18())
+except Exception as e:
+    print(18, repr(e), repr(e.__context__))
+
+def f19():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(19, f19())
+except Exception as e:
+    print(19, repr(e), repr(e.__context__))
+
+def f20():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(20, f20())
+except Exception as e:
+    print(20, repr(e), repr(e.__context__))
+
+def f21():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(21, f21())
+except Exception as e:
+    print(21, repr(e), repr(e.__context__))
+
+def f22():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(22, f22())
+except Exception as e:
+    print(22, repr(e), repr(e.__context__))
+
+def f23():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(23, f23())
+except Exception as e:
+    print(23, repr(e), repr(e.__context__))
+
+def f24():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(24, f24())
+except Exception as e:
+    print(24, repr(e), repr(e.__context__))
+
+def f25():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(25, f25())
+except Exception as e:
+    print(25, repr(e), repr(e.__context__))
+
+def f26():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(26, f26())
+except Exception as e:
+    print(26, repr(e), repr(e.__context__))
+
+def f27():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(27, f27())
+except Exception as e:
+    print(27, repr(e), repr(e.__context__))
+
+def f28():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(28, f28())
+except Exception as e:
+    print(28, repr(e), repr(e.__context__))
+
+def f29():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(29, f29())
+except Exception as e:
+    print(29, repr(e), repr(e.__context__))
+
+def f30():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            pass
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(30, f30())
+except Exception as e:
+    print(30, repr(e), repr(e.__context__))
+
+def f31():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(31, f31())
+except Exception as e:
+    print(31, repr(e), repr(e.__context__))
+
+def f32():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(32, f32())
+except Exception as e:
+    print(32, repr(e), repr(e.__context__))
+
+def f33():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(33, f33())
+except Exception as e:
+    print(33, repr(e), repr(e.__context__))
+
+def f34():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(34, f34())
+except Exception as e:
+    print(34, repr(e), repr(e.__context__))
+
+def f35():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(35, f35())
+except Exception as e:
+    print(35, repr(e), repr(e.__context__))
+
+def f36():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(36, f36())
+except Exception as e:
+    print(36, repr(e), repr(e.__context__))
+
+def f37():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(37, f37())
+except Exception as e:
+    print(37, repr(e), repr(e.__context__))
+
+def f38():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(38, f38())
+except Exception as e:
+    print(38, repr(e), repr(e.__context__))
+
+def f39():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(39, f39())
+except Exception as e:
+    print(39, repr(e), repr(e.__context__))
+
+def f40():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(40, f40())
+except Exception as e:
+    print(40, repr(e), repr(e.__context__))
+
+def f41():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(41, f41())
+except Exception as e:
+    print(41, repr(e), repr(e.__context__))
+
+def f42():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(42, f42())
+except Exception as e:
+    print(42, repr(e), repr(e.__context__))
+
+def f43():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(43, f43())
+except Exception as e:
+    print(43, repr(e), repr(e.__context__))
+
+def f44():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(44, f44())
+except Exception as e:
+    print(44, repr(e), repr(e.__context__))
+
+def f45():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(45, f45())
+except Exception as e:
+    print(45, repr(e), repr(e.__context__))
+
+def f46():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(46, f46())
+except Exception as e:
+    print(46, repr(e), repr(e.__context__))
+
+def f47():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(47, f47())
+except Exception as e:
+    print(47, repr(e), repr(e.__context__))
+
+def f48():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(48, f48())
+except Exception as e:
+    print(48, repr(e), repr(e.__context__))
+
+def f49():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(49, f49())
+except Exception as e:
+    print(49, repr(e), repr(e.__context__))
+
+def f50():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(50, f50())
+except Exception as e:
+    print(50, repr(e), repr(e.__context__))
+
+def f51():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(51, f51())
+except Exception as e:
+    print(51, repr(e), repr(e.__context__))
+
+def f52():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(52, f52())
+except Exception as e:
+    print(52, repr(e), repr(e.__context__))
+
+def f53():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(53, f53())
+except Exception as e:
+    print(53, repr(e), repr(e.__context__))
+
+def f54():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(54, f54())
+except Exception as e:
+    print(54, repr(e), repr(e.__context__))
+
+def f55():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(55, f55())
+except Exception as e:
+    print(55, repr(e), repr(e.__context__))
+
+def f56():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(56, f56())
+except Exception as e:
+    print(56, repr(e), repr(e.__context__))
+
+def f57():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(57, f57())
+except Exception as e:
+    print(57, repr(e), repr(e.__context__))
+
+def f58():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(58, f58())
+except Exception as e:
+    print(58, repr(e), repr(e.__context__))
+
+def f59():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(59, f59())
+except Exception as e:
+    print(59, repr(e), repr(e.__context__))
+
+def f60():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            break
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(60, f60())
+except Exception as e:
+    print(60, repr(e), repr(e.__context__))
+
+def f61():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(61, f61())
+except Exception as e:
+    print(61, repr(e), repr(e.__context__))
+
+def f62():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(62, f62())
+except Exception as e:
+    print(62, repr(e), repr(e.__context__))
+
+def f63():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(63, f63())
+except Exception as e:
+    print(63, repr(e), repr(e.__context__))
+
+def f64():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(64, f64())
+except Exception as e:
+    print(64, repr(e), repr(e.__context__))
+
+def f65():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(65, f65())
+except Exception as e:
+    print(65, repr(e), repr(e.__context__))
+
+def f66():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(66, f66())
+except Exception as e:
+    print(66, repr(e), repr(e.__context__))
+
+def f67():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(67, f67())
+except Exception as e:
+    print(67, repr(e), repr(e.__context__))
+
+def f68():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(68, f68())
+except Exception as e:
+    print(68, repr(e), repr(e.__context__))
+
+def f69():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(69, f69())
+except Exception as e:
+    print(69, repr(e), repr(e.__context__))
+
+def f70():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(70, f70())
+except Exception as e:
+    print(70, repr(e), repr(e.__context__))
+
+def f71():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(71, f71())
+except Exception as e:
+    print(71, repr(e), repr(e.__context__))
+
+def f72():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(72, f72())
+except Exception as e:
+    print(72, repr(e), repr(e.__context__))
+
+def f73():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(73, f73())
+except Exception as e:
+    print(73, repr(e), repr(e.__context__))
+
+def f74():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(74, f74())
+except Exception as e:
+    print(74, repr(e), repr(e.__context__))
+
+def f75():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(75, f75())
+except Exception as e:
+    print(75, repr(e), repr(e.__context__))
+
+def f76():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(76, f76())
+except Exception as e:
+    print(76, repr(e), repr(e.__context__))
+
+def f77():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(77, f77())
+except Exception as e:
+    print(77, repr(e), repr(e.__context__))
+
+def f78():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(78, f78())
+except Exception as e:
+    print(78, repr(e), repr(e.__context__))
+
+def f79():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(79, f79())
+except Exception as e:
+    print(79, repr(e), repr(e.__context__))
+
+def f80():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(80, f80())
+except Exception as e:
+    print(80, repr(e), repr(e.__context__))
+
+def f81():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(81, f81())
+except Exception as e:
+    print(81, repr(e), repr(e.__context__))
+
+def f82():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(82, f82())
+except Exception as e:
+    print(82, repr(e), repr(e.__context__))
+
+def f83():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(83, f83())
+except Exception as e:
+    print(83, repr(e), repr(e.__context__))
+
+def f84():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(84, f84())
+except Exception as e:
+    print(84, repr(e), repr(e.__context__))
+
+def f85():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(85, f85())
+except Exception as e:
+    print(85, repr(e), repr(e.__context__))
+
+def f86():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(86, f86())
+except Exception as e:
+    print(86, repr(e), repr(e.__context__))
+
+def f87():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(87, f87())
+except Exception as e:
+    print(87, repr(e), repr(e.__context__))
+
+def f88():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(88, f88())
+except Exception as e:
+    print(88, repr(e), repr(e.__context__))
+
+def f89():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(89, f89())
+except Exception as e:
+    print(89, repr(e), repr(e.__context__))
+
+def f90():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            continue
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(90, f90())
+except Exception as e:
+    print(90, repr(e), repr(e.__context__))
+
+def f91():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(91, f91())
+except Exception as e:
+    print(91, repr(e), repr(e.__context__))
+
+def f92():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(92, f92())
+except Exception as e:
+    print(92, repr(e), repr(e.__context__))
+
+def f93():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(93, f93())
+except Exception as e:
+    print(93, repr(e), repr(e.__context__))
+
+def f94():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(94, f94())
+except Exception as e:
+    print(94, repr(e), repr(e.__context__))
+
+def f95():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(95, f95())
+except Exception as e:
+    print(95, repr(e), repr(e.__context__))
+
+def f96():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(96, f96())
+except Exception as e:
+    print(96, repr(e), repr(e.__context__))
+
+def f97():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(97, f97())
+except Exception as e:
+    print(97, repr(e), repr(e.__context__))
+
+def f98():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(98, f98())
+except Exception as e:
+    print(98, repr(e), repr(e.__context__))
+
+def f99():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(99, f99())
+except Exception as e:
+    print(99, repr(e), repr(e.__context__))
+
+def f100():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(100, f100())
+except Exception as e:
+    print(100, repr(e), repr(e.__context__))
+
+def f101():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(101, f101())
+except Exception as e:
+    print(101, repr(e), repr(e.__context__))
+
+def f102():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(102, f102())
+except Exception as e:
+    print(102, repr(e), repr(e.__context__))
+
+def f103():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(103, f103())
+except Exception as e:
+    print(103, repr(e), repr(e.__context__))
+
+def f104():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(104, f104())
+except Exception as e:
+    print(104, repr(e), repr(e.__context__))
+
+def f105():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(105, f105())
+except Exception as e:
+    print(105, repr(e), repr(e.__context__))
+
+def f106():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(106, f106())
+except Exception as e:
+    print(106, repr(e), repr(e.__context__))
+
+def f107():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(107, f107())
+except Exception as e:
+    print(107, repr(e), repr(e.__context__))
+
+def f108():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(108, f108())
+except Exception as e:
+    print(108, repr(e), repr(e.__context__))
+
+def f109():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(109, f109())
+except Exception as e:
+    print(109, repr(e), repr(e.__context__))
+
+def f110():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(110, f110())
+except Exception as e:
+    print(110, repr(e), repr(e.__context__))
+
+def f111():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(111, f111())
+except Exception as e:
+    print(111, repr(e), repr(e.__context__))
+
+def f112():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(112, f112())
+except Exception as e:
+    print(112, repr(e), repr(e.__context__))
+
+def f113():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(113, f113())
+except Exception as e:
+    print(113, repr(e), repr(e.__context__))
+
+def f114():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(114, f114())
+except Exception as e:
+    print(114, repr(e), repr(e.__context__))
+
+def f115():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(115, f115())
+except Exception as e:
+    print(115, repr(e), repr(e.__context__))
+
+def f116():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(116, f116())
+except Exception as e:
+    print(116, repr(e), repr(e.__context__))
+
+def f117():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(117, f117())
+except Exception as e:
+    print(117, repr(e), repr(e.__context__))
+
+def f118():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(118, f118())
+except Exception as e:
+    print(118, repr(e), repr(e.__context__))
+
+def f119():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(119, f119())
+except Exception as e:
+    print(119, repr(e), repr(e.__context__))
+
+def f120():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            return 'b'
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(120, f120())
+except Exception as e:
+    print(120, repr(e), repr(e.__context__))
+
+def f121():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(121, f121())
+except Exception as e:
+    print(121, repr(e), repr(e.__context__))
+
+def f122():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(122, f122())
+except Exception as e:
+    print(122, repr(e), repr(e.__context__))
+
+def f123():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(123, f123())
+except Exception as e:
+    print(123, repr(e), repr(e.__context__))
+
+def f124():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(124, f124())
+except Exception as e:
+    print(124, repr(e), repr(e.__context__))
+
+def f125():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(125, f125())
+except Exception as e:
+    print(125, repr(e), repr(e.__context__))
+
+def f126():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(126, f126())
+except Exception as e:
+    print(126, repr(e), repr(e.__context__))
+
+def f127():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(127, f127())
+except Exception as e:
+    print(127, repr(e), repr(e.__context__))
+
+def f128():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(128, f128())
+except Exception as e:
+    print(128, repr(e), repr(e.__context__))
+
+def f129():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(129, f129())
+except Exception as e:
+    print(129, repr(e), repr(e.__context__))
+
+def f130():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(130, f130())
+except Exception as e:
+    print(130, repr(e), repr(e.__context__))
+
+def f131():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(131, f131())
+except Exception as e:
+    print(131, repr(e), repr(e.__context__))
+
+def f132():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(132, f132())
+except Exception as e:
+    print(132, repr(e), repr(e.__context__))
+
+def f133():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(133, f133())
+except Exception as e:
+    print(133, repr(e), repr(e.__context__))
+
+def f134():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(134, f134())
+except Exception as e:
+    print(134, repr(e), repr(e.__context__))
+
+def f135():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(135, f135())
+except Exception as e:
+    print(135, repr(e), repr(e.__context__))
+
+def f136():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(136, f136())
+except Exception as e:
+    print(136, repr(e), repr(e.__context__))
+
+def f137():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(137, f137())
+except Exception as e:
+    print(137, repr(e), repr(e.__context__))
+
+def f138():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(138, f138())
+except Exception as e:
+    print(138, repr(e), repr(e.__context__))
+
+def f139():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(139, f139())
+except Exception as e:
+    print(139, repr(e), repr(e.__context__))
+
+def f140():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(140, f140())
+except Exception as e:
+    print(140, repr(e), repr(e.__context__))
+
+def f141():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(141, f141())
+except Exception as e:
+    print(141, repr(e), repr(e.__context__))
+
+def f142():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(142, f142())
+except Exception as e:
+    print(142, repr(e), repr(e.__context__))
+
+def f143():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(143, f143())
+except Exception as e:
+    print(143, repr(e), repr(e.__context__))
+
+def f144():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(144, f144())
+except Exception as e:
+    print(144, repr(e), repr(e.__context__))
+
+def f145():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(145, f145())
+except Exception as e:
+    print(145, repr(e), repr(e.__context__))
+
+def f146():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(146, f146())
+except Exception as e:
+    print(146, repr(e), repr(e.__context__))
+
+def f147():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(147, f147())
+except Exception as e:
+    print(147, repr(e), repr(e.__context__))
+
+def f148():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(148, f148())
+except Exception as e:
+    print(148, repr(e), repr(e.__context__))
+
+def f149():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(149, f149())
+except Exception as e:
+    print(149, repr(e), repr(e.__context__))
+
+def f150():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            raise ValueError('v')
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(150, f150())
+except Exception as e:
+    print(150, repr(e), repr(e.__context__))
+
+def f151():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(151, f151())
+except Exception as e:
+    print(151, repr(e), repr(e.__context__))
+
+def f152():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(152, f152())
+except Exception as e:
+    print(152, repr(e), repr(e.__context__))
+
+def f153():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(153, f153())
+except Exception as e:
+    print(153, repr(e), repr(e.__context__))
+
+def f154():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(154, f154())
+except Exception as e:
+    print(154, repr(e), repr(e.__context__))
+
+def f155():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            pass
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(155, f155())
+except Exception as e:
+    print(155, repr(e), repr(e.__context__))
+
+def f156():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(156, f156())
+except Exception as e:
+    print(156, repr(e), repr(e.__context__))
+
+def f157():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(157, f157())
+except Exception as e:
+    print(157, repr(e), repr(e.__context__))
+
+def f158():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(158, f158())
+except Exception as e:
+    print(158, repr(e), repr(e.__context__))
+
+def f159():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(159, f159())
+except Exception as e:
+    print(159, repr(e), repr(e.__context__))
+
+def f160():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            break
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(160, f160())
+except Exception as e:
+    print(160, repr(e), repr(e.__context__))
+
+def f161():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(161, f161())
+except Exception as e:
+    print(161, repr(e), repr(e.__context__))
+
+def f162():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(162, f162())
+except Exception as e:
+    print(162, repr(e), repr(e.__context__))
+
+def f163():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(163, f163())
+except Exception as e:
+    print(163, repr(e), repr(e.__context__))
+
+def f164():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(164, f164())
+except Exception as e:
+    print(164, repr(e), repr(e.__context__))
+
+def f165():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            continue
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(165, f165())
+except Exception as e:
+    print(165, repr(e), repr(e.__context__))
+
+def f166():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(166, f166())
+except Exception as e:
+    print(166, repr(e), repr(e.__context__))
+
+def f167():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(167, f167())
+except Exception as e:
+    print(167, repr(e), repr(e.__context__))
+
+def f168():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(168, f168())
+except Exception as e:
+    print(168, repr(e), repr(e.__context__))
+
+def f169():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(169, f169())
+except Exception as e:
+    print(169, repr(e), repr(e.__context__))
+
+def f170():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            return 'h'
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(170, f170())
+except Exception as e:
+    print(170, repr(e), repr(e.__context__))
+
+def f171():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(171, f171())
+except Exception as e:
+    print(171, repr(e), repr(e.__context__))
+
+def f172():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(172, f172())
+except Exception as e:
+    print(172, repr(e), repr(e.__context__))
+
+def f173():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(173, f173())
+except Exception as e:
+    print(173, repr(e), repr(e.__context__))
+
+def f174():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(174, f174())
+except Exception as e:
+    print(174, repr(e), repr(e.__context__))
+
+def f175():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(175, f175())
+except Exception as e:
+    print(175, repr(e), repr(e.__context__))
+
+def f176():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            pass
+        log.append('after')
+    return log
+
+try:
+    print(176, f176())
+except Exception as e:
+    print(176, repr(e), repr(e.__context__))
+
+def f177():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            break
+        log.append('after')
+    return log
+
+try:
+    print(177, f177())
+except Exception as e:
+    print(177, repr(e), repr(e.__context__))
+
+def f178():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            continue
+        log.append('after')
+    return log
+
+try:
+    print(178, f178())
+except Exception as e:
+    print(178, repr(e), repr(e.__context__))
+
+def f179():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            return 'f'
+        log.append('after')
+    return log
+
+try:
+    print(179, f179())
+except Exception as e:
+    print(179, repr(e), repr(e.__context__))
+
+def f180():
+    log = []
+    for i in range(2):
+        try:
+            log.append('body %d' % i)
+            1 / 0
+        except Exception as error:
+            log.append('except ' + repr(error))
+            raise KeyError('k')
+        else:
+            log.append('else')
+        finally:
+            log.append('finally %d' % i)
+            raise TypeError('t')
+        log.append('after')
+    return log
+
+try:
+    print(180, f180())
+except Exception as e:
+    print(180, repr(e), repr(e.__context__))

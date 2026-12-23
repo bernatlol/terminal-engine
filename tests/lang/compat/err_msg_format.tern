@@ -1,0 +1,16 @@
+def show(action):
+    try:
+        print(action())
+    except (ValueError, TypeError, IndexError, KeyError) as e:
+        print(type(e).__name__, e)
+
+show(lambda: f"{'text':d}")
+show(lambda: f"{1.5:d}")
+show(lambda: f"{None:5}")
+show(lambda: format([1], ">4"))
+show(lambda: "{} {}".format(1))
+show(lambda: "{name}".format(other=1))
+show(lambda: "{".format())
+show(lambda: "%d" % "a")
+show(lambda: "%s %s" % (1,))
+show(lambda: "%s" % (1, 2))

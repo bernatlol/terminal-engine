@@ -1,0 +1,5 @@
+items = [10, 20, 30]
+print("start")
+print(items[0], items[-1], items[1:])
+print(items[3])
+print("not reached")

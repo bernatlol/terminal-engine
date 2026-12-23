@@ -1,0 +1,24 @@
+def key(x):
+    if x is None:
+        raise TypeError("None in the list")
+    return x
+
+values = [3, 1, None, 2]
+try:
+    sorted(values, key=key)
+except TypeError as e:
+    print(e)
+print(values)
+
+mapped = map(int, ["1", "b", "3"])
+print(next(mapped))
+try:
+    next(mapped)
+except ValueError as e:
+    print(e)
+print(next(mapped))
+
+try:
+    list(filter(lambda x: 1 / x, [1, 0]))
+except ZeroDivisionError as e:
+    print(e)

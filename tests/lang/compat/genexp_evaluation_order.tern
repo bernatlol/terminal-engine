@@ -1,0 +1,17 @@
+def source(label, values):
+    print("evaluating", label)
+    return values
+
+g = (a + b for a in source("outer", [1, 2]) for b in source("inner", [10, 20]))
+print("created")
+print(next(g))
+print(list(g))
+
+try:
+    bad = (x for x in 5)
+except TypeError as e:
+    print("TypeError:", e)
+
+late = (y for y in [1] if y > threshold)
+threshold = 0
+print(list(late))

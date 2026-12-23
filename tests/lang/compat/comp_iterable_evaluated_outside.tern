@@ -1,0 +1,20 @@
+# The first iterable of a comprehension is evaluated in the enclosing scope, the rest inside.
+x = [1, 2, 3]
+print([x * 2 for x in x])
+print(x)
+
+y = [[1, 2], [3]]
+print([y for y in y for y in y])
+print(y)
+
+
+def trace(label, value):
+    print("eval", label)
+    return value
+
+
+result = [a + b for a in trace("first", [1, 2]) for b in trace("second", [10, 20])]
+print(result)
+
+n = 3
+print([n for n in range(n)], n)

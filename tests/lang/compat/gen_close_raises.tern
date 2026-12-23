@@ -1,0 +1,15 @@
+def failing_cleanup():
+    try:
+        yield 1
+    finally:
+        print("cleanup fails")
+        raise ValueError("cleanup error")
+
+g = failing_cleanup()
+next(g)
+try:
+    g.close()
+except ValueError as e:
+    print("caught", e)
+g.close()
+print("done")

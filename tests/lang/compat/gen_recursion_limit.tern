@@ -1,0 +1,23 @@
+def forever():
+    yield from forever()
+
+try:
+    next(forever())
+except RecursionError:
+    print("RecursionError from yield from")
+
+def resumes():
+    yield next(resumes())
+
+try:
+    next(resumes())
+except RecursionError:
+    print("RecursionError from next")
+
+def depth(n):
+    if n:
+        yield from depth(n - 1)
+    else:
+        yield "deep"
+
+print(list(depth(200)))

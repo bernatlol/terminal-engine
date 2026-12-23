@@ -1,0 +1,13 @@
+def echo():
+    print("ready")
+    received = None
+    while True:
+        received = yield received
+        print("got", received)
+
+g = echo()
+print(next(g))
+print(g.send("hello"))
+print(g.send(42))
+print(next(g))
+print(g.send(None))

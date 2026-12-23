@@ -1,0 +1,7 @@
+# hex(), bin(), oct() and the matching literals and parsers.
+print(hex(255), hex(0), hex(-255), hex(4096), hex(16))
+print(bin(5), bin(0), bin(-5), bin(1024), oct(8), oct(0), oct(-64))
+print(0x1F, 0o17, 0b101, 0XAB, 0xdeadbeef, 0o777, 0b1111_0000)
+print(hex(9223372036854775807), bin(2 ** 40), oct(2 ** 30))
+print(int("1f", 16), int("17", 8), int("101", 2), int("-ff", 16))
+print(hex(10)[2:], bin(3)[2:], oct(9)[2:], hex(-1)[3:])

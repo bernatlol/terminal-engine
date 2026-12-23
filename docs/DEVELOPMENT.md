@@ -1,0 +1,213 @@
+# Development
+
+How to build, check and run Terminal Engine from its source. What the engine is and how to try it is in the
+[README](../README.md).
+
+The engine draws in pixels first, then picks one character and two colors for each terminal cell. The goal
+is one engine for 2D and 3D games, websites, video and apps, with its own Python-like language, **Tern**
+(`.tern`), and the same API from Python. Much of that is still to be built: see the [roadmap](../ROADMAP.md),
+and [DESIGN.md](DESIGN.md) for how it all fits together.
+
+## Requirements
+
+- **Git**, to get the code.
+- **Rust 1.88 or newer** (edition 2024), installed with [rustup](https://rustup.rs).
+- **Windows 10/11**, with Windows Terminal recommended: the **Visual Studio 2022 Build Tools** with the C++
+  tools (the MSVC linker).
+- **Linux**: a C toolchain, `pkg-config`, and the development files of ALSA and udev. On Ubuntu:
+  `build-essential pkg-config libasound2-dev libudev-dev`.
+- **CPython 3.14** to run the tests that compare Tern with Python.
+- ffmpeg is not needed today. It will be needed for video.
+
+## Build and check
+
+On Windows, from the project root:
+
+```powershell
+git clone https://github.com/bernatlol/terminal-engine.git
+cd terminal-engine
+powershell -ExecutionPolicy Bypass -File scripts\check.ps1
+```
+
+On Linux:
+
+```bash
+bash scripts/check.sh
+```
+
+Both scripts run formatting, Clippy with warnings as errors, the tests (which include the comparison of
+Tern with CPython), the release build of `tern`, and every example without a terminal. `check.ps1` also runs
+that comparison once more on the release build, with `scripts\diff_python.ps1`. Both must finish with
+`OK: everything is green.` On Windows, `check.ps1` adds `~\.cargo\bin` to the PATH when needed. The same two
+scripts run on every push to `main` and on every pull request (`.github/workflows/checks.yml`).
+
+Speed checks run in release with `scripts\bench.ps1`.
+
+### Tests that compare Tern with CPython
+
+The scripts in `tests/lang/compat/` must print the same in `tern` and in CPython 3.14. Some things differ
+between patch releases of CPython or between Windows and Linux, such as `sum()` of mixed lists, `OSError` with
+four or more arguments, the depth reached through built-ins before `RecursionError` and compile warnings on
+standard error. A script that depends on one of them can pass on one machine and fail on another: move that
+part to `tests/lang/tern_only/`, which compares with expected output. `diff_python.ps1` can also be run by
+hand on Linux, with PowerShell 7.
+
+## Rules that the code relies on
+
+- The terminal is always given back, also after a panic, Ctrl+C or an error, and nothing is written to
+  standard output while the engine draws: log with `tracing`.
+- The scripting API and the language are a contract: names and syntax come from [API.md](API.md) and
+  [LANGUAGE.md](LANGUAGE.md). If one must change, add a record in [decisions/](decisions/) and update the
+  document.
+- `te-3d` takes sines, cosines, tangents and powers from `libm`, never from `f32::sin` and friends, so that
+  the reference pictures are the same on every system (ADR 006).
+- In the Tern VM, a native loop over an iterator takes its items with `next_in_loop` and roots what it holds
+  across it, and whatever grows a container calls `Heap::grew` (ADR 007). Regenerate
+  `vm/unicode_tables.rs` only with `tern-lang/tools/gen_unicode.py` on CPython 3.14.
+- A new built-in or exception of the VM also goes into `BUILTINS` in `tern-lsp/src/names.rs` and into the
+  grammar of the VS Code extension; a new name of [API.md](API.md) goes into `tern-lsp/src/complete.rs`.
+- A decoder that may panic on a damaged file runs inside `te_core::panic::contain` (ADR 009).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `tern --version` | Shows the version. |
+| `tern doctor` | Terminal diagnostic: type, size, color, images and a glyph test. |
+| `tern doctor --glyphs` | Repeats the glyph test even if the answers are already saved. |
+| `tern view FILE` | Shows a picture (PNG, JPEG, GIF, BMP, WebP) or an OBJ model. |
+| `tern view FILE --mode half --size 160x40 --snapshot out/shot.png` | Saves what would be shown as a PNG, without a terminal. `--text` and `--ansi` save the characters. |
+| `tern run SCRIPT.tern` | Runs a Tern script. |
+| `tern check FILE.tern` | Finds syntax errors, undefined names and annotated type errors without running the file. |
+| `tern lsp` | The language server that editors use. |
+
+`TE_AUDIO=off` in the environment opens no sound device.
+
+`tern` is not on the PATH: it is `engine\target\release\tern.exe` after a release build, or run it with
+`cargo run --release -p tern-cli -- view FILE` from the `engine` folder.
+
+Terminal capabilities are saved in `~/.tern/caps.toml`. The event log goes to `logs/tern.log`; the engine
+**never writes logs to the screen** while it draws.
+
+### Drawing modes
+
+| Viewer key | Mode | Pixels per cell | What it uses |
+|---|---|---|---|
+| 1 | `ascii` | 1×1 | Characters from spaces to `@` |
+| 2 | `half` | 1×2 | Half blocks such as `▀ ▄` |
+| 3 | `quadrant` | 2×2 | Quarter blocks such as `▖ ▚ ▟` |
+| 4 | `sextant` | 2×3 | Six-part blocks |
+| 5 | `braille` | 2×4 | Dot patterns such as `⠁ ⡇ ⣿` |
+| 6 | `octant` | 2×4 | Eight-part blocks |
+| 7 | `mosaic` | 8×8 | Best matching block and two colors per cell (viewer default for pictures without real pixels) |
+| 8 | `pixel` | the terminal's own | Sixel, Kitty or iTerm2 pictures (viewer default for pictures where the terminal has them) |
+
+`TERN_GRAPHICS` (`sixel`, `kitty`, `iterm2`, `none`) overrides the choice of picture protocol. Details and
+what was tried are in [ADR 011](decisions/011-real-pictures.md).
+
+## VS Code
+
+`Install VS Code extension.bat` installs the extension of [`tools/vscode-tern/`](../tools/vscode-tern): colors,
+live errors, completion of `te.` and formatting. The completion follows [API.md](API.md): scripts cannot use
+`te` yet.
+
+## Examples
+
+The Rust examples live in [`examples/rust/`](../examples/rust) and are built through the `te-examples`
+crate. From the `engine` folder:
+
+```
+cargo run --release -p te-examples --example walk
+```
+
+The names are `walk`, `maze`, `cube`, `square`, `jukebox`, `notes`, `menu`, `platformer`, `arena` and `noise`. The top of each `main.rs` lists its
+keys and options; most take `--headless` and `--snapshot FILE.png`.
+
+### Speed test without a frame limit
+
+```
+cargo run --release -p te-examples --example noise -- --fps 0 --seconds 10
+```
+
+When it ends it prints frames, average fps, bytes per frame and calculation time. `noise` options:
+`--fps N` (default 60, `0` means no limit), `--seconds S`, `--frames N`, `--headless` (no terminal, checks
+the virtual screen) and `--panic` (restore test). Quit with `q`, `Esc` or `Ctrl+C`.
+
+## Windows launchers
+
+Each one builds what it needs the first time.
+
+| Double-click | What you get | Keys |
+|---|---|---|
+| `Walk in 3D.bat` | The hall with pillars | W A S D or up and down arrows, mouse or side arrows, V level view, 1-8, F3, Q |
+| `Maze.bat` | A new maze every time | W A S D or up and down arrows, mouse or side arrows, M map, P walks alone, N new maze, 1-8, F3, Q |
+| `Spinning cube.bat` | A textured cube | drag, arrows or W A S D, wheel, Space pause, F wires, 1-8, F3, Q |
+| `View model.bat` | A sample house, or your `.obj` | drag, wheel, W wires, Space spin, R first view, 1-8, C, D, Q |
+| `View picture.bat` | Your wallpaper, or your picture | 1-8, C, D, Q |
+| `Platformer.bat` | A 2D platformer | A D or side arrows, Space, W or up (jump), R, Q |
+| `Shooter in 3D.bat` | A small first-person shooter | W A S D or up and down arrows, mouse or side arrows, Space, F, Enter or click (shoot), 1-7, R, Q |
+| `Move the square.bat` | The smallest game: a square that goes where you click | W A S D or arrows, click, F3, Q |
+| `Music and sounds.bat` | Music, effects and a little keyboard to play | M music, 1-3, click on the picture, B beep, N noise, A-K notes, up and down (volume), left and right (music volume), P new picture, Q |
+| `Notes.bat` | A notes editor made of the widgets. The notes are saved in `out\notes\` | Tab, arrows, mouse, Ctrl+S, Ctrl+N, Ctrl+Q |
+| `Options menu.bat` | A small game with an options menu | W A S D or arrows, Esc (menu), Tab, Enter, Space, mouse |
+| `Terminal Engine.bat` | What your terminal can show | |
+| `Check it all.bat` | A guided check of what only eyes can judge. It saves the answers to `out\screen-check.txt` | |
+| `Noise demo.bat` | 20 seconds of full-screen color at 60 frames per second. It saves the numbers to `out\` | |
+| `Install VS Code extension.bat` | The Tern extension for VS Code. Close VS Code first | |
+
+Launchers keep CRLF line endings and ASCII text.
+
+A Tern script runs like this, from the project root:
+
+```
+cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- run scripts/readme/mandelbrot.tern
+```
+
+## Pictures
+
+The pictures of the README are in [`docs/readme/`](readme) and are made by the scripts in
+[`scripts/readme/`](../scripts/readme). What they show as the engine's output is made by the release build
+when they run. They need Python with Pillow, Chrome or Edge, and the
+[Inter](https://rsms.me/inter/) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) fonts.
+
+```
+cd engine
+cargo build --release --workspace
+cargo build --release --workspace --examples
+cd ..
+python scripts/readme/make_all.py
+```
+
+Each script can also run alone. The walk is recorded with `walk --tour FOLDER`, in equal steps of time,
+and the header and the cell explainer are still views taken with `maze --seed N --at X,Z,YAW`. A script
+stops if what it drew breaks its own rules (a model cut off, the header's door not halved by the stair,
+a Mandelbrot picture too tall for a new terminal window);
+after making the pictures, run the checks of the page and look at them:
+
+```
+python scripts/readme/check.py
+```
+
+The lettering of the logo is read from the
+[original design](../assets/source/terminal-engine-pixel.png) by
+[lettering.py](../scripts/readme/lettering.py).
+
+## Layout
+
+```
+engine/           Rust workspace: te-* and tern-* crates, and the tern CLI
+examples/         Rust examples and the sample models and sounds
+docs/             design, API, language, decision records (ADR) and this file
+scripts/          project checks, sample generators and the README pictures
+tests/            Tern scripts and reference pictures
+tools/            the VS Code extension
+assets/           the original artwork of the logo
+```
+
+## Documents
+
+- [DESIGN.md](DESIGN.md): what the engine is meant to be and how it is built.
+- [ROADMAP.md](../ROADMAP.md): what works, what comes next and the known limits.
+- [API.md](API.md): scripting API (Tern and Python).
+- [LANGUAGE.md](LANGUAGE.md): Tern syntax and semantics.
+- [decisions/](decisions/): design decisions (ADR).

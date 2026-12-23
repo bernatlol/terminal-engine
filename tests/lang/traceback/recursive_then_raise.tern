@@ -1,0 +1,7 @@
+def descend(n):
+    if n == 0:
+        raise OverflowError("reached the bottom")
+    descend(n - 1)
+
+print("start")
+descend(6)

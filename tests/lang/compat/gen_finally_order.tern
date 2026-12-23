@@ -1,0 +1,20 @@
+def nested():
+    try:
+        try:
+            yield 1
+            yield 2
+        finally:
+            print("inner finally")
+    finally:
+        print("outer finally")
+
+print(list(nested()))
+g = nested()
+print(next(g))
+g.close()
+h = nested()
+print(next(h))
+try:
+    h.throw(ValueError("x"))
+except ValueError:
+    print("caught outside")

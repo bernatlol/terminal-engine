@@ -1,0 +1,28 @@
+for i in range(3):
+    pass
+print("i after loop", i)
+
+for ch in "xy":
+    pass
+print("ch", ch)
+
+for first, *others in [[1, 2, 3], [4]]:
+    print(first, others)
+
+i = "outer"
+squares = [i * i for i in range(4)]
+print(i, squares)
+
+for n in range(3):
+    n = n * 10
+    print("n", n)
+print("n after", n)
+
+for a, b in zip([1, 2], "pq"):
+    pass
+print(a, b)
+
+count = 0
+for _ in range(4):
+    count += 1
+print("count", count, "_", _)

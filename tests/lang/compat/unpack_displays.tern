@@ -1,0 +1,24 @@
+# Starred expressions inside list, tuple, set and dict displays.
+a = [1, 2]
+b = "cd"
+print([*a, 0, *b, *range(2)])
+print((*a, *a))
+print((*b,))
+print(sorted({*a, 2, 3, *[1]}))
+d1 = {"x": 1, "y": 2}
+d2 = {"y": 3, "z": 4}
+print({**d1, **d2})
+print({**d2, **d1})
+print({"z": 0, **d1, "x": 9, **{}})
+print([*d1], [*d1.values()])
+c = *a, *b
+print(c)
+for v in *a, 5:
+    print(v)
+
+
+def ret():
+    return 0, *a
+
+
+print(ret())

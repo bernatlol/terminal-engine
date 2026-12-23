@@ -1,0 +1,103 @@
+calls = []
+
+
+def traced(fn):
+    def wrapper(*args, **kwargs):
+        calls.append(len(args) + len(kwargs))
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+@traced
+def add(a, b):
+    return a + b
+
+
+@traced
+def greet(name, punct="!"):
+    return "hi " + name + punct
+
+
+print(add(1, 2), greet("bo"), greet("cy", punct="?"))
+print(calls)
+
+
+def twice(fn):
+    def wrapper(x):
+        return fn(fn(x))
+    return wrapper
+
+
+@twice
+def plus3(x):
+    return x + 3
+
+
+print(plus3(1))
+
+
+def repeat(n):
+    def deco(fn):
+        def wrapper(x):
+            out = []
+            for i in range(n):
+                out.append(fn(x + i))
+            return out
+        return wrapper
+    return deco
+
+
+@repeat(3)
+def sq(x):
+    return x * x
+
+
+print(sq(2))
+
+
+def add_tag(tag):
+    def deco(fn):
+        def wrapper(x):
+            return tag + fn(x)
+        return wrapper
+    return deco
+
+
+@add_tag("<b>")
+@add_tag("<i>")
+def text(s):
+    return s
+
+
+print(text("x"))
+
+
+def memo(fn):
+    cache = {}
+
+    def wrapper(n):
+        if n not in cache:
+            cache[n] = fn(n)
+        return cache[n]
+    return wrapper
+
+
+@memo
+def slow_sq(n):
+    return n * n
+
+
+print(slow_sq(9), slow_sq(9), slow_sq(3))
+
+
+def identity(fn):
+    return fn
+
+
+@identity
+def same(x):
+    return x * 2
+
+
+print(same(21))
+print(twice(lambda v: v * 10)(2))

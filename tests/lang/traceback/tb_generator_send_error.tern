@@ -1,0 +1,6 @@
+def g():
+    x = yield
+    print(1 / x)
+e = g()
+next(e)
+e.send(0)

@@ -1,0 +1,9 @@
+class CM:
+    async def __aenter__(self):
+        return self
+    async def __aexit__(self, *args):
+        raise RuntimeError("exit fails")
+async def body():
+    async with CM():
+        raise KeyError("body")
+body().send(None)

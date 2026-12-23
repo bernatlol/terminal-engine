@@ -1,0 +1,24 @@
+class Pause:
+    def __await__(self):
+        yield 1
+
+async def stubborn():
+    try:
+        await Pause()
+    finally:
+        await Pause()
+
+c = stubborn()
+print(c.send(None))
+try:
+    c.close()
+except RuntimeError as e:
+    print("RuntimeError:", e)
+try:
+    c.send(None)
+except BaseException as e:
+    print("close exception comes back:", isinstance(e, Exception))
+try:
+    c.send(None)
+except RuntimeError as e:
+    print("RuntimeError:", e)

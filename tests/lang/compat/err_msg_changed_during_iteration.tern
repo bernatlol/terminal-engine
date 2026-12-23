@@ -1,0 +1,19 @@
+d = {"a": 1}
+try:
+    for key in d:
+        d[key + "!"] = 2
+except RuntimeError as e:
+    print(e)
+
+s = {1}
+try:
+    for item in s:
+        s.add(item + 1)
+except RuntimeError as e:
+    print(e)
+
+xs = [1, 2, 3]
+for x in xs:
+    if len(xs) < 6:
+        xs.append(x * 10)
+print(xs)

@@ -1,0 +1,2500 @@
+
+def f1(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(1, f1(log))
+except BaseException as e:
+    print(1, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f2(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(2, f2(log))
+except BaseException as e:
+    print(2, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f3(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(3, f3(log))
+except BaseException as e:
+    print(3, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f4(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(4, f4(log))
+except BaseException as e:
+    print(4, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f5(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(5, f5(log))
+except BaseException as e:
+    print(5, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f6(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(6, f6(log))
+except BaseException as e:
+    print(6, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f7(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(7, f7(log))
+except BaseException as e:
+    print(7, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f8(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(8, f8(log))
+except BaseException as e:
+    print(8, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f9(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(9, f9(log))
+except BaseException as e:
+    print(9, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f10(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(10, f10(log))
+except BaseException as e:
+    print(10, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f11(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(11, f11(log))
+except BaseException as e:
+    print(11, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f12(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(12, f12(log))
+except BaseException as e:
+    print(12, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f13(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(13, f13(log))
+except BaseException as e:
+    print(13, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f14(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(14, f14(log))
+except BaseException as e:
+    print(14, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f15(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(15, f15(log))
+except BaseException as e:
+    print(15, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f16(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(16, f16(log))
+except BaseException as e:
+    print(16, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f17(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(17, f17(log))
+except BaseException as e:
+    print(17, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f18(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(18, f18(log))
+except BaseException as e:
+    print(18, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f19(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(19, f19(log))
+except BaseException as e:
+    print(19, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f20(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        pass
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(20, f20(log))
+except BaseException as e:
+    print(20, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f21(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(21, f21(log))
+except BaseException as e:
+    print(21, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f22(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(22, f22(log))
+except BaseException as e:
+    print(22, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f23(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(23, f23(log))
+except BaseException as e:
+    print(23, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f24(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(24, f24(log))
+except BaseException as e:
+    print(24, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f25(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(25, f25(log))
+except BaseException as e:
+    print(25, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f26(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(26, f26(log))
+except BaseException as e:
+    print(26, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f27(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(27, f27(log))
+except BaseException as e:
+    print(27, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f28(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(28, f28(log))
+except BaseException as e:
+    print(28, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f29(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(29, f29(log))
+except BaseException as e:
+    print(29, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f30(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(30, f30(log))
+except BaseException as e:
+    print(30, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f31(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(31, f31(log))
+except BaseException as e:
+    print(31, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f32(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(32, f32(log))
+except BaseException as e:
+    print(32, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f33(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(33, f33(log))
+except BaseException as e:
+    print(33, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f34(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(34, f34(log))
+except BaseException as e:
+    print(34, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f35(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(35, f35(log))
+except BaseException as e:
+    print(35, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f36(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(36, f36(log))
+except BaseException as e:
+    print(36, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f37(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(37, f37(log))
+except BaseException as e:
+    print(37, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f38(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(38, f38(log))
+except BaseException as e:
+    print(38, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f39(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(39, f39(log))
+except BaseException as e:
+    print(39, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f40(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        break
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(40, f40(log))
+except BaseException as e:
+    print(40, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f41(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(41, f41(log))
+except BaseException as e:
+    print(41, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f42(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(42, f42(log))
+except BaseException as e:
+    print(42, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f43(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(43, f43(log))
+except BaseException as e:
+    print(43, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f44(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(44, f44(log))
+except BaseException as e:
+    print(44, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f45(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(45, f45(log))
+except BaseException as e:
+    print(45, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f46(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(46, f46(log))
+except BaseException as e:
+    print(46, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f47(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(47, f47(log))
+except BaseException as e:
+    print(47, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f48(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(48, f48(log))
+except BaseException as e:
+    print(48, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f49(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(49, f49(log))
+except BaseException as e:
+    print(49, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f50(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(50, f50(log))
+except BaseException as e:
+    print(50, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f51(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(51, f51(log))
+except BaseException as e:
+    print(51, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f52(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(52, f52(log))
+except BaseException as e:
+    print(52, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f53(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(53, f53(log))
+except BaseException as e:
+    print(53, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f54(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(54, f54(log))
+except BaseException as e:
+    print(54, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f55(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(55, f55(log))
+except BaseException as e:
+    print(55, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f56(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(56, f56(log))
+except BaseException as e:
+    print(56, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f57(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(57, f57(log))
+except BaseException as e:
+    print(57, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f58(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(58, f58(log))
+except BaseException as e:
+    print(58, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f59(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(59, f59(log))
+except BaseException as e:
+    print(59, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f60(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        continue
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(60, f60(log))
+except BaseException as e:
+    print(60, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f61(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(61, f61(log))
+except BaseException as e:
+    print(61, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f62(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(62, f62(log))
+except BaseException as e:
+    print(62, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f63(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(63, f63(log))
+except BaseException as e:
+    print(63, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f64(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(64, f64(log))
+except BaseException as e:
+    print(64, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f65(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(65, f65(log))
+except BaseException as e:
+    print(65, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f66(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(66, f66(log))
+except BaseException as e:
+    print(66, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f67(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(67, f67(log))
+except BaseException as e:
+    print(67, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f68(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(68, f68(log))
+except BaseException as e:
+    print(68, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f69(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(69, f69(log))
+except BaseException as e:
+    print(69, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f70(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(70, f70(log))
+except BaseException as e:
+    print(70, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f71(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(71, f71(log))
+except BaseException as e:
+    print(71, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f72(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(72, f72(log))
+except BaseException as e:
+    print(72, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f73(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(73, f73(log))
+except BaseException as e:
+    print(73, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f74(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(74, f74(log))
+except BaseException as e:
+    print(74, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f75(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(75, f75(log))
+except BaseException as e:
+    print(75, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f76(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(76, f76(log))
+except BaseException as e:
+    print(76, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f77(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(77, f77(log))
+except BaseException as e:
+    print(77, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f78(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(78, f78(log))
+except BaseException as e:
+    print(78, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f79(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(79, f79(log))
+except BaseException as e:
+    print(79, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f80(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        return i
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(80, f80(log))
+except BaseException as e:
+    print(80, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f81(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(81, f81(log))
+except BaseException as e:
+    print(81, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f82(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(82, f82(log))
+except BaseException as e:
+    print(82, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f83(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(83, f83(log))
+except BaseException as e:
+    print(83, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f84(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        pass
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(84, f84(log))
+except BaseException as e:
+    print(84, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f85(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(85, f85(log))
+except BaseException as e:
+    print(85, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f86(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(86, f86(log))
+except BaseException as e:
+    print(86, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f87(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(87, f87(log))
+except BaseException as e:
+    print(87, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f88(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        break
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(88, f88(log))
+except BaseException as e:
+    print(88, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f89(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(89, f89(log))
+except BaseException as e:
+    print(89, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f90(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(90, f90(log))
+except BaseException as e:
+    print(90, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f91(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(91, f91(log))
+except BaseException as e:
+    print(91, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f92(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        return 'x'
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(92, f92(log))
+except BaseException as e:
+    print(92, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f93(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(93, f93(log))
+except BaseException as e:
+    print(93, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f94(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(94, f94(log))
+except BaseException as e:
+    print(94, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f95(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(95, f95(log))
+except BaseException as e:
+    print(95, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f96(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        raise KeyError(j)
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(96, f96(log))
+except BaseException as e:
+    print(96, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f97(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            pass
+    return 'end'
+
+log = []
+try:
+    print(97, f97(log))
+except BaseException as e:
+    print(97, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f98(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            return 'y'
+    return 'end'
+
+log = []
+try:
+    print(98, f98(log))
+except BaseException as e:
+    print(98, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f99(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            break
+    return 'end'
+
+log = []
+try:
+    print(99, f99(log))
+except BaseException as e:
+    print(99, 'raised', repr(e), repr(e.__context__))
+print(log)
+
+def f100(log):
+    for i in range(3):
+        try:
+            for j in range(2):
+                try:
+                    try:
+                        raise ValueError(i)
+                    finally:
+                        log.append(('inner', i, j))
+                        continue
+                except ValueError as e:
+                    log.append(('caught', str(e)))
+                    return [j, 'held']
+        finally:
+            log.append(('outer', i))
+            raise IndexError(i)
+    return 'end'
+
+log = []
+try:
+    print(100, f100(log))
+except BaseException as e:
+    print(100, 'raised', repr(e), repr(e.__context__))
+print(log)

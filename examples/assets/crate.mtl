@@ -1,0 +1,9 @@
+# Materials of the sample models, made by scripts/make-sample-models.py.
+newmtl crate
+Ka 1.000 1.000 1.000
+Kd 1.000 1.000 1.000
+Ks 0.100 0.100 0.100
+Ns 20.000
+d 1.000
+illum 2
+map_Kd crate.png

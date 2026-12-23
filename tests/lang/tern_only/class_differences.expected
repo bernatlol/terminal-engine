@@ -1,0 +1,5 @@
+unsupported operand type(s) for |: 'Flags' and 'Flags'
+'Countdown' object is not reversible
+Tern cannot subclass the built-in type 'list'
+super() with arguments is not supported by this version of Tern yet
+False False

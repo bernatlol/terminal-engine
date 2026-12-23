@@ -1,0 +1,30 @@
+class Parse(Exception):
+    def __init__(self, line, what):
+        super().__init__(line, what)
+        self.line = line
+        self.what = what
+
+    def __str__(self):
+        return f"line {self.line}: {self.what}"
+
+class Pretty(Exception):
+    def __repr__(self):
+        return "<Pretty>"
+
+p = Parse(3, "unexpected ')'")
+print(p)
+print(repr(p))
+print(p.args)
+q = Pretty("text")
+print(q)
+print(repr(q))
+print([q, p])
+
+class Wrapped(ValueError):
+    def __str__(self):
+        return "wrapped: " + super().__str__()
+
+try:
+    raise Wrapped("inner")
+except ValueError as e:
+    print(e)

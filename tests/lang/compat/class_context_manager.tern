@@ -1,0 +1,39 @@
+class Resource:
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        print("enter", self.name)
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        print("exit", self.name, exc_type.__name__ if exc_type else None, exc)
+        return False
+
+
+with Resource("a") as a:
+    print("inside", a.name)
+
+with Resource("b"), Resource("c") as c:
+    print("inside", c.name)
+
+try:
+    with Resource("d"):
+        raise ValueError("boom")
+except ValueError as err:
+    print("caught", err)
+
+
+def early():
+    with Resource("e"):
+        return "returned"
+
+
+print(early())
+for i in range(3):
+    with Resource(str(i)):
+        if i == 0:
+            continue
+        if i == 1:
+            break
+print("after loop")

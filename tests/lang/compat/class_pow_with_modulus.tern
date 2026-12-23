@@ -1,0 +1,32 @@
+# pow() with three arguments asks __pow__ and __rpow__ of the first two.
+class A:
+    def __pow__(s, o, m=None):
+        print("A pow", type(o).__name__, m); return "a"
+    def __rpow__(s, o, m=None):
+        print("A rpow", type(o).__name__, m); return "ra"
+class N:
+    def __pow__(s, o, m=None):
+        print("N pow", type(o).__name__, m); return NotImplemented
+class B(A):
+    def __rpow__(s, o, m=None):
+        print("B rpow", type(o).__name__, m); return "rb"
+class R:
+    def __rpow__(s, o, m):
+        print("R rpow", o, m); return "r"
+def t(*a, **k):
+    try:
+        print(pow(*a, **k))
+    except TypeError as e:
+        print("TypeError:", e)
+t(A(), 2, 5)
+t(2, A(), 5)
+t(A(), 2, None)
+t(N(), 2, 5)
+t(N(), A(), 5)
+t(N(), N(), 5)
+t(2, N(), 5)
+t(2, 3, A())
+t(A(), B(), 5)
+t(2, R(), 5)
+t(A(), exp=2, mod=5)
+t(2.0, 2, 5)

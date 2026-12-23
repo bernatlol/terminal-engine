@@ -1,0 +1,43 @@
+# dict.update() inserts each pair as the iterable produces it.
+def failing():
+    yield (1, 2)
+    raise KeyError("k")
+
+d = {}
+try:
+    d.update(failing())
+except KeyError as error:
+    print("caught", error)
+print(d)
+
+d = {}
+d.update((i, len(d)) for i in range(3))
+print(d)
+
+d = {}
+try:
+    d |= failing()
+except KeyError:
+    pass
+print(d)
+
+d = {}
+try:
+    d.update([(1, 2), 3, (4, 5)])
+except TypeError:
+    pass
+print(d)
+
+d = {}
+try:
+    d.update((pair for pair in ["ab", "cd", "efg"]), z=1)
+except ValueError as error:
+    print(error)
+print(d)
+
+d = {"a": 1}
+try:
+    d.update((k + "!", v) for k, v in d.items())
+except RuntimeError as error:
+    print(error)
+print(d)

@@ -1,0 +1,12 @@
+# Bitwise operators on ints, including negative numbers (two's complement view).
+print(12 & 10, 12 | 10, 12 ^ 10, ~12, ~0, ~-1)
+print(-5 & 3, -5 | 3, -5 ^ 3, -1 & 255, -256 | 15)
+print(0xF0 & 0x3C, 0xF0 | 0x0F, 0xFF ^ 0xAA, 1 << 0, 0 << 5)
+print(True & False, True | False, True ^ True, True & 3, False | 2)
+flags = 0
+flags |= 1
+flags |= 4
+flags ^= 1
+flags &= 7
+print(flags, flags & 4 != 0, flags & 2 != 0)
+print(5 & 6 | 1 ^ 2, (5 & 6) | (1 ^ 2), 1 | 2 & 3)

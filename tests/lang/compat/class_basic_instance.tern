@@ -1,0 +1,31 @@
+class Point:
+    """A point with two coordinates."""
+
+    def __init__(self, x, y=0):
+        self.x = x
+        self.y = y
+
+    def moved(self, dx, dy):
+        return Point(self.x + dx, self.y + dy)
+
+
+class Empty:
+    pass
+
+
+class Parens():
+    pass
+
+
+p = Point(1, 2)
+q = p.moved(3, 4)
+print(p.x, p.y, q.x, q.y)
+print(p is q, p.moved(0, 0) is p)
+print(Point(y=5, x=4).y, Point(9).y)
+e = Empty()
+e.name = "added later"
+e.count = 0
+e.count += 3
+print(e.name, e.count)
+print(type(e).__name__, type(Parens()).__name__, Point.__name__)
+print(type(p) is Point, isinstance(p, Point), isinstance(p, object), isinstance(Point, type))

@@ -1,0 +1,19 @@
+def show(action):
+    try:
+        print(action())
+    except (ValueError, TypeError) as e:
+        print(type(e).__name__, e)
+
+show(lambda: int("12a"))
+show(lambda: int(""))
+show(lambda: int("  "))
+show(lambda: int("1.5"))
+show(lambda: int("9", 8))
+show(lambda: int("1", 1))
+show(lambda: int(None))
+show(lambda: int([1]))
+show(lambda: int(5, 2))
+show(lambda: float("abc"))
+show(lambda: float(""))
+show(lambda: float(None))
+show(lambda: int("it's"))

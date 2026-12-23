@@ -1,0 +1,12 @@
+# Dict comprehensions: key and value expressions, duplicate keys, inverting a dict.
+d = {k: k * k for k in range(4)}
+print(d)
+print({c: ord(c) for c in "abc"})
+print({w: len(w) for w in ["one", "three"]})
+print({k: v for k, v in zip("xyz", [1, 2, 3])})
+print({k: v for k, v in [("a", 1), ("a", 2)]})
+print(list({i: i for i in range(3)}.keys()))
+print({v: k for k, v in {"p": 1, "q": 2}.items()})
+print(len({i % 3: i for i in range(10)}), {i % 3: i for i in range(10)})
+print({k: None for k in "ab"})
+print(d[3], 2 in d, 7 in d)

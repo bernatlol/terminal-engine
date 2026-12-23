@@ -1,0 +1,19 @@
+def bad(source):
+    try:
+        yield from source
+    except TypeError as e:
+        print("TypeError:", e)
+    yield "after"
+
+for source in (5, None, 2.5):
+    print(list(bad(source)))
+
+def empty_sources():
+    a = yield from []
+    b = yield from ""
+    done = (x for x in [1])
+    list(done)
+    c = yield from done
+    yield (a, b, c)
+
+print(list(empty_sources()))

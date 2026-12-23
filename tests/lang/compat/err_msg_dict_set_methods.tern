@@ -1,0 +1,18 @@
+def show(action):
+    try:
+        print(action())
+    except (KeyError, TypeError, ValueError) as e:
+        print(type(e).__name__, e)
+
+show(lambda: {}.pop("k"))
+show(lambda: {}.pop("k", "fallback"))
+show(lambda: {}.popitem())
+show(lambda: set().pop())
+show(lambda: {1}.remove(2))
+show(lambda: {1}.discard(2))
+show(lambda: {[1]: 2})
+show(lambda: {[1, 2]})
+show(lambda: set([[1]]))
+show(lambda: {}.get([]))
+show(lambda: hash([1]))
+show(lambda: hash({}))

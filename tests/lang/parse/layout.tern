@@ -1,0 +1,107 @@
+# coding: utf-8
+# Indentation, line joining, comments and Unicode names.
+
+speed = 1
+año = 2024
+π = 3.14159
+_privado = __doble__ = 0
+Δx, ñandú = 1, 2
+ﬁn = 1
+ａ = ａ + 1
+nº = 1
+résumé = café = None
+
+total = 1 + \
+    2 + \
+3
+
+if total and \
+        speed:
+    pass
+
+x = [
+1,
+        2,
+  3
+    ]
+
+y = f(a,
+b)
+
+z = {
+"a":
+    1}
+
+if True:
+  two = 1
+  if True:
+        eight = 2
+  back = 3
+
+if True:
+	tab = 1
+	if True:
+		tabs = 2
+
+if True:
+    pass
+      # an over-indented comment
+# a comment at column 0 inside a block
+    pass
+
+while True:
+    pass  # trailing
+
+	# comment with a tab
+    break
+
+
+def f():
+    pass
+    # comment at the end of the function
+
+        # even deeper
+
+
+def g():
+    pass
+# comment before g ends
+
+long_call = some_function(argument_one, argument_two,
+    # explains the third
+    argument_three)
+
+a = 1;b = 2  ;  c = 3
+print (a)
+print  (  a  ,  b  )
+x=a+b*c[d](e,f=g).h
+if x:print(x)
+else:print(-x)
+page = 1
+value = 2
+    # a trailing comment after the last statement
+
+
+def trailing_semicolon():
+    return ;
+
+
+if a:
+    b ;
+elif c:
+    d;
+else:
+    e ;
+
+
+class Semicolons:
+    x = 1 ;
+
+
+for i in j:
+    try:
+        pass;
+    except E:
+        pass;
+    finally:
+        pass;

@@ -1,0 +1,33 @@
+class A:
+    tag = "A"
+
+    def who(self):
+        return "A.who on " + type(self).__name__
+
+    @classmethod
+    def kind(cls):
+        return "kind of " + cls.__name__
+
+
+class B(A):
+    pass
+
+
+class C(B):
+    tag = "C"
+
+    def who(self):
+        return "C then " + super().who()
+
+    @classmethod
+    def kind(cls):
+        return "C: " + super().kind()
+
+
+class D(C):
+    pass
+
+
+print(C().who())
+print(D().who())
+print(C.kind(), "|", D().kind())

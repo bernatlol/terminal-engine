@@ -1,0 +1,16 @@
+try:
+    raise ValueError("bad value")
+except ValueError as e:
+    print(e)
+    print(str(e))
+    print(repr(e))
+    print(type(e).__name__)
+    print(e.args)
+
+try:
+    {}["missing"]
+except KeyError as e:
+    print(e)
+    print(str(e))
+    print(repr(e))
+    print(e.args)

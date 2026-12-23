@@ -1,0 +1,16 @@
+def count_up(n):
+    print("start")
+    i = 0
+    while i < n:
+        yield i
+        print("resumed after", i)
+        i += 1
+    print("end")
+
+g = count_up(3)
+print("created")
+print(next(g))
+print(next(g))
+print(next(g))
+print(next(g, "done"))
+print(next(g, "done again"))

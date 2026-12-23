@@ -1,0 +1,41 @@
+# startswith and endswith stop at the first item of the tuple that matches
+print("abc".startswith(("a", 1)), "abc".endswith(("c", None)), "abc".startswith((), 5))
+print("abc".startswith("", 3), "abc".startswith("", 4), "abc".endswith(("", "c"), 7))
+
+# an empty dictionary does not hash the key it is asked to pop
+print({}.pop([1], 2), {}.pop({}, "no"), {1: 2}.pop(1, 3), {1: 2}.pop(4, 5))
+
+# a single starred argument can be any iterable, and is read when the call is made
+def show(*items, **named):
+    print(items, sorted(named))
+
+show(*"ab")
+show(*{1: 0, 2: 0})
+show(*map(str, range(3)))
+show(*range(3), a=1)
+values = [1]
+show(*values, b=values.append(2))
+show(0, *values, *"z", c=values.append(3))
+
+# the methods that change nothing give their receiver back
+s = "abc" * 500
+print(s.removeprefix("x") is s, s.removesuffix("x") is s, s.removeprefix("") is s)
+print(s.replace("x", "yy") is s, s.strip("x") is s, s.ljust(3) is s)
+
+# a lambda is a scope of its own: the comprehension around it does not own its names
+print([(lambda: (x := 3))() for x in [0]])
+print([(lambda: [(x := 3) for _ in [1]])() for x in [0]])
+print([x for x in [1] if (lambda: [(x := 3) for _ in [1]])()])
+
+# an iterator keeps alive the string that nothing else holds
+it = iter("".join(["a", "é", "c"]))
+kind = type(it).__name__
+print(kind, next(it), [1] * 3, next(it), str(7), next(it), next(it, "end"))
+
+# a string can grow while it is iterated: the iterator sees the string it started with
+s = "x" * 2000
+seen = 0
+for c in s:
+    s += c
+    seen += 1
+print(seen, len(s))

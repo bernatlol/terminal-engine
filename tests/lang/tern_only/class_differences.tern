@@ -1,0 +1,46 @@
+# Where classes differ from CPython on purpose: see docs/decisions/010-classes-exceptions-and-coroutines.md.
+class Flags:
+    def __init__(self, bits):
+        self.bits = bits
+
+    def __or__(self, other):
+        return Flags(self.bits | other.bits)
+
+
+try:
+    Flags(1) | Flags(2)
+except TypeError as e:
+    print(e)
+
+
+class Countdown:
+    def __reversed__(self):
+        return iter([1, 2, 3])
+
+
+try:
+    reversed(Countdown())
+except TypeError as e:
+    print(e)
+
+try:
+
+    class Stack(list):
+        pass
+
+except TypeError as e:
+    print(e)
+
+
+class Base:
+    pass
+
+
+# `super(Child, self)` does not even compile; this is the way round the compiler.
+again = super
+try:
+    again(Base, Base())
+except NotImplementedError as e:
+    print(e)
+
+print(hasattr(Base(), "__dict__"), hasattr(Base, "__mro__"))

@@ -1,0 +1,32 @@
+# Comprehensions, lambdas and generators nested in each other read names from every level.
+base = 1000
+
+
+def build(a):
+    b = 10
+
+    def inner(c):
+        return [[(lambda e: base + a + b + c + d + e)(d * 2) for d in range(c)]
+                for _ in range(2)]
+
+    before = inner(2)
+    b = 20
+    return before, inner(3)
+
+
+print(build(100))
+
+
+def table(n):
+    return {i: tuple(sum(j * k for k in range(i)) for j in range(n)) for i in range(n)}
+
+
+print(table(4))
+
+
+def pick(rows, column):
+    return [next(v for i, v in enumerate(row) if i == column) for row in rows]
+
+
+print(pick([[1, 2, 3], [4, 5, 6]], 2))
+print([[x for x in range(y)] for x in range(4) for y in [x]])

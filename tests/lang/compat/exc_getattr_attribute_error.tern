@@ -1,0 +1,23 @@
+class Lazy:
+    def __getattr__(self, name):
+        if name.startswith("x"):
+            return name.upper()
+        raise AttributeError(f"no field {name}")
+
+obj = Lazy()
+print(obj.xenon)
+try:
+    obj.other
+except AttributeError as e:
+    print(e)
+print(getattr(obj, "nothing", "default"))
+print(hasattr(obj, "xray"), hasattr(obj, "yak"))
+
+class Broken:
+    def __getattr__(self, name):
+        raise KeyError(name)
+
+try:
+    getattr(Broken(), "field", "default")
+except KeyError as e:
+    print("KeyError is not swallowed:", e)

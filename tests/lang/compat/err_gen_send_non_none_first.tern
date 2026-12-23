@@ -1,0 +1,7 @@
+def numbers():
+    yield 1
+
+g = numbers()
+print("start")
+g.send(5)
+print("not reached")

@@ -1,0 +1,8 @@
+print("a\tb".expandtabs(4), "x\ty".expandtabs(), "\tstart".expandtabs(3), "ab\tc".expandtabs(4))
+print("a\tb\tc".expandtabs(2), "abcdefgh\tz".expandtabs(4), "no tabs".expandtabs(8))
+print("name\tage\nann\t3".expandtabs(6).splitlines())
+print("one two".partition(" "), "x".partition(" "), "a b c".rpartition(" "), "".partition("x"))
+print("key: value: more".partition(": "), "key: value: more".rpartition(": "))
+print("a.b.c.d".split(".", 1)[1], "file.tar.gz".rsplit(".", 1)[0], "[tag]text".partition("]")[0][1:])
+print("first\nsecond".splitlines()[1].upper(), "\n".join(["r1", "r2"]).splitlines())
+print(len("a\nb\nc".splitlines()), "a\x0bb\x0cc".splitlines(), "x\x1cy".splitlines())

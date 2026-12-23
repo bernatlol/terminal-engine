@@ -1,0 +1,13 @@
+# List comprehensions with conditions: and, or, not, in, chained comparisons and conditional expressions.
+nums = [3, -1, 0, 7, 12, -8, 5]
+print([n for n in nums if n > 0])
+print([n for n in nums if n > 0 and n % 2 == 1])
+print([n for n in nums if not n])
+print([n if n >= 0 else 0 for n in nums])
+print([n for n in nums if n < 0 or n > 10])
+print([s for s in ["", "a", "", "bc"] if s])
+print([w for w in "a b  c".split(" ") if w])
+print([x for x in nums if x in (0, 7)])
+print([x for x in nums if x not in [3, 5]])
+print([x for x in nums if (x > 2) == (x < 8)])
+print([x for x in nums if 0 < x < 8])

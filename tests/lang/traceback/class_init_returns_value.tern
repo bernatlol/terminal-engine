@@ -1,0 +1,8 @@
+class Odd:
+    def __init__(self):
+        return 3
+
+def build():
+    return Odd()
+
+build()

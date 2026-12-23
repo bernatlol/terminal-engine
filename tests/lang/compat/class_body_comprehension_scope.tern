@@ -1,0 +1,43 @@
+factor = 100
+
+
+class Scaled:
+    factor = 2
+    values = [1, 2, 3]
+    copied = [v for v in values]
+    with_global = [v * factor for v in values]
+    default = factor
+
+    def scale(self, x, by=factor):
+        return x * by
+
+    def global_factor(self):
+        return factor
+
+
+print(Scaled.copied, Scaled.with_global, Scaled.default)
+print(Scaled().scale(5), Scaled().global_factor())
+
+
+def build():
+    local = 7
+
+    class Inner:
+        local = 1
+        seen = [local for _ in range(2)]
+        own = local
+
+        def read(self):
+            return local
+
+    return Inner
+
+
+Inner = build()
+print(Inner.seen, Inner.own, Inner().read())
+try:
+    class Broken:
+        width = 3
+        cells = [width for _ in range(2)]
+except NameError as err:
+    print(err)

@@ -1,0 +1,248 @@
+def g():
+    try:
+        yield 1
+    except ValueError as e:
+        print("got", e, repr(e.__context__))
+        yield 2
+def h():
+    try:
+        raise KeyError(1)
+    except KeyError:
+        try:
+            yield 1
+        except ValueError as e:
+            print("ctx in h", repr(e.__context__))
+        yield 2
+        try:
+            raise
+        except KeyError as k:
+            print("bare", k)
+    yield 3
+x = h(); next(x); x.throw(ValueError("v"))
+print(next(x), next(x, "e"))
+x = g(); next(x)
+try:
+    raise OSError("outer")
+except OSError:
+    print(x.throw(ValueError("v2")))
+
+def inherit():
+    try:
+        yield 1
+        raise
+    except BaseException as e:
+        print("inside", repr(e))
+    yield 2
+    try:
+        raise TypeError("t")
+    except TypeError as e:
+        print("ctx", repr(e.__context__))
+    yield 3
+x = inherit()
+next(x)
+try:
+    raise OSError("o1")
+except OSError:
+    print(next(x))
+try:
+    raise OSError("o2")
+except OSError:
+    print(next(x))
+
+def reentrant():
+    try:
+        next(gen)
+    except ValueError as e:
+        print(e)
+    yield 1
+gen = reentrant()
+print(next(gen))
+for op in ("send", "throw", "close"):
+    def r2():
+        try:
+            if op == "send":
+                me.send(None)
+            elif op == "throw":
+                me.throw(KeyError)
+            else:
+                me.close()
+        except ValueError as e:
+            print(op, e)
+        yield 0
+    me = r2()
+    print(list(me))
+
+def inner():
+    try:
+        yield "a"
+        yield "b"
+    finally:
+        print("inner finally")
+def outer():
+    try:
+        r = yield from inner()
+        print("r", r)
+        yield "after"
+    finally:
+        print("outer finally")
+o = outer(); print(next(o)); print(o.close())
+o = outer(); print(next(o))
+try:
+    o.throw(KeyError("kk"))
+except KeyError as e:
+    print("caught", e)
+
+class It:
+    def __init__(self): self.n = 0
+    def __iter__(self): return self
+    def __next__(self):
+        self.n += 1
+        if self.n > 2:
+            raise StopIteration("done-value")
+        return self.n
+    def throw(self, e):
+        print("It.throw", type(e).__name__)
+        if isinstance(e, KeyError):
+            raise StopIteration("from-throw")
+        return "thrown"
+    def close(self):
+        print("It.close")
+    def send(self, v):
+        print("It.send", v)
+        return "sent"
+def d():
+    r = yield from It()
+    print("result", r)
+    yield "end"
+x = d(); print(next(x), next(x), next(x))
+y = d(); next(y); print(y.send("hello"), y.send(None)); y.close()
+z = d(); next(z); print(z.throw(ValueError)); print(z.throw(KeyError)); z.close()
+z = d(); next(z); print(z.throw(KeyError("instance"))); z.close()
+w = d(); next(w); w.close()
+v = d(); next(v)
+try:
+    v.throw(GeneratorExit)
+except GeneratorExit:
+    print("GE")
+
+def ret():
+    return 7
+    yield
+try:
+    next(ret())
+except StopIteration as e:
+    print(e.value, e.args, repr(e))
+print(next(ret(), "dflt"))
+x = ret()
+print(list(x), list(x))
+def rn():
+    return
+    yield
+try:
+    rn().send(None)
+except StopIteration as e:
+    print(e.value, e.args, repr(e))
+def rt():
+    return (1, 2)
+    yield
+try:
+    rt().__next__()
+except StopIteration as e:
+    print(e.value, e.args)
+
+def cl():
+    try:
+        yield 1
+    finally:
+        return 42
+x = cl(); next(x); print(x.close(), x.close())
+print(type(x).__name__, x.__name__, x.__qualname__, bool(x))
+def ignore():
+    while True:
+        try:
+            yield 1
+        except GeneratorExit:
+            print("ignoring")
+            yield 2
+            break
+x = ignore(); next(x)
+try:
+    x.close()
+except RuntimeError as e:
+    print(e)
+print(next(x, "end"))
+x = ignore(); next(x)
+try:
+    x.throw(ValueError)
+except ValueError:
+    print("VE", next(x, "finished"))
+
+def lam():
+    f = lambda: (yield 5)
+    return list(f())
+print(lam())
+def many():
+    a, b = yield 1
+    print(a, b, [(yield 2), (yield 3)])
+m = many(); next(m); m.send((1, 2)); m.send("x")
+try:
+    m.send("y")
+except StopIteration:
+    print("stop")
+print(sum(i * i for i in range(10)), max(len(w) for w in "a bb ccc".split()))
+def fib():
+    a, b = 0, 1
+    while True:
+        yield a
+        a, b = b, a + b
+for i, v in enumerate(fib()):
+    if i > 30:
+        break
+print(v)
+a, *b = (i for i in range(5))
+print(a, b, 3 in (i for i in range(5)), [*a] if False else 0)
+def deep(n):
+    if n:
+        yield from deep(n - 1)
+    else:
+        yield "bottom"
+print(list(deep(900)))
+try:
+    list(deep(5000))
+except RecursionError:
+    print("RecursionError")
+def cons(n):
+    yield sum(cons(n - 1)) if n else 0
+print(list(cons(300)))
+try:
+    list(cons(100000))
+except RecursionError:
+    print("RecursionError")
+def cl_deep(n):
+    try:
+        if n:
+            yield from cl_deep(n - 1)
+        else:
+            yield 0
+    finally:
+        if n % 100 == 0:
+            print("closing", n)
+x = cl_deep(900); next(x); x.close()
+x = cl_deep(900); next(x)
+try:
+    x.throw(KeyError("deep"))
+except KeyError as e:
+    print("thrown through", e)
+class C:
+    def __iter__(self):
+        yield 1
+        yield 2
+print(list(C()), 2 in C(), sorted(C(), reverse=True), tuple(C()), set(C()))
+print(dict((k, k * 2) for k in C()), ",".join(str(k) for k in C()))
+def args(a, b=2, *c, d, **e):
+    yield a, b, c, d, e
+print(next(args(1, d=4)), next(args(1, 3, 5, d=6, z=1)))
+try:
+    args()
+except TypeError as e:
+    print(e)

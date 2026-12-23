@@ -1,0 +1,31 @@
+class BadBool:
+    def __bool__(self):
+        return 1
+
+
+class NegativeLen:
+    def __len__(self):
+        return -1
+
+
+class TextLen:
+    def __len__(self):
+        return "3"
+
+
+try:
+    bool(BadBool())
+except TypeError as err:
+    print(err)
+try:
+    len(NegativeLen())
+except ValueError as err:
+    print(err)
+try:
+    len(TextLen())
+except TypeError as err:
+    print(err)
+try:
+    len(object())
+except TypeError as err:
+    print(err)

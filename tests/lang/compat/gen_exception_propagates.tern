@@ -1,0 +1,12 @@
+def lookup(keys):
+    table = {"a": 1, "b": 2}
+    for key in keys:
+        yield table[key]
+
+g = lookup(["a", "b", "z", "a"])
+try:
+    for x in g:
+        print(x)
+except KeyError as e:
+    print("missing key:", e)
+print(list(g))

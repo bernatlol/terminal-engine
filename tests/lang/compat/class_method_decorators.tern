@@ -1,0 +1,29 @@
+def logged(fn):
+    def wrapper(*args, **kwargs):
+        print("call", fn.__name__, args[1:], kwargs)
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+class Service:
+    @logged
+    def run(self, a, b=2):
+        return a + b
+
+    @staticmethod
+    @logged
+    def helper(a, b):
+        return a * b
+
+    @property
+    @logged
+    def status(self):
+        return "ok"
+
+
+s = Service()
+print(s.run(1))
+print(s.run(1, b=5))
+print(Service.helper(3, 4))
+print(s.status)

@@ -1,0 +1,7 @@
+def pair(a, b):
+    return (a, b)
+
+print("start")
+print(pair(1, 2), pair(b=4, a=0))
+print(pair(1, 2, 3))
+print("not reached")

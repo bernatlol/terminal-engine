@@ -1,0 +1,37 @@
+class Deck:
+    def __init__(self):
+        self.cards = ["A", "K", "Q"]
+
+    def __len__(self):
+        print("len")
+        return len(self.cards)
+
+    def __getitem__(self, i):
+        print("get", i)
+        return self.cards[i]
+
+
+for card in reversed(Deck()):
+    print(card)
+
+
+class NoLength:
+    def __getitem__(self, i):
+        return i
+
+
+try:
+    reversed(NoLength())
+except TypeError:
+    print("needs __len__")
+
+
+class OnlyIter:
+    def __iter__(self):
+        return iter([1])
+
+
+try:
+    reversed(OnlyIter())
+except TypeError as err:
+    print(err)

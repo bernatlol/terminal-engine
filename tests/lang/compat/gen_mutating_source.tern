@@ -1,0 +1,24 @@
+def walk(items):
+    for x in items:
+        yield x
+
+data = [1, 2]
+g = walk(data)
+print(next(g))
+data.append(3)
+print(list(g))
+data.append(4)
+print(list(g))
+
+def over_dict(d):
+    for key in d:
+        yield key
+
+d = {"a": 1, "b": 2}
+h = over_dict(d)
+print(next(h))
+d["c"] = 3
+try:
+    next(h)
+except RuntimeError as e:
+    print("RuntimeError:", e)

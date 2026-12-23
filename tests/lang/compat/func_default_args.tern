@@ -1,0 +1,54 @@
+def power(x, n=2):
+    return x ** n
+
+
+print(power(3), power(3, 3), power(2, n=10), power(n=0, x=5))
+
+
+def tag(item, tags=None):
+    if tags is None:
+        tags = []
+    tags.append(item)
+    return tags
+
+
+print(tag("a"), tag("b"), tag("c", ["x"]))
+
+
+def defaults_mix(a, b=10, c=20, d=30):
+    return [a, b, c, d]
+
+
+print(defaults_mix(1), defaults_mix(1, 2), defaults_mix(1, d=4), defaults_mix(1, 2, 3, 4))
+
+
+def default_expr(x=2 * 3 + 1, y=None, z=(1, 2)):
+    return (x, y, z)
+
+
+print(default_expr(), default_expr(0), default_expr(y="q"))
+
+DEFAULT = "global-default"
+
+
+def uses_global_default(s=DEFAULT):
+    return s
+
+
+print(uses_global_default())
+DEFAULT = "changed"
+print(uses_global_default(), uses_global_default("given"))
+
+
+def flags(verbose=False, level=1, name="none"):
+    return "%s:%d:%s" % (verbose, level, name)
+
+
+print(flags(), flags(True), flags(level=3), flags(False, 2, "z"))
+
+
+def zero_defaults(a=0, b=0.0, c="", d=None, e=False):
+    return a, b, c, d, e
+
+
+print(zero_defaults())

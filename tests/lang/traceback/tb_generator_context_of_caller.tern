@@ -1,0 +1,9 @@
+def g():
+    try:
+        raise KeyError("in gen")
+    except KeyError:
+        yield 1
+    yield 2
+x = g()
+next(x)
+raise ValueError("caller")

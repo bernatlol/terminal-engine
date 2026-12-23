@@ -1,0 +1,6 @@
+# float() parsing: special words, exponents, signs and whitespace.
+print(float("inf"), float("-inf"), float("Infinity"), float("+inf"), float("INF"))
+print(float("1e308"), float("1E-5"), float("0.1"), float("-0"), float("00.5"))
+print(float("123456789.123456789"), float("2.2250738585072014e-308"))
+print(float("1e+2"), float(" 1.5e2 "), float("3"), float("-.5"), float("+.25e1"))
+print(int("  \t42\n"), int(" 0042 "), float("1." + "0" * 5))

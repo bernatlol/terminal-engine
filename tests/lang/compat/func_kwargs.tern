@@ -1,0 +1,45 @@
+def config(**options):
+    return sorted(options.items())
+
+
+print(config(), config(a=1), config(z=0, a="x", m=None))
+
+
+def merge(base, **extra):
+    out = dict(base)
+    out.update(extra)
+    return out
+
+
+print(merge({"a": 1}, b=2, a=3))
+
+
+def count_keys(**kw):
+    return len(kw)
+
+
+print(count_keys(), count_keys(x=1, y=2))
+
+
+def pass_on(**kw):
+    return config(**kw)
+
+
+print(pass_on(q=1, p=2))
+
+
+def named_and_kw(name, **rest):
+    return name, sorted(rest.keys())
+
+
+print(named_and_kw("n", k=1, j=2), named_and_kw(name="m"))
+
+
+def keys_in_order(**kw):
+    return list(kw.keys())
+
+
+print(keys_in_order(c=1, a=2, b=3))
+opts = {"sep": "|", "end": "!"}
+print("a", "b", **opts)
+print(sorted(dict(config(k=1, l=2))))

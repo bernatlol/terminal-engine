@@ -1,0 +1,16 @@
+class Player:
+    def __init__(self, hp):
+        self.hp = hp
+
+    def hit(self, damage):
+        self.check(damage)
+        self.hp -= damage
+
+    def check(self, damage):
+        if damage < 0:
+            raise ValueError("negative damage")
+
+p = Player(10)
+p.hit(3)
+print(p.hp)
+p.hit(-1)

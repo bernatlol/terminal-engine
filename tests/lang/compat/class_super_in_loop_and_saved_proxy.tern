@@ -1,0 +1,23 @@
+class Base:
+    def value(self, i):
+        return i * 10
+
+
+class Child(Base):
+    def value(self, i):
+        return i
+
+    def mixed(self):
+        out = []
+        for i in range(3):
+            out.append(super().value(i) + self.value(i))
+        return out
+
+    def deferred(self):
+        parent = super()
+        return lambda i: parent.value(i)
+
+
+c = Child()
+print(c.mixed())
+print(c.deferred()(7))

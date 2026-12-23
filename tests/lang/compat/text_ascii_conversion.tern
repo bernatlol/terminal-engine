@@ -1,0 +1,4 @@
+# ascii(), %a and the !r of format() escape once, not twice.
+for s in ["é", "日😀", "a'b", "q\"é", "\x00\x7f\x85"]:
+    print(ascii(s), "%a" % s, repr(s), "%r" % s, "{!r}".format(s), f"{s!r}")
+print(ascii(["é", ("日", 1)]), "%a|%8.3a|" % ({"é": "ñ"}, "éé"))

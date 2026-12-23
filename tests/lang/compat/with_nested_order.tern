@@ -1,0 +1,22 @@
+depth = 0
+
+class Indent:
+    def __enter__(self):
+        global depth
+        depth += 1
+        return depth
+
+    def __exit__(self, exc_type, exc, tb):
+        global depth
+        print("  " * depth + "leaving", depth, exc)
+        depth -= 1
+
+shared = Indent()
+try:
+    with shared as a:
+        with shared as b:
+            with shared as c:
+                print(a, b, c)
+                raise IndexError("deep")
+except IndexError:
+    print("caught, depth is", depth)

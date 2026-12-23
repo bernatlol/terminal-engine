@@ -1,0 +1,34 @@
+class Spawner:
+    def __init__(self):
+        self.prefix = "a"
+        self.count = 2
+
+    def names(self):
+        print("started")
+        i = 0
+        while i < self.count:
+            yield self.prefix + str(i)
+            i += 1
+        return "end"
+
+
+s = Spawner()
+g = s.names()
+print("created")
+print(next(g))
+s.prefix = "b"
+s.count = 3
+print(next(g))
+del s
+print(next(g))
+try:
+    next(g)
+except StopIteration as stop:
+    print(stop.value)
+
+
+def make():
+    return Spawner().names()
+
+
+print(list(make()))

@@ -1,0 +1,25 @@
+a = {"x": 1, "y": 2, "z": 3}
+b = {"y": 2, "z": 30, "w": 4}
+print(sorted(a.keys() & b.keys()), sorted(a.keys() | b.keys()), sorted(a.keys() - b.keys()), sorted(a.keys() ^ b.keys()))
+print(sorted({"q", "x"} | a.keys()), sorted(a.keys() - ["x"]), sorted(["x", "w"] - b.keys()), {1: 2}.keys() | {7: 1}.keys(), {1: 2, 3: 4}.items() ^ {1: 2}.items())
+print({"x", "y", "z"} == a.keys(), {"x"} < a.keys(), a.keys() > b.keys(), a.keys() != b.keys(), a.keys().isdisjoint("ab"), a.items().isdisjoint(b.items()))
+print(sorted(a.keys() & b.keys()), sorted(a.items() & b.items()), a.keys() == {"x", "y", "z"}, a.keys() <= {"x", "y", "z", "q"}, a.items() == a.items())
+print(a | b, b | a, a == dict(a), a != b, {**a, **b}, {**a, "q": 0}, dict(a, y=0), dict(**a))
+c = dict(a)
+c |= {"x": 100}
+print(c, a)
+print(a.keys(), a.values(), a.items(), repr(a.keys()), str(a.items()))
+print(len(a.items()), list(a.values()) == [1, 2, 3], 2 in a.values(), ("y", 2) in a.items(), ("y", 3) in a.items())
+print(list(map(lambda kv: kv[0] + str(kv[1]), a.items())), [k for k in a.keys() if k in b], {v for v in a.values()})
+nested = {"a": {"b": {"c": 1}}, "l": [1, {"m": 2}]}
+print(nested["a"]["b"]["c"], nested["l"][1]["m"], nested, len(nested))
+nested["a"]["b"]["d"] = 2
+print(nested)
+counts = {}
+for ch in "mississippi":
+    counts[ch] = counts.get(ch, 0) + 1
+print(counts, sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
+groups = {}
+for w in ["apple", "avocado", "banana", "blueberry", "cherry"]:
+    groups.setdefault(w[0], []).append(w)
+print(groups)

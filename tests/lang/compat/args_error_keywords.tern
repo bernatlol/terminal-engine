@@ -1,0 +1,19 @@
+# Messages for duplicated and unknown keyword arguments.
+def f(alpha, beta=0):
+    return alpha
+
+
+def attempt(*args, **kwargs):
+    try:
+        print(f(*args, **kwargs))
+    except TypeError as e:
+        print(e)
+
+
+attempt(1, alpha=2)
+attempt(1, 2, beta=3)
+attempt(1, zzzzzz=3)
+attempt(zzzzzz=3)
+attempt(1, 2, 3, zzzzzz=3)
+attempt(**{"alpha": 1, "not a name": 2})
+attempt(1, **{"beta": 5})

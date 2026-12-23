@@ -1,0 +1,37 @@
+# Argument errors use the qualified name of nested functions, methods and lambdas.
+def outer():
+    def inner(x):
+        return x
+    return inner
+
+
+class Shape:
+    def area(self, scale):
+        return scale
+
+    @staticmethod
+    def unit(a):
+        return a
+
+    @classmethod
+    def build(cls, a, b):
+        return a
+
+
+class Point:
+    def __init__(self, x, y):
+        self.x = x
+
+
+def make():
+    return lambda a, b: a
+
+
+for action in [lambda: outer()(), lambda: outer()(1, 2), lambda: Shape().area(),
+               lambda: Shape().area(1, 2), lambda: Shape.unit(), lambda: Shape.build(1),
+               lambda: Point(), lambda: Point(1, 2, 3), lambda: Point(1, z=2),
+               lambda: make()(1)]:
+    try:
+        action()
+    except TypeError as e:
+        print(e)

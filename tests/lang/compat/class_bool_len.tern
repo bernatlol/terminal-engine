@@ -1,0 +1,47 @@
+class Flag:
+    def __init__(self, on):
+        self.on = on
+
+    def __bool__(self):
+        print("bool called")
+        return self.on
+
+
+class Box:
+    def __init__(self, items):
+        self.items = items
+
+    def __len__(self):
+        print("len called")
+        return len(self.items)
+
+
+class Both:
+    def __bool__(self):
+        return False
+
+    def __len__(self):
+        return 3
+
+
+print(bool(Flag(True)), bool(Flag(False)))
+print("yes" if Flag(False) else "no")
+print(not Flag(False))
+print(len(Box([1, 2])))
+print(bool(Box([])), bool(Box([0])))
+if Box([]):
+    print("wrong")
+else:
+    print("empty box")
+print(bool(Both()), len(Both()))
+x = Flag(False) or "other"
+y = Box([1]) and "second"
+print(x, y)
+
+
+class Nothing:
+    pass
+
+
+print(bool(Nothing()))
+print(list(filter(None, [Flag(False), Box([])])))

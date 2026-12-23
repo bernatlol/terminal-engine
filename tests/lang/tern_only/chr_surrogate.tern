@@ -1,0 +1,2 @@
+print(ord(chr(0xD7FF)), ord(chr(0xE000)))
+print(chr(0xD800))

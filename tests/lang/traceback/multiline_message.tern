@@ -1,0 +1,5 @@
+def validate():
+    raise ValueError("first line\nsecond line\nthird line")
+
+print("start")
+validate()

@@ -1,0 +1,16 @@
+def show(action):
+    try:
+        print(action())
+    except (ValueError, TypeError) as e:
+        print(type(e).__name__, e)
+
+show(lambda: "abc".index("z"))
+show(lambda: "abc".rindex("z"))
+show(lambda: "a b".split(""))
+show(lambda: ",".join([1, 2]))
+show(lambda: ",".join(["a", None]))
+show(lambda: ",".join(3))
+show(lambda: "abc".count(1))
+show(lambda: "abc".startswith(1))
+show(lambda: 1 in "abc")
+show(lambda: "abc".replace("a"))

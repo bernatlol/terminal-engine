@@ -1,0 +1,18 @@
+# Closures made inside a comprehension share the loop variable unless a default captures it.
+late = [lambda: i for i in range(4)]
+print([f() for f in late])
+
+early = [lambda i=i: i for i in range(4)]
+print([f() for f in early])
+print([f(9) for f in early])
+
+
+def make():
+    funcs = {name: lambda: name for name in ["a", "b", "c"]}
+    return [funcs[k]() for k in ["a", "b", "c"]]
+
+
+print(make())
+
+pairs = [(lambda a: lambda b: a * 10 + b)(a) for a in range(3)]
+print([p(7) for p in pairs])

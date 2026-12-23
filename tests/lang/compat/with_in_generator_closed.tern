@@ -1,0 +1,39 @@
+class Guard:
+    def __init__(self, name, suppress=False):
+        self.name = name
+        self.suppress = suppress
+
+    def __enter__(self):
+        print("enter", self.name)
+
+    def __exit__(self, exc_type, exc, tb):
+        print("exit", self.name, exc_type is None)
+        return self.suppress
+
+def steps():
+    with Guard("outer"):
+        with Guard("inner"):
+            yield 1
+            yield 2
+
+g = steps()
+print(next(g))
+g.close()
+print("closed")
+
+g = steps()
+print(next(g))
+try:
+    g.throw(ValueError("stop"))
+except ValueError as e:
+    print("caught", e)
+
+def swallowing():
+    with Guard("swallow", suppress=True):
+        yield 1
+    yield "after the block"
+
+g = swallowing()
+print(next(g))
+print(g.throw(KeyError("hidden")))
+g.close()

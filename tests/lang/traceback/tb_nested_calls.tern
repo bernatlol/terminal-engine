@@ -1,0 +1,12 @@
+def load(name):
+    raise FileNotFoundError("no asset named " + name)
+
+def setup():
+    load("hero")
+
+def main():
+    print("loading")
+    setup()
+
+main()
+print("not reached")

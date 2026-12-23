@@ -1,0 +1,27 @@
+# Comparisons, including chains.
+x = a == b
+x = a != b
+x = a < b
+x = a <= b
+x = a > b
+x = a >= b
+x = a is b
+x = a is not b
+x = a in b
+x = a not in b
+x = 0 < x < 10
+x = 0 <= a < b <= c > d >= e == f != g is h is not i in j not in k
+x = (a < b) < c
+x = a < (b < c)
+x = a == b == c
+x = (a == b) == c
+x = not a in b
+x = not a is not b
+x = a is not (not b)
+x = a | b == c & d
+x = a in b and c not in d or e is None
+x = 0 <= head.x < width and 0 <= head.y < height
+x = a < b if c > d else e >= f
+x = [a for a in b if a > 0 if a < 10]
+x = -1 < -a < ~b
+x = a is None or a is True or a is False

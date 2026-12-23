@@ -1,0 +1,13 @@
+class Empty:
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        raise StopAsyncIteration("nothing left")
+
+async def main():
+    it = Empty()
+    print("start")
+    await it.__anext__()
+
+main().send(None)

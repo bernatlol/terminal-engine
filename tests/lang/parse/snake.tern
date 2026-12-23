@@ -1,0 +1,40 @@
+# snake.tern, the example of the language specification.
+import te
+from te import vec2, color
+import random
+
+CELL = 2
+width, height = 40, 20
+snake = [vec2(10, 10)]
+direction = vec2(1, 0)
+food = vec2(20, 10)
+score = 0
+
+def update(dt):
+    global food, score, direction
+    for key, d in (("up", vec2(0, -1)), ("down", vec2(0, 1)),
+                   ("left", vec2(-1, 0)), ("right", vec2(1, 0))):
+        if te.key_pressed(key) and d != -direction:
+            direction = d
+
+def step():
+    global food, score
+    head = snake[0] + direction
+    if head in snake or not (0 <= head.x < width and 0 <= head.y < height):
+        te.quit()
+    snake.insert(0, head)
+    if head == food:
+        score += 1
+        food = vec2(random.randrange(width), random.randrange(height))
+    else:
+        snake.pop()
+
+def draw():
+    te.cls(color("#101418"))
+    for p in snake:
+        te.rectfill(p.x * CELL, p.y * CELL, CELL, CELL, color("#7ddc6a"))
+    te.rectfill(food.x * CELL, food.y * CELL, CELL, CELL, color("#ff5555"))
+    te.text(1, 0, f"Score: {score}", fg=color("white"))
+
+te.every(0.1, step)
+te.run(update, draw, title="Snake", mode="half", fps=60)

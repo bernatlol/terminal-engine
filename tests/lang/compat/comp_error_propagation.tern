@@ -1,0 +1,19 @@
+# An error inside a comprehension leaves the target unassigned.
+result = "untouched"
+try:
+    result = [10 // v for v in [5, 2, 0, 1]]
+except ZeroDivisionError as e:
+    print(e)
+print(result)
+try:
+    result = {k: {"a": 1}[k] for k in "ab"}
+except KeyError as e:
+    print("KeyError", e)
+print(result)
+gen = (10 // v for v in [1, 0, 2])
+print(next(gen))
+try:
+    next(gen)
+except ZeroDivisionError:
+    print("zero")
+print(list(gen))

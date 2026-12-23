@@ -1,0 +1,28 @@
+[package]
+name = "te-term"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Terminal backend, capabilities, cell grid, frame diff and output"
+
+[dependencies]
+crossterm = "0.29.0"
+serde = { version = "1.0.230", features = ["derive"] }
+te-core = { version = "0.0.1", path = "../te-core" }
+toml = "1.2.3"
+tracing = "0.1.44"
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.191"
+signal-hook = "0.3.18"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_System_Console",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }

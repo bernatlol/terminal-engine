@@ -1,0 +1,30 @@
+# The right side is evaluated first, then the targets are assigned from left to right.
+class Log:
+    def __init__(self, name):
+        self.name = name
+
+    def __setitem__(self, key, value):
+        print(self.name, "set", key, value)
+
+
+def note(tag, value):
+    print("eval", tag)
+    return value
+
+
+log = Log("log")
+note("t1", log)[note("k1", 1)], note("t2", log)[note("k2", 2)] = note("rhs", [10, 20])
+note("c1", log)[note("i1", "a")] = note("c2", log)[note("i2", "b")] = note("value", 0)
+
+i = 0
+xs = [0, 0, 0]
+i, xs[i] = 2, 9
+print(i, xs)
+xs[i], i = 7, 0
+print(i, xs)
+a = b = [0]
+a[0], b = 5, "rebound"
+print(a, b)
+head = tail = None
+head, *tail = head_source = [1, 2, 3]
+print(head, tail, head_source)

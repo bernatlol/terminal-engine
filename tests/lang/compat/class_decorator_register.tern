@@ -1,0 +1,23 @@
+registry = {}
+
+
+def register(cls):
+    registry[cls.__name__.lower()] = cls
+    return cls
+
+
+@register
+class Rock:
+    def beats(self):
+        return "scissors"
+
+
+@register
+class Paper:
+    def beats(self):
+        return "rock"
+
+
+for name, cls in registry.items():
+    print(name, cls().beats())
+print(registry["rock"] is Rock)

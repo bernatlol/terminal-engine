@@ -1,0 +1,26 @@
+class Bad:
+    def __str__(self):
+        return 42
+
+
+class BadRepr:
+    def __repr__(self):
+        return None
+
+
+try:
+    str(Bad())
+except TypeError as err:
+    print(err)
+try:
+    print(Bad())
+except TypeError as err:
+    print(err)
+try:
+    repr(BadRepr())
+except TypeError as err:
+    print(err)
+try:
+    print([BadRepr()])
+except TypeError:
+    print("repr inside a list failed")

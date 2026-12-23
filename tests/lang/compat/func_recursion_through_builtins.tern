@@ -1,0 +1,35 @@
+# Recursion that goes through built-in functions works. How deep it may go differs between systems:
+# tern_only/recursion_depth_through_builtins.tern checks that.
+def down_max(n):
+    if n:
+        max([n - 1], key=down_max)
+    return n
+
+
+def down_sorted(n):
+    if n:
+        sorted([n - 1], key=down_sorted)
+    return n
+
+
+def down_map(n):
+    if n:
+        list(map(down_map, [n - 1]))
+    return n
+
+
+def down_sum(n):
+    if n:
+        sum(map(down_sum, [n - 1]))
+    return n
+
+
+def down_filter(n):
+    return list(filter(down_filter, [n - 1])) if n else 0
+
+
+print(down_max(100))
+print(down_sorted(100))
+print(down_map(100))
+print(down_sum(100))
+print(down_filter(100))

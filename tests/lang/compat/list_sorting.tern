@@ -1,0 +1,17 @@
+print(sorted([3, 1, 2]), sorted("hello"), sorted((3, 1, 2)), sorted({3, 1, 2}), sorted({"b": 1, "a": 2}))
+print(sorted([3, 1, 2], reverse=True), sorted(["b", "A", "c"]), sorted(["b", "A", "c"], key=str.lower))
+words = ["banana", "kiwi", "apple", "fig", "cherry"]
+print(sorted(words, key=len), sorted(words, key=len, reverse=True), sorted(words, key=lambda w: (len(w), w)))
+pairs = [(2, "b"), (1, "z"), (2, "a"), (1, "y")]
+print(sorted(pairs), sorted(pairs, key=lambda p: p[0]), sorted(pairs, key=lambda p: p[1], reverse=True))
+print(sorted([1.5, -2, 3, 0, -0.5]), sorted([True, False, True]), sorted([[2, 1], [1, 2], [1]]), sorted([(1, 2), (1,), ()]))
+print(sorted([3, 1, 2], key=lambda x: 0), sorted(range(5), key=lambda x: x % 2))
+big = [(i * 7919) % 1000 for i in range(200)]
+s = sorted(big)
+print(s[:5], s[-5:], s == sorted(s), sorted(big, reverse=True)[:3], len(set(big)))
+stable = sorted([(i % 3, i) for i in range(100)], key=lambda p: p[0])
+print(stable[:4], stable[-4:], all([stable[i][1] < stable[i + 1][1] for i in range(len(stable) - 1) if stable[i][0] == stable[i + 1][0]]))
+m = [5, 2, 9]
+m.sort(key=lambda x: -x)
+print(m, max(m), min(m), max(m, key=lambda x: x % 5), min(m, key=lambda x: x % 5))
+print(sorted(["b", "a"] * 40)[:3], sorted(range(100, 0, -1))[:3], sorted([0.5] * 70 + [0.25])[:2])

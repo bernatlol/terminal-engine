@@ -1,0 +1,31 @@
+class Broken:
+    async def __aenter__(self):
+        print("aenter")
+        raise OSError("cannot open")
+
+    async def __aexit__(self, exc_type, exc, tb):
+        print("must not run")
+
+class NotAsync:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+async def main():
+    try:
+        async with Broken():
+            print("must not run")
+    except OSError as e:
+        print("caught", e)
+    try:
+        async with NotAsync():
+            print("must not run")
+    except TypeError:
+        print("TypeError: not an async context manager")
+
+try:
+    main().send(None)
+except StopIteration:
+    print("done")

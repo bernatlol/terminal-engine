@@ -1,0 +1,7 @@
+# Built-ins whose parameters CPython lets be passed by name.
+print(str(object=5), str(object="q"), str())
+print(pow(base=2, exp=5), pow(2, exp=5, mod=7), pow(base=3, exp=4, mod=None))
+print(list(enumerate(iterable="ab", start=1)), list(enumerate("ab", start=5)), list(enumerate(iterable="a")))
+print(round(number=2.567, ndigits=1), round(2.5, ndigits=None), round(number=7))
+print(sum([1, 2], start=10), int("11", base=2), "a b".split(maxsplit=0), sorted("ba", reverse=True))
+print(pow(2, mod=3))

@@ -1,0 +1,8 @@
+class Player:
+    def __init__(self):
+        self.health = 3
+
+    def heal(self):
+        return health + 1
+
+Player().heal()

@@ -1,0 +1,8 @@
+class Oops:
+    def hello():
+        return "hello"
+
+
+print(Oops.hello())
+print(Oops().hello())
+print("not reached")

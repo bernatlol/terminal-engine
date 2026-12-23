@@ -1,0 +1,26 @@
+class Doubler:
+    def __call__(self, *args):
+        return ("Doubler", len(args))
+
+
+def plain(*args):
+    return ("plain", len(args))
+
+
+class Holder:
+    function = plain
+    instance = Doubler()
+    builtin = len
+    cls = Doubler
+    static = staticmethod(plain)
+
+
+h = Holder()
+print(h.function(1))
+print(h.instance(1))
+print(h.builtin([1, 2, 3]))
+print(type(h.cls()).__name__)
+print(h.static(1))
+print(Holder.function(1))
+h.function = plain
+print(h.function(1))

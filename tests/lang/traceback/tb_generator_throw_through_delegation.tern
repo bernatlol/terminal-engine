@@ -1,0 +1,8 @@
+def inner():
+    yield 1
+    yield 2
+def outer():
+    yield from inner()
+x = outer()
+next(x)
+x.throw(ValueError("boom"))

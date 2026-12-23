@@ -1,0 +1,33 @@
+class A:
+    value = "class A"
+
+    def get(self):
+        return "A.get"
+
+
+class B:
+    def __init__(self):
+        self.value = "instance B"
+
+    def get(self):
+        return "B.get"
+
+
+class C(A):
+    @property
+    def value(self):
+        return "property C"
+
+
+def read(obj):
+    return obj.value, obj.get()
+
+
+objs = [A(), B(), C(), A()]
+for _ in range(2):
+    for o in objs:
+        print(read(o))
+objs[0].value = "now instance"
+A.get = lambda self: "patched"
+for o in objs:
+    print(read(o))

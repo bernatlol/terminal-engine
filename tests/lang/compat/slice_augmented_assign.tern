@@ -1,0 +1,32 @@
+# Augmented assignment on slices and items evaluates the target only once.
+xs = [0, 1, 2, 3, 4]
+xs[1:3] += [9]
+print(xs)
+xs[:2] *= 3
+print(xs)
+
+
+def index():
+    print("index evaluated")
+    return 0
+
+
+rows = [[1], [2]]
+rows[index()] += [5]
+print(rows)
+rows[index()][index()] *= 10
+print(rows)
+
+t = ([1],)
+try:
+    t[0] += [2]
+except TypeError as e:
+    print(e)
+print(t)
+
+a = [1, 2]
+b = a
+a += "cd"
+print(a, b)
+a = a + [3]
+print(a, b)

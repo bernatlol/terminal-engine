@@ -1,0 +1,6 @@
+def set_health(value):
+    assert value >= 0, f"health cannot be {value}"
+    return value
+
+print(set_health(3))
+set_health(-1)

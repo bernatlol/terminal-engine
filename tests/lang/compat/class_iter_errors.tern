@@ -1,0 +1,27 @@
+class BadIter:
+    def __iter__(self):
+        return 5
+
+
+class Plain:
+    pass
+
+
+try:
+    for x in BadIter():
+        pass
+except TypeError as err:
+    print(err)
+try:
+    list(Plain())
+except TypeError as err:
+    print(err)
+try:
+    next(Plain())
+except TypeError as err:
+    print(err)
+try:
+    for x in Plain():
+        pass
+except TypeError as err:
+    print(err)

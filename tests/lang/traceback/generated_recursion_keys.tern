@@ -1,0 +1,6 @@
+def down(n):
+    if n:
+        return sorted([n - 1], key=down)
+    return nothing
+
+down(5)

@@ -1,0 +1,24 @@
+class Base:
+    def run(self):
+        return "run:" + self.step()
+
+    def step(self):
+        return "base step"
+
+
+class Child(Base):
+    def run(self):
+        return "child " + super().run()
+
+    def step(self):
+        return "child step, " + super().step()
+
+
+class Grandchild(Child):
+    def step(self):
+        return "grandchild step, " + super().step()
+
+
+print(Base().run())
+print(Child().run())
+print(Grandchild().run())

@@ -1,0 +1,24 @@
+class Plain:
+    pass
+
+
+for op in ["<", "<=", ">", ">="]:
+    try:
+        if op == "<":
+            Plain() < Plain()
+        elif op == "<=":
+            Plain() <= 1
+        elif op == ">":
+            1 > Plain()
+        else:
+            Plain() >= "s"
+    except TypeError as err:
+        print(err)
+try:
+    sorted([Plain(), Plain()])
+except TypeError as err:
+    print(err)
+try:
+    max([Plain(), Plain()])
+except TypeError as err:
+    print(err)

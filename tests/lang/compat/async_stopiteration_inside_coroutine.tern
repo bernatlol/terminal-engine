@@ -1,0 +1,8 @@
+async def leaky():
+    raise StopIteration("leak")
+
+c = leaky()
+try:
+    c.send(None)
+except RuntimeError as e:
+    print("RuntimeError:", e)
