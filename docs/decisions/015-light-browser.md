@@ -21,7 +21,9 @@ an interface (`ui.WebView` in `docs/API.md`). Everything a server sends is untru
 - **A part of CSS**: the usual selectors, the cascade, `@media`, `@import`, custom properties and the old
   presentational attributes. What is not understood (`calc()` among it) is ignored.
 - **Long menus fold.** A `<nav>` with more than 8 links becomes one line that opens on Enter. Without this, the
-  menus of many sites fill the first screens.
+  menus of many sites fill the first screens. A closed `<details>` shows its summary and opens in the same way.
+- **A table of data that is a little too wide is squeezed**, and may then run off to the side, where the arrows
+  reach it. Tables that only arrange a page stack their cells instead.
 - **Colors** are those of the page, on a light canvas if it sets none. Text with a contrast under 4.5 against its
   background is drawn black or white instead. `c` switches to the colors of the terminal. All are reduced to what
   the terminal can show.
@@ -37,14 +39,16 @@ an interface (`ui.WebView` in `docs/API.md`). Everything a server sends is untru
   document, style rules and work, table cells, rows, pictures, cookies and cache. The numbers are in
   `te-web/src/limits.rs`.
 - **Its text reaches the screen only through the cell grid**, which holds no control characters.
-- **Addresses.** `http` and `https`. `file:` only when the user writes it or from another local file, and never
-  for a network share or a device: opening a share on Windows sends the user's credentials to its server.
+- **Addresses.** `http` and `https`. `file:` only when the user writes it, or follows a link to it in a local file
+  or in the bookmarks and history, and never for a network share or a device: opening a share on Windows sends the
+  user's credentials to its server. A path or an address of another kind is never searched for.
 - **The local network.** A public page cannot make the browser ask anything of this computer or a private
   address: not for a style sheet or picture, a form or a redirect. With an HTTP proxy from the environment only
   addresses written as numbers or `localhost` can be checked.
 - **HTTPS is always verified** against the certificates of the system, with no way around it. What a secure page
   loads is loaded securely. The browser asks before it sends a password without encryption, sends a form from a
-  secure page to an insecure one, or sends a form again.
+  secure page to an insecure one, or sends a form again. A redirect never takes what was posted on to another
+  server without encryption.
 - **Cookies are first party only**: a resource of another site gets and sets none. `SameSite` is `Lax` unless
   said. The jar is our own, with the public suffix list (`psl`), so that the rules apply to every redirect.
 
