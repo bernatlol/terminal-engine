@@ -6,7 +6,7 @@ use std::time::Instant;
 use super::boxes::{Block, BoxId, Content, Image, Tree};
 use super::float::{self, Floated};
 use super::inline::{align, break_lines, measure};
-use super::{Area, CELL_HEIGHT, CELL_WIDTH, Layout, Line, Look, Slot, Span, flex, table};
+use super::{Area, CELL_HEIGHT, CELL_WIDTH, Layout, Line, Look, Side, Slot, Span, flex, table};
 use crate::css::{Align, Float, Len};
 use crate::limits::Limits;
 
@@ -26,13 +26,14 @@ pub(super) struct Painter<'a> {
     pub(super) limits: &'a Limits,
     /// Tables are taken apart after this went past.
     deadline: Option<Instant>,
-    /// Tables are shown as their cells, one after another.
+    /// Tables are shown as their cells, one after another, and no box floats: what takes long in either.
     pub(super) linear: bool,
     stop: &'a dyn Fn() -> bool,
     steps: u32,
     pub(super) failed: bool,
     pub(super) lines: Vec<Line>,
     pub(super) areas: Vec<Area>,
+    sides: Vec<Side>,
     anchors: HashMap<String, u32>,
     places: Vec<(u32, u32)>,
     /// The next free row.
@@ -144,6 +145,33 @@ impl<'a> Painter<'a> {
             color,
         });
         self.areas.len() - 1
+    }
+
+    /// The side of a box at column `x` from row `from` to row `to`, broken where a floating box is.
+    fn side(&mut self, x: u32, from: u32, to: u32, color: (u8, u8, u8)) {
+        let to = to.min(self.limits.rows as u32);
+        let mut taken: Vec<(u32, u32)> = self
+            .floats
+            .iter()
+            .filter(|f| f.x0 <= x && x < f.x1 && f.y0 < to && f.y1 > from)
+            .map(|f| (f.y0, f.y1))
+            .collect();
+        taken.sort_unstable();
+        // What is left between them, and after the last.
+        taken.push((to, to));
+        let mut at = from;
+        for (start, end) in taken {
+            if start > at {
+                self.content_width = self.content_width.max(x + 1);
+                self.sides.push(Side {
+                    x,
+                    y0: at,
+                    y1: start,
+                    color,
+                });
+            }
+            at = at.max(end);
+        }
     }
 
     /// Runs `what` in a place of its own: the floating boxes outside do not reach in, and those inside
@@ -267,7 +295,7 @@ impl<'a> Painter<'a> {
     /// Puts a box to one side, at row `lowest` or further down, so that what follows goes around it.
     /// `false` if there is no room for that.
     fn float_box(&mut self, id: BoxId, x: u32, width: u32, lowest: u32) -> bool {
-        if width < FLOATING_WIDTH {
+        if width < FLOATING_WIDTH || self.linear {
             return false;
         }
         let block = &self.tree.boxes[id as usize];
@@ -283,7 +311,7 @@ impl<'a> Painter<'a> {
         let before = self.floats.last().map_or(0, |f| f.y0);
         let mut top = self.next_row().max(lowest).max(before);
         // Down until the boxes already floating leave room for it.
-        loop {
+        while !self.tick() {
             let (_, free) = float::room(&self.floats, top, x, width);
             let next = self.floats.iter().map(|f| f.y1).filter(|&y| y > top).min();
             match next {
@@ -450,17 +478,9 @@ impl<'a> Painter<'a> {
             self.areas[area].y0 = start;
             self.areas[area].y1 = end;
         }
-        let look = Look {
-            fg: block.color,
-            ..Look::default()
-        };
         for (there, column) in [(border_left, x), (border_right, x + own.saturating_sub(1))] {
             if there > 0 {
-                for row in sides_from..sides_to.min(self.limits.rows as u32) {
-                    if float::room(&self.floats, row, column, 1).1 > 0 {
-                        self.put(column, row, "│".into(), 1, look);
-                    }
-                }
+                self.side(column, sides_from, sides_to, block.color);
             }
         }
         self.margin = self.margin.max(margin_rows(block.margin[2]));
@@ -637,6 +657,7 @@ pub(super) fn run(
         failed: false,
         lines: Vec::new(),
         areas: Vec::new(),
+        sides: Vec::new(),
         anchors: HashMap::new(),
         places: Vec::new(),
         y: 0,
@@ -660,6 +681,7 @@ pub(super) fn run(
         content_width: painter.content_width.max(u32::from(width)),
         lines: painter.lines,
         areas: painter.areas,
+        sides: painter.sides,
         pictures: painter.pictures,
         targets: Vec::new(),
         anchors: painter.anchors,

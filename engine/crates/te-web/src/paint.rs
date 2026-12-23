@@ -260,6 +260,30 @@ pub(crate) fn paint(
         }
     }
 
+    for side in &layout.sides {
+        let at = side.x + margin;
+        if at < left || at >= left + width {
+            continue;
+        }
+        let col = at - left;
+        for y in side.y0.max(top)..side.y1.min(top.saturating_add(height)) {
+            let row = y - top;
+            let style = match paint.colors {
+                Colors::Page => {
+                    let behind = backgrounds[(row * width + col) as usize];
+                    let (fg, bg) = paint.colors(side.color, behind);
+                    Style {
+                        fg,
+                        bg,
+                        attrs: Attrs::NONE,
+                    }
+                }
+                Colors::Terminal => Style::default(),
+            };
+            set(col, row, '│', style);
+        }
+    }
+
     for slot in &layout.pictures {
         if slot.y + slot.rows <= top || slot.y >= top.saturating_add(height) {
             continue;

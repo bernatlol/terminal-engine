@@ -528,8 +528,8 @@ impl Browser {
         match target.and_then(|t| shown.layout.targets.get(t as usize)) {
             Some(Target::Link(url)) => return url.to_string(),
             Some(Target::Field { .. }) => return "Enter or Space presses it".into(),
-            Some(Target::Expand(_)) => return "Enter opens this menu".into(),
-            Some(Target::Collapse(_)) => return "Enter closes this menu".into(),
+            Some(Target::Expand(_)) => return "Enter shows what is folded here".into(),
+            Some(Target::Collapse(_)) => return "Enter folds it away".into(),
             _ => {}
         }
         if let Some((words, found)) = &shown.found {

@@ -1,11 +1,15 @@
 //! Tables: columns as wide as their contents ask for, within the place there is.
 
 use super::block::{Painter, columns, edges};
-use super::boxes::{BoxId, Row};
-use crate::css::Len;
+use super::boxes::{BoxId, Content, Item, Row, Tree};
+use crate::css::{Len, WhiteSpace};
 
 /// Most columns of a table.
 const MAX_COLUMNS: usize = 200;
+/// The narrowest a column of data is squeezed to, its words cut.
+const NARROW_COLUMN: u32 = 6;
+/// A table of data wider than this many windows is shown as its cells rather than scrolled sideways.
+const MOST_WINDOWS: u32 = 3;
 
 struct Placed {
     cell: BoxId,
@@ -239,26 +243,87 @@ fn distribute(sizes: &[Column], target: u32, stretch: bool) -> Vec<u32> {
     widths
 }
 
+/// Whether a cell only holds text and pictures that may be made narrower.
+fn plain(tree: &Tree, id: BoxId) -> bool {
+    match &tree.boxes[id as usize].content {
+        Content::Inline(items) => !items.iter().any(|item| {
+            matches!(
+                item,
+                Item::Text {
+                    space: WhiteSpace::Pre,
+                    ..
+                }
+            )
+        }),
+        Content::Blocks(children) => children.iter().all(|&c| plain(tree, c)),
+        Content::Image(_) => true,
+        Content::Table(_) | Content::Flex(_) | Content::Grid(_) => false,
+    }
+}
+
+/// Whether this is a table of data, to be read as columns, and not one that arranges a page.
+fn holds_data(tree: &Tree, rows: &[Row], count: usize) -> bool {
+    count >= 3
+        && rows.iter().filter(|r| r.cells.len() >= 3).take(2).count() == 2
+        && rows
+            .iter()
+            .flat_map(|r| &r.cells)
+            .all(|c| plain(tree, c.content))
+}
+
+/// Narrows the widest columns until the table fits `room`, or as much as it may be.
+fn squeeze(sizes: &mut [Column], room: u32) {
+    let total = |most: u32| sizes.iter().map(|c| c.min.min(most)).sum::<u32>();
+    // The widest that all the columns may be, by halves.
+    let (mut fits, mut over) = (NARROW_COLUMN, room.max(NARROW_COLUMN) + 1);
+    while fits + 1 < over {
+        let middle = fits.midpoint(over);
+        if total(middle) <= room {
+            fits = middle;
+        } else {
+            over = middle;
+        }
+    }
+    for column in sizes {
+        column.min = column.min.min(fits);
+    }
+}
+
 /// Lays out a table of `width` columns at column `x`.
 pub(super) fn layout(painter: &mut Painter, table: BoxId, rows: &[Row], x: u32, width: u32) {
     let (placed, count) = grid(rows);
     if placed.is_empty() {
         return;
     }
-    let sizes = if painter.linear {
+    let mut sizes = if painter.linear {
         Vec::new()
     } else {
         sizes(painter, &placed, count)
     };
     let gap = gaps(&sizes);
-    let narrowest: u32 = sizes.iter().map(|c| c.min).sum::<u32>() + gap;
+    let mut narrowest: u32 = sizes.iter().map(|c| c.min).sum::<u32>() + gap;
+    // A little too wide: long words are cut, and what still does not fit is reached sideways.
+    let data = narrowest > width && holds_data(painter.tree, rows, count);
+    if data {
+        squeeze(&mut sizes, width.saturating_sub(gap));
+        narrowest = sizes.iter().map(|c| c.min).sum::<u32>() + gap;
+    }
     // Too narrow for columns: the cells one after another.
-    if painter.linear || narrowest > width {
+    let most = if data { width * MOST_WINDOWS } else { width };
+    if painter.linear || narrowest > most {
+        // A blank row between the rows of data tells them apart.
+        let apart = holds_data(painter.tree, rows, count);
+        let mut row = 0;
         for p in &placed {
+            if apart && p.row != row {
+                painter.margin = 1;
+            }
+            row = p.row;
             painter.block(p.cell, x, width);
         }
         return;
     }
+    let width = width.max(narrowest);
     let block = &painter.tree.boxes[table as usize];
     let stretch = block.width != Len::Auto || block.min_width != Len::Auto;
     let widths = distribute(&sizes, width - gap, stretch);

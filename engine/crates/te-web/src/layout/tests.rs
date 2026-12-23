@@ -44,11 +44,21 @@ fn laid_as(html: &str, cols: u16, limits: &Limits, images: bool) -> Layout {
 
 /// The rows of the page as plain text.
 fn text(layout: &Layout) -> Vec<String> {
-    layout
-        .lines
-        .iter()
-        .map(|line| {
+    (0u32..)
+        .zip(&layout.lines)
+        .map(|(row, line)| {
             let mut spans = line.spans.clone();
+            for side in &layout.sides {
+                if (side.y0..side.y1).contains(&row) {
+                    spans.push(Span {
+                        x: side.x,
+                        text: "│".into(),
+                        width: 1,
+                        look: Look::default(),
+                        target: None,
+                    });
+                }
+            }
             spans.sort_by_key(|s| s.x);
             let mut out = String::new();
             let mut at = 0;
@@ -153,7 +163,8 @@ fn hidden_things_take_no_room() {
                 <span style='position:absolute;left:-9999px'>c</span><noscript>d</noscript>\
                 <details><summary>e</summary>f</details><dialog>g</dialog>\
                 <span style=visibility:hidden>h<span style=visibility:visible>i</span></span>";
-    assert_eq!(show(html, 20), "d\ne\ni");
+    // Closed details show their summary only.
+    assert_eq!(show(html, 20), "d\n▸ e\ni");
 }
 
 #[test]
@@ -205,7 +216,9 @@ fn links_controls_and_anchors() {
         links,
         [
             "https://example.org/dir/a%20b",
-            "https://example.org/dir/page.html#x"
+            "https://example.org/dir/page.html#x",
+            // Choosing it says that it needs JavaScript.
+            "javascript:x()"
         ]
     );
     assert_eq!(layout.anchors["top"], 0);
@@ -391,4 +404,77 @@ fn captions_go_where_they_say() {
     let html =
         "<table><caption style='caption-side:bottom'>below</caption><tr><td>cell</td></tr></table>";
     assert_eq!(bare(html, 10), "cell\n  below");
+}
+
+#[test]
+fn nested_borders_over_a_long_page_take_little_room() {
+    let html = format!(
+        "<style>div{{border:1px solid}}</style>{}{}",
+        "<div>".repeat(100),
+        "<br>".repeat(5000)
+    );
+    let layout = laid_with(&html, 80, &Limits::default());
+    assert!(layout.lines.len() >= 5000, "{}", layout.lines.len());
+    let spans: usize = layout.lines.iter().map(|l| l.spans.len()).sum();
+    assert!(spans <= 400, "{spans}");
+    assert!(layout.sides.len() <= 200, "{}", layout.sides.len());
+}
+
+#[test]
+fn long_numbered_lists_take_time_in_proportion() {
+    let html = format!("<body style=margin:0><ol>{}</ol>", "<li>x".repeat(40_000));
+    let started = std::time::Instant::now();
+    let shown = show(&html, 20);
+    assert!(
+        shown.ends_with("39999. x\n40000. x"),
+        "{}",
+        &shown[shown.len() - 40..]
+    );
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_layout_that_takes_too_long_stops_floating_boxes() {
+    let limits = Limits {
+        layout_time: Duration::ZERO,
+        ..Limits::default()
+    };
+    let html = "<body style=margin:0><div style=float:left>ab</div>".repeat(300);
+    let layout = laid_with(&html, 80, &limits);
+    assert_eq!(text(&layout), ["ab"; 300]);
+}
+
+#[test]
+fn exponents_and_indices_are_not_flattened() {
+    let html = "<body style=margin:0>10<sup>-9</sup> x<sup>2</sup> mc<sup><b>2</b></sup> H<sub>2</sub>O \
+                e<sup>x</sup> a<sub>i</sub> 1<sup>st</sup> b<sup>[1]</sup> c<sup>[citation needed]</sup>";
+    assert_eq!(
+        show(html, 80),
+        "10⁻⁹ x² mc² H₂O e^x a_i 1st b[1] c[citation needed]"
+    );
+}
+
+#[test]
+fn a_table_of_data_a_little_too_wide_stays_a_table() {
+    let cells = |row: &str| {
+        (1..=9)
+            .map(|i| format!("<td>{row}{i} long-winded"))
+            .collect::<String>()
+    };
+    let html = format!(
+        "<body style=margin:0><table><tr>{}<tr>{}<tr>{}</table>",
+        cells("h"),
+        cells("a"),
+        cells("b")
+    );
+    // Columns are narrowed: every row of the table starts on one line.
+    let shown = show(&html, 80);
+    assert!(shown.lines().next().unwrap().contains("h9"), "{shown}");
+    // Narrower still, it scrolls sideways.
+    let layout = laid_with(&html, 40, &Limits::default());
+    assert!(layout.content_width > 40, "{}", layout.content_width);
+    assert!(text(&layout)[0].contains("h9"), "{:?}", text(&layout));
+    // Far too narrow for that, the cells go one after another, with the rows apart.
+    let shown = show(&html, 12);
+    assert!(shown.contains("h9\nlong-winded\n\na1"), "{shown}");
 }

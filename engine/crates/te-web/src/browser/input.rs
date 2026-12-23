@@ -854,9 +854,6 @@ impl Browser {
                     }
                     entry.menus += 1;
                 }
-                if let Some(shown) = &mut tab.shown {
-                    shown.focus = None;
-                }
             }
         }
     }
@@ -869,6 +866,10 @@ impl Browser {
             url: page.url.clone(),
             space: page.space,
         };
+        if url.scheme() == "javascript" {
+            self.message = Some("this link needs JavaScript".into());
+            return;
+        }
         if url.scheme() == "mailto" {
             self.message = Some(format!("mail address: {}", url.path()));
             return;

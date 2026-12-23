@@ -90,6 +90,16 @@ pub(crate) struct Area {
     pub(crate) color: Rgb,
 }
 
+/// A vertical line at the side of a box; the end row is not included. One for the whole height, so that
+/// nested boxes over a long page take little room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Side {
+    pub(crate) x: u32,
+    pub(crate) y0: u32,
+    pub(crate) y1: u32,
+    pub(crate) color: Rgb,
+}
+
 /// Something on the page that can be activated.
 #[derive(Debug, Clone)]
 pub(crate) enum Target {
@@ -132,6 +142,7 @@ pub(crate) struct Layout {
     pub(crate) lines: Vec<Line>,
     /// In the order they are painted.
     pub(crate) areas: Vec<Area>,
+    pub(crate) sides: Vec<Side>,
     pub(crate) pictures: Vec<Slot>,
     /// In document order.
     pub(crate) targets: Vec<Target>,
@@ -146,7 +157,7 @@ pub(crate) struct Layout {
 }
 
 /// Lays out the document for a screen of `cols` columns. A layout that takes too long is made again with
-/// tables taken apart, which is quick.
+/// tables taken apart and nothing floating, which is quick.
 pub(crate) fn layout(
     dom: &Dom,
     styles: &Styles,
@@ -161,7 +172,7 @@ pub(crate) fn layout(
     } else {
         page_width(cols)
     };
-    let tree = boxes::build(dom, styles, base, limits, options);
+    let tree = boxes::build(dom, styles, base, limits, options, cancel);
     let deadline = Instant::now() + limits.layout_time;
     let stop = || cancel.load(Ordering::Relaxed);
     let result = block::run(&tree, width, limits, Some(deadline), &stop).unwrap_or_else(|| {

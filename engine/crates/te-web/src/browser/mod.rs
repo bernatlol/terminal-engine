@@ -121,7 +121,7 @@ struct Entry {
     state: State,
     /// The document, while it is kept.
     page: Option<Arc<Page>>,
-    /// The folded menus opened, and how many times that changed.
+    /// The folded menus and details turned over, and how many times that changed.
     expanded: HashSet<NodeId>,
     menus: u32,
     reader: bool,
@@ -381,9 +381,12 @@ impl Browser {
         self.focused = focused;
     }
 
-    /// Why the page on screen is an error page.
+    /// Why the page on screen is an error page, or why there is no page at all.
     pub fn error(&self) -> Option<&str> {
-        self.tab().page()?.failed.as_deref()
+        match self.tab().page() {
+            Some(page) => page.failed.as_deref(),
+            None => self.message.as_deref().filter(|_| !self.busy()),
+        }
     }
 
     /// Whether something is still being loaded or laid out.
@@ -650,11 +653,21 @@ impl Browser {
         {
             entry.scroll = new.saturating_sub(row - entry.scroll);
         }
-        // Targets are numbered anew: what was chosen is found again by its control.
+        // Targets are numbered anew: what was chosen is found again by its control, or by what it folds.
         let control = shown.editor.as_ref().map(|e| e.0);
+        let fold = shown
+            .focus
+            .and_then(|f| folded(shown.layout.targets.get(f as usize)?));
         shown.focus = control.and_then(|c| field_target(&layout, c));
         if shown.focus.is_none() {
             shown.editor = None;
+            shown.focus = fold.and_then(|node| {
+                let at = layout
+                    .targets
+                    .iter()
+                    .position(|t| folded(t) == Some(node))?;
+                Some(at as u32)
+            });
         }
         if let Some((words, found)) = &mut shown.found {
             let current = found.current;
@@ -888,8 +901,9 @@ impl Browser {
             return;
         };
         self.images.forget_failed();
-        // The new document may have other controls.
+        // The new document may have other controls and folds.
         entry.state.clear();
+        entry.expanded.clear();
         entry.page = None;
         let request = Request {
             url: entry.url.clone(),
@@ -988,6 +1002,14 @@ impl Drop for Browser {
         if let Some(path) = self.store.path(store::COOKIES) {
             self.client.write_cookies(&path);
         }
+    }
+}
+
+/// The element a target folds or unfolds.
+fn folded(target: &Target) -> Option<NodeId> {
+    match target {
+        &Target::Expand(node) | &Target::Collapse(node) => Some(node),
+        _ => None,
     }
 }
 

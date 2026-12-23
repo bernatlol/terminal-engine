@@ -1,6 +1,8 @@
 //! From the styled document to a tree of boxes: blocks, tables, and runs of inline content.
 
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use url::Url;
 
@@ -200,6 +202,8 @@ struct Context<'a> {
     target: Option<u32>,
     /// The background of the inline elements around.
     inline_bg: Option<Rgb>,
+    /// Inside a `<sup>` (`true`) or `<sub>` written with raised or lowered digits.
+    script: Option<bool>,
 }
 
 struct Builder<'a> {
@@ -209,6 +213,13 @@ struct Builder<'a> {
     limits: &'a Limits,
     options: &'a Options<'a>,
     tree: Tree,
+    cancel: &'a AtomicBool,
+    /// Nodes visited, to look at `cancel` now and then.
+    visited: u32,
+    /// The number of each item of the lists counted so far.
+    numbers: HashMap<NodeId, i64>,
+    /// What goes before the contents of the next element: the mark of a summary.
+    lead: Option<Item>,
 }
 
 pub(super) fn build(
@@ -217,6 +228,7 @@ pub(super) fn build(
     base: &Url,
     limits: &Limits,
     options: &Options,
+    cancel: &AtomicBool,
 ) -> Tree {
     let mut builder = Builder {
         dom,
@@ -225,6 +237,10 @@ pub(super) fn build(
         limits,
         options,
         tree: Tree::default(),
+        cancel,
+        visited: 0,
+        numbers: HashMap::new(),
+        lead: None,
     };
     let default = Style::default();
     let root = dom.children(ROOT).find(|&c| dom.element(c).is_some());
@@ -238,6 +254,7 @@ pub(super) fn build(
         style: &default,
         target: None,
         inline_bg: None,
+        script: None,
     };
     // Reader mode starts from the main part, and takes a page that sets no background.
     if options.root.is_some() {
@@ -352,6 +369,59 @@ fn marker(style: ListStyle, n: i64) -> Option<String> {
     })
 }
 
+/// The raised (`up`) or lowered form of a character, among those terminal fonts commonly have.
+fn script_char(c: char, up: bool) -> Option<char> {
+    const SIGNS: &str = "0123456789+-=()";
+    const RAISED: [char; 15] = [
+        '⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹', '⁺', '⁻', '⁼', '⁽', '⁾',
+    ];
+    const LOWERED: [char; 15] = [
+        '₀', '₁', '₂', '₃', '₄', '₅', '₆', '₇', '₈', '₉', '₊', '₋', '₌', '₍', '₎',
+    ];
+    // The minus sign of mathematics is written like the hyphen.
+    let c = if c == '\u{2212}' { '-' } else { c };
+    match (c, up) {
+        ('n', true) => Some('ⁿ'),
+        ('i', true) => Some('ⁱ'),
+        _ => {
+            let at = SIGNS.find(c)?;
+            Some(if up { RAISED[at] } else { LOWERED[at] })
+        }
+    }
+}
+
+/// How the text of a `<sup>` or `<sub>` is written, as a row of cells has no half rows.
+enum Script {
+    /// With raised or lowered characters: `10⁻⁹`, `H₂O`.
+    Raised,
+    /// After `^` or `_`, so that an exponent does not read as part of the number: `e^x`.
+    Marked,
+    /// As it is: notes in brackets, ordinals and marks.
+    Plain,
+}
+
+fn script(text: &str, up: bool) -> Script {
+    let text = text.trim();
+    if text.is_empty() {
+        Script::Plain
+    } else if text.chars().all(|c| script_char(c, up).is_some()) {
+        Script::Raised
+    } else {
+        let short = text.chars().count() <= 8 && !text.contains(char::is_whitespace);
+        let formula = text.chars().count() == 1 && text.chars().all(char::is_alphabetic)
+            || text
+                .chars()
+                .any(|c| c.is_ascii_digit() || "+-*/=\u{2212}".contains(c));
+        // `1er`, `2e` or `n.º` are words.
+        let ordinal = matches!(text, "a" | "e" | "o" | "º" | "ª");
+        if short && formula && !ordinal && !text.starts_with('[') {
+            Script::Marked
+        } else {
+            Script::Plain
+        }
+    }
+}
+
 /// Whether an element is laid out as a box of its own.
 fn is_block(style: &Style) -> bool {
     style.float != Float::None
@@ -424,8 +494,15 @@ impl<'a> Builder<'a> {
         if !style.visible || !style.sized {
             return;
         }
+        let mut text = transform(text, style.transform);
+        if let Some(up) = context.script {
+            text = text
+                .chars()
+                .map(|c| script_char(c, up).unwrap_or(c))
+                .collect();
+        }
         flow.inline.push(Item::Text {
-            text: transform(text, style.transform),
+            text,
             look: look(style, context.inline_bg),
             target: context.target,
             space: style.white_space,
@@ -566,6 +643,12 @@ impl<'a> Builder<'a> {
 
     /// `block` forces a box of its own, as the items of flex and grid containers get.
     fn visit_as(&mut self, node: NodeId, context: Context, flow: &mut Flow, block: bool) {
+        // The page is no longer wanted: what is left is not looked at.
+        if self.visited % 1024 == 0 && self.cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        self.visited += 1;
+        let lead = self.lead.take();
         let dom = self.dom;
         let element = match &dom.node(node).data {
             Data::Text(text) => return self.text(text, context, flow),
@@ -588,8 +671,6 @@ impl<'a> Builder<'a> {
         if name == "a"
             && let Some(href) = element.attr("href")
             && let Some(url) = address::resolve(self.base, href)
-            // Scripts are never run.
-            && url.scheme() != "javascript"
         {
             context.target = Some(self.target(Target::Link(url)));
         }
@@ -618,6 +699,27 @@ impl<'a> Builder<'a> {
                 return;
             }
             self.menu_line(node, style, None, flow);
+        }
+
+        // What folds is opened and closed like a menu.
+        if name == "details" {
+            let inner = Context { style, ..context };
+            if block {
+                let mut folded = self.styled_block(Some(node), style, context);
+                folded.anchors = std::mem::take(&mut flow.anchors);
+                let mut own = Flow::default();
+                let inner = Context {
+                    inline_bg: None,
+                    ..inner
+                };
+                self.details(node, element.attr("open").is_some(), inner, &mut own);
+                let folded = self.finish(folded, own, style);
+                let id = self.push(folded);
+                flow.blocks.push(id);
+            } else {
+                self.details(node, element.attr("open").is_some(), inner, flow);
+            }
+            return;
         }
 
         match name {
@@ -665,7 +767,7 @@ impl<'a> Builder<'a> {
                 .filter(|_| style.display == Display::Grid && !style.grid_areas)
                 .filter(|t| !matches!(&**t, Tracks::List(list) if list.len() < 2));
             if flex {
-                let items = self.items(node, inner);
+                let items = self.items(node, inner, lead);
                 block.content = Content::Flex(Flex {
                     items,
                     wrap: style.flex_wrap,
@@ -673,7 +775,7 @@ impl<'a> Builder<'a> {
                     gap: style.column_gap,
                 });
             } else if let Some(tracks) = grid {
-                let items = self.items(node, inner);
+                let items = self.items(node, inner, lead);
                 block.content = Content::Grid(Grid {
                     items,
                     tracks,
@@ -696,14 +798,8 @@ impl<'a> Builder<'a> {
                     block.border = [true, false, false, false];
                 }
                 let mut own = Flow::default();
-                if name == "details" && element.attr("open").is_none() {
-                    // Closed: only its summary.
-                    if let Some(summary) = dom.children(node).find(|&c| dom.tag(c) == "summary") {
-                        self.visit(summary, inner, &mut own);
-                    }
-                } else {
-                    self.children(node, inner, &mut own);
-                }
+                own.inline.extend(lead);
+                self.children(node, inner, &mut own);
                 block = self.finish(block, own, style);
             }
             let id = self.push(block);
@@ -737,6 +833,16 @@ impl<'a> Builder<'a> {
         if left > 0 {
             flow.inline.push(Item::Gap(left));
         }
+        flow.inline.extend(lead);
+        let mut inner = inner;
+        if matches!(name, "sup" | "sub") {
+            let up = name == "sup";
+            match script(&dom.text(node, 32), up) {
+                Script::Raised => inner.script = Some(up),
+                Script::Marked => self.text(if up { "^" } else { "_" }, inner, flow),
+                Script::Plain => {}
+            }
+        }
         self.children(node, inner, flow);
         let right = if contents {
             0
@@ -748,12 +854,63 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// What a `<details>` shows: its summary, which opens and closes it, and the rest while it is open.
+    /// `open` is how the page has it; the user may have turned it over.
+    fn details(&mut self, node: NodeId, open: bool, context: Context, flow: &mut Flow) {
+        let dom = self.dom;
+        let open = open != self.options.expanded.contains(&node);
+        let target = self.target(if open {
+            Target::Collapse(node)
+        } else {
+            Target::Expand(node)
+        });
+        let mark = Item::Atom {
+            text: if open { "▾ " } else { "▸ " }.into(),
+            look: look(context.style, context.inline_bg),
+            target: Some(target),
+        };
+        let summary = dom
+            .children(node)
+            .find(|&c| dom.tag(c) == "summary")
+            .filter(|&c| self.styles.of(c).is_some_and(|s| !s.hidden()));
+        if let Some(summary) = summary {
+            let clickable = Context {
+                target: Some(target),
+                ..context
+            };
+            self.lead = Some(mark);
+            self.visit(summary, clickable, flow);
+        } else {
+            self.flush(flow, context.style);
+            flow.inline.push(mark);
+            flow.inline.push(Item::Atom {
+                text: "Details".into(),
+                look: look(context.style, context.inline_bg),
+                target: Some(target),
+            });
+            self.flush(flow, context.style);
+        }
+        if !open {
+            return;
+        }
+        if let Some(before) = self.styles.before(node) {
+            self.generated(before, context, flow);
+        }
+        for child in dom.children(node).filter(|&c| Some(c) != summary) {
+            self.visit(child, context, flow);
+        }
+        if let Some(after) = self.styles.after(node) {
+            self.generated(after, context, flow);
+        }
+    }
+
     /// The items of a flex or grid container: a box for each element, and one for each run of text.
-    fn items(&mut self, node: NodeId, context: Context) -> Vec<BoxId> {
+    fn items(&mut self, node: NodeId, context: Context, lead: Option<Item>) -> Vec<BoxId> {
         let dom = self.dom;
         let styles = self.styles;
         let mut items = Vec::new();
         let mut text = Flow::default();
+        text.inline.extend(lead);
         let before = styles.before(node);
         if let Some(before) = before {
             self.generated(before, context, &mut text);
@@ -831,7 +988,24 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn list_marker(&self, node: NodeId, style: &Style) -> Option<(String, Look)> {
+    fn list_marker(&mut self, node: NodeId, style: &Style) -> Option<(String, Look)> {
+        // Only numbered lists need counting.
+        let n = if matches!(
+            style.list_style,
+            ListStyle::Disc | ListStyle::Circle | ListStyle::Square | ListStyle::None
+        ) {
+            0
+        } else {
+            self.item_number(node)?
+        };
+        Some((marker(style.list_style, n)?, look(style, None)))
+    }
+
+    /// The number of an item of a list. All the items of a list are counted at once.
+    fn item_number(&mut self, node: NodeId) -> Option<i64> {
+        if let Some(&n) = self.numbers.get(&node) {
+            return Some(n);
+        }
         let dom = self.dom;
         let parent = dom.node(node).parent?;
         let items = || dom.children(parent).filter(|&c| dom.tag(c) == "li");
@@ -839,20 +1013,13 @@ impl<'a> Builder<'a> {
         let step = if reversed { -1 } else { 1 };
         let mut n = number(dom, parent, "start")
             .unwrap_or_else(|| if reversed { items().count() as i64 } else { 1 });
-        // Only numbered lists need counting, which is bounded.
-        if !matches!(
-            style.list_style,
-            ListStyle::Disc | ListStyle::Circle | ListStyle::Square | ListStyle::None
-        ) {
-            for item in items().take(100_000) {
-                n = number(dom, item, "value").unwrap_or(n);
-                if item == node {
-                    break;
-                }
-                n = n.saturating_add(step);
-            }
+        for item in items() {
+            n = number(dom, item, "value").unwrap_or(n);
+            self.numbers.insert(item, n);
+            n = n.saturating_add(step);
         }
-        Some((marker(style.list_style, n)?, look(style, None)))
+        // What is shown as an item without being one takes the number after the last.
+        Some(*self.numbers.entry(node).or_insert(n))
     }
 
     /// The address of the picture of an `img`.
