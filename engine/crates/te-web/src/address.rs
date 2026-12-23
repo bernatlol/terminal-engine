@@ -62,7 +62,11 @@ pub(crate) fn allowed(
     match to.scheme() {
         "http" | "https" => Ok(()),
         "file" => {
-            let local = how == How::Typed || (from_scheme == Some("file") && how != How::Redirect);
+            // A link of the browser's own pages, such as a bookmark, is as good as the user's word:
+            // no web page can make or reach one.
+            let local = how == How::Typed
+                || (from_scheme == Some("file") && how != How::Redirect)
+                || (from_scheme == Some("about") && how == How::Link);
             if !files || !local {
                 return Err(Refused::File);
             }
@@ -149,7 +153,74 @@ pub(crate) fn is_loopback_host(url: &Url) -> bool {
     }
 }
 
-/// The address for what the user wrote: an address, a host name, a file that exists, or words to search.
+/// Whether the text is written as a path on a computer, whether or not there is a file there.
+fn is_path(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    let start = ["\\", "//", "./", ".\\", "../", "..\\", "~/", "~\\"];
+    // One slash alone may start something else.
+    let root =
+        text.starts_with('/') && (!text.contains(char::is_whitespace) || text[1..].contains('/'));
+    // A page inside a folder, written from here: `docs/index.html`, not `example.org/index.html`.
+    let page = !text.contains(char::is_whitespace)
+        && text.split_once(['/', '\\']).is_some_and(|(folder, rest)| {
+            let rest = rest.to_ascii_lowercase();
+            !folder.contains(['.', ':', '@'])
+                && [".html", ".htm", ".xhtml", ".txt", ".md"]
+                    .iter()
+                    .any(|e| rest.ends_with(e))
+        });
+    drive || root || page || start.iter().any(|p| text.starts_with(p))
+}
+
+/// The address of the file a path names.
+fn path_url(text: &str) -> Option<Url> {
+    let home = || std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+    let path = match text.strip_prefix("~/").or_else(|| text.strip_prefix("~\\")) {
+        Some(rest) => PathBuf::from(home()?).join(rest),
+        None => PathBuf::from(text),
+    };
+    Url::from_file_path(std::path::absolute(path).ok()?).ok()
+}
+
+/// Whether the text is an address of a kind the browser does not load. It is not words to search for: it
+/// may hold a password.
+fn is_other_address(text: &str) -> bool {
+    const SCHEMES: [&str; 18] = [
+        "ftp",
+        "ftps",
+        "sftp",
+        "ssh",
+        "ws",
+        "wss",
+        "telnet",
+        "tel",
+        "sms",
+        "magnet",
+        "git",
+        "irc",
+        "ldap",
+        "smb",
+        "rtsp",
+        "vnc",
+        "blob",
+        "view-source",
+    ];
+    let Some((scheme, rest)) = text.split_once(':') else {
+        return false;
+    };
+    let written = scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b));
+    let known = SCHEMES.iter().any(|s| scheme.eq_ignore_ascii_case(s));
+    written && (rest.starts_with("//") || known && !text.contains(char::is_whitespace))
+}
+
+/// The address for what the user wrote: an address, a host name, a file or words to search.
 pub(crate) fn from_input(text: &str) -> Option<Url> {
     let text = text.trim();
     if text.is_empty() {
@@ -165,22 +236,39 @@ pub(crate) fn from_input(text: &str) -> Option<Url> {
         "javascript:",
         "mailto:",
     ];
-    if schemes.iter().any(|s| lower.starts_with(s)) {
+    if schemes.iter().any(|s| lower.starts_with(s)) || is_other_address(text) {
         let mut url = Url::parse(text).ok()?;
         without_credentials(&mut url);
         return Some(url);
     }
-    // A path to a file that exists. Network paths are never even looked at.
-    let network = text.starts_with("\\\\") || text.starts_with("//");
-    if !network && Path::new(text).is_file() {
-        let full = std::path::absolute(text).ok()?;
-        return Url::from_file_path(full).ok();
+    // A path, also as copied with quotes around it. What a mistyped one names is not there, which the
+    // browser says; network paths are never even looked at.
+    let unquoted = text
+        .strip_prefix('"')
+        .and_then(|t| t.strip_suffix('"'))
+        .unwrap_or(text);
+    if is_path(unquoted) {
+        return path_url(unquoted);
+    }
+    // The name of a file that is here.
+    if Path::new(text).is_file() {
+        return path_url(text);
     }
     let host = text.split(['/', '?', '#']).next().unwrap_or(text);
     let (name, port) = match host.rsplit_once(':') {
         Some((name, port)) if !name.ends_with(':') => (name, Some(port)),
         _ => (host, None),
     };
+    // `user:password@host` is an address too.
+    let secret = !text.contains(char::is_whitespace)
+        && host
+            .rsplit_once('@')
+            .is_some_and(|(user, _)| user.contains(':'));
+    if secret {
+        let mut url = Url::parse(&format!("https://{text}")).ok()?;
+        without_credentials(&mut url);
+        return Some(url);
+    }
     let looks_like_host = !text.contains(char::is_whitespace)
         && port.is_none_or(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
         && (name == "localhost"
@@ -229,6 +317,36 @@ mod tests {
         assert_eq!(typed("what:is"), format!("{SEARCH}?q=what%3Ais"));
         assert_eq!(typed(""), "about:home");
         assert_eq!(typed("javascript:alert(1)"), "javascript:alert(1)");
+        // What is written as a path is one, whether or not the file is there, and what has another
+        // scheme stays as it is: neither is sent to the search engine.
+        let mut paths = vec!["./missing/page.html", "../page.html", "docs/index.html"];
+        if cfg!(windows) {
+            paths.extend([
+                "C:/Users/someone/Documents/mistyped.html",
+                r".\missing\page.html",
+                r#""C:\My Documents\a b.html""#,
+            ]);
+        } else {
+            paths.push("/home/someone/mistyped.html");
+        }
+        for path in paths {
+            assert!(
+                typed(path).starts_with("file:///"),
+                "{path}: {}",
+                typed(path)
+            );
+        }
+        assert_eq!(
+            typed("ftp://user:secretpw@example.org/x"),
+            "ftp://example.org/x"
+        );
+        assert_eq!(typed("ws://token@example.org/"), "ws://example.org/");
+        assert_eq!(
+            typed("user:secretpw@example.org/x"),
+            "https://example.org/x"
+        );
+        assert!(typed("ssh: connection refused").starts_with(SEARCH));
+        assert!(typed("/usr is what").starts_with(SEARCH));
         // A file that exists, given as a path.
         let file = typed(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"));
         assert!(
@@ -253,6 +371,11 @@ mod tests {
         assert_eq!(check(Some(&local), &other, How::Link), Ok(()));
         assert_eq!(check(Some(&local), &other, How::Resource), Ok(()));
         assert_eq!(check(None, &other, How::Typed), Ok(()));
+        let bookmarks = url("about:bookmarks");
+        assert_eq!(check(Some(&bookmarks), &other, How::Link), Ok(()));
+        for how in [How::Redirect, How::Resource, How::Form] {
+            assert_eq!(check(Some(&bookmarks), &other, how), Err(Refused::File));
+        }
         assert_eq!(
             allowed(None, &other, How::Typed, false, 8192),
             Err(Refused::File)
