@@ -67,48 +67,28 @@ fn put(grid: &mut CellGrid, col: i32, row: i32, width: usize, text: &str, style:
     }
 }
 
-/// Writes numbers before the columns they name, in the `part` of a row, without covering what is there:
-/// blank room before is taken first, and the rest of the part moves on.
+/// Writes numbers before the columns they name, in the `part` of a row. Blank room before is taken
+/// first, and the rest of the part moves on. Where that would push something off the screen, numbers cover
+/// what is before them instead, the last ones first.
 fn insert_numbers(grid: &mut CellGrid, row: u16, part: Range<usize>, numbers: &[(usize, String)]) {
     let old: Vec<Cell> = part
         .clone()
         .filter_map(|x| grid.get(x as u16, row).copied())
         .collect();
-    let blank = |c: &Cell| c.ch == ' ';
-    let mut new: Vec<Cell> = Vec::with_capacity(old.len());
-    let mut taken = 0;
-    for (col, number) in numbers.iter().filter(|(col, _)| part.contains(col)) {
-        let col = (col - part.start).clamp(taken, old.len());
-        new.extend_from_slice(&old[taken..col]);
-        taken = col;
-        // The mark after the number keeps it from reading as part of what follows, a figure say.
-        let size = number.len() + 1;
-        // One blank stays between the number and the word before.
-        let blanks = new.iter().rev().take_while(|c| blank(c)).count();
-        let spare = if blanks == new.len() {
-            blanks
-        } else {
-            blanks.saturating_sub(1)
-        };
-        new.truncate(new.len() - spare.min(size));
-        new.extend(
-            number
-                .chars()
-                .chain(['›'])
-                .map(|ch| Cell { ch, style: NUMBER }),
-        );
-    }
-    if new.is_empty() {
+    let numbers: Vec<(usize, &str)> = numbers
+        .iter()
+        .filter(|(col, _)| part.contains(col))
+        .map(|(col, number)| (col - part.start, number.as_str()))
+        .collect();
+    if numbers.is_empty() || old.is_empty() {
         return;
     }
-    new.extend_from_slice(&old[taken..]);
-    // What no longer fits is first made up from wider gaps, the last ones first.
-    let mut at = new.len().saturating_sub(1);
-    while new.len() > old.len() && at > 0 {
-        if blank(&new[at]) && blank(&new[at - 1]) {
-            new.remove(at);
+    let mut new = Vec::new();
+    for covering in 0..=numbers.len() {
+        new = numbered(&old, &numbers, numbers.len() - covering);
+        if new.iter().skip(old.len()).all(|c| c.ch == ' ') {
+            break;
         }
-        at -= 1;
     }
     // A wide character cut at the edge goes whole.
     if new.get(old.len()).is_some_and(|c| c.ch == CONTINUATION)
@@ -119,6 +99,72 @@ fn insert_numbers(grid: &mut CellGrid, row: u16, part: Range<usize>, numbers: &[
     for (x, cell) in part.zip(new) {
         grid.set(x as u16, row, cell);
     }
+}
+
+/// A row with each of `numbers` before its column: the first `inserted` move what follows, the others
+/// cover as many cells as they take.
+fn numbered(old: &[Cell], numbers: &[(usize, &str)], inserted: usize) -> Vec<Cell> {
+    let blank = |c: &Cell| c.ch == ' ';
+    let mut new: Vec<Cell> = Vec::with_capacity(old.len());
+    let mut taken = 0;
+    for (i, &(col, number)) in numbers.iter().enumerate() {
+        let col = col.clamp(taken, old.len());
+        new.extend_from_slice(&old[taken..col]);
+        taken = col;
+        // The mark after the number keeps it from reading as part of what follows, a figure say.
+        let size = number.len() + 1;
+        let room = if i < inserted {
+            // One blank stays between the number and the word before.
+            let blanks = new.iter().rev().take_while(|c| blank(c)).count();
+            let spare = if blanks == new.len() {
+                blanks
+            } else {
+                blanks.saturating_sub(1)
+            };
+            spare.min(size)
+        } else {
+            new.iter()
+                .rev()
+                .take(size)
+                .take_while(|c| c.style != NUMBER)
+                .count()
+        };
+        new.truncate(new.len() - room);
+        if room > 0
+            && new.last().is_some_and(|c| char_width(c.ch) == 2)
+            && let Some(last) = new.last_mut()
+        {
+            last.ch = ' ';
+        }
+        new.extend(
+            number
+                .chars()
+                .chain(['›'])
+                .map(|ch| Cell { ch, style: NUMBER }),
+        );
+        if i >= inserted {
+            // What did not fit before the column covers what follows it.
+            taken = (taken + size - room).min(old.len());
+        }
+        // Nor is half a wide character left after it.
+        if old.get(taken).is_some_and(|c| c.ch == CONTINUATION) {
+            new.push(Cell {
+                ch: ' ',
+                ..old[taken]
+            });
+            taken += 1;
+        }
+    }
+    new.extend_from_slice(&old[taken..]);
+    // What no longer fits is first made up from wider gaps, the last ones first.
+    let mut at = new.len().saturating_sub(1);
+    while new.len() > old.len() && at > 0 {
+        if blank(&new[at]) && blank(&new[at - 1]) {
+            new.remove(at);
+        }
+        at -= 1;
+    }
+    new
 }
 
 /// A whole row in one style with `text` at its start.

@@ -527,3 +527,80 @@ fn the_caption_of_a_floating_figure_is_as_wide_as_its_frame() {
     assert!(ends.len() > 4, "{shown:#?}");
     assert!(ends.iter().all(|&end| end == ends[0]), "{shown:#?}");
 }
+
+#[test]
+fn text_glued_to_what_keeps_its_shape_still_wraps() {
+    let code = "<style>code{white-space:pre}</style>";
+    let html =
+        format!("{code}<p>aaaa bbbb cccc dddd eeee ffff gggg hhhh<code>.method()</code></p>");
+    assert_eq!(
+        bare(&html, 39),
+        "aaaa bbbb cccc dddd eeee ffff gggg\nhhhh.method()"
+    );
+    // A space that may break is one, whatever may not after it.
+    let html = "<p>one two <span style=white-space:nowrap>three four</span></p>";
+    assert_eq!(bare(html, 12), "one two\nthree four");
+    // Only the text that keeps its shape runs past the edge: a long word before it is still cut.
+    let html = format!("{code}<p>abcdefghijkl<code> x</code></p>");
+    assert_eq!(bare(&html, 8), "abcdefgh\nijkl x");
+}
+
+#[test]
+fn a_piece_that_keeps_its_shape_does_not_widen_the_rest_of_its_paragraph() {
+    let html = "<style>code{white-space:pre}</style><table><tr><th>Key<th>What it does\
+                <tr><td>q<td>Press this key to stop the program, then read the message it prints \
+                and decide what to do next about it. <code>q</code><tr><td>x<td>Closes the tab.</table>";
+    let shown = bare(html, 80);
+    assert!(
+        shown.lines().next().unwrap().contains("What it does"),
+        "{shown}"
+    );
+    assert!(shown.contains("\nq   Press this key"), "{shown}");
+}
+
+#[test]
+fn narrowing_a_table_of_data_does_not_cut_figures_or_short_words() {
+    let months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec Total Average";
+    let figures = "1200 1300 1400 1500 1600 1700 1800 1900 2000 2100 2200 2300 $21,000.50 1750";
+    let row = |cell: &str, words: &str| -> String {
+        words
+            .split(' ')
+            .map(|w| format!("<{cell}>{w}"))
+            .collect::<String>()
+    };
+    let html = format!(
+        "<style>td,th{{border:1px solid;padding:2px 8px}}</style><table><tr>{}<tr>{}</table>",
+        row("th", months),
+        row("td", figures)
+    );
+    for cols in [80, 90, 95, 100] {
+        let shown = bare(&html, cols);
+        for word in months.split(' ').chain(figures.split(' ')) {
+            assert!(shown.contains(word), "{word} at {cols}:\n{shown}");
+        }
+    }
+    // Where the room for the cells is all that is missing, the table still fits.
+    assert!(laid_with(&html, 95, &Limits::default()).content_width <= 95);
+}
+
+#[test]
+fn spacers_that_a_narrow_screen_shrinks_still_tell_the_depths_apart() {
+    let mut html = String::from(
+        "<style>img[src='s.gif'][width='40']{width:12px} img[src='s.gif'][width='80']{width:24px} \
+         img[src='s.gif'][width='120']{width:36px} img[src='s.gif'][width='160']{width:48px}</style>\
+         <table>",
+    );
+    for depth in 0..5 {
+        html.push_str(&format!(
+            "<tr><td><table><tr><td><img src=s.gif height=1 width={}><td>^<td>depth {depth}</table>",
+            40 * depth
+        ));
+    }
+    let shown = bare(&html, 80);
+    let columns: Vec<usize> = shown.lines().filter_map(|l| l.find("depth")).collect();
+    assert_eq!(columns.len(), 5, "{shown}");
+    assert!(columns.windows(2).all(|w| w[1] >= w[0] + 2), "{columns:?}");
+    // And evenly, after the first.
+    let steps: Vec<usize> = columns.windows(2).skip(1).map(|w| w[1] - w[0]).collect();
+    assert!(steps.iter().all(|&s| s == steps[0]), "{columns:?}");
+}

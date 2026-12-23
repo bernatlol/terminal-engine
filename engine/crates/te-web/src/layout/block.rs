@@ -42,6 +42,8 @@ pub(super) struct Painter<'a> {
     pub(super) margin: u32,
     marker: Option<(u32, String, Look)>,
     pub(super) floats: Vec<Floated>,
+    /// The cell to be laid out without padding at its sides.
+    tight: Option<BoxId>,
     pictures: Vec<Slot>,
     content_width: u32,
     pub(super) measured: HashMap<BoxId, (u32, u32)>,
@@ -359,12 +361,25 @@ impl<'a> Painter<'a> {
         self.isolated(|painter| painter.boxed(id, (x, width), width));
     }
 
+    /// The same for a cell whose column has no room for its padding at the sides.
+    pub(super) fn tight_cell(&mut self, id: BoxId, x: u32, width: u32) {
+        self.tight = Some(id);
+        self.cell(id, x, width);
+    }
+
     /// Lays out a box that goes at `x` and is `own` columns wide, borders and padding included, inside a
     /// place of `width` columns.
     fn boxed(&mut self, id: BoxId, (x, own): (u32, u32), width: u32) {
         let tree = self.tree;
         let block = &tree.boxes[id as usize];
-        let [(_, border_left, pad_left), (_, border_right, pad_right)] = edges(block, width);
+        let [
+            (_, border_left, mut pad_left),
+            (_, border_right, mut pad_right),
+        ] = edges(block, width);
+        if self.tight == Some(id) {
+            self.tight = None;
+            (pad_left, pad_right) = (0, 0);
+        }
         let inner_x = x + border_left + pad_left;
         let inner = own
             .saturating_sub(border_left + border_right + pad_left + pad_right)
@@ -676,6 +691,7 @@ pub(super) fn run(
         margin: 0,
         marker: None,
         floats: Vec::new(),
+        tight: None,
         pictures: Vec::new(),
         content_width: 0,
         measured: HashMap::new(),

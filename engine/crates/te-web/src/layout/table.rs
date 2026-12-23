@@ -1,5 +1,7 @@
 //! Tables: columns as wide as their contents ask for, within the place there is.
 
+use te_ui::text::text_width;
+
 use super::block::{Painter, columns, edges};
 use super::boxes::{BoxId, Content, Item, Row, Tree};
 use crate::css::{Len, WhiteSpace};
@@ -8,6 +10,9 @@ use crate::css::{Len, WhiteSpace};
 const MAX_COLUMNS: usize = 200;
 /// The narrowest a column of data is squeezed to, its words cut.
 const NARROW_COLUMN: u32 = 6;
+/// Words up to this wide are not cut to narrow a column, and figures up to [`MAX_FIGURE`].
+const SHORT_WORD: u32 = 12;
+const MAX_FIGURE: u32 = 30;
 /// A table of data wider than this many windows is shown as its cells rather than scrolled sideways.
 const MOST_WINDOWS: u32 = 3;
 
@@ -246,13 +251,15 @@ fn distribute(sizes: &[Column], target: u32, stretch: bool) -> Vec<u32> {
 /// Whether a cell only holds text and pictures that may be made narrower.
 fn plain(tree: &Tree, id: BoxId) -> bool {
     match &tree.boxes[id as usize].content {
+        // A block of code has lines of its own; a few words that keep their shape are only text.
         Content::Inline(items) => !items.iter().any(|item| {
             matches!(
                 item,
                 Item::Text {
+                    text,
                     space: WhiteSpace::Pre,
                     ..
-                }
+                } if text.contains('\n')
             )
         }),
         Content::Blocks(children) => children.iter().all(|&c| plain(tree, c)),
@@ -271,9 +278,61 @@ fn holds_data(tree: &Tree, rows: &[Row], count: usize) -> bool {
             .all(|c| plain(tree, c.content))
 }
 
-/// Narrows the widest columns until the table fits `room`, or as much as it may be.
-fn squeeze(sizes: &mut [Column], room: u32) {
-    let total = |most: u32| sizes.iter().map(|c| c.min.min(most)).sum::<u32>();
+/// Whether a word is a number, which reads as another one if it is cut.
+fn is_figure(word: &str) -> bool {
+    // A unit or an ordinal may stay with it: `10px`, `3rd`, `1.5M`.
+    word.chars().any(|c| c.is_ascii_digit())
+        && word.chars().filter(|c| c.is_alphabetic()).count() <= 3
+}
+
+/// The widest thing in a box that narrowing its column must not cut: a figure, a short word, or text
+/// that keeps its shape.
+fn unbreakable(tree: &Tree, id: BoxId) -> u32 {
+    match &tree.boxes[id as usize].content {
+        Content::Inline(items) => {
+            let mut all = String::new();
+            let mut most = 0;
+            for item in items {
+                match item {
+                    Item::Text { text, space, .. } => {
+                        if *space == WhiteSpace::Pre {
+                            most = most.max(text_width(text.trim()) as u32);
+                        }
+                        all.push_str(text);
+                    }
+                    Item::Break => all.push(' '),
+                    _ => {}
+                }
+            }
+            all.split_ascii_whitespace()
+                .map(|word| {
+                    let limit = if is_figure(word) {
+                        MAX_FIGURE
+                    } else {
+                        SHORT_WORD
+                    };
+                    (text_width(word) as u32).min(limit)
+                })
+                .fold(most, u32::max)
+        }
+        Content::Blocks(children) => children
+            .iter()
+            .map(|&c| unbreakable(tree, c))
+            .fold(0, u32::max),
+        _ => 0,
+    }
+}
+
+/// Narrows the widest columns until the table fits `room`, or as much as it may be: down to `floors`.
+fn squeeze(sizes: &mut [Column], floors: &[u32], room: u32) {
+    let narrowed = |c: &Column, floor: u32, most: u32| c.min.min(most.max(floor));
+    let total = |most: u32| {
+        sizes
+            .iter()
+            .zip(floors)
+            .map(|(c, &floor)| narrowed(c, floor, most))
+            .sum::<u32>()
+    };
     // The widest that all the columns may be, by halves.
     let (mut fits, mut over) = (NARROW_COLUMN, room.max(NARROW_COLUMN) + 1);
     while fits + 1 < over {
@@ -284,9 +343,39 @@ fn squeeze(sizes: &mut [Column], room: u32) {
             over = middle;
         }
     }
-    for column in sizes {
-        column.min = column.min.min(fits);
+    for (column, &floor) in sizes.iter_mut().zip(floors) {
+        column.min = narrowed(column, floor, fits);
     }
+}
+
+/// Narrows the columns of a table of data towards `room` without cutting what reads as another thing
+/// when cut. Returns `true` if the padding of the cells had to be given up for that.
+fn narrow(tree: &Tree, placed: &[Placed], sizes: &mut [Column], room: u32) -> bool {
+    let mut contents = vec![0; sizes.len()];
+    let mut paddings = vec![0; sizes.len()];
+    for p in placed.iter().filter(|p| p.columns == 1) {
+        let [(_, _, left), (_, _, right)] = edges(&tree.boxes[p.cell as usize], 80);
+        let content = unbreakable(tree, p.cell);
+        contents[p.column] = contents[p.column].max(content);
+        if content > 0 {
+            paddings[p.column] = paddings[p.column].max(left + right);
+        }
+    }
+    let padded: Vec<u32> = contents.iter().zip(&paddings).map(|(c, p)| c + p).collect();
+    let least: u32 = sizes
+        .iter()
+        .zip(&padded)
+        .map(|(c, &floor)| c.min.min(floor.max(NARROW_COLUMN)))
+        .sum();
+    let tight = least > room && paddings.iter().any(|&p| p > 0);
+    if tight {
+        for (column, &padding) in sizes.iter_mut().zip(&paddings) {
+            column.min = column.min.saturating_sub(padding);
+            column.max = column.max.saturating_sub(padding);
+        }
+    }
+    squeeze(sizes, if tight { &contents } else { &padded }, room);
+    tight
 }
 
 /// Lays out a table of `width` columns at column `x`.
@@ -304,8 +393,9 @@ pub(super) fn layout(painter: &mut Painter, table: BoxId, rows: &[Row], x: u32, 
     let mut narrowest: u32 = sizes.iter().map(|c| c.min).sum::<u32>() + gap;
     // A little too wide: long words are cut, and what still does not fit is reached sideways.
     let data = narrowest > width && holds_data(painter.tree, rows, count);
+    let mut tight = false;
     if data {
-        squeeze(&mut sizes, width.saturating_sub(gap));
+        tight = narrow(painter.tree, &placed, &mut sizes, width.saturating_sub(gap));
         narrowest = sizes.iter().map(|c| c.min).sum::<u32>() + gap;
     }
     // Too narrow for columns: the cells one after another.
@@ -370,7 +460,11 @@ pub(super) fn layout(painter: &mut Painter, table: BoxId, rows: &[Row], x: u32, 
                 continue;
             }
             // The place already has the width of the cell: its own width was used for the columns.
-            painter.cell(p.cell, cell_x, cell_width);
+            if tight {
+                painter.tight_cell(p.cell, cell_x, cell_width);
+            } else {
+                painter.cell(p.cell, cell_x, cell_width);
+            }
             let end = painter.y;
             if p.rows > 1 {
                 let until = r + p.rows - 1;

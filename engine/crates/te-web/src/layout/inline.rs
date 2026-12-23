@@ -19,6 +19,8 @@ pub(super) struct Lines {
     pub(super) widest: u32,
     /// The widest piece that cannot be broken.
     pub(super) longest_word: u32,
+    /// The widest of those that hold text kept in its shape, which is not to be cut either.
+    pub(super) longest_fixed: u32,
     /// Where each line starts and how wide its place is.
     pub(super) places: Vec<(u32, u32)>,
 }
@@ -33,15 +35,20 @@ struct Breaker<'a> {
     out: Lines,
     line: Vec<Span>,
     used: u32,
-    /// Pieces that must stay together, waiting for a place to break.
-    word: Vec<Span>,
+    /// Pieces that must stay together, waiting for a place to break, each with whether it may be cut.
+    word: Vec<(Span, bool)>,
     word_width: u32,
     /// A space was seen: it goes before the next word, unless the line breaks there.
     space: Option<(Look, Option<u32>)>,
-    /// The current word may move to the next line.
+    /// The text being read may break at its spaces.
     wrap: bool,
     /// A word wider than the line is cut. Only preformatted text runs past the edge.
     cut: bool,
+    /// A line may break before the next word to start.
+    breakable: bool,
+    /// The waiting word may move to the next line: a line could break before it, whatever its own text
+    /// says.
+    movable: bool,
     /// Anchors waiting for the next thing placed.
     anchors: Vec<String>,
     /// Columns left empty at the start of the first line.
@@ -84,18 +91,28 @@ impl Breaker<'_> {
         if width == 0 {
             return;
         }
+        if self.word.is_empty() {
+            self.movable = self.breakable;
+            self.breakable = false;
+        }
         self.word_width += width;
         let x = self.word_width - width;
-        append(
-            &mut self.word,
-            Span {
-                x,
-                text,
-                width,
-                look,
-                target,
-            },
-        );
+        let piece = Span {
+            x,
+            text,
+            width,
+            look,
+            target,
+        };
+        match self.word.last_mut() {
+            Some((last, cut))
+                if *cut == self.cut && last.look == piece.look && last.target == piece.target =>
+            {
+                last.text.push_str(&piece.text);
+                last.width += piece.width;
+            }
+            _ => self.word.push((piece, self.cut)),
+        }
     }
 
     fn new_line(&mut self) {
@@ -126,7 +143,8 @@ impl Breaker<'_> {
             self.used = self.indent.min(self.width / 2);
         }
         let space = u32::from(self.space.is_some() && !self.line.is_empty());
-        if self.wrap && !self.line.is_empty() && self.used + space + self.word_width > self.width {
+        if self.movable && !self.line.is_empty() && self.used + space + self.word_width > self.width
+        {
             self.new_line();
             self.skip_full_lines();
         }
@@ -134,7 +152,7 @@ impl Breaker<'_> {
             && !self.line.is_empty()
         {
             // A space between two links, or a link and text, belongs to neither.
-            let next = self.word.first().map(|p| (p.look, p.target));
+            let next = self.word.first().map(|(p, _)| (p.look, p.target));
             let (look, target) = match next {
                 Some((next_look, next_target)) if next_target != target => (
                     Look {
@@ -166,9 +184,12 @@ impl Breaker<'_> {
             self.out.anchors.push((anchor, self.out.lines.len()));
         }
         let word = std::mem::take(&mut self.word);
+        if word.iter().any(|(_, cut)| !cut) {
+            self.out.longest_fixed = self.out.longest_fixed.max(self.word_width);
+        }
         self.word_width = 0;
-        for piece in word {
-            if !self.cut || self.used + piece.width <= self.width {
+        for (piece, cut) in word {
+            if !cut || self.used + piece.width <= self.width {
                 let x = self.used;
                 self.used += piece.width;
                 append(&mut self.line, Span { x, ..piece });
@@ -245,9 +266,10 @@ impl Breaker<'_> {
                 if self.wrap {
                     self.place();
                     self.space = Some((look, target));
+                    self.breakable = true;
                 } else if !self.word.is_empty() || !self.line.is_empty() && self.space.is_none() {
                     // Kept with its neighbors.
-                    if self.word.last().is_none_or(|p| !p.text.ends_with(' ')) {
+                    if self.word.last().is_none_or(|(p, _)| !p.text.ends_with(' ')) {
                         self.piece(" ".into(), 1, look, target);
                     }
                 }
@@ -261,10 +283,12 @@ impl Breaker<'_> {
                     target,
                 );
                 self.place();
+                self.breakable = true;
                 let mut text = String::new();
                 visible(cluster, &mut text);
                 self.piece(text, cluster_width(cluster) as u32, look, target);
                 self.place();
+                self.breakable = true;
                 continue;
             }
             let before = word.len();
@@ -316,6 +340,7 @@ impl Breaker<'_> {
                             target,
                         );
                         self.place();
+                        self.breakable = true;
                     }
                 }
                 _ => {
@@ -343,6 +368,8 @@ pub(super) fn break_lines(items: &[Item], room: &Room, indent: u32) -> Lines {
         space: None,
         wrap: true,
         cut: true,
+        breakable: true,
+        movable: true,
         anchors: Vec::new(),
         indent,
     };
@@ -367,8 +394,10 @@ pub(super) fn break_lines(items: &[Item], room: &Room, indent: u32) -> Lines {
                 let width = te_ui::text::text_width(&shown) as u32;
                 breaker.wrap = true;
                 breaker.cut = true;
+                breaker.breakable = true;
                 breaker.piece(shown, width, *look, *target);
                 breaker.place();
+                breaker.breakable = true;
             }
             Item::Gap(cells) => {
                 let look = Look::default();
@@ -395,21 +424,8 @@ pub(super) fn break_lines(items: &[Item], room: &Room, indent: u32) -> Lines {
 /// The narrowest and the widest these items would like to be.
 pub(super) fn measure(items: &[Item], indent: u32) -> (u32, u32) {
     let lines = break_lines(items, &|_| (0, u32::MAX), indent);
-    // Without wrapping, the whole line is one piece.
-    let fixed = items.iter().any(|i| {
-        matches!(
-            i,
-            Item::Text {
-                space: WhiteSpace::Pre,
-                ..
-            }
-        )
-    });
-    let min = if fixed {
-        lines.widest
-    } else {
-        lines.longest_word.min(MAX_WORD)
-    };
+    // Text that keeps its shape is whole up to where it may break; long words are cut.
+    let min = lines.longest_word.min(MAX_WORD).max(lines.longest_fixed);
     (min, lines.widest.max(min))
 }
 

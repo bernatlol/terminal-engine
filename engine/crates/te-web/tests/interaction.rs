@@ -644,3 +644,33 @@ fn local_pages_open_from_bookmarks_and_history() {
     screen.open("ftp://user:secret@example.org/x");
     assert!(!screen.status().contains("secret"), "{}", screen.status());
 }
+
+#[test]
+fn link_numbers_push_nothing_off_the_screen() {
+    let server = Server::start(|_| {
+        Reply::html(
+            "<p><a href=a>Jump to tables</a> · <a href=b>Form</a> · <a href=c>JS link</a> · \
+             <a href=d>Mail</a> · <a href=e>Broken link</a> · <a href=f>A binary file</a> · \
+             <a href=g>Text file</a></p><p>after</p>",
+        )
+    });
+    let mut screen = Screen::sized(Config::default(), 80, 12);
+    screen.open(&server.url("/"));
+    let before = screen.page();
+    let text = screen.press(Key::Char('f'));
+    for (number, name) in [
+        "Jump to tables",
+        "Form",
+        "JS link",
+        "Mail",
+        "Broken link",
+        "A binary file",
+        "Text file",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let marked = format!("{}›{}", number + 1, name.split(' ').next().unwrap());
+        assert!(text.contains(&marked), "{marked}:\n{before}\n{text}");
+    }
+}

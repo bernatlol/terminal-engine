@@ -1082,9 +1082,16 @@ impl<'a> Builder<'a> {
         });
         // Spacers, used to indent and to separate.
         if height.is_some_and(|h| h <= 2.0) || pixels(width).is_some_and(|w| w <= 2.0) {
-            let cells = (pixels(width).unwrap_or(0.0) / CELL_WIDTH)
-                .round()
-                .clamp(0.0, 100.0) as u32;
+            let drawn = pixels(width).unwrap_or(0.0);
+            // A sheet for a narrow screen may shrink them to steps too small for cells to tell apart,
+            // as the depths of a thread of replies: then two fifths of their own width stay.
+            let own = dom
+                .attr(node, "width")
+                .and_then(dimension)
+                .and_then(pixels)
+                .filter(|_| drawn > 2.0);
+            let shrunk = own.map_or(0.0, |own| (own * 0.4 / CELL_WIDTH).round());
+            let cells = (drawn / CELL_WIDTH).round().max(shrunk).clamp(0.0, 100.0) as u32;
             if cells > 0 {
                 flow.inline.push(Item::Gap(cells));
             }
