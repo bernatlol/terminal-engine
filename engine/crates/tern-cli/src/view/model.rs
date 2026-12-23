@@ -21,8 +21,8 @@ use te_term::{
 };
 
 use super::{
-    Settings, ViewArgs, files, has_sextants, settings_for, terminal_caps, viewer_graphics,
-    wants_files, without_pictures,
+    Settings, ViewArgs, has_sextants, settings_for, terminal_caps, viewer_graphics, wants_files,
+    without_pictures,
 };
 
 /// Vertical field of view of the camera.
@@ -104,7 +104,7 @@ pub fn run_model(args: &ViewArgs) -> io::Result<()> {
     let mut viewer = ModelViewer::new(name, model, settings);
 
     if wants_files(args) {
-        return files::save(args, &caps, |graphics, grid| {
+        return super::save(args, &caps, |graphics, grid| {
             viewer.graphics = graphics;
             viewer.paint(grid)
         });

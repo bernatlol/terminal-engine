@@ -3,7 +3,6 @@
 //! Where the terminal can show real pictures (Sixel, Kitty or iTerm2), a picture is shown as it is;
 //! elsewhere it is drawn with characters.
 
-mod files;
 mod model;
 
 use std::io;
@@ -23,6 +22,8 @@ use te_term::{
 };
 
 use te_gfx::dither::Dither;
+
+use crate::output::{Outputs, default_colors, parse_colors, parse_size};
 
 /// Arguments of `tern view`.
 #[derive(clap::Args)]
@@ -70,28 +71,11 @@ fn parse_mode(text: &str) -> Result<ModeArg, String> {
         })
 }
 
-fn parse_colors(text: &str) -> Result<ColorDepth, String> {
-    ColorDepth::ALL
-        .into_iter()
-        .find(|c| c.name() == text)
-        .ok_or_else(|| "choose one of truecolor, 256, 16, mono".to_string())
-}
-
 fn parse_dither(text: &str) -> Result<Dither, String> {
     Dither::ALL
         .into_iter()
         .find(|d| d.name() == text)
         .ok_or_else(|| "choose one of none, bayer4, bayer8, fs".to_string())
-}
-
-fn parse_size(text: &str) -> Result<(u16, u16), String> {
-    let parsed = text
-        .split_once(['x', 'X'])
-        .and_then(|(c, r)| Some((c.parse::<u16>().ok()?, r.parse::<u16>().ok()?)));
-    match parsed {
-        Some((c, r)) if (1..=1000).contains(&c) && (1..=500).contains(&r) => Ok((c, r)),
-        _ => Err("expected COLSxROWS, for example 120x40".to_string()),
-    }
 }
 
 /// What the picture is encoded with.
@@ -264,16 +248,6 @@ fn fit(image: (u32, u32), area: (u32, u32), aspect: f32) -> (u32, u32) {
     (side(iw * scale / aspect, area.0), side(ih * scale, area.1))
 }
 
-fn default_colors(caps: &Caps) -> ColorDepth {
-    if caps.truecolor {
-        ColorDepth::TrueColor
-    } else if caps.color256 {
-        ColorDepth::Palette256
-    } else {
-        ColorDepth::Ansi16
-    }
-}
-
 /// The settings asked for on the command line, and what suits this terminal for the rest.
 fn settings_for(args: &ViewArgs, caps: &Caps, mode: Mode) -> Settings {
     Settings {
@@ -298,9 +272,32 @@ fn has_sextants(caps: &Caps) -> bool {
         .unwrap_or_else(|| !caps.terminal.contains("conhost"))
 }
 
+/// The files asked for.
+fn outputs(args: &ViewArgs) -> Outputs<'_> {
+    Outputs {
+        snapshot: args.snapshot.as_deref(),
+        text: args.text.as_deref(),
+        ansi: args.ansi.as_deref(),
+        size: args.size,
+    }
+}
+
 /// `true` if files are asked for instead of the terminal.
 fn wants_files(args: &ViewArgs) -> bool {
-    args.snapshot.is_some() || args.text.is_some() || args.ansi.is_some()
+    outputs(args).wanted()
+}
+
+/// Writes the files asked for. `paint` fills a grid of the size asked for and gives the real picture that
+/// goes over it, when the graphics it gets call for one.
+fn save(
+    args: &ViewArgs,
+    caps: &Caps,
+    paint: impl FnMut(Option<Graphics>, &mut CellGrid) -> Option<Picture>,
+) -> io::Result<()> {
+    let real = (asked_mode(args) == Some(Mode::Pixel))
+        .then(|| graphics::for_file(caps))
+        .flatten();
+    outputs(args).save(real, paint)
 }
 
 /// What the terminal can do. When only files are asked for, the terminal is left alone.
@@ -349,7 +346,7 @@ pub fn run_view(args: &ViewArgs) -> io::Result<()> {
 
     if wants_files(args) {
         let mut painter = Painter::default();
-        return files::save(args, &caps, |graphics, grid| {
+        return save(args, &caps, |graphics, grid| {
             painter.paint(&frames[0].image, settings, graphics, grid)
         });
     }

@@ -1,57 +1,98 @@
-//! What `tern view` saves instead of showing: a PNG of the screen, its characters, or its ANSI text.
+//! What `tern view` and `tern web` save instead of showing: a PNG of the screen, its characters, or its
+//! ANSI text.
 //!
-//! With `--mode pixel` the files hold the real picture: the PNG shows it as read back from what a
-//! terminal would receive, and the ANSI file carries the protocol sequences themselves.
+//! With a real picture the files hold it too: the PNG shows it as read back from what a terminal would
+//! receive, and the ANSI file carries the protocol sequences themselves.
 
 use std::io;
 use std::path::Path;
 
-use te_gfx::encode::Mode;
+use te_gfx::encode::ColorDepth;
 use te_gfx::pixel::decode;
 use te_gfx::resample::{self, Filter};
 use te_gfx::{Framebuffer, raster};
 use te_term::cell::CellGrid;
-use te_term::{Caps, Graphics, Picture, Protocol, diff, graphics};
+use te_term::{Caps, Graphics, Picture, Protocol, diff};
 
-use super::{ViewArgs, asked_mode};
+/// The files asked for, and the size of the screen they show.
+pub(crate) struct Outputs<'a> {
+    pub(crate) snapshot: Option<&'a Path>,
+    pub(crate) text: Option<&'a Path>,
+    pub(crate) ansi: Option<&'a Path>,
+    pub(crate) size: (u16, u16),
+}
 
-/// Writes the files asked for. `paint` fills a grid of the size asked for and gives the real picture that
-/// goes over it, when the graphics it gets call for one.
-pub(super) fn save(
-    args: &ViewArgs,
-    caps: &Caps,
-    mut paint: impl FnMut(Option<Graphics>, &mut CellGrid) -> Option<Picture>,
-) -> io::Result<()> {
-    let real = (asked_mode(args) == Some(Mode::Pixel))
-        .then(|| graphics::for_file(caps))
-        .flatten();
-    let mut draw = |graphics| {
-        let mut grid = CellGrid::new(args.size.0, args.size.1);
-        let picture = paint(graphics, &mut grid);
-        (grid, picture)
-    };
-    if let Some(path) = &args.snapshot {
-        // Cells of the size the snapshot draws them.
-        let cell = (raster::CELL_WIDTH as u16, raster::CELL_HEIGHT as u16);
-        let (grid, picture) = draw(real.map(|g| Graphics { cell, ..g }));
-        let mut image = raster::render(&grid);
-        if let Some(picture) = picture {
-            paste(&mut image, &picture);
+impl Outputs<'_> {
+    /// Whether files are asked for instead of the terminal.
+    pub(crate) fn wanted(&self) -> bool {
+        self.snapshot.is_some() || self.text.is_some() || self.ansi.is_some()
+    }
+
+    /// Writes the files asked for. `paint` fills a grid of the size asked for and gives the real picture
+    /// that goes over it, when the graphics it gets (`real`) call for one.
+    pub(crate) fn save(
+        &self,
+        real: Option<Graphics>,
+        mut paint: impl FnMut(Option<Graphics>, &mut CellGrid) -> Option<Picture>,
+    ) -> io::Result<()> {
+        let mut draw = |graphics| {
+            let mut grid = CellGrid::new(self.size.0, self.size.1);
+            let picture = paint(graphics, &mut grid);
+            (grid, picture)
+        };
+        if let Some(path) = self.snapshot {
+            // Cells of the size the snapshot draws them.
+            let cell = (raster::CELL_WIDTH as u16, raster::CELL_HEIGHT as u16);
+            let (grid, picture) = draw(real.map(|g| Graphics { cell, ..g }));
+            let mut image = raster::render(&grid);
+            if let Some(picture) = picture {
+                paste(&mut image, &picture);
+            }
+            te_gfx::io::save_png(&image, path).map_err(io::Error::other)?;
+            println!("Snapshot saved: {}", path.display());
         }
-        te_gfx::io::save_png(&image, path).map_err(io::Error::other)?;
-        println!("Snapshot saved: {}", path.display());
+        if let Some(path) = self.text {
+            let (grid, _) = draw(real);
+            write(path, raster::to_text(&grid).as_bytes())?;
+            println!("Text saved: {}", path.display());
+        }
+        if let Some(path) = self.ansi {
+            let (grid, picture) = draw(real);
+            write(path, &ansi(&grid, picture.as_ref()))?;
+            println!("Colored text saved: {}", path.display());
+        }
+        Ok(())
     }
-    if let Some(path) = &args.text {
-        let (grid, _) = draw(real);
-        write(path, raster::to_text(&grid).as_bytes())?;
-        println!("Text saved: {}", path.display());
+}
+
+/// The value of `--size`.
+pub(crate) fn parse_size(text: &str) -> Result<(u16, u16), String> {
+    let parsed = text
+        .split_once(['x', 'X'])
+        .and_then(|(c, r)| Some((c.parse::<u16>().ok()?, r.parse::<u16>().ok()?)));
+    match parsed {
+        Some((c, r)) if (1..=1000).contains(&c) && (1..=500).contains(&r) => Ok((c, r)),
+        _ => Err("expected COLSxROWS, for example 120x40".to_string()),
     }
-    if let Some(path) = &args.ansi {
-        let (grid, picture) = draw(real);
-        write(path, &ansi(&grid, picture.as_ref()))?;
-        println!("Colored text saved: {}", path.display());
+}
+
+/// The value of `--colors`.
+pub(crate) fn parse_colors(text: &str) -> Result<ColorDepth, String> {
+    ColorDepth::ALL
+        .into_iter()
+        .find(|c| c.name() == text)
+        .ok_or_else(|| "choose one of truecolor, 256, 16, mono".to_string())
+}
+
+/// The colors this terminal shows.
+pub(crate) fn default_colors(caps: &Caps) -> ColorDepth {
+    if caps.truecolor {
+        ColorDepth::TrueColor
+    } else if caps.color256 {
+        ColorDepth::Palette256
+    } else {
+        ColorDepth::Ansi16
     }
-    Ok(())
 }
 
 /// Draws the picture on the snapshot, as read back from its data.
