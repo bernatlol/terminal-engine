@@ -3,7 +3,7 @@
 
 const PACKAGE: &str = include_str!("../../../../tools/vscode-tern/package.json");
 const MANIFEST: &str = include_str!("../../../../tools/vscode-tern/vsix/extension.vsixmanifest");
-const INSTALLER: &str = include_str!("../../../../Install VS Code extension.bat");
+const INSTALLER: &str = include_str!("../../../../play/Install VS Code extension.bat");
 const GRAMMAR: &str = include_str!("../../../../tools/vscode-tern/syntaxes/tern.tmLanguage.json");
 const LANGUAGE: &str = include_str!("../../../../docs/LANGUAGE.md");
 

@@ -2,7 +2,7 @@
 chcp 65001 >nul
 rem A notes app made with the widgets of the engine: a list, an editor and saving. Tab, arrows and
 rem mouse. Ctrl+S saves, Ctrl+N makes a new note, Ctrl+Q quits. The notes are text files in out\notes.
-cd /d "%~dp0"
+cd /d "%~dp0.."
 echo Preparing the notes...
 set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"
 if not exist "%CARGO%" set "CARGO=cargo"

@@ -5,7 +5,7 @@ rem sample house. Drag with the mouse: turn. Wheel: zoom. Keys: 1-8 drawing mode
 rem C colors, W wires, Space spin, R first view, Q quit.
 set "MODEL="
 if not "%~1"=="" set "MODEL=%~f1"
-cd /d "%~dp0"
+cd /d "%~dp0.."
 if not defined MODEL set "MODEL=examples\assets\house.obj"
 echo Preparing Terminal Engine...
 set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"

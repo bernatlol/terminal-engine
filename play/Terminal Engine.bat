@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 rem Terminal Engine launcher. Runs the terminal diagnostic (tern doctor).
-cd /d "%~dp0"
+cd /d "%~dp0.."
 echo Preparing Terminal Engine...
 set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"
 if not exist "%CARGO%" set "CARGO=cargo"

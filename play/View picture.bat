@@ -6,7 +6,7 @@ rem with blocks. Keys: 1-7 drawing mode, 8 real picture, D dithering, C colors, 
 set "PICTURE="
 if not "%~1"=="" set "PICTURE=%~f1"
 if not defined PICTURE set "PICTURE=%SystemRoot%\Web\Wallpaper\Windows\img0.jpg"
-cd /d "%~dp0"
+cd /d "%~dp0.."
 echo Preparing Terminal Engine...
 set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"
 if not exist "%CARGO%" set "CARGO=cargo"

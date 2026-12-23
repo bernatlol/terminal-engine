@@ -107,7 +107,7 @@ what was tried are in [ADR 011](decisions/011-real-pictures.md).
 
 ## VS Code
 
-`Install VS Code extension.bat` installs the extension of [`tools/vscode-tern/`](../tools/vscode-tern): colors,
+`play\Install VS Code extension.bat` installs the extension of [`tools/vscode-tern/`](../tools/vscode-tern): colors,
 live errors, completion of `te.` and formatting. The completion follows [API.md](API.md): scripts cannot use
 `te` yet.
 
@@ -135,7 +135,8 @@ the virtual screen) and `--panic` (restore test). Quit with `q`, `Esc` or `Ctrl+
 
 ## Windows launchers
 
-Each one builds what it needs the first time.
+They are in [`play/`](../play). Each one builds what it needs the first time, and runs from the project
+root, so what it saves goes to `out\` and `logs\` there.
 
 | Double-click | What you get | Keys |
 |---|---|---|
@@ -195,6 +196,7 @@ The lettering of the logo is read from the
 ## Layout
 
 ```
+play/             the Windows launchers
 engine/           Rust workspace: te-* and tern-* crates, and the tern CLI
 examples/         Rust examples and the sample models and sounds
 docs/             design, API, language, decision records (ADR) and this file

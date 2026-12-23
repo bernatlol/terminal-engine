@@ -2,7 +2,7 @@
 chcp 65001 >nul
 rem Small game to try keyboard and mouse: move with WASD or the arrows, click to walk there,
 rem F3 shows frame times, Q quits.
-cd /d "%~dp0"
+cd /d "%~dp0.."
 echo Preparing the game...
 set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"
 if not exist "%CARGO%" set "CARGO=cargo"

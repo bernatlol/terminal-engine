@@ -4,7 +4,7 @@ rem Installs the Tern extension for VS Code: colors, live errors, completion of 
 rem formatting. Close VS Code first. Nothing is downloaded by this file except the Rust
 rem libraries that building tern needs.
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.."
 echo Preparing tern...
 set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"
 if not exist "%CARGO%" set "CARGO=cargo"
