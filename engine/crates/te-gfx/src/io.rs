@@ -72,7 +72,7 @@ fn open(path: &Path) -> Result<ImageReader<BufReader<File>>, ImageError> {
 /// Loads an image, turned the way up its EXIF data says. An animated file gives its first frame.
 pub fn load(path: impl AsRef<Path>) -> Result<Framebuffer, ImageError> {
     let path = path.as_ref();
-    decode(path, open(path)?)
+    decode(path, open(path)?, u64::MAX)
 }
 
 /// Like [`load`], for the contents of an image file that is already in memory, from an archive for
@@ -83,14 +83,34 @@ pub fn load_bytes(bytes: &[u8], name: &str) -> Result<Framebuffer, ImageError> {
         .with_guessed_format()
         .map_err(|e| fail(path, e))?;
     reader.limits(limits());
-    decode(path, reader)
+    decode(path, reader, u64::MAX)
+}
+
+/// Like [`load_bytes`], refusing pictures of more than `max_pixels` before decoding them, for data that
+/// is not trusted.
+pub fn load_bytes_within(
+    bytes: &[u8],
+    name: &str,
+    max_pixels: u64,
+) -> Result<Framebuffer, ImageError> {
+    let path = Path::new(name);
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| fail(path, e))?;
+    reader.limits(limits());
+    decode(path, reader, max_pixels)
 }
 
 fn decode<R: BufRead + Seek>(
     path: &Path,
     reader: ImageReader<R>,
+    max_pixels: u64,
 ) -> Result<Framebuffer, ImageError> {
     let mut decoder = reader.into_decoder().map_err(|e| fail(path, e))?;
+    let (width, height) = decoder.dimensions();
+    if u64::from(width) * u64::from(height) > max_pixels {
+        return Err(fail(path, "the picture is too large"));
+    }
     limits()
         .reserve(decoder.total_bytes())
         .map_err(|e| fail(path, e))?;
@@ -173,6 +193,8 @@ mod tests {
         assert_eq!(load(&path).unwrap(), img);
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(load_bytes(&bytes, "in memory").unwrap(), img);
+        assert_eq!(load_bytes_within(&bytes, "in memory", 4).unwrap(), img);
+        assert!(load_bytes_within(&bytes, "in memory", 3).is_err());
         let error = load_bytes(b"not an image", "in memory").unwrap_err();
         assert!(error.to_string().contains("in memory"), "{error}");
         assert_eq!(load_frames(&path).unwrap().len(), 1);
