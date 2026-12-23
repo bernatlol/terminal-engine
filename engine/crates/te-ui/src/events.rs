@@ -6,7 +6,6 @@ use te_core::input::{Event, Key, KeyEvent, KeyKind, MouseButton, MouseEvent, Mou
 
 use crate::canvas::Rect;
 use crate::draw::{tab_row, track_width};
-use crate::editor::Motion;
 use crate::text::text_width;
 use crate::tree::{Ui, WidgetId};
 use crate::widget::{Kind, Rows};
@@ -100,14 +99,6 @@ impl Shortcut {
     fn is_plain(self) -> bool {
         !self.ctrl && !self.alt && !matches!(self.key, Key::F(_))
     }
-}
-
-/// The character the key writes, if it writes one.
-fn typed(event: &KeyEvent) -> Option<char> {
-    // AltGr may arrive as Ctrl and Alt together; one of them alone is a shortcut.
-    event
-        .text
-        .filter(|c| !c.is_control() && event.ctrl == event.alt)
 }
 
 impl Ui {
@@ -616,10 +607,7 @@ impl Ui {
     }
 
     fn edit(&mut self, id: WidgetId, event: &KeyEvent, rect: Rect) -> bool {
-        let clipboard = std::mem::take(&mut self.clipboard);
-        let mut copied = None;
-        let mut changed = false;
-        let mut submit = false;
+        let mut clipboard = std::mem::take(&mut self.clipboard);
         let used = match self.kind_mut(id) {
             Some(kind @ (Kind::Input { .. } | Kind::Area { .. })) => {
                 let (editor, width, hidden) = match kind {
@@ -632,78 +620,22 @@ impl Ui {
                     }
                     _ => unreachable!("matched just above"),
                 };
-                let multiline = editor.multiline;
-                let page = (rect.h - 1).max(1) as isize;
-                let (ctrl, shift) = (event.ctrl, event.shift);
-                let motion = match event.key {
-                    Key::Left if ctrl => Some(Motion::WordLeft),
-                    Key::Right if ctrl => Some(Motion::WordRight),
-                    Key::Left => Some(Motion::Left),
-                    Key::Right => Some(Motion::Right),
-                    Key::Home if ctrl => Some(Motion::Start),
-                    Key::End if ctrl => Some(Motion::Finish),
-                    Key::Home => Some(Motion::Home),
-                    Key::End => Some(Motion::End),
-                    Key::Up if multiline => Some(Motion::Lines(-1)),
-                    Key::Down if multiline => Some(Motion::Lines(1)),
-                    Key::PageUp if multiline => Some(Motion::Lines(-page)),
-                    Key::PageDown if multiline => Some(Motion::Lines(page)),
-                    _ => None,
-                };
-                if let Some(c) = typed(event) {
-                    changed = editor.insert(c.encode_utf8(&mut [0; 4]));
-                    true
-                } else if let Some(motion) = motion.filter(|_| !event.alt) {
-                    editor.motion(motion, shift, width);
-                    true
-                } else {
-                    match event.key {
-                        Key::Backspace => {
-                            changed = editor.backspace(ctrl);
-                            true
-                        }
-                        Key::Delete => {
-                            changed = editor.delete(ctrl);
-                            true
-                        }
-                        Key::Enter if multiline && !ctrl && !event.alt => {
-                            changed = editor.insert("\n");
-                            true
-                        }
-                        Key::Enter if !ctrl && !event.alt => {
-                            submit = event.kind == KeyKind::Press;
-                            true
-                        }
-                        Key::Char('a') if ctrl && !event.alt => {
-                            editor.select_all();
-                            true
-                        }
-                        Key::Char('x') if ctrl && !event.alt => {
-                            if !hidden && editor.selection().is_some() {
-                                copied = Some(editor.selected_text().to_string());
-                                changed = editor.delete_selection();
-                            }
-                            true
-                        }
-                        Key::Char('v') if ctrl && !event.alt => {
-                            changed = editor.insert(&clipboard);
-                            true
-                        }
-                        // The space bar of a terminal that reports no text.
-                        _ => false,
-                    }
-                }
+                let page = (rect.h - 1).max(1) as usize;
+                editor.key(event, width, page, hidden, &mut clipboard)
             }
-            _ => false,
+            _ => None,
         };
-        self.clipboard = copied.unwrap_or(clipboard);
-        if changed {
+        self.clipboard = clipboard;
+        let Some(used) = used else {
+            return false;
+        };
+        if used.changed {
             self.events.push(UiEvent::Change(id));
         }
-        if submit {
+        if used.submit {
             self.events.push(UiEvent::Submit(id));
         }
-        used
+        true
     }
 
     /// The selection of a list, table or menu and how many rows it has.
