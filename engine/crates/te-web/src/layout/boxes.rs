@@ -124,6 +124,8 @@ pub(super) struct Block {
     pub(super) basis: Len,
     /// Columns of a grid it takes; 0 for all.
     pub(super) span: u32,
+    /// It ends below what floats inside it, as one with `overflow: hidden` does.
+    pub(super) contains: bool,
     /// The caption of a floating table, which wraps to the width of the table instead of setting it.
     pub(super) wraps: bool,
     pub(super) content: Content,
@@ -151,6 +153,7 @@ impl Block {
             grow: 0.0,
             basis: Len::Auto,
             span: 1,
+            contains: false,
             wraps: false,
             content,
         }
@@ -544,6 +547,16 @@ impl<'a> Builder<'a> {
         let Some(content) = &style.content else {
             return;
         };
+        // The usual way for a box to hold what floats in it: an empty one after it, below them all.
+        let clears = is_block(style) && (style.clear.0 || style.clear.1);
+        if clears && (content.is_empty() || style.hidden() || !style.visible) {
+            self.flush(flow, context.style);
+            let mut block = Block::anonymous(context.style, Content::Blocks(Vec::new()));
+            block.clear = style.clear;
+            let id = self.push(block);
+            flow.blocks.push(id);
+            return;
+        }
         if content.is_empty() {
             return;
         }
@@ -984,6 +997,7 @@ impl<'a> Builder<'a> {
             centered: context.style.center_blocks,
             float: style.float,
             clear: style.clear,
+            contains: style.overflow_hidden,
             ..Block::anonymous(style, Content::Blocks(Vec::new()))
         }
     }

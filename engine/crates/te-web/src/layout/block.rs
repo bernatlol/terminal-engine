@@ -304,8 +304,14 @@ impl<'a> Painter<'a> {
         if min > most || max == 0 {
             return false;
         }
-        let asked = columns(block.width, width);
-        let own = asked.unwrap_or(max).clamp(min.max(1), most);
+        // Its margins keep what goes around it away; the box itself is what is left between them.
+        let [(margin_left, ..), (margin_right, ..)] = edges(block, width);
+        let margins = margin_left + margin_right;
+        let least = min.saturating_sub(margins).max(1);
+        let most = most.saturating_sub(margins).max(least);
+        let wanted = columns(block.width, width).unwrap_or_else(|| max.saturating_sub(margins));
+        let inner = wanted.clamp(least, most);
+        let own = inner + margins;
         let left = block.float == Float::Left;
         // Nor higher than the box that floated before it.
         let before = self.floats.last().map_or(0, |f| f.y0);
@@ -329,7 +335,7 @@ impl<'a> Painter<'a> {
         (self.y, self.margin) = (top, 0);
         let mut bottom = top;
         self.isolated(|painter| {
-            painter.boxed(id, (at, own), width);
+            painter.boxed(id, (at + margin_left, inner), width);
             bottom = painter.y;
         });
         bottom = bottom.max(self.y);
@@ -405,6 +411,7 @@ impl<'a> Painter<'a> {
             self.marker = Some((inner_x.saturating_sub(size), text.clone(), *look));
         }
 
+        let outer_floats = self.floats.len();
         match &block.content {
             Content::Blocks(children) => {
                 for &child in children {
@@ -461,6 +468,11 @@ impl<'a> Painter<'a> {
         }
         if block.marker.is_some() {
             self.marker = None;
+        }
+        if block.contains
+            && let Some(inside) = self.floats.get(outer_floats..)
+        {
+            self.y = self.y.max(float::bottom(inside, true, true));
         }
 
         if bottom > 0 || border[2] || block.background.is_some() {

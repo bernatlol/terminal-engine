@@ -117,7 +117,7 @@ pub(crate) struct Style {
     pub(crate) position: Position,
     left: Len,
     top: Len,
-    overflow_hidden: bool,
+    pub(crate) overflow_hidden: bool,
     clipped: bool,
     /// Only kept for `::before` and `::after`.
     pub(crate) content: Option<Arc<str>>,
@@ -747,8 +747,14 @@ pub(crate) fn cascade(dom: &Dom, rules: &Rules, screen: Screen, work_limit: u64)
         for generated in [Generated::Before, Generated::After] {
             if matched.iter().any(|m| m.generated == Some(generated)) {
                 let own = resolve(&matched, &style, Some(generated), None, &mut variables_left);
-                let size = own.content.as_ref().map_or(0, |c| c.len());
-                if size > 0 && size <= generated_left && !own.hidden() {
+                let Some(size) = own.content.as_ref().map(|c| c.len()) else {
+                    continue;
+                };
+                // An empty or unseen box still matters if it goes below what floats.
+                let clears = own.display != Display::None
+                    && own.display != Display::Inline
+                    && (own.clear.0 || own.clear.1);
+                if size <= generated_left && (size > 0 && !own.hidden() || clears) {
                     generated_left -= size;
                     let map = match generated {
                         Generated::Before => &mut styles.before,

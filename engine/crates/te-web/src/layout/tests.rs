@@ -478,3 +478,46 @@ fn a_table_of_data_a_little_too_wide_stays_a_table() {
     let shown = show(&html, 12);
     assert!(shown.contains("h9\nlong-winded\n\na1"), "{shown}");
 }
+
+#[test]
+fn a_box_holds_what_floats_in_it_when_it_says_so() {
+    let page = |css: &str| {
+        show(
+            &format!(
+                "<style>body{{margin:0}} .f{{float:left;width:80px}} {css}</style>\
+                 <div class=h><div class=f>one<br>two</div></div><div>after</div>"
+            ),
+            80,
+        )
+    };
+    assert_eq!(page(""), "one        after\ntwo");
+    for css in [
+        ".h::after{content:'';display:table;clear:both}",
+        ".h::after{content:'.';display:block;clear:both;height:0;visibility:hidden}",
+        ".h{overflow:hidden}",
+    ] {
+        assert_eq!(page(css), "one\ntwo\nafter", "{css}");
+    }
+}
+
+#[test]
+fn the_caption_of_a_floating_figure_is_as_wide_as_its_frame() {
+    let html = "<style>body{margin:0} figure{display:table;float:right;margin:8px 0 8px 24px;\
+                border:1px solid;border-bottom:0} figcaption{display:table-caption;\
+                caption-side:bottom;border:1px solid;border-top:0}</style>\
+                <figure><img src=a.png width=240 height=64 alt=A><figcaption>A caption long enough \
+                to wrap under the picture</figcaption></figure><p>text";
+    let layout = laid_with(html, 100, &Limits::default());
+    let shown = text(&layout);
+    let ends: Vec<usize> = shown
+        .iter()
+        .filter_map(|line| {
+            line.chars()
+                .collect::<Vec<_>>()
+                .iter()
+                .rposition(|&c| "┐│┘".contains(c))
+        })
+        .collect();
+    assert!(ends.len() > 4, "{shown:#?}");
+    assert!(ends.iter().all(|&end| end == ends[0]), "{shown:#?}");
+}
