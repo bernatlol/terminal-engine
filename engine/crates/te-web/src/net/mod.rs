@@ -1,0 +1,577 @@
+//! Fetching: one request at a time, redirects followed here so that the rules apply to every hop.
+
+mod cache;
+mod charset;
+mod cookies;
+mod resolver;
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
+
+use ureq::Agent;
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+use ureq::unversioned::resolver::DefaultResolver;
+use ureq::unversioned::transport::DefaultConnector;
+use url::Url;
+
+use crate::address::{self, How, Refused};
+use crate::limits::Limits;
+
+use cache::Cache;
+pub(crate) use charset::decode;
+use cookies::{Context, Jar, site};
+pub use resolver::{Classifier, Space, classify};
+use resolver::{Guard, LocalAddress, Seen, host_port};
+
+const USER_AGENT: &str = concat!(
+    "Mozilla/5.0 (compatible; TerminalEngine/",
+    env!("CARGO_PKG_VERSION"),
+    "; text browser)"
+);
+
+/// What a request is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// A whole page.
+    Page,
+    /// A style sheet of a page.
+    Style,
+}
+
+/// The page on whose behalf something is requested.
+#[derive(Debug, Clone)]
+pub(crate) struct Origin {
+    pub(crate) url: Url,
+    pub(crate) space: Space,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Request {
+    pub(crate) url: Url,
+    pub(crate) how: How,
+    pub(crate) kind: Kind,
+    /// `None` for what the user asks for.
+    pub(crate) from: Option<Origin>,
+    /// Skip the cache: the user asked to load again.
+    pub(crate) reload: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Response {
+    /// Where the redirects ended.
+    pub(crate) url: Url,
+    pub(crate) status: u16,
+    /// The media type, lower case, without parameters.
+    pub(crate) mime: Option<String>,
+    pub(crate) charset: Option<String>,
+    pub(crate) body: Vec<u8>,
+    /// The body was cut at its limit, or the connection ended early.
+    pub(crate) truncated: bool,
+    pub(crate) space: Space,
+    /// The `Refresh` header.
+    pub(crate) refresh: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NetError {
+    Refused(Refused),
+    Local,
+    TooManyRedirects,
+    Timeout,
+    Cancelled,
+    NotFound,
+    Connect,
+    /// The server could not prove who it is, or the secure connection failed.
+    Tls(String),
+    Other(String),
+}
+
+impl std::fmt::Display for NetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NetError::Refused(why) => why.fmt(f),
+            NetError::Local => LocalAddress.fmt(f),
+            NetError::TooManyRedirects => f.write_str("too many redirects"),
+            NetError::Timeout => f.write_str("the server took too long"),
+            NetError::Cancelled => f.write_str("cancelled"),
+            NetError::NotFound => f.write_str("the server was not found"),
+            NetError::Connect => f.write_str("could not connect to the server"),
+            NetError::Tls(why) => write!(f, "the secure connection failed: {why}"),
+            NetError::Other(why) => f.write_str(why),
+        }
+    }
+}
+
+impl From<Refused> for NetError {
+    fn from(why: Refused) -> Self {
+        NetError::Refused(why)
+    }
+}
+
+/// An error message without anything that could move the cursor.
+fn clean(text: impl std::fmt::Display) -> String {
+    text.to_string()
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(200)
+        .collect()
+}
+
+fn from_ureq(error: ureq::Error) -> NetError {
+    match error {
+        ureq::Error::Timeout(_) => NetError::Timeout,
+        ureq::Error::HostNotFound => NetError::NotFound,
+        ureq::Error::ConnectionFailed => NetError::Connect,
+        ureq::Error::Rustls(e) => NetError::Tls(clean(e)),
+        ureq::Error::Tls(e) => NetError::Tls(clean(e)),
+        ureq::Error::Io(e) => from_io(&e),
+        e => NetError::Other(clean(e)),
+    }
+}
+
+fn from_io(error: &std::io::Error) -> NetError {
+    use std::io::ErrorKind;
+    let inner = error.get_ref();
+    if inner.is_some_and(|e| e.is::<LocalAddress>()) {
+        return NetError::Local;
+    }
+    if let Some(e) = inner.and_then(|e| e.downcast_ref::<rustls::Error>()) {
+        return NetError::Tls(clean(e));
+    }
+    if let Some(ureq::Error::Timeout(_)) = inner.and_then(|e| e.downcast_ref::<ureq::Error>()) {
+        return NetError::Timeout;
+    }
+    match error.kind() {
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => NetError::Timeout,
+        ErrorKind::ConnectionRefused => NetError::Connect,
+        _ => NetError::Other(clean(error)),
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The cryptography of TLS. ring is called deprecated for having no post-quantum key exchange; the
+/// alternative needs CMake and an assembler to build.
+#[allow(deprecated)]
+pub(crate) fn provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
+/// What one browser shares between its requests: connections, cookies and cache.
+pub(crate) struct Client {
+    /// Connects anywhere.
+    open: Agent,
+    /// Only reaches public addresses. Its connections are its own, so none it reuses was made without
+    /// the check.
+    public: Agent,
+    jar: Mutex<Jar>,
+    cache: Mutex<Cache>,
+    seen: Seen,
+    classify: Classifier,
+    /// With a proxy the names are resolved elsewhere: only the address as written can be checked.
+    proxy: bool,
+    pub(crate) limits: Limits,
+    /// Whether `file:` addresses may be opened at all.
+    pub(crate) files: bool,
+}
+
+impl Client {
+    pub(crate) fn new(limits: Limits, files: bool, classifier: Option<Classifier>) -> Self {
+        let classify: Classifier = classifier.unwrap_or_else(|| Arc::new(classify));
+        let seen: Seen = Arc::new(Mutex::new(HashMap::new()));
+        let proxy = ureq::Proxy::try_from_env().is_some();
+        let tls = TlsConfig::builder()
+            .provider(TlsProvider::Rustls)
+            // The certificates the operating system trusts.
+            .root_certs(RootCerts::PlatformVerifier)
+            .unversioned_rustls_crypto_provider(Arc::new(provider()))
+            .build();
+        let agent = |public_only: bool| {
+            let config = Agent::config_builder()
+                .tls_config(tls.clone())
+                .http_status_as_error(false)
+                // Followed here, so that every hop passes the same rules.
+                .max_redirects(0)
+                .max_redirects_will_error(false)
+                .max_response_header_size(limits.header_bytes)
+                .timeout_connect(Some(limits.connect_timeout))
+                .timeout_resolve(Some(limits.connect_timeout))
+                .timeout_per_read(Some(limits.read_timeout))
+                .timeout_per_write(Some(limits.read_timeout))
+                .user_agent(USER_AGENT)
+                .build();
+            let guard = Guard {
+                inner: DefaultResolver::default(),
+                public_only: public_only && !proxy,
+                classify: classify.clone(),
+                seen: seen.clone(),
+            };
+            Agent::with_parts(config, DefaultConnector::default(), guard)
+        };
+        Client {
+            open: agent(false),
+            public: agent(true),
+            jar: Mutex::new(Jar::default()),
+            cache: Mutex::new(Cache::default()),
+            seen,
+            classify,
+            proxy,
+            limits,
+            files,
+        }
+    }
+
+    /// Where an address points, judging by what it says: for when no name was resolved.
+    fn literal_space(&self, url: &Url) -> Space {
+        let port = url.port_or_known_default().unwrap_or(80);
+        match url.host() {
+            Some(url::Host::Ipv4(ip)) => (self.classify)((ip, port).into()),
+            Some(url::Host::Ipv6(ip)) => (self.classify)((ip, port).into()),
+            _ if address::is_loopback_host(url) => Space::Loopback,
+            _ => Space::Public,
+        }
+    }
+
+    fn space_of(&self, url: &Url) -> Space {
+        let resolved = url.host_str().and_then(|host| {
+            let port = url.port_or_known_default()?;
+            lock(&self.seen).get(&host_port(host, port)).copied()
+        });
+        resolved.unwrap_or_else(|| self.literal_space(url))
+    }
+
+    /// Loads what `request` asks for, following redirects.
+    pub(crate) fn fetch(
+        &self,
+        request: &Request,
+        cancel: &AtomicBool,
+        deadline: Instant,
+    ) -> Result<Response, NetError> {
+        let from = request.from.as_ref();
+        let mut url = request.url.clone();
+        // Pages served securely load their resources securely.
+        if request.kind != Kind::Page
+            && url.scheme() == "http"
+            && from.is_some_and(|f| f.url.scheme() == "https")
+            && !address::is_loopback_host(&url)
+        {
+            let _ = url.set_scheme("https");
+        }
+        address::allowed(
+            from.map(|f| &f.url),
+            &url,
+            request.how,
+            self.files,
+            self.limits.url_length,
+        )?;
+        if url.scheme() == "file" {
+            return self.read_file(&url, request.kind);
+        }
+        // What the server that sent the browser here is, once there is one.
+        let mut sender: Option<Space> = None;
+        let mut cross_site = from.is_some_and(|f| site(&f.url) != site(&url));
+        for _ in 0..=self.limits.redirects {
+            let automatic = matches!(request.how, How::Resource | How::Redirect);
+            let restricted = match sender {
+                Some(space) => space == Space::Public,
+                None => automatic && from.is_some_and(|f| f.space == Space::Public),
+            };
+            let (response, location) =
+                self.one(request, &url, restricted, cross_site, cancel, deadline)?;
+            let Some(location) = location else {
+                return Ok(response);
+            };
+            let next = address::resolve(&url, &location)
+                .ok_or_else(|| NetError::Other("the server sent a broken redirect".into()))?;
+            // A redirect never leads to a local file or an internal page.
+            address::allowed(
+                Some(&url),
+                &next,
+                How::Redirect,
+                self.files,
+                self.limits.url_length,
+            )?;
+            if next.scheme() == "about" {
+                return Err(Refused::Scheme.into());
+            }
+            sender = Some(response.space);
+            cross_site |= site(&next) != site(&url);
+            url = next;
+        }
+        Err(NetError::TooManyRedirects)
+    }
+
+    /// One exchange. Gives the response and, if it is a redirect, where to.
+    fn one(
+        &self,
+        request: &Request,
+        url: &Url,
+        restricted: bool,
+        cross_site: bool,
+        cancel: &AtomicBool,
+        deadline: Instant,
+    ) -> Result<(Response, Option<String>), NetError> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(NetError::Cancelled);
+        }
+        if restricted && self.literal_space(url) != Space::Public && self.proxy {
+            return Err(NetError::Local);
+        }
+        let from = request.from.as_ref();
+        let resource = request.kind != Kind::Page;
+        // First party only: a resource of another site gets and sets no cookies.
+        let cookies = !resource || from.is_some_and(|f| site(&f.url) == site(url));
+        let key = format!(
+            "{}\n{url}",
+            from.filter(|_| resource)
+                .map_or_else(String::new, |f| site(&f.url))
+        );
+        if !request.reload
+            && let Some((response, space)) = lock(&self.cache).get(&key, Instant::now())
+        {
+            if restricted && space != Space::Public {
+                return Err(NetError::Local);
+            }
+            return Ok((response, None));
+        }
+
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(NetError::Timeout);
+        }
+        let agent = if restricted { &self.public } else { &self.open };
+        let mut fetch = agent
+            .get(url.as_str())
+            .config()
+            .timeout_global(Some(left))
+            .build()
+            .header(
+                "Accept",
+                match request.kind {
+                    Kind::Page => {
+                        "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5"
+                    }
+                    Kind::Style => "text/css,*/*;q=0.1",
+                },
+            )
+            .header("Accept-Language", "en-US,en;q=0.8");
+        if let Some(referer) = from.and_then(|f| referer(&f.url, url)) {
+            fetch = fetch.header("Referer", &referer);
+        }
+        if cookies {
+            let context = Context {
+                same_site: !cross_site,
+                navigation: !resource,
+            };
+            if let Some(value) = lock(&self.jar).header(url, context, SystemTime::now()) {
+                fetch = fetch.header("Cookie", &value);
+            }
+        }
+        tracing::debug!(url = ?loggable(url), restricted, "request");
+        let response = fetch.call().map_err(|e| {
+            let error = from_ureq(e);
+            tracing::debug!(url = ?loggable(url), %error, "request failed");
+            error
+        })?;
+
+        let status = response.status().as_u16();
+        let headers = response.headers();
+        let text = |name: &str| {
+            headers
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string)
+        };
+        let all = |name: &'static str| headers.get_all(name).iter().filter_map(|v| v.to_str().ok());
+        if cookies {
+            let mut jar = lock(&self.jar);
+            for value in headers.get_all("set-cookie") {
+                // Values outside ASCII are kept as the bytes they are when they are UTF-8.
+                if let Ok(value) = std::str::from_utf8(value.as_bytes()) {
+                    jar.store(url, value, SystemTime::now(), &self.limits);
+                }
+            }
+        }
+        let content_type = text("content-type").unwrap_or_default();
+        let mut parts = content_type.split(';');
+        let mime = parts
+            .next()
+            .map(|m| m.trim().to_ascii_lowercase())
+            .filter(|m| !m.is_empty());
+        let charset = parts.find_map(|p| {
+            let (name, value) = p.split_once('=')?;
+            name.trim()
+                .eq_ignore_ascii_case("charset")
+                .then(|| value.trim().trim_matches('"').to_string())
+        });
+        let location = matches!(status, 301 | 302 | 303 | 307 | 308)
+            .then(|| text("location"))
+            .flatten();
+        let fresh = cache::freshness(all("cache-control"), all("vary"));
+        let refresh = text("refresh");
+        let sets_cookie = headers.contains_key("set-cookie");
+        let space = self.space_of(url);
+
+        let mut result = Response {
+            url: url.clone(),
+            status,
+            mime,
+            charset,
+            body: Vec::new(),
+            truncated: false,
+            space,
+            refresh,
+        };
+        if location.is_some() {
+            return Ok((result, location));
+        }
+        let limit = match request.kind {
+            Kind::Page => self.limits.html_bytes,
+            Kind::Style => self.limits.css_bytes,
+        };
+        let reader = response.into_body().into_reader();
+        (result.body, result.truncated) = read_body(reader, limit, cancel, deadline)?;
+        if let Some(age) = fresh
+            && status == 200
+            && !result.truncated
+            && !sets_cookie
+        {
+            let expires = Instant::now() + Duration::from_secs(age.min(86_400));
+            lock(&self.cache).put(key, &result, expires, self.limits.cache_bytes);
+        }
+        Ok((result, None))
+    }
+
+    fn read_file(&self, url: &Url, kind: Kind) -> Result<Response, NetError> {
+        let path = address::file_path(url)?;
+        let fail = |e: std::io::Error| NetError::Other(clean(e));
+        let meta = std::fs::metadata(&path).map_err(fail)?;
+        if !meta.is_file() {
+            return Err(Refused::FilePath.into());
+        }
+        let limit = match kind {
+            Kind::Page => self.limits.html_bytes,
+            Kind::Style => self.limits.css_bytes,
+        };
+        let file = std::fs::File::open(&path).map_err(fail)?;
+        let mut body = Vec::new();
+        file.take(limit as u64 + 1)
+            .read_to_end(&mut body)
+            .map_err(fail)?;
+        let truncated = body.len() > limit;
+        body.truncate(limit);
+        let extension = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase());
+        let mime = match extension.as_deref() {
+            Some("html" | "htm" | "xhtml") => Some("text/html"),
+            Some("css") => Some("text/css"),
+            Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp") => Some("image/unknown"),
+            Some("txt" | "md" | "json" | "xml" | "toml" | "rs" | "py" | "tern" | "js" | "csv") => {
+                Some("text/plain")
+            }
+            _ => None,
+        };
+        Ok(Response {
+            url: url.clone(),
+            status: 200,
+            mime: mime.map(str::to_string),
+            charset: None,
+            body,
+            truncated,
+            space: Space::Loopback,
+            refresh: None,
+        })
+    }
+}
+
+/// Reads a body up to `limit` bytes, as decompressed. An early end keeps what arrived.
+fn read_body(
+    mut reader: impl Read,
+    limit: usize,
+    cancel: &AtomicBool,
+    deadline: Instant,
+) -> Result<(Vec<u8>, bool), NetError> {
+    let mut body = Vec::new();
+    let mut buffer = vec![0; 16 * 1024];
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(NetError::Cancelled);
+        }
+        let failed = if Instant::now() >= deadline {
+            NetError::Timeout
+        } else {
+            match reader.read(&mut buffer) {
+                Ok(0) => return Ok((body, false)),
+                Ok(n) => {
+                    body.extend_from_slice(&buffer[..n]);
+                    if body.len() > limit {
+                        body.truncate(limit);
+                        return Ok((body, true));
+                    }
+                    continue;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => from_io(&e),
+            }
+        };
+        return if body.is_empty() {
+            Err(failed)
+        } else {
+            Ok((body, true))
+        };
+    }
+}
+
+/// What the `Referer` header says: the whole address within a site, only the origin to others, and
+/// nothing from a secure page to an insecure one.
+fn referer(from: &Url, to: &Url) -> Option<String> {
+    if !matches!(from.scheme(), "http" | "https")
+        || (from.scheme() == "https" && to.scheme() != "https")
+    {
+        return None;
+    }
+    if from.origin() == to.origin() {
+        let mut full = from.clone();
+        full.set_fragment(None);
+        let _ = full.set_username("");
+        let _ = full.set_password(None);
+        Some(full.into())
+    } else {
+        Some(format!("{}/", from.origin().ascii_serialization()))
+    }
+}
+
+/// An address as written in the log: without the query, which may hold secrets.
+fn loggable(url: &Url) -> String {
+    let mut url = url.clone();
+    url.set_query(None);
+    url.set_fragment(None);
+    url.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn referer_rules() {
+        let url = |t: &str| Url::parse(t).unwrap();
+        let page = url("https://a.org/x?q=1#f");
+        assert_eq!(
+            referer(&page, &url("https://a.org/y")).as_deref(),
+            Some("https://a.org/x?q=1")
+        );
+        assert_eq!(
+            referer(&page, &url("https://b.org/")).as_deref(),
+            Some("https://a.org/")
+        );
+        assert_eq!(referer(&page, &url("http://a.org/")), None);
+        assert_eq!(referer(&url("file:///C:/a"), &page), None);
+    }
+}

@@ -6,4 +6,30 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Lightweight browser and Chromium-based browser"
+description = "A light web browser for the terminal: network, HTML, CSS and layout in cells"
+
+[dependencies]
+cssparser = "0.38.0"
+encoding_rs = "0.8.44"
+html5ever = "0.40.1"
+icu_normalizer = "2"
+psl = "2.1"
+# ring, not the default aws-lc-rs: it needs no CMake or assembler to build.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+te-core = { version = "0.0.1", path = "../te-core" }
+te-gfx = { version = "0.0.1", path = "../te-gfx" }
+te-ui = { version = "0.0.1", path = "../te-ui" }
+tracing = "0.1.44"
+unicode-segmentation = "1.14"
+# The resolver and TLS settings used here are outside ureq's version promise: stay on 3.6.
+ureq = { version = "~3.6", default-features = false, features = [
+    "rustls-no-provider",
+    "platform-verifier",
+    "gzip",
+    "brotli",
+] }
+url = "2.5"
+
+[dev-dependencies]
+flate2 = "1"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
