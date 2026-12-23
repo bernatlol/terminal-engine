@@ -71,6 +71,7 @@ On Windows 10 or 11, with [Windows Terminal](https://aka.ms/terminal):
 - **`View model.bat`**: a sample house, or your own model.
 - **`View picture.bat`**: your wallpaper, or your own picture.
 - **`Music and sounds.bat`**: music, sound effects and a little keyboard to play.
+- **`Web browser.bat`**: a light browser with tabs, forms, bookmarks and pictures. It runs no JavaScript.
 
 On Windows 10, a double click usually opens the old, slower console. Open Windows Terminal in the folder instead and type the name of the file, such as `.\Maze.bat`.
 
@@ -86,11 +87,11 @@ cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- run scripts
 
 ## What works today, and what does not
 
-You can walk through the hall and the maze, play a platformer and a small shooter, open pictures and 3D models, play a little keyboard with music behind it, and run Tern scripts with functions, classes, exceptions, numbers, text, lists and dictionaries. There are menus and buttons too: try a notes editor (`Notes.bat`) and a small game with an options menu (`Options menu.bat`).
+You can walk through the hall and the maze, play a platformer and a small shooter, open pictures and 3D models, play a little keyboard with music behind it, read and use simple web pages with `tern web`, and run Tern scripts with functions, classes, exceptions, numbers, text, lists and dictionaries. There are menus and buttons too: try a notes editor (`Notes.bat`) and a small game with an options menu (`Options menu.bat`).
 
 This is an early version, made for Windows. The newer parts have not been tried by hand there yet: see the [known limits](ROADMAP.md#known-limits).
 
-Tern cannot reach the engine yet. It has no modules and no standard library. Web pages, video and the Python package are not there yet. The [roadmap](ROADMAP.md) says what comes next.
+Tern cannot reach the engine yet. It has no modules and no standard library. Video and the Python package are not there yet, and pages that need JavaScript do not work in the web browser. The [roadmap](ROADMAP.md) says what comes next.
 
 <br>
 
