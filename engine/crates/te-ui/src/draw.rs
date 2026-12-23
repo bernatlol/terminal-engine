@@ -13,6 +13,7 @@ use crate::layout::column_widths;
 use crate::text::{cluster_width, text_width, truncate, wrap};
 use crate::theme::Border;
 use crate::tree::{Node, Ui, WidgetId};
+use crate::web::WebSurface;
 use crate::widget::{Align, Kind, Picture, Range};
 
 /// Cells of the track of a slider laid out in `width` cells.
@@ -122,6 +123,7 @@ impl Ui {
                 self.draw_widget(&mut canvas.clipped(clip), id, node);
             }
         }
+        self.follow_web_views();
     }
 
     /// Whether a widget or one that holds it was disabled.
@@ -580,15 +582,22 @@ impl Ui {
                 }
             }
             Kind::Image(picture) => draw_image(canvas, rect, picture),
-            Kind::Web { url } => {
-                canvas.fill(rect, field);
-                let style = Style {
-                    bg: field.bg,
-                    ..theme.muted
-                };
-                canvas.text(rect.x + 1, rect.y, "web pages are not supported yet", style);
-                canvas.text(rect.x + 1, rect.y + 1, url, field);
-            }
+            Kind::Web(web) => match web.surface() {
+                Some(mut surface) => {
+                    let paint = props.paint(theme.panel);
+                    let keys = focused && !disabled;
+                    draw_web(canvas, rect, &mut *surface, paint, keys, self.size);
+                }
+                None => {
+                    canvas.fill(rect, field);
+                    let style = Style {
+                        bg: field.bg,
+                        ..theme.muted
+                    };
+                    canvas.text(rect.x + 1, rect.y, "no browser attached", style);
+                    canvas.text(rect.x + 1, rect.y + 1, &web.url, field);
+                }
+            },
             Kind::Column | Kind::Row | Kind::Grid { .. } => {}
         }
     }
@@ -709,6 +718,37 @@ fn draw_field(canvas: &mut Canvas, field: Field) {
                 ..field.style
             };
             canvas.restyle(Rect::new(x, y, 1, 1), inverted);
+        }
+    }
+}
+
+/// Has a surface draw on a grid as large as its view, and copies what shows of it.
+fn draw_web(
+    canvas: &mut Canvas,
+    rect: Rect,
+    surface: &mut dyn WebSurface,
+    behind: Style,
+    focused: bool,
+    screen: (u16, u16),
+) {
+    // A widget may be far larger than the screen: what it draws on is bounded.
+    let side = |wanted: i32, screen: u16| wanted.clamp(0, i32::from(screen.max(256))) as u16;
+    let mut grid = CellGrid::new(side(rect.w, screen.0), side(rect.h, screen.1));
+    surface.draw(&mut grid, focused);
+    // What the surface leaves in the colors of the terminal takes those of the interface.
+    canvas.fill(rect, behind);
+    let seen = rect.intersect(canvas.clip);
+    for y in seen.y..seen.bottom() {
+        for x in seen.x..seen.right() {
+            let (col, row) = (x - rect.x, y - rect.y);
+            let (Ok(col), Ok(row)) = (u16::try_from(col), u16::try_from(row)) else {
+                continue;
+            };
+            if let Some(cell) = grid.get(col, row)
+                && cell.ch != CONTINUATION
+            {
+                canvas.put(x, y, cell.ch, cell.style);
+            }
         }
     }
 }

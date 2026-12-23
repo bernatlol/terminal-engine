@@ -233,6 +233,7 @@ impl Ui {
                 Some(Kind::List { items, .. }) => !items.is_empty(),
                 Some(Kind::Menu { items, .. }) => !items.is_empty(),
                 Some(Kind::Table { cells, .. }) => !cells.is_empty(),
+                Some(Kind::Web(web)) => web.has_surface(),
                 // A scroll view with only text in it is scrolled with the arrows.
                 Some(Kind::Scroll { content, .. } | Kind::Dialog { content, .. }) => {
                     *content > self.scroll_area(id).map_or(0, |view| view.h)
@@ -567,7 +568,65 @@ impl Ui {
                 };
                 self.scroll(id, by)
             }
+            Some(Kind::Web(_)) => self.browse(id, &Event::Key(*event), true),
             _ => false,
+        }
+    }
+
+    /// Gives an event to the surface of a web view. Returns `true` if it used it. `by_user`: whether it
+    /// can have sent the view somewhere else.
+    fn browse(&mut self, id: WidgetId, event: &Event, by_user: bool) -> bool {
+        let used = match self.kind(id) {
+            Some(Kind::Web(web)) => web.surface().is_some_and(|mut s| s.handle(event)),
+            _ => return false,
+        };
+        self.follow_web(id, by_user);
+        used
+    }
+
+    /// The same for the mouse, which the surface measures from its own corner.
+    fn browse_at(&mut self, id: WidgetId, (x, y): (i32, i32), kind: MouseKind) -> bool {
+        let rect = self.rect(id);
+        // Outside the view, as when a drag leaves it or the pointer moves away.
+        let inside = |at: i32, size: i32| {
+            u16::try_from(at)
+                .ok()
+                .filter(|&at| i32::from(at) < size)
+                .unwrap_or(u16::MAX)
+        };
+        let event = Event::Mouse(MouseEvent {
+            col: inside(x.saturating_sub(rect.x), rect.w),
+            row: inside(y.saturating_sub(rect.y), rect.h),
+            kind,
+        });
+        self.browse(id, &event, kind != MouseKind::Moved)
+    }
+
+    fn is_web_view(&self, id: WidgetId) -> bool {
+        matches!(self.kind(id), Some(Kind::Web(web)) if web.has_surface())
+    }
+
+    /// Reads the address of a web view again, and says so if it is another one.
+    fn follow_web(&mut self, id: WidgetId, by_user: bool) {
+        let changed = match self.kind_mut(id) {
+            Some(Kind::Web(web)) => web.follow(by_user),
+            _ => false,
+        };
+        if changed {
+            self.events.push(UiEvent::Change(id));
+        }
+    }
+
+    /// The same for all the views on screen, after they took in what finished loading.
+    pub(crate) fn follow_web_views(&mut self) {
+        let views: Vec<WidgetId> = self
+            .order
+            .iter()
+            .copied()
+            .filter(|&id| self.is_web_view(id))
+            .collect();
+        for id in views {
+            self.follow_web(id, false);
         }
     }
 
@@ -846,6 +905,14 @@ impl Ui {
                     self.select_row(id, row);
                 }
             }
+            Some(Kind::Web(_)) => {
+                let kind = if drag {
+                    MouseKind::Moved
+                } else {
+                    MouseKind::Down(MouseButton::Left)
+                };
+                self.browse_at(id, (x, y), kind);
+            }
             _ => {}
         }
         self.after_input(id);
@@ -856,6 +923,12 @@ impl Ui {
         let (x, y) = (i32::from(mouse.col), i32::from(mouse.row));
         self.pointer = (x, y);
         let hit = self.hit(x, y);
+        // A web view the pointer leaves has to forget what was under it.
+        if let Some(left) = self.hover.filter(|&was| Some(was) != hit)
+            && self.is_web_view(left)
+        {
+            self.browse_at(left, (-1, -1), MouseKind::Moved);
+        }
         self.hover = hit;
         let blocked = self.modal.is_some();
         match mouse.kind {
@@ -877,6 +950,9 @@ impl Ui {
                     && let Some(row) = self.row_at(id, y)
                 {
                     self.select_row(id, row);
+                }
+                if let Some(id) = hit.filter(|&id| self.is_usable(id) && self.is_web_view(id)) {
+                    self.browse_at(id, (x, y), MouseKind::Moved);
                 }
                 hit.is_some() || blocked
             }
@@ -912,6 +988,8 @@ impl Ui {
                         if let Some(row) = self.row_at(held, y) {
                             self.events.push(UiEvent::Activate(held, row));
                         }
+                    } else if self.is_web_view(held) {
+                        self.browse_at(held, (x, y), mouse.kind);
                     } else {
                         self.press(held);
                     }
@@ -920,7 +998,13 @@ impl Ui {
             }
             MouseKind::WheelUp => self.wheel(hit, -1) || blocked,
             MouseKind::WheelDown => self.wheel(hit, 1) || blocked,
-            _ => hit.is_some() || blocked,
+            // The other buttons and the sideways wheel only mean something to a web page.
+            kind => {
+                if let Some(id) = hit.filter(|&id| self.is_usable(id) && self.is_web_view(id)) {
+                    self.browse_at(id, (x, y), kind);
+                }
+                hit.is_some() || blocked
+            }
         }
     }
 
@@ -978,6 +1062,16 @@ impl Ui {
                     true
                 }
                 Some(Kind::Scroll { .. } | Kind::Dialog { .. }) => self.scroll(id, by),
+                // At the end of its page it lets what holds it scroll.
+                Some(Kind::Web(_)) => {
+                    let kind = if direction > 0 {
+                        MouseKind::WheelDown
+                    } else {
+                        MouseKind::WheelUp
+                    };
+                    let pointer = self.pointer;
+                    self.browse_at(id, pointer, kind)
+                }
                 Some(Kind::Area { editor, wrap, .. }) => {
                     let width = if *wrap { (rect.w - 1).max(1) } else { 0 };
                     let lines = editor.lines(width as usize).len();

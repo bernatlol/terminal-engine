@@ -25,6 +25,7 @@ mod layout;
 pub mod text;
 mod theme;
 mod tree;
+mod web;
 mod widget;
 
 pub use canvas::Rect;
@@ -32,4 +33,5 @@ pub use events::{Shortcut, UiEvent};
 pub use text::text_width;
 pub use theme::{Border, Theme};
 pub use tree::{Ui, Value, WidgetId};
+pub use web::WebSurface;
 pub use widget::{Align, Edges, Layout, MenuItem, Size, Widget};

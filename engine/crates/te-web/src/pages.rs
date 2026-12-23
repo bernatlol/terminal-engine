@@ -35,24 +35,36 @@ fn page(title: &str, body: &str) -> String {
     )
 }
 
-const HELP: &str = "\
-<h2>Moving</h2>\
-<dl><dt>Scroll</dt><dd>arrows, j and k, PageUp and PageDown, Space, Home and End, g and G, wheel</dd>\
-<dt>Main text</dt><dd>m jumps to it, R shows only it (reader mode)</dd>\
-<dt>Address</dt><dd>o or Ctrl+L: an address, a file, or words to search</dd>\
-<dt>Back and forward</dt><dd>Backspace or H, L, Alt+arrows</dd>\
-<dt>Reload and stop</dt><dd>r or F5, Esc</dd>\
-<dt>Tabs</dt><dd>t new, x close, u reopen, J and K or [ and ] change</dd></dl>\
-<h2>Links and forms</h2>\
-<dl><dt>Numbers</dt><dd>f numbers what can be chosen (F opens in a new tab); type the number</dd>\
-<dt>One by one</dt><dd>Tab and Shift+Tab, then Enter; or click</dd>\
-<dt>Fields</dt><dd>type when one is chosen; Enter sends the form, Esc leaves the field</dd></dl>\
-<h2>More</h2>\
-<dl><dt>Find</dt><dd>/ then the words; n and N go from one match to another</dd>\
-<dt>Bookmarks and history</dt><dd>d marks this page, b lists the marks, v the history</dd>\
-<dt>Pictures</dt><dd>i shows one on the whole screen, with real pixels where the terminal can</dd>\
-<dt>Colors</dt><dd>c switches between the colors of the page and those of the terminal</dd>\
-<dt>Quit</dt><dd>q or Ctrl+C</dd></dl>";
+/// The keys. An embedded browser leaves those of what it does not have to the program around it.
+fn help(embedded: bool) -> String {
+    let own = |entry: &'static str| if embedded { "" } else { entry };
+    let address =
+        own("<dt>Address</dt><dd>o or Ctrl+L: an address, a file, or words to search</dd>");
+    let tabs = own("<dt>Tabs</dt><dd>t new, x close, u reopen, J and K or [ and ] change</dd>");
+    let new_tab = own(" (F opens in a new tab)");
+    let kept = own(
+        "<dt>Bookmarks and history</dt><dd>d marks this page, b lists the marks, v the history</dd>",
+    );
+    let pixels = own(", with real pixels where the terminal can");
+    let quit = own("<dt>Quit</dt><dd>q or Ctrl+C</dd>");
+    format!(
+        "<h2>Moving</h2>\
+         <dl><dt>Scroll</dt><dd>arrows, j and k, PageUp and PageDown, Space, Home and End, g and G, \
+         wheel</dd>\
+         <dt>Main text</dt><dd>m jumps to it, R shows only it (reader mode)</dd>{address}\
+         <dt>Back and forward</dt><dd>Backspace or H, L, Alt+arrows</dd>\
+         <dt>Reload and stop</dt><dd>r or F5, Esc</dd>{tabs}</dl>\
+         <h2>Links and forms</h2>\
+         <dl><dt>Numbers</dt><dd>f numbers what can be chosen{new_tab}; type the number</dd>\
+         <dt>One by one</dt><dd>Tab and Shift+Tab, then Enter; or click</dd>\
+         <dt>Fields</dt><dd>type when one is chosen; Enter sends the form, Esc leaves the field</dd></dl>\
+         <h2>More</h2>\
+         <dl><dt>Find</dt><dd>/ then the words; n and N go from one match to another</dd>{kept}\
+         <dt>Pictures</dt><dd>i shows one on the whole page{pixels}</dd>\
+         <dt>Colors</dt><dd>c switches between the colors of the page and those of the terminal</dd>\
+         {quit}</dl>"
+    )
+}
 
 fn link(url: &str, title: &str) -> String {
     let text = if title.trim().is_empty() { url } else { title };
@@ -108,9 +120,13 @@ fn history(store: &Store) -> String {
 }
 
 /// The `about:` page called `name`.
-pub(crate) fn about(name: &str, store: &Store) -> Option<String> {
+pub(crate) fn about(name: &str, store: &Store, embedded: bool) -> Option<String> {
     match name {
         "blank" => Some(String::new()),
+        "home" if embedded => Some(page(
+            "Terminal Engine browser",
+            "<p>Choose a link with Tab and Enter, or click it.<p><a href=about:help>Help</a>",
+        )),
         "home" => Some(page(
             "Terminal Engine browser",
             &format!(
@@ -124,7 +140,8 @@ pub(crate) fn about(name: &str, store: &Store) -> Option<String> {
             "Help",
             &format!(
                 "<p>A light browser for the terminal. It shows text, links, tables, forms and \
-                 pictures; it runs no JavaScript.{HELP}"
+                 pictures; it runs no JavaScript.{}",
+                help(embedded)
             ),
         )),
         "bookmarks" => Some(page("Bookmarks", &bookmarks(store))),
@@ -181,11 +198,11 @@ mod tests {
         store.toggle_bookmark("https://a.org/?q=\"<x>&", "<script>title</script>");
         store.visit("https://a.org/", "<b>");
         for name in ["home", "bookmarks", "history"] {
-            let html = about(name, &store).unwrap();
+            let html = about(name, &store, false).unwrap();
             assert!(!html.contains("<script>"), "{html}");
             assert!(!html.contains("\"<x>"), "{html}");
         }
-        assert_eq!(about("nothing", &store), None);
+        assert_eq!(about("nothing", &store, false), None);
         assert_eq!(date(0), "1970-01-01 00:00");
         assert_eq!(date(1_623_233_894), "2021-06-09 10:18");
         assert_eq!(date(1_709_164_800), "2024-02-29 00:00");

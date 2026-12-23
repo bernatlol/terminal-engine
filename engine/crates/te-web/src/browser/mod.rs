@@ -54,6 +54,9 @@ pub struct Config {
     pub limits: Limits,
     /// Says which addresses are local; `None` goes by the usual ranges. For tests.
     pub classifier: Option<Classifier>,
+    /// Shown inside another program: a status line but no tabs or address bar, and the keys it has no use
+    /// for are left to the program.
+    pub embedded: bool,
 }
 
 impl Default for Config {
@@ -69,6 +72,18 @@ impl Default for Config {
             data_dir: None,
             limits: Limits::default(),
             classifier: None,
+            embedded: false,
+        }
+    }
+}
+
+impl Config {
+    /// For a browser inside another program: without bars, keeping nothing, and with no local files.
+    pub fn embedded() -> Config {
+        Config {
+            embedded: true,
+            files: false,
+            ..Config::default()
         }
     }
 }
@@ -285,6 +300,9 @@ pub struct Browser {
     /// The target under the mouse.
     hover: Option<u32>,
     changed: bool,
+    embedded: bool,
+    /// Whether the keyboard is on the browser: an embedded one does not always have it.
+    focused: bool,
 }
 
 impl Browser {
@@ -319,6 +337,8 @@ impl Browser {
             message: None,
             hover: None,
             changed: true,
+            embedded: config.embedded,
+            focused: true,
         }
     }
 
@@ -349,6 +369,18 @@ impl Browser {
         self.tab().entry().map_or("", |e| e.url.as_str())
     }
 
+    /// The address of the page being loaded, or of the one on screen.
+    pub(crate) fn heading_for(&self) -> String {
+        match &self.tab().loading {
+            Some(loading) => loading.entry.url.to_string(),
+            None => self.url().to_string(),
+        }
+    }
+
+    pub(crate) fn set_focused(&mut self, focused: bool) {
+        self.focused = focused;
+    }
+
     /// Why the page on screen is an error page.
     pub fn error(&self) -> Option<&str> {
         self.tab().page()?.failed.as_deref()
@@ -363,6 +395,8 @@ impl Browser {
 
     /// Opens what the user wrote: an address, a host name, a file or words to search.
     pub fn open(&mut self, input: &str) {
+        // What was asked about the page being left goes with it.
+        self.overlay = Overlay::None;
         match address::from_input(input) {
             Some(url) => self.navigate(url, How::Typed, None, None),
             None => self.message = Some("that is not an address".into()),
@@ -421,7 +455,7 @@ impl Browser {
     /// The document of an internal page.
     fn internal(&self, url: &Url) -> Option<String> {
         (url.scheme() == "about")
-            .then(|| pages::about(url.path(), &self.store))
+            .then(|| pages::about(url.path(), &self.store, self.embedded))
             .flatten()
     }
 
@@ -710,6 +744,9 @@ impl Browser {
 
     /// The rows above the page and below it.
     fn chrome(&self) -> (u16, u16) {
+        if self.embedded {
+            return (0, u16::from(self.size.1 >= 3));
+        }
         match self.size.1 {
             0..=2 => (0, 0),
             3..=5 => (1, 1),

@@ -8,6 +8,7 @@ mod address;
 mod browser;
 mod css;
 mod dom;
+mod embed;
 mod find;
 mod forms;
 mod images;
@@ -23,6 +24,7 @@ mod store;
 mod style;
 
 pub use browser::{Browser, Config, Outcome, PictureView};
+pub use embed::{widget, widget_with};
 pub use limits::Limits;
 pub use net::{Classifier, Space, classify};
 pub use paint::Colors;

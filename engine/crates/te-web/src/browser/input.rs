@@ -53,7 +53,12 @@ impl Browser {
 
     fn key(&mut self, key: &KeyEvent) -> Outcome {
         if key.is_ctrl_c() {
-            return Outcome::Quit;
+            // Inside another program, ending it is that program's business.
+            return if self.embedded {
+                Outcome::Ignored
+            } else {
+                Outcome::Quit
+            };
         }
         match std::mem::replace(&mut self.overlay, Overlay::None) {
             Overlay::None => {}
@@ -525,7 +530,41 @@ impl Browser {
         })
     }
 
+    /// Whether an embedded browser leaves a key to the program around it: the keys of what only a whole
+    /// browser has, and those that would do nothing here, so that the focus can move on.
+    fn passed_on(&self, key: &KeyEvent) -> bool {
+        if key.ctrl {
+            return matches!(key.key, Key::Char('l' | 't' | 'w'));
+        }
+        let tab = self.tab();
+        let shown = tab.shown.as_ref();
+        let first = tab.at == 0;
+        match key.key {
+            Key::Left if key.alt => first,
+            Key::Right if key.alt => tab.at + 1 >= tab.entries.len(),
+            Key::Up | Key::PageUp => self.scroll() == 0,
+            Key::Down | Key::PageDown => self.scroll() >= self.last_scroll(),
+            Key::Left => shown.is_none_or(|s| s.left == 0),
+            Key::Right => {
+                shown.is_none_or(|s| s.left + u32::from(self.size.0) >= s.layout.content_width)
+            }
+            Key::Backspace => first,
+            Key::Enter => shown.is_none_or(|s| s.focus.is_none()),
+            Key::Esc => {
+                tab.loading.is_none()
+                    && shown.is_none_or(|s| s.focus.is_none() && s.found.is_none())
+            }
+            _ => matches!(
+                typed(key),
+                'q' | 'Q' | 't' | 'x' | 'u' | 'J' | 'K' | '[' | ']' | 'o' | 'd' | 'b' | 'v' | '?'
+            ),
+        }
+    }
+
     fn page_key(&mut self, key: &KeyEvent) -> Outcome {
+        if self.embedded && self.passed_on(key) {
+            return Outcome::Ignored;
+        }
         let page = i64::from(self.view_rows().saturating_sub(1).max(1));
         if key.ctrl && !key.alt {
             match key.key {
@@ -555,7 +594,11 @@ impl Browser {
             Key::PageDown => self.scroll_by(page, 0),
             Key::Home => self.scroll_to(0),
             Key::End => self.scroll_to(u32::MAX),
-            Key::Tab => self.cycle(!key.shift),
+            Key::Tab => {
+                if !self.cycle(!key.shift) && self.embedded {
+                    return Outcome::Ignored;
+                }
+            }
             Key::Enter => {
                 if let Some(focus) = self.tab().shown.as_ref().and_then(|s| s.focus) {
                     self.activate(focus, false);
@@ -598,7 +641,7 @@ impl Browser {
                     self.select_tab((self.active + count - 1) % count);
                 }
                 'f' => self.number(false, String::new()),
-                'F' => self.number(true, String::new()),
+                'F' => self.number(!self.embedded, String::new()),
                 digit @ '1'..='9' => self.number(false, digit.to_string()),
                 'd' => self.bookmark(),
                 'b' => self.open("about:bookmarks"),
@@ -702,12 +745,13 @@ impl Browser {
         }
     }
 
-    /// Moves the keyboard to the next or previous link or field, scrolling to it.
-    fn cycle(&mut self, forward: bool) {
+    /// Moves the keyboard to the next or previous link or field, scrolling to it. Returns `false` if
+    /// there is none, or if an embedded browser is left by going past the last.
+    fn cycle(&mut self, forward: bool) -> bool {
         let rows = self.view_rows();
         let scroll = self.scroll();
         let Some(shown) = &mut self.tabs[self.active].shown else {
-            return;
+            return false;
         };
         shown.editor = None;
         let layout = shown.layout.clone();
@@ -734,13 +778,17 @@ impl Browser {
         all.sort_unstable();
         all.dedup_by_key(|l| l.0);
         if all.is_empty() {
-            return;
+            return false;
         }
         let visible = |row: u32| row >= scroll && row < scroll + rows;
         let at = shown
             .focus
             .and_then(|f| all.iter().position(|l| l.0 == f))
             .filter(|&i| visible(all[i].1));
+        if self.embedded && at == Some(if forward { all.len() - 1 } else { 0 }) {
+            shown.focus = None;
+            return false;
+        }
         let next = match at {
             Some(i) if forward => (i + 1) % all.len(),
             Some(i) => (i + all.len() - 1) % all.len(),
@@ -758,6 +806,7 @@ impl Browser {
             self.write_in(control);
         }
         self.reveal_target(target);
+        true
     }
 
     /// Gives the keyboard to a field, if it is one that is written in.
@@ -794,7 +843,8 @@ impl Browser {
         };
         self.message = None;
         match found {
-            Target::Link(url) => self.follow(url, new_tab),
+            // An embedded browser has one tab.
+            Target::Link(url) => self.follow(url, new_tab && !self.embedded),
             Target::Field { control, .. } | Target::Label(control) => self.press(control),
             Target::Expand(node) | Target::Collapse(node) => {
                 let tab = &mut self.tabs[self.active];

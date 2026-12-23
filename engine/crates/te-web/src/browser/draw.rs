@@ -222,10 +222,14 @@ impl Browser {
         let paint = Paint {
             colors,
             depth,
-            focus: shown.focus,
+            focus: shown.focus.filter(|_| self.focused),
             forms: &page.forms,
             state: &entry.state,
-            cursor: shown.editor.as_ref().map(|(c, e)| (*c, e.cursor())),
+            cursor: shown
+                .editor
+                .as_ref()
+                .filter(|_| self.focused)
+                .map(|(c, e)| (*c, e.cursor())),
             marks: &marks,
         };
         let background = shown.layout.canvas.unwrap_or(CANVAS);
@@ -511,7 +515,11 @@ impl Browser {
             return message.clone();
         }
         let Some(shown) = &tab.shown else {
-            return "o address · ? help · q quit".into();
+            return if self.embedded {
+                String::new()
+            } else {
+                "o address · ? help · q quit".into()
+            };
         };
         if shown.editor.is_some() {
             return "Writing · Enter sends · Tab next · Esc leaves the field".into();
@@ -541,6 +549,10 @@ impl Browser {
             Some(100) => "Bottom".to_string(),
             Some(percent) => format!("{percent}%"),
         };
-        format!("{place} · f links · o address · / find · ? help · q quit")
+        if self.embedded {
+            format!("{place} · f links · / find")
+        } else {
+            format!("{place} · f links · o address · / find · ? help · q quit")
+        }
     }
 }

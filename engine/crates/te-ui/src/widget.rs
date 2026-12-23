@@ -7,6 +7,7 @@ use te_gfx::Framebuffer;
 
 use crate::editor::Editor;
 use crate::theme::Border;
+use crate::web::{Web, WebSurface};
 
 /// A width or height.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -339,9 +340,7 @@ pub(crate) enum Kind {
         percent: bool,
     },
     Image(Picture),
-    Web {
-        url: String,
-    },
+    Web(Web),
 }
 
 /// The properties every kind of widget has.
@@ -564,9 +563,19 @@ impl Widget {
         Widget::new(Kind::Image(Picture::new(image)))
     }
 
-    /// The place of a web page. Pages are not drawn yet.
+    /// The place of a web page, without a browser in it: it only shows its address. To browse, use
+    /// [`Widget::web_view_with`].
     pub fn web_view(url: impl Into<String>) -> Widget {
-        Widget::new(Kind::Web { url: url.into() })
+        Widget::new(Kind::Web(Web::new(url.into())))
+    }
+
+    /// A web page at `url`, shown and used through `surface`. It takes the focus; what the surface has no
+    /// use for moves it on. [`Ui::text`](crate::Ui::text) reads the address,
+    /// [`Ui::set_text`](crate::Ui::set_text) goes to another one, and
+    /// [`UiEvent::Change`](crate::UiEvent::Change) says that the address changed by itself or by what the
+    /// user did.
+    pub fn web_view_with(url: impl Into<String>, surface: Box<dyn WebSurface>) -> Widget {
+        Widget::new(Kind::Web(Web::with(url.into(), surface)))
     }
 
     /// Adds a child.
