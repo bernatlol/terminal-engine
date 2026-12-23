@@ -25,8 +25,8 @@ const MAX_DECLARATIONS: usize = 1000;
 #[derive(Debug, Clone)]
 pub(crate) enum What {
     Set(Prop, Val),
-    /// A custom property, `--name`.
-    Custom(String, String),
+    /// A custom property, `--name`. Shared, as every element it reaches refers to it.
+    Custom(Arc<str>, Arc<str>),
     /// A value that uses `var()`: it can only be read once the variables are known.
     WithVar(String, String),
 }
@@ -226,7 +226,7 @@ fn declaration(name: &str, raw: &str, out: &mut Vec<Declaration>) {
     }
     let mut add = |what| out.push(Declaration { important, what });
     if name.starts_with("--") {
-        add(What::Custom(name.to_string(), value.to_string()));
+        add(What::Custom(name.into(), value.into()));
         return;
     }
     let name = name.to_ascii_lowercase();
@@ -482,7 +482,7 @@ mod tests {
         assert_eq!(active(500.0), ["a", "c", "d", "f", "h"]);
         let a = &sheet.rules[0].declarations;
         assert_eq!(a.len(), 2);
-        assert!(matches!(&a[1].what, What::Custom(n, v) if n == "--x" && v == "1 2"));
+        assert!(matches!(&a[1].what, What::Custom(n, v) if &**n == "--x" && &**v == "1 2"));
         assert!(a[1].important && !a[0].important);
         let h = &sheet.rules.last().unwrap().declarations[0];
         assert!(h.important);

@@ -21,8 +21,61 @@ const MAX_EXPANSION: usize = 4096;
 const MAX_VAR_DEPTH: usize = 16;
 /// Most variables expanded for one value.
 const MAX_VAR_USES: usize = 256;
+/// Most custom properties one rule or element may set.
+const MAX_OWN_VARIABLES: usize = 2000;
+/// Longest chain of scopes to look a variable up in before they are merged into one.
+const MAX_SCOPES: u16 = 32;
+/// Most custom properties kept for all the elements of a document together.
+const MAX_VARIABLES: usize = 500_000;
+/// Most generated text of a document, in bytes. `::before` and `::after` past it are left out.
+const MAX_GENERATED: usize = 512 * 1024;
 
-type Variables = Option<Arc<HashMap<String, String>>>;
+/// The custom properties set by an element, over those of its ancestors. An element that changes none
+/// shares its parent's: a page may set hundreds on its root and have many thousands of elements.
+#[derive(Debug)]
+pub(crate) struct Scope {
+    own: HashMap<Arc<str>, Arc<str>>,
+    outer: Variables,
+    /// Scopes in the chain, this one included.
+    length: u16,
+}
+
+type Variables = Option<Arc<Scope>>;
+
+/// The value of the custom property `name`.
+fn variable<'a>(variables: &'a Variables, name: &str) -> Option<&'a Arc<str>> {
+    std::iter::successors(variables.as_deref(), |s| s.outer.as_deref())
+        .find_map(|scope| scope.own.get(name))
+}
+
+/// The scope of an element that declares `own` under `outer`. `room` is how many more properties the
+/// document may keep; what does not fit is not set.
+fn scope(mut own: HashMap<Arc<str>, Arc<str>>, outer: &Variables, room: &mut usize) -> Variables {
+    // What is as inherited needs no copy: style sheets set defaults on every element.
+    own.retain(|name, value| variable(outer, name) != Some(value));
+    if own.is_empty() || own.len() > *room {
+        return outer.clone();
+    }
+    let mut length = outer.as_ref().map_or(1, |s| s.length.saturating_add(1));
+    let mut under = outer.clone();
+    if length > MAX_SCOPES {
+        let mut merged = own.clone();
+        for scope in std::iter::successors(outer.as_deref(), |s| s.outer.as_deref()) {
+            for (name, value) in &scope.own {
+                merged.entry(name.clone()).or_insert_with(|| value.clone());
+            }
+        }
+        if merged.len() <= *room {
+            (own, under, length) = (merged, None, 1);
+        }
+    }
+    *room -= own.len();
+    Some(Arc::new(Scope {
+        own,
+        outer: under,
+        length,
+    }))
+}
 
 /// The style of one element.
 #[derive(Debug, Clone)]
@@ -66,7 +119,8 @@ pub(crate) struct Style {
     top: Len,
     overflow_hidden: bool,
     clipped: bool,
-    pub(crate) content: Option<String>,
+    /// Only kept for `::before` and `::after`.
+    pub(crate) content: Option<Arc<str>>,
     pub(crate) flex_column: bool,
     pub(crate) flex_wrap: bool,
     pub(crate) flex_grow: f32,
@@ -382,10 +436,7 @@ fn expand(value: &str, variables: &Variables, depth: usize, uses: &mut usize) ->
         if *uses > MAX_VAR_USES {
             return None;
         }
-        let found = variables
-            .as_ref()
-            .and_then(|v| v.get(name))
-            .and_then(|v| expand(v, variables, depth + 1, uses));
+        let found = variable(variables, name).and_then(|v| expand(v, variables, depth + 1, uses));
         let replacement = match found {
             Some(found) => found,
             None => expand(&inside[comma? + 1..end], variables, depth + 1, uses)?,
@@ -628,6 +679,8 @@ pub(crate) fn cascade(dom: &Dom, rules: &Rules, screen: Screen, work_limit: u64)
     let root = Style::default();
     let mut gave_up = false;
     let mut candidates = Vec::new();
+    let mut variables_left = MAX_VARIABLES;
+    let mut generated_left = MAX_GENERATED;
     // Each element is visited, then left once its children are done.
     let mut stack: Vec<(NodeId, bool)> = dom.children(ROOT).map(|c| (c, false)).collect();
     stack.reverse();
@@ -685,11 +738,18 @@ pub(crate) fn cascade(dom: &Dom, rules: &Rules, screen: Screen, work_limit: u64)
         // Stable: declarations of one rule keep their order.
         matched.sort_by_key(|m| m.order);
 
-        let style = resolve(&matched, parent, None, Some(element));
+        let mut style = resolve(&matched, parent, None, Some(element), &mut variables_left);
+        // Cells have one size of letter: a large heading stays apart from the text by its weight,
+        // even where the page gives it a normal one.
+        if element.html && matches!(&*element.name, "h1" | "h2" | "h3") {
+            style.bold = true;
+        }
         for generated in [Generated::Before, Generated::After] {
             if matched.iter().any(|m| m.generated == Some(generated)) {
-                let own = resolve(&matched, &style, Some(generated), None);
-                if own.content.is_some() && !own.hidden() {
+                let own = resolve(&matched, &style, Some(generated), None, &mut variables_left);
+                let size = own.content.as_ref().map_or(0, |c| c.len());
+                if size > 0 && size <= generated_left && !own.hidden() {
+                    generated_left -= size;
                     let map = match generated {
                         Generated::Before => &mut styles.before,
                         Generated::After => &mut styles.after,
@@ -718,22 +778,21 @@ fn resolve(
     parent: &Style,
     generated: Option<Generated>,
     element: Option<&Element>,
+    room: &mut usize,
 ) -> Style {
     let mine = || matched.iter().filter(|m| m.generated == generated);
     let mut style = parent.inherit();
     // Variables first: any declaration may use them.
-    let mut variables: Option<HashMap<String, String>> = None;
+    let mut own: HashMap<Arc<str>, Arc<str>> = HashMap::new();
     for m in mine() {
-        if let What::Custom(name, value) = &m.declaration.what {
-            let map = variables
-                .get_or_insert_with(|| style.variables.as_deref().cloned().unwrap_or_default());
-            if map.len() < 2000 || map.contains_key(name) {
-                map.insert(name.clone(), value.clone());
-            }
+        if let What::Custom(name, value) = &m.declaration.what
+            && (own.len() < MAX_OWN_VARIABLES || own.contains_key(name))
+        {
+            own.insert(name.clone(), value.clone());
         }
     }
-    if let Some(variables) = variables {
-        style.variables = Some(Arc::new(variables));
+    if !own.is_empty() {
+        style.variables = scope(own, &style.variables, room);
     }
     let mut hinted = false;
     let mut set = Vec::new();
@@ -761,6 +820,9 @@ fn resolve(
     }
     if !hinted && let Some(element) = element {
         attributes(element, &mut style);
+    }
+    if generated.is_none() {
+        style.content = None;
     }
     style
 }
@@ -841,6 +903,63 @@ mod tests {
         }
         css.push_str("} p{color:var(--v15)}");
         styled("<p id=a>x</p>", &css);
+    }
+
+    #[test]
+    fn variables_are_shared_and_bounded() {
+        let root: String = (0..500).map(|i| format!("--r{i}:{i:0>200};")).collect();
+        let (dom, styles) = styled(
+            &format!(
+                "<div id=a><p id=b>x</p></div>{}",
+                "<div>y</div>".repeat(100)
+            ),
+            &format!(":root{{{root}}} * {{--tw: 0}} div {{ --own: 1 }} p {{ color: var(--r1) }}"),
+        );
+        let scope = |id| of(&dom, &styles, id).variables.clone().unwrap();
+        // Setting nothing new shares the scope of the parent.
+        assert!(Arc::ptr_eq(&scope("a"), &scope("b")));
+        assert_eq!(scope("a").own.len(), 1);
+
+        // Deep chains of scopes are merged, and every variable is still found.
+        let html: String = (0..100).map(|i| format!("<div class=c{i}>")).collect();
+        let css: String = (0..100).map(|i| format!(".c{i}{{--v{i}:{i}px}}")).collect();
+        let css = format!("{css} b {{ text-indent: var(--v0); margin-left: var(--v99) }}");
+        let (dom, styles) = styled(&format!("{html}<b id=b>x</b>"), &css);
+        let b = of(&dom, &styles, "b");
+        assert!(b.variables.as_ref().unwrap().length <= MAX_SCOPES);
+        assert_eq!(b.margin[3], Len::Px(99.0));
+
+        // The properties kept for a document are bounded.
+        let many: String = (0..1000).map(|i| format!("--a{i}:1;")).collect();
+        let (dom, styles) = styled(&"<p>x</p>".repeat(2000), &format!("p{{{many}}}"));
+        let kept: usize = dom
+            .descendants(ROOT)
+            .filter_map(|n| styles.of(n)?.variables.as_ref())
+            .map(|s| s.own.len())
+            .sum();
+        assert!(kept <= MAX_VARIABLES, "{kept}");
+    }
+
+    #[test]
+    fn generated_text_is_shared_and_bounded() {
+        let css = format!("i::before {{ content: '{}' }}", "x".repeat(8000));
+        let (dom, styles) = styled(&"<i>a</i>".repeat(2000), &css);
+        let generated: usize = dom
+            .descendants(ROOT)
+            .filter_map(|n| styles.before(n)?.content.as_ref())
+            .map(|c| c.len())
+            .sum();
+        assert!(generated > 0 && generated <= MAX_GENERATED, "{generated}");
+    }
+
+    #[test]
+    fn large_headings_are_always_bold() {
+        let (dom, styles) = styled(
+            "<h1 id=a>x</h1><h4 id=b>y</h4>",
+            "h1, h4 { font-weight: normal; font-size: 2em }",
+        );
+        assert!(of(&dom, &styles, "a").bold);
+        assert!(!of(&dom, &styles, "b").bold);
     }
 
     #[test]

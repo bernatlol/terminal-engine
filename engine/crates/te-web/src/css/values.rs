@@ -193,6 +193,8 @@ pub(crate) enum Tracks {
 
 /// Most columns of a grid.
 const MAX_TRACKS: usize = 24;
+/// Longest text of `content`, in bytes.
+const MAX_CONTENT: usize = 1024;
 
 /// The four sides in the order of the CSS shorthands: top, right, bottom, left.
 const MARGINS: [Prop; 4] = [
@@ -232,8 +234,8 @@ pub(crate) enum Val {
     /// `clear`: left, right.
     Clear(bool, bool),
     Position(Position),
-    /// The text of `content`; `None` for no box.
-    Content(Option<String>),
+    /// The text of `content`; `None` for no box. Shared by the elements it is generated for.
+    Content(Option<Arc<str>>),
     Number(f32),
     Justify(Justify),
     Tracks(Option<Arc<Tracks>>),
@@ -876,7 +878,12 @@ pub(crate) fn declare(name: &str, value: &str, out: &mut Vec<(Prop, Val)>) {
                         _ => {}
                     }
                 }
-                any.then_some(Some(text))
+                // Generated text stands for an icon or a short label: a long one is cut.
+                let mut end = MAX_CONTENT.min(text.len());
+                while !text.is_char_boundary(end) {
+                    end -= 1;
+                }
+                any.then_some(Some(Arc::from(&text[..end])))
             };
             push(Prop::Content, content.map(Val::Content));
         }
