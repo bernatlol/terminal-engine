@@ -5,13 +5,14 @@ use std::rc::Rc;
 
 use crate::bytecode::Suspends;
 
+use super::class::Layout;
 use super::code::Code;
 use super::containers::reserve;
 use super::error::{ExcKind, VmResult, error, type_error};
 use super::model::CALL_CHAIN_LIMIT;
 use super::object::Object;
 use super::special::Special;
-use super::value::{Args, Native, Value};
+use super::value::{Args, Native, ObjRef, Value};
 use super::{Frame, Ret, Vm};
 
 /// `'a'`, `'a' and 'b'`, `'a', 'b', and 'c'`.
@@ -50,7 +51,17 @@ impl Vm {
                         self.stack.insert(callee_at + 1, receiver);
                     }
                     &Object::StaticMethod(function) => self.stack[callee_at] = function,
-                    Object::Class(class) if !class.builtin => {
+                    &Object::MethodDescriptor {
+                        native,
+                        class,
+                        arguments,
+                    } => {
+                        self.check_descriptor_call(native, class, arguments, callee_at, names)?;
+                        return self.call_native(native, callee_at, names);
+                    }
+                    Object::Class(class)
+                        if !class.builtin || matches!(class.layout, Layout::Native(_)) =>
+                    {
                         return self.instantiate(r, callee_at, names);
                     }
                     Object::Class(_) => {
@@ -83,6 +94,65 @@ impl Vm {
             ExcKind::RecursionError,
             "maximum recursion depth exceeded",
         ))
+    }
+
+    /// The error of a method of a native class that is called on anything but an object of the
+    /// class or of one derived from it. It is what lets the function take its first argument for
+    /// granted.
+    pub(super) fn check_receiver(
+        &self,
+        native: &Native,
+        class: ObjRef,
+        object: Value,
+    ) -> VmResult<()> {
+        if self.is_subclass(self.class_of(object), class) {
+            return Ok(());
+        }
+        Err(type_error(format!(
+            "descriptor '{}' for '{}' objects doesn't apply to a '{}' object",
+            native.name,
+            self.class(class).name,
+            self.type_name(object)
+        )))
+    }
+
+    /// The checks of a call of a method or property function that was reached through its class:
+    /// `Node.add(node, child)`.
+    fn check_descriptor_call(
+        &self,
+        native: &Native,
+        class: ObjRef,
+        arguments: Option<u8>,
+        callee_at: usize,
+        names: &[Rc<str>],
+    ) -> VmResult<()> {
+        let method = || format!("{}.{}()", self.class(class).name, native.name);
+        let given = self.stack.len() - callee_at - 1 - names.len();
+        if given == 0 {
+            return Err(type_error(format!(
+                "unbound method {} needs an argument",
+                method()
+            )));
+        }
+        self.check_receiver(native, class, self.stack[callee_at + 1])?;
+        let Some(takes) = arguments.map(usize::from) else {
+            return Ok(());
+        };
+        if !names.is_empty() {
+            return Err(type_error(format!(
+                "{} takes no keyword arguments",
+                method()
+            )));
+        }
+        if given != takes {
+            return Err(type_error(format!(
+                "{} takes {takes} positional argument{} but {given} {} given",
+                method(),
+                plural(takes),
+                if given == 1 { "was" } else { "were" }
+            )));
+        }
+        Ok(())
     }
 
     pub(super) fn not_callable(&self, value: Value) -> Box<super::PyError> {
@@ -163,6 +233,7 @@ impl Vm {
             let at = base + slot as usize;
             self.stack[at] = self.heap.value(Object::Cell(self.stack[at]));
         }
+        self.tick()?;
         if code.suspends != Suspends::Never {
             self.make_generator(code, module, callee_at);
             // A generator is not what an `__init__` may give.

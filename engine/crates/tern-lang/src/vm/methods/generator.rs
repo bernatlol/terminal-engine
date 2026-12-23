@@ -60,7 +60,7 @@ fn answer(step: Step) -> R {
 fn send(vm: &mut Vm, args: Args) -> R {
     let (r, given, name) = receiver(vm, &args, "send")?;
     takes(&name, given, 1, 1)?;
-    answer(vm.resume(r, Input::Send(args.positional[1]))?)
+    answer(vm.resume_generator(r, Input::Send(args.positional[1]))?)
 }
 
 /// The methods without arguments that are slots in CPython, which words their errors by itself.
@@ -74,7 +74,7 @@ fn slot(vm: &Vm, args: &Args, name: &str) -> VmResult<ObjRef> {
 
 fn next(vm: &mut Vm, args: Args) -> R {
     let r = slot(vm, &args, "__next__")?;
-    answer(vm.resume(r, Input::Send(Value::None))?)
+    answer(vm.resume_generator(r, Input::Send(Value::None))?)
 }
 
 fn iter(vm: &mut Vm, args: Args) -> R {

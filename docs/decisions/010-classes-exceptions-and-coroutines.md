@@ -52,7 +52,8 @@ back into Tern (`sorted`, `map`, ...) use the Rust stack, and the first VM stopp
     `~`), and `__reversed__`, `__int__`, `__index__` and `__getattribute__` are not called. `reversed()` of an
     object uses `__len__` and `__getitem__`, and iteration falls back to `__getitem__`, as in Python.
 12. **No object internals.** There is no `__dict__`, `__slots__`, `__mro__`, `__bases__`, metaclass or
-    `__new__` of the program.
+    `__new__` of the program. Assigning `__class__` or `__dict__`, or the `__bases__` of a class, raises
+    `NotImplementedError`: kept as one more attribute, it would change nothing and say nothing.
 13. **Special methods recurse on the Rust stack** (all but plain calls and the `__init__` that a call of a
     class runs, which use a Tern frame only). The limit of 3 covers them: each path was run 1000 deep in a
     debug build, with 24 MiB to spare out of the 32.
@@ -68,6 +69,49 @@ back into Tern (`sorted`, `map`, ...) use the Rust stack, and the first VM stopp
 18. **No asynchronous generators.** `docs/LANGUAGE.md` does not list them: `yield` in an `async def`, and a
     generator expression with `await` or `async for`, raise `NotImplementedError` when the script is compiled.
     `async for` and `async with` work with objects of classes. Comprehensions may await.
+
+19. **Inline caches without shapes.** Each attribute name of a code object has one cache for loads, one for
+    stores and one for the method of a built-in type. An entry is checked against the number of the class and an
+    epoch per name that any write or delete of that name in any class advances, so no class has to know its
+    subclasses. The attributes of an object stay a list of name and value, indexed by name past 16; the cache
+    remembers a position and checks the name there. That is one comparison, as a shape check would be, and needs
+    no transition tables. A class that keeps writing one of its attributes only spoils the caches of that name.
+
+## The embedding interface
+
+The engine will be the host: it keeps script objects across frames, calls into scripts and adds `te`.
+
+20. **The host never holds a `Value`.** It holds a `HostValue`: a copy for numbers, strings and constants, and a
+    `Handle` (a root, freed when its last clone is dropped) or a `WeakHandle` for objects. Using a handle with
+    another machine panics, and so does the id of a module. A string is a copy, so `identical` and `unkeep` compare
+    its text. `Vm::keep` makes an object keep another alive in a way the collector sees, so that cycles through it
+    are still freed; a payload of Rust is not traced.
+21. **Calls are re-entrant.** A native function may call into scripts while its own script runs; each host call puts
+    the machine back as it was, and gives a `ScriptError` (the traceback text, the frames, the class of the error
+    and the exception object). `Vm::reraise` passes it on with the same exception object. The texts are written as
+    the error leaves the call, so a `__str__` of the script runs there once, even if the error is then passed on and
+    caught; CPython runs none. A native function that only passes errors on calls with `Vm::call_from_native`, which
+    writes nothing. `Vm::run`, which gives a `PyError`, is re-entrant too. A panic of a native function goes on to
+    the host with the machine put back too, so a host that catches it can keep using it; a coroutine that was
+    running is over. `Vm::throw` reaches what the coroutine awaits, as `throw()` of a script does. Of the errors that
+    nobody catches, only a `SystemExit` asks the host to leave: a `KeyboardInterrupt` that a script raises is an
+    ordinary one.
+22. **Native classes are class objects.** Their methods bind like functions, their properties are `property`
+    objects, their operators are the special methods, and scripts cannot change their attributes. Their methods and
+    property functions refuse, as CPython's do, to be called on anything but an object of the class or of one
+    derived from it, also when reached through the class (`Node.add(1, 2)`): a native may take its first argument
+    for granted. A class says whether scripts may derive from it and whether its own instances take attributes of
+    the script. `__init__` parses the arguments; the payload is made without them, so a subclass can have an
+    `__init__` with other parameters. The code that makes a payload may call into scripts: `__init__` is looked up
+    after it. A *bind hook* gives each object its own value for a class attribute, which a `Signal` in a class body
+    needs; `super()` gives that value too.
+23. **Interrupting** raises an error that no `except`, `finally` or `with` sees. It comes from a hook asked every N
+    backward jumps, calls and items of native loops, or from a native function. Every turn of a loop is such a jump,
+    those of a comprehension that keeps nothing too. A `__str__` that is stopped while an error is being written
+    makes that error an interruption. A single long operation of a built-in on a huge value is not interrupted while
+    it runs.
+24. **Not here:** the operations of hot reload (running a body in an existing module aside), a macro that
+    converts Rust types, and `import`, which will be connected to the module registry.
 
 ## Consequences
 

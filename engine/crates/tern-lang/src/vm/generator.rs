@@ -258,6 +258,22 @@ impl Vm {
         r
     }
 
+    /// Drops the frames above the first `kept`, which a panic left behind. The generators that
+    /// were running in them are over.
+    pub(super) fn abandon_frames(&mut self, kept: usize) {
+        while self.frames.len() > kept {
+            let frame = self.frames.pop().expect("a frame above those kept");
+            if frame.ret.resumes()
+                && let Value::Obj(r) = self.stack[frame.base - 1]
+            {
+                let generator = self.generator_mut(r);
+                generator.state = GenState::Finished;
+                generator.saved = Vec::new();
+                generator.handled = Value::None;
+            }
+        }
+    }
+
     /// PEP 479: a `StopIteration` that leaves a generator would end the loop over it silently.
     pub(super) fn escaped_stop(&mut self, e: &mut PyError, r: ObjRef, kind: CodeKind) {
         // The comprehensions are part of the function around them.
@@ -283,7 +299,7 @@ impl Vm {
     }
 
     /// Runs a generator from native code until it yields or returns.
-    pub(super) fn resume(&mut self, r: ObjRef, mut input: Input) -> VmResult<Step> {
+    pub(super) fn resume_generator(&mut self, r: ObjRef, mut input: Input) -> VmResult<Step> {
         match self.generator(r).state {
             GenState::Running => return Err(self.already_executing(r)),
             GenState::Finished => {
@@ -415,13 +431,13 @@ impl Vm {
                         }
                         generator.ip = done as usize;
                         generator.delegating = None;
-                        return self.resume(r, Input::Continue);
+                        return self.resume_generator(r, Input::Continue);
                     }
                     Err(e) => thrown = e,
                 }
             }
         }
-        self.resume(r, Input::Throw(thrown))
+        self.resume_generator(r, Input::Throw(thrown))
     }
 
     /// Throws into what is delegated to; `None` when it cannot take an exception.
@@ -497,7 +513,7 @@ impl Vm {
                 .err();
         }
         let thrown = thrown.unwrap_or_else(|| error(ExcKind::GeneratorExit, ""));
-        match self.resume(r, Input::Throw(thrown)) {
+        match self.resume_generator(r, Input::Throw(thrown)) {
             Ok(Step::Yielded(_)) => {
                 let message = format!("{} ignored GeneratorExit", self.kind_name(r));
                 Err(error(ExcKind::RuntimeError, message))
@@ -709,7 +725,7 @@ impl Vm {
 
     /// `next()` of a generator that native code loops over.
     pub(super) fn generator_next(&mut self, r: ObjRef) -> VmResult<Option<Value>> {
-        Ok(match self.resume(r, Input::Send(Value::None))? {
+        Ok(match self.resume_generator(r, Input::Send(Value::None))? {
             Step::Yielded(value) => Some(value),
             Step::Returned(_) => None,
         })

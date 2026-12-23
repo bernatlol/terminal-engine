@@ -120,14 +120,40 @@ pub struct PyError {
     pub(super) report: Option<String>,
     /// The exit status of an uncaught `SystemExit` or `KeyboardInterrupt`.
     pub(super) status: Option<i32>,
+    /// The code of an interruption by the host: no handler sees it.
+    pub(super) interrupted: Option<u32>,
 }
 
 impl PyError {
+    /// An exception of a built-in class, for a native function to raise.
+    pub fn new(kind: ExcKind, message: impl Into<String>) -> Box<PyError> {
+        error(kind, message)
+    }
+
+    /// `StopIteration` with a value: what the `__next__` of a native iterator, or the `send` of a
+    /// native awaitable, raises to end. The value is not rooted: return the error at once.
+    pub fn stop_iteration(value: Value) -> Box<PyError> {
+        super::generator::stop_iteration(value)
+    }
+
+    /// The error that stops a script: no `except`, `finally` or `with` sees it, and the host gets
+    /// back the code. The interrupt hook raises it, and a native function may too.
+    pub fn interrupt(code: u32) -> Box<PyError> {
+        let mut e = error(ExcKind::KeyboardInterrupt, "");
+        e.interrupted = Some(code);
+        e
+    }
+
     /// The status that the process should exit with when this is an uncaught `SystemExit` or
     /// `KeyboardInterrupt`. What it displays is then all there is to write: the message of a
     /// `SystemExit`, which may be empty, or the traceback of a `KeyboardInterrupt`.
     pub fn exit_status(&self) -> Option<i32> {
         self.status
+    }
+
+    /// The code given to [`PyError::interrupt`], when this is such an interruption.
+    pub fn interrupt_code(&self) -> Option<u32> {
+        self.interrupted
     }
 }
 
@@ -149,6 +175,7 @@ pub fn error(kind: ExcKind, message: impl Into<String>) -> Box<PyError> {
         in_context: false,
         report: None,
         status: None,
+        interrupted: None,
     })
 }
 

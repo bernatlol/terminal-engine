@@ -65,6 +65,15 @@ impl Vm {
                 }
                 _ => {}
             }
+            // As `__set_name__` of `property` does.
+            if matches!(self.heap.object(value), Some(Object::Property(_))) {
+                let named = self.string(key.to_string());
+                if let Value::Obj(r) = value
+                    && let Object::Property(property) = self.heap.get_mut(r)
+                {
+                    property.name = named;
+                }
+            }
             let symbol = self.symbols.intern(&key);
             attrs.set(symbol, value);
         }
@@ -74,11 +83,13 @@ impl Vm {
         }
 
         let size = attrs.size_in_bytes();
+        self.classes_made += 1;
         let class = self.heap.alloc(Object::Class(Box::new(Class {
             name: name.into(),
             qualname,
             module,
             builtin: false,
+            number: self.classes_made,
             layout,
             mro: Box::default(),
             attrs,
@@ -103,6 +114,11 @@ impl Vm {
         };
         match class.layout {
             Layout::Object | Layout::Exception(_) => Ok(r),
+            Layout::Native(_) if self.native_spec(r).is_some_and(|s| s.subclassable) => Ok(r),
+            Layout::Native(_) => Err(type_error(format!(
+                "type '{}' is not an acceptable base type",
+                class.name
+            ))),
             Layout::Builtin(
                 TypeId::Bool
                 | TypeId::NoneType
@@ -145,7 +161,7 @@ impl Vm {
         callee_at: usize,
         names: &[Rc<str>],
     ) -> VmResult<()> {
-        let init = self.class_special(class, Special::Init);
+        let mut init = self.class_special(class, Special::Init);
         let instance = match self.class(class).layout {
             Layout::Exception(kind) => {
                 let mut args = self.arguments(callee_at, names);
@@ -156,12 +172,20 @@ impl Vm {
                 // Making the object runs no code of the program.
                 self.construct_exception(class, kind, args)?
             }
-            _ => {
-                if init.is_none() && self.stack.len() > callee_at + 1 {
-                    let name = self.class(class).name.clone();
-                    return Err(type_error(format!("{name}() takes no arguments")));
+            layout => {
+                self.check_takes_arguments(class, init, callee_at)?;
+                match layout {
+                    Layout::Native(id) => {
+                        let instance = self.new_native_instance(class, id)?;
+                        // The constructor of the payload may have run code of the program that
+                        // changed the class, and `__init__` was rooted by the class only: as
+                        // after `__new__` in CPython, it is looked up now.
+                        init = self.class_special(class, Special::Init);
+                        self.check_takes_arguments(class, init, callee_at)?;
+                        instance
+                    }
+                    _ => self.new_instance(class, None),
                 }
-                self.new_instance(class, None)
             }
         };
         let Some(init) = init else {
@@ -184,6 +208,20 @@ impl Vm {
         let result = self.call_with(callable, receiver, &args, names)?;
         self.check_init_result(result)?;
         self.stack.truncate(callee_at + 1);
+        Ok(())
+    }
+
+    /// A class without an `__init__` is called with no arguments.
+    fn check_takes_arguments(
+        &self,
+        class: ObjRef,
+        init: Option<Value>,
+        callee_at: usize,
+    ) -> VmResult<()> {
+        if init.is_none() && self.stack.len() > callee_at + 1 {
+            let name = &self.class(class).name;
+            return Err(type_error(format!("{name}() takes no arguments")));
+        }
         Ok(())
     }
 

@@ -75,6 +75,14 @@ is looked up as `LoadGlobal` would.
 | `DeleteAttr(n)` | `n`: index in `names` | `[obj] -> []` | Delete attribute `names[n]` of `obj`. |
 | `LoadMethod(n)` | `n`: index in `names` | `[obj] -> [callable, receiver]` | Look up method `names[n]` for a call. `receiver` is `obj`, or `Undefined` when the callable needs no receiver (a method taken from a type, a class method, or an ordinary attribute). `CallMethod` drops an `Undefined` receiver. |
 
+**Inline caches** (`vm/cache.rs`). Loading a program interns every entry of `names` and gives it a *site*.
+`LoadAttr`, `StoreAttr` and `LoadMethod` keep there what they found, for the objects of classes and, for methods,
+of built-in types. A class entry holds the number of the class (never used twice) and the epoch of the name, which
+grows each time any class has that name written or deleted; while both match, the class is not searched again. The
+object's own attributes are still read, at the position where the name was last, checked against the name. Names
+that start with `__`, exception objects, modules and classes themselves are always looked up in full. The caches
+change nothing that a program can see, so the instructions mean what the table says.
+
 ## Stack manipulation
 
 | Instruction | Operands | Stack effect | Meaning |
@@ -98,7 +106,7 @@ is looked up as `LoadGlobal` would.
 
 | Instruction | Operands | Stack effect | Meaning |
 |---|---|---|---|
-| `Jump(t)` | `t`: target | `[] -> []` | Continue at instruction `t`. |
+| `Jump(t)` | `t`: target | `[] -> []` | Continue at instruction `t`. A jump backwards is a turn of a loop: it counts towards asking the interrupt hook, as calls and the items of native loops do. |
 | `PopJumpIfFalse(t)` | `t`: target | `[x] -> []` | Pop `x`; jump to `t` if it is false. |
 | `PopJumpIfTrue(t)` | `t`: target | `[x] -> []` | Pop `x`; jump to `t` if it is true. |
 | `JumpIfFalseOrPop(t)` | `t`: target | jump: `[x] -> [x]`; no jump: `[x] -> []` | If `x` is false, keep it and jump to `t`. Otherwise pop it. Used by `and`. |

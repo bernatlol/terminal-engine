@@ -55,6 +55,89 @@ def classes(i):
         first.error = error
     return keys[second] + len(members) + total + len(bound)
 
+class Manager:
+    def __init__(self, seen):
+        self.seen = seen
+        self.me = self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, value, traceback):
+        self.seen.append(value)
+        return True
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, kind, value, traceback):
+        return self.__exit__(kind, value, traceback)
+
+class Pause:
+    def __init__(self, value):
+        self.value = value
+
+    def __await__(self):
+        got = yield self.value
+        return got
+
+def suspended(i):
+    """Generators and coroutines, finished, abandoned half way and never started, holding
+    cycles through their own frames."""
+    seen = []
+
+    def numbers(n):
+        keep = [n, "text %d" % n]
+        try:
+            with Manager(seen) as manager:
+                while True:
+                    sent = yield keep[0] + len(keep)
+                    keep.append((sent, manager))
+                    if len(keep) > 4:
+                        raise ValueError(keep)
+        except GeneratorExit:
+            seen.append(keep)
+            raise
+
+    def chain(n):
+        yield from numbers(n)
+        return n
+
+    async def task(n):
+        local = [Pause(n)]
+        async with Manager(seen) as manager:
+            local.append(await local[0])
+            local.append(manager)
+            await Pause(local)
+            raise KeyError(local)
+        return n
+
+    half = chain(i)
+    next(half)
+    half.send(half)
+    closed = chain(i)
+    next(closed)
+    closed.close()
+    done = chain(i)
+    total = sum(x for _, x in zip(range(9), done))
+    coroutine = task(i)
+    coroutine.send(None)
+    coroutine.send(coroutine)
+    try:
+        coroutine.send(None)
+    except StopIteration as stop:
+        total += stop.value
+    left = task(i)
+    left.send(None)
+    never = task(i)
+    unused = (x + len(seen) for x in seen)
+    seen.append((half, never, unused, left))
+    wrapper = never.__await__()
+    seen.append(wrapper)
+    never.close()
+    left.close()
+    return total % 7
+
 def churn(i):
     cycle = [i]
     cycle.append(cycle)
@@ -93,7 +176,7 @@ def churn(i):
         cycle[i + 100]
     except (IndexError, TypeError):
         pass
-    made = classes(i)
+    made = classes(i) + suspended(i)
     return recurse(3)[0] + total + len(text) + len(ordered) + len(numbers[part]) + made
 
 result = 0
@@ -385,4 +468,57 @@ fn comparing_views_keeps_no_roots() {
             vm.root_capacity()
         );
     }
+}
+
+/// What a script printed, the report of its error included, without the addresses of objects:
+/// those depend on when the collector ran.
+fn outcome(path: &std::path::Path, stress: bool) -> Option<String> {
+    let source = std::fs::read_to_string(path).expect("a readable script");
+    let name = path.file_name()?.to_str()?;
+    let module = tern_lang::parse(&source, name).ok()?;
+    let program = tern_lang::compile(&module).ok()?;
+    let output = SharedBuffer::default();
+    let mut vm = Vm::new(Box::new(output.clone()));
+    vm.set_gc_stress(stress);
+    let failure = vm.run(&program, name, &source).err();
+    let mut text = output.text();
+    if let Some(e) = failure {
+        text.push_str(&e.to_string());
+    }
+    let mut parts = text.split("0x");
+    let mut plain = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        plain.push_str(part.trim_start_matches(|c: char| c.is_ascii_hexdigit()));
+    }
+    Some(plain)
+}
+
+#[test]
+fn every_script_means_the_same_with_a_collection_after_every_allocation() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/lang");
+    let mut scripts = Vec::new();
+    for folder in ["compat", "traceback", "tern_only"] {
+        for entry in std::fs::read_dir(format!("{root}/{folder}")).expect("the folder of scripts") {
+            let path = entry.expect("an entry").path();
+            if path.extension().is_some_and(|e| e == "tern") {
+                scripts.push(path);
+            }
+        }
+    }
+    scripts.sort();
+    assert!(scripts.len() > 400, "found only {} scripts", scripts.len());
+    let all = move || {
+        let differ: Vec<String> = scripts
+            .iter()
+            .filter(|path| outcome(path, false) != outcome(path, true))
+            .map(|path| path.display().to_string())
+            .collect();
+        assert!(differ.is_empty(), "different under stress: {differ:#?}");
+    };
+    std::thread::Builder::new()
+        .stack_size(tern_lang::SCRIPT_STACK_SIZE)
+        .spawn(all)
+        .expect("a thread")
+        .join()
+        .expect("every script agrees");
 }

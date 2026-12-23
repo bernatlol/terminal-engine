@@ -604,9 +604,10 @@ mod tests {
             sextants: true,
             octants: false,
         };
+        // Taken before the viewer starts its clock, so the first frame cannot seem to end early.
+        let start = Instant::now();
         let mut viewer = Viewer::new("x.gif".into(), frames, settings);
         // Redrawn every few milliseconds, as the run loop does, until well past the first frame.
-        let start = Instant::now();
         while viewer.current == 0 && start.elapsed() < ms(2000) {
             viewer.advance();
             std::thread::sleep(ms(10));

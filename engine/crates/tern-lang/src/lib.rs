@@ -44,6 +44,8 @@ pub use dump::dump_module;
 pub use format::format_module;
 pub use parser::parse;
 pub use vm::{
-    Args, ExcKind, Native, NativeFn, ObjRef, PyError, SCRIPT_STACK_SIZE, SharedBuffer, TraceEntry,
-    Value, Vm, VmResult,
+    Args, BindHook, ClassSpec, Construct, ErrorClass, ErrorFrame, ExcKind, Handle, HostValue,
+    InterruptHook, MemoryStats, ModuleId, ModuleSpec, Native, NativeFn, ObjRef, PropertySpec,
+    PyError, Resume, SCRIPT_STACK_SIZE, ScriptError, SharedBuffer, TraceEntry, Value, Vm, VmResult,
+    WeakHandle,
 };

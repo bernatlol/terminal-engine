@@ -7,6 +7,7 @@
 mod args;
 mod attr;
 mod builtins;
+mod cache;
 mod call;
 mod class;
 mod code;
@@ -19,11 +20,13 @@ mod fmt_spec;
 mod generator;
 mod hash;
 mod heap;
+mod host;
 mod interp;
 mod iter;
 mod keys;
 mod methods;
 mod model;
+mod native;
 mod object;
 mod operators;
 mod ops;
@@ -38,6 +41,7 @@ mod unicode;
 mod unicode_tables;
 mod value;
 
+use std::any::Any;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -48,6 +52,11 @@ use crate::bytecode::{CodeObject, Const, Program, Suspends};
 
 pub use code::SourceFile;
 pub use error::{ExcKind, PyError, TraceEntry, VmResult};
+pub use host::{
+    ErrorClass, ErrorFrame, Handle, HostValue, InterruptHook, MemoryStats, ModuleId, Resume,
+    ScriptError, WeakHandle,
+};
+pub use native::{BindHook, ClassSpec, Construct, ModuleSpec, PropertySpec};
 pub use value::{Args, Native, NativeFn, ObjRef, Value};
 
 use class::Symbols;
@@ -132,6 +141,8 @@ struct ModuleData {
     values: Vec<Value>,
     /// The built-in each global shadows, if any: read when the global is not set.
     fallback: Vec<Value>,
+    /// The body of the module.
+    code: Rc<Code>,
 }
 
 pub struct Vm {
@@ -145,6 +156,8 @@ pub struct Vm {
     exc_types: Vec<ObjRef>,
     /// Attribute names.
     symbols: Symbols,
+    /// Classes of the program made so far.
+    classes_made: u64,
     /// The names of the special methods, in the order of [`special::Special`].
     special_names: Box<[class::Symbol]>,
     /// The exception that an `except` or `finally` clause is handling, or `None`.
@@ -164,6 +177,8 @@ pub struct Vm {
     /// Next instruction of the innermost frame.
     ip: usize,
     native_depth: u32,
+    /// What tells this machine from the others, for [`ModuleId`].
+    number: u64,
     /// Iterators that are advancing another one right now.
     iterator_depth: u32,
     /// How deep the comparison that is running is in nested containers.
@@ -174,6 +189,17 @@ pub struct Vm {
     /// Containers being printed, to show a recursive one as `[...]`.
     repr_stack: Vec<ObjRef>,
     out: Box<dyn Write>,
+    /// What the host holds.
+    handles: host::HandleTable,
+    weak_handles: host::HandleTable,
+    native_modules: Vec<(&'static str, Value)>,
+    native_classes: Vec<(&'static ClassSpec, ObjRef)>,
+    host: Option<Rc<dyn Any>>,
+    /// Why `input()` cannot read, if it cannot.
+    input_refusal: Option<Rc<str>>,
+    /// Steps left until the interrupt hook is asked.
+    ticks: u32,
+    interrupter: Option<host::Interrupter>,
 }
 
 impl Vm {
@@ -196,6 +222,7 @@ impl Vm {
             types,
             exc_types,
             symbols,
+            classes_made: 0,
             special_names,
             handled: Value::None,
             outer_handled: Vec::new(),
@@ -207,63 +234,37 @@ impl Vm {
             not_implemented,
             ip: 0,
             native_depth: 0,
+            number: host::machine_number(),
             iterator_depth: 0,
             compare_depth: 0,
             hash_depth: 0,
             repr_stack: Vec::new(),
             out,
+            handles: Default::default(),
+            weak_handles: Default::default(),
+            native_modules: Vec::new(),
+            native_classes: Vec::new(),
+            host: None,
+            input_refusal: None,
+            ticks: u32::MAX,
+            interrupter: None,
         };
         vm.define_builtins();
         vm
     }
 
-    /// Runs a compiled module as `__main__`. `source` is the text it was compiled from.
+    /// Runs a compiled module as `__main__`. `source` is the text it was compiled from. Like the
+    /// calls of the host, it may be used from a native function while a script runs.
     pub fn run(&mut self, program: &Program, filename: &str, source: &str) -> VmResult<()> {
-        let source = Rc::new(SourceFile::new(filename, source));
-        let code = self.load(&program.code, &source);
-        let names: Vec<Rc<str>> = program.globals.iter().map(|n| n.as_str().into()).collect();
-        let fallback = names
-            .iter()
-            .map(|n| self.builtins.get(&**n).copied().unwrap_or_default())
-            .collect();
-        let mut values = vec![Value::Undefined; names.len()];
-        if let Some(slot) = names.iter().position(|n| &**n == "__name__") {
-            values[slot] = self.intern("__main__");
-        }
-        let module = self.modules.len() as u32;
-        self.modules.push(ModuleData {
-            names,
-            values,
-            fallback,
+        let module = self.load_module(program, "__main__", filename, source);
+        let index = self.module_index(module);
+        self.begin_operation();
+        let result = self.restoring(|vm| {
+            vm.run_module(index).map_err(|mut e| {
+                vm.write_report(&mut e);
+                e
+            })
         });
-
-        // A module frame has a slot below its locals too, as a function has its callee there.
-        let bottom = self.stack.len();
-        self.stack.push(Value::None);
-        let base = self.stack.len();
-        let depth = self.frames.len();
-        self.frames.push(Frame {
-            code,
-            module,
-            base,
-            ip: 0,
-            function: Value::None,
-            ret: Ret::Call,
-        });
-        self.ip = 0;
-        self.heap.eq_overflow.set(false);
-        self.heap.out_of_memory.set(false);
-        self.handled = Value::None;
-        let mut result = self.run_frames(depth);
-        self.stack.truncate(bottom);
-        self.roots.clear();
-        self.native_depth = 0;
-        self.repr_stack.clear();
-        self.handled = Value::None;
-        self.outer_handled.clear();
-        if let Err(e) = &mut result {
-            self.write_report(e);
-        }
         let flushed = self.flush();
         result?;
         flushed
@@ -326,6 +327,7 @@ impl Vm {
             spans: code.spans.as_slice().into(),
             consts,
             names: shared(&code.names),
+            sites: self.sites(&code.names),
             kwnames: code.kwnames.iter().map(|k| shared(k)).collect(),
             children,
             signature: code.signature.clone(),
@@ -338,10 +340,22 @@ impl Vm {
         })
     }
 
+    fn sites(&mut self, names: &[String]) -> Box<[cache::Site]> {
+        names
+            .iter()
+            .map(|name| {
+                let symbol = self.symbols.intern(name);
+                cache::Site::new(symbol, self.symbols.name(symbol))
+            })
+            .collect()
+    }
+
     // ----- Garbage collection -----
 
     /// Frees every object that the program can no longer reach.
     pub fn collect_garbage(&mut self) {
+        self.handles.reclaim();
+        self.weak_handles.reclaim();
         let mut work = Vec::new();
         for &value in self
             .stack
@@ -351,8 +365,16 @@ impl Vm {
             .chain(self.frames.iter().map(|f| &f.function))
             .chain([&self.handled])
             .chain(&self.outer_handled)
+            .chain(self.builtins.values())
+            .chain(self.native_modules.iter().map(|(_, module)| module))
         {
             self.heap.mark(value, &mut work);
+        }
+        for value in self.handles.values() {
+            self.heap.mark(value, &mut work);
+        }
+        for &(_, class) in &self.native_classes {
+            self.heap.mark_ref(class, &mut work);
         }
         for module in &self.modules {
             for &value in &module.values {
@@ -363,6 +385,8 @@ impl Vm {
             self.heap.mark_ref(r, &mut work);
         }
         self.heap.trace(&mut work);
+        let heap = &self.heap;
+        self.weak_handles.forget(|r| heap.is_marked(r));
         self.heap.sweep();
     }
 
@@ -456,6 +480,8 @@ impl Vm {
                 Object::Class(_) => TypeId::Type,
                 Object::Instance(_) => TypeId::Object,
                 Object::NotImplemented => TypeId::NotImplementedType,
+                Object::Module(_) => TypeId::Module,
+                Object::MethodDescriptor { .. } => TypeId::MethodDescriptor,
                 Object::View { kind, .. } => match kind {
                     ViewKind::Keys => TypeId::DictKeys,
                     ViewKind::Values => TypeId::DictValues,

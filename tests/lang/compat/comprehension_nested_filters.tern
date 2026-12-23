@@ -1,0 +1,51 @@
+# Every way a loop of a comprehension can go on to its next turn: an item was built, a filter
+# rejected it, or an inner loop has no more of them.
+def noted(name, value):
+    print(name, value)
+    return value
+
+
+n = range(5)
+print([x for x in n if x % 2])
+print([x for x in n if x > 0 if x < 4])
+print([x for x in n if x == 1 or x == 3])
+print([x for x in n if not (x > 1 and x < 4)])
+print([x for x in n if False], [x for x in n if True])
+print([(x, y) for x in n if x % 2 for y in n if y < x])
+print([(x, y) for x in n for y in range(x) if y != 1 if x != 3])
+print([(x, y, z) for x in n if x for y in range(x) if y % 2 == 0 for z in range(y) if z])
+print([y for x in n for y in ()])
+print([z for x in n for y in () for z in (x, y)])
+print([y for x in n if x > 9 for y in n])
+print({x % 3 for x in n if x}, {x: y for x in n if x for y in "ab" if y == "b"})
+print(sum(x * y for x in n if x for y in n if y > x))
+print([noted("item", x) for x in noted("outer", [1, 2, 3])
+       if noted("first", x) != 2 for y in noted("inner", [x]) if noted("second", y) != 3])
+
+
+class Count:
+    def __init__(self, stop):
+        self.at, self.stop = 0, stop
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self.at == self.stop:
+            raise StopAsyncIteration
+        self.at += 1
+        return self.at - 1
+
+
+async def main():
+    print([x async for x in Count(5) if x % 2])
+    print([(x, y) async for x in Count(4) if x for y in range(x) if y % 2 == 0])
+    print([(x, y) for x in n if x % 2 async for y in Count(x) if y != 1])
+    print([(x, y) async for x in Count(4) if x != 2 async for y in Count(x) if y])
+    print([y async for x in Count(3) for y in ()])
+
+
+try:
+    main().send(None)
+except StopIteration:
+    print("done")

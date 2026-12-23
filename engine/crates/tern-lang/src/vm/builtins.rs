@@ -233,6 +233,7 @@ impl Vm {
                 Ok(self.new_instance(class, None))
             }
             Layout::Exception(kind) => self.construct_exception(class, kind, args),
+            Layout::Native(id) => self.new_native_instance(class, id),
             Layout::Builtin(id) => self.construct_type(id, args),
         }
     }
@@ -452,6 +453,7 @@ impl Vm {
                     set: args.positional.get(1).copied().unwrap_or(Value::None),
                     delete: args.positional.get(2).copied().unwrap_or(Value::None),
                     doc,
+                    name: Value::None,
                 }))
             }
             TypeId::StaticMethod => {
@@ -956,7 +958,8 @@ fn callable(vm: &mut Vm, args: Args) -> R {
                 Object::Function(_)
                 | Object::BoundMethod { .. }
                 | Object::Class(_)
-                | Object::StaticMethod(_),
+                | Object::StaticMethod(_)
+                | Object::MethodDescriptor { .. },
             ) => true,
             Some(Object::Instance(_)) => vm.special(value, Special::Call).is_some(),
             _ => false,
@@ -1277,6 +1280,9 @@ fn input(vm: &mut Vm, args: Args) -> R {
         vm.write_out(&text)?;
     }
     vm.flush()?;
+    if let Some(reason) = &vm.input_refusal {
+        return Err(error(ExcKind::RuntimeError, reason.to_string()));
+    }
     let mut line = String::new();
     let read = std::io::stdin()
         .lock()
@@ -1353,7 +1359,7 @@ fn next(vm: &mut Vm, args: Args) -> R {
     let iterator = args.positional[0];
     // What a generator returns goes with the `StopIteration`.
     if let Some(generator) = vm.as_iterating(iterator) {
-        return match vm.resume(generator, Input::Send(Value::None))? {
+        return match vm.resume_generator(generator, Input::Send(Value::None))? {
             Step::Yielded(item) => Ok(item),
             Step::Returned(value) => match args.positional.get(1) {
                 Some(&default) => Ok(default),
@@ -1522,6 +1528,12 @@ fn sum(vm: &mut Vm, mut args: Args) -> R {
     let mut compensation = 0.0f64;
     let mut compensating = matches!(start, Value::Float(_));
     while let Some(item) = vm.next_in_loop(iterator)? {
+        // Integers need neither the general addition nor the collector: they are not objects.
+        if let (Value::Int(a), Value::Int(b)) = (total, item) {
+            total = Value::Int(a.checked_add(b).ok_or_else(overflow)?);
+            vm.roots[slot] = total;
+            continue;
+        }
         if let (true, Value::Float(sum)) = (compensating, total) {
             let number = match item {
                 Value::Float(x) => Some(x),

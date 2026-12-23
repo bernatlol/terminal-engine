@@ -62,8 +62,15 @@ fn object_size(object: &Object) -> usize {
         }
         Object::Instance(instance) => {
             let traceback = instance.exc.as_ref().map_or(0, |e| e.traceback_bytes());
-            size_of_val(&**instance) + instance.attrs.size_in_bytes() + traceback
+            let kept = instance.kept.capacity() * size_of::<Value>()
+                + instance.bound.capacity() * size_of::<(Value, Value)>();
+            size_of_val(&**instance)
+                + instance.attrs.size_in_bytes()
+                + traceback
+                + instance.payload_bytes
+                + kept
         }
+        Object::Module(module) => size_of_val(&**module) + module.attrs.size_in_bytes(),
         _ => 32,
     };
     size_of::<Object>() + payload
@@ -82,6 +89,16 @@ impl Heap {
         if stress {
             self.pending.set(true);
         }
+    }
+
+    /// Estimated bytes of the live objects, and of what was allocated since the last collection.
+    pub fn bytes(&self) -> (usize, usize) {
+        (self.live_bytes, self.allocated)
+    }
+
+    /// Whether the collection that is running has found the object alive.
+    pub(crate) fn is_marked(&self, r: ObjRef) -> bool {
+        self.marks[r.0 as usize]
     }
 
     /// Objects that are allocated and not freed.
@@ -188,6 +205,23 @@ impl Heap {
         }
     }
 
+    /// The item of a list or a tuple at an index, counted from the end when negative. `None` for
+    /// other objects and for an index out of range.
+    #[inline]
+    pub fn item(&self, r: ObjRef, index: i64) -> Option<Value> {
+        let items: &[Value] = match self.get(r) {
+            Object::List(items) => items,
+            Object::Tuple(items) => items,
+            _ => return None,
+        };
+        let index = if index < 0 {
+            index.checked_add(items.len() as i64)?
+        } else {
+            index
+        };
+        items.get(usize::try_from(index).ok()?).copied()
+    }
+
     /// The text of a value that is a string.
     #[inline]
     pub fn as_str(&self, value: Value) -> Option<Text> {
@@ -236,6 +270,11 @@ impl Heap {
                 Object::Instance(instance) => {
                     visit(Value::Obj(instance.class));
                     instance.attrs.values().for_each(&mut visit);
+                    instance.kept.iter().for_each(|&v| visit(v));
+                    for &(member, value) in &instance.bound {
+                        visit(member);
+                        visit(value);
+                    }
                     if let Some(exception) = &instance.exc {
                         exception.values().for_each(&mut visit);
                     }
@@ -266,11 +305,20 @@ impl Heap {
                 }
                 Object::View { dict, .. } => visit(Value::Obj(*dict)),
                 Object::Property(property) => {
-                    [property.get, property.set, property.delete, property.doc]
-                        .into_iter()
-                        .for_each(&mut visit);
+                    let property = **property;
+                    [
+                        property.get,
+                        property.set,
+                        property.delete,
+                        property.doc,
+                        property.name,
+                    ]
+                    .into_iter()
+                    .for_each(&mut visit);
                 }
                 Object::NotImplemented => {}
+                Object::MethodDescriptor { class, .. } => visit(Value::Obj(*class)),
+                Object::Module(module) => module.attrs.values().for_each(&mut visit),
                 Object::CoroutineWrapper(coroutine) => visit(Value::Obj(*coroutine)),
                 Object::Generator(generator) => {
                     visit(generator.function);

@@ -2,13 +2,13 @@
 
 use std::rc::Rc;
 
-pub use super::class::{Class, Instance};
+pub use super::class::{Attrs, Class, Instance};
 use super::code::Code;
 use super::dict::Dict;
 pub use super::generator::Generator;
 pub use super::pystr::{PyStr, Text};
 use super::set::Set;
-use super::value::{ObjRef, Value};
+use super::value::{Native, ObjRef, Value};
 
 #[derive(Debug)]
 pub struct Function {
@@ -31,6 +31,8 @@ pub struct Property {
     pub set: Value,
     pub delete: Value,
     pub doc: Value,
+    /// The name it has in the class it was written in, or `None`.
+    pub name: Value,
 }
 
 /// Looks up attributes past one class in the order of another.
@@ -136,10 +138,12 @@ pub enum TypeId {
     Generator,
     Coroutine,
     CoroutineWrapper,
+    Module,
+    MethodDescriptor,
 }
 
 impl TypeId {
-    pub const ALL: [TypeId; 48] = [
+    pub const ALL: [TypeId; 50] = [
         TypeId::Object,
         TypeId::Type,
         TypeId::NoneType,
@@ -188,6 +192,8 @@ impl TypeId {
         TypeId::Generator,
         TypeId::Coroutine,
         TypeId::CoroutineWrapper,
+        TypeId::Module,
+        TypeId::MethodDescriptor,
     ];
 
     pub fn name(self) -> &'static str {
@@ -240,6 +246,8 @@ impl TypeId {
             TypeId::Generator => "generator",
             TypeId::Coroutine => "coroutine",
             TypeId::CoroutineWrapper => "coroutine_wrapper",
+            TypeId::Module => "module",
+            TypeId::MethodDescriptor => "method_descriptor",
         }
     }
 }
@@ -365,4 +373,24 @@ pub enum Object {
         dict: ObjRef,
         kind: ViewKind,
     },
+    /// A native module.
+    Module(Box<Module>),
+    /// A method of a native class, which binds to the object it is read through, or one of the
+    /// functions of a property of it. It is only called on objects of the class or of one derived
+    /// from it.
+    MethodDescriptor {
+        native: &'static Native,
+        class: ObjRef,
+        /// The arguments, the object among them, of a function of a property; a method parses its
+        /// own.
+        arguments: Option<u8>,
+    },
+}
+
+#[derive(Debug)]
+pub struct Module {
+    pub name: Rc<str>,
+    pub attrs: Attrs,
+    /// Attributes computed when they are read.
+    pub computed: &'static [Native],
 }

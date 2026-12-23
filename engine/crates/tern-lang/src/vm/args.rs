@@ -52,8 +52,68 @@ pub(super) fn takes(name: &str, given: usize, min: usize, max: usize) -> VmResul
 }
 
 impl Args {
+    /// The arguments of a function with these parameters, matched as Python matches those of a
+    /// function it defines: `positional` can be given by position or by name, and the first
+    /// `required` of them must be; `keyword_only` only by name. Each place of the answer is that of
+    /// a parameter, in order, with `Undefined` for one that was not given. `function` is the name
+    /// the messages use. The positional arguments start at `skip`: 1 for a method, which gets the
+    /// object first.
+    pub fn bind(
+        &self,
+        function: &str,
+        skip: usize,
+        positional: &[&str],
+        required: usize,
+        keyword_only: &[&str],
+    ) -> VmResult<Vec<Value>> {
+        let fail = |message: String| Err(type_error(format!("{function}() {message}")));
+        let given = self.positional.get(skip..).unwrap_or_default();
+        let mut values = vec![Value::Undefined; positional.len() + keyword_only.len()];
+        let taken = given.len().min(positional.len());
+        values[..taken].copy_from_slice(&given[..taken]);
+        for (name, value) in &self.keywords {
+            let at = positional
+                .iter()
+                .chain(keyword_only)
+                .position(|&p| p == &**name);
+            match at {
+                Some(at) if values[at].is_undefined() => values[at] = *value,
+                Some(_) => return fail(format!("got multiple values for argument '{name}'")),
+                None => return fail(format!("got an unexpected keyword argument '{name}'")),
+            }
+        }
+        if given.len() > positional.len() {
+            let most = positional.len();
+            let takes = if required == most {
+                format!("{most} positional argument{}", plural(most))
+            } else {
+                format!("from {required} to {most} positional arguments")
+            };
+            let were = if given.len() == 1 { "was" } else { "were" };
+            return fail(format!("takes {takes} but {} {were} given", given.len()));
+        }
+        let missing: Vec<String> = (0..required)
+            .filter(|&at| values[at].is_undefined())
+            .map(|at| format!("'{}'", positional[at]))
+            .collect();
+        if !missing.is_empty() {
+            let names = match &missing[..] {
+                [a] => a.clone(),
+                [a, b] => format!("{a} and {b}"),
+                [first @ .., last] => format!("{}, and {last}", first.join(", ")),
+                [] => unreachable!("checked above"),
+            };
+            return fail(format!(
+                "missing {} required positional argument{}: {names}",
+                missing.len(),
+                plural(missing.len())
+            ));
+        }
+        Ok(values)
+    }
+
     /// Removes and returns the keyword argument with this name.
-    pub(super) fn keyword(&mut self, name: &str) -> Option<Value> {
+    pub fn keyword(&mut self, name: &str) -> Option<Value> {
         let at = self.keywords.iter().position(|(k, _)| &**k == name)?;
         Some(self.keywords.remove(at).1)
     }

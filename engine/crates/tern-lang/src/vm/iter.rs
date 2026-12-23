@@ -98,6 +98,7 @@ impl Vm {
     /// caller still needs must be reachable from the roots.
     pub(super) fn next_in_loop(&mut self, iterator: Value) -> VmResult<Option<Value>> {
         self.safepoint()?;
+        self.tick()?;
         self.next_item(iterator)
     }
 
@@ -119,6 +120,20 @@ impl Vm {
                 return Ok(Some(Value::Int(value)));
             }
             Object::Iter(Iter::Done(_)) => return Ok(None),
+            &mut Object::Iter(Iter::Seq { object, index }) => {
+                let item = match self.heap.get(object) {
+                    Object::List(items) => items.get(index).copied(),
+                    Object::Tuple(items) => items.get(index).copied(),
+                    _ => None,
+                };
+                if item.is_some() {
+                    if let Object::Iter(Iter::Seq { index, .. }) = self.heap.get_mut(r) {
+                        *index += 1;
+                    }
+                    return Ok(item);
+                }
+                // The end is told the long way.
+            }
             Object::Iter(_) => {}
             Object::Instance(_) => return self.instance_next(iterator),
             Object::Generator(_) | Object::CoroutineWrapper(_) => {

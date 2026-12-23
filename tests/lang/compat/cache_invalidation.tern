@@ -1,0 +1,230 @@
+# The same attribute sites are run again after what they found has changed.
+
+
+class Base:
+    kind = "base"
+
+    def name(self):
+        return "Base.name"
+
+
+class Child(Base):
+    pass
+
+
+def read(obj):
+    return obj.kind
+
+
+def call(obj):
+    return obj.name()
+
+
+def write(obj, value):
+    obj.speed = value
+    return obj.speed
+
+
+c = Child()
+for _ in range(3):
+    print(read(c), call(c))
+
+# Written in the base, seen through the child.
+Base.kind = "patched"
+print(read(c))
+
+
+def other(self):
+    return "other"
+
+
+Base.name = other
+print(call(c))
+
+# A subclass gets its own, and loses it again.
+Child.kind = "child"
+Child.name = lambda self: "Child.name"
+print(read(c), call(c))
+del Child.kind
+del Child.name
+print(read(c), call(c))
+
+# The object's own attribute goes before the method, and the method comes back.
+c.name = lambda: "own"
+print(call(c), call(Child()))
+del c.name
+print(call(c))
+c.kind = "mine"
+print(read(c), read(Child()))
+del c.kind
+print(read(c))
+
+# A property that appears after the site has read and written plain attributes.
+print(write(c, 1), write(c, 2))
+
+
+def get_speed(self):
+    return self._speed * 10
+
+
+def set_speed(self, value):
+    self._speed = value + 1
+
+
+Base.speed = property(get_speed, set_speed)
+print(write(c, 3))
+del Base.speed
+print(c.speed, write(c, 4))
+
+
+# `__setattr__` that appears, and goes.
+def refuse(self, name, value):
+    print("setting", name, value)
+    object.__setattr__(self, name, value + 100)
+
+
+print(write(c, 5))
+Child.__setattr__ = refuse
+print(write(c, 6))
+del Child.__setattr__
+print(write(c, 7))
+
+
+# `__getattr__` that appears, for a name that was missing.
+def missing(obj):
+    try:
+        return obj.absent
+    except AttributeError as error:
+        return str(error)
+
+
+print(missing(c))
+Base.__getattr__ = lambda self, name: "made up " + name
+print(missing(c))
+del Base.__getattr__
+print(missing(c))
+c.absent = "here"
+print(missing(c), missing(Child()))
+
+
+# One site, several classes, in turns.
+class A:
+    def __init__(self):
+        self.x = 1
+        self.y = 2
+
+    def name(self):
+        return "A"
+
+
+class B:
+    def __init__(self):
+        self.y = 20
+        self.x = 10
+
+    name = staticmethod(lambda: "B")
+
+
+class C:
+    def __init__(self):
+        self.pad = 0
+        self.x = 100
+
+    @classmethod
+    def name(cls):
+        return cls.__name__
+
+    @property
+    def y(self):
+        return 200
+
+
+def both(obj):
+    return obj.x + obj.y
+
+
+items = [A(), B(), C()]
+for _ in range(3):
+    for item in items:
+        print(both(item), call(item), end="; ")
+    print()
+
+# Attributes that change place when one is deleted.
+a = A()
+a.z = 3
+
+
+def total(obj):
+    return (obj.y, obj.z)
+
+
+print(total(a))
+del a.x
+print(total(a))
+a.x = 9
+print(total(a), a.x)
+print(both(a))
+
+
+# Classes made one after another may take the place of earlier ones.
+def make(n):
+    class Fresh:
+        kind = n
+
+        def name(self):
+            return n * 2
+
+    return Fresh()
+
+
+print(sum(read(make(i)) + call(make(i)) for i in range(300)))
+
+
+# One site of a method, several built-in types.
+def count(seq):
+    return seq.count(1)
+
+
+for seq in ([1, 1, 2], (1,), range(5), [1], "a1".split("a")):
+    try:
+        print(count(seq), end=" ")
+    except TypeError as error:
+        print(error, end=" ")
+print()
+
+
+def keys(mapping):
+    return mapping.fromkeys("ab", 0)
+
+
+print(keys({}), keys(dict), keys({1: 2}))
+
+
+class HasCount:
+    def count(self, value):
+        return "mine"
+
+
+print(count([1]), count(HasCount()), count((1, 1)))
+
+
+def bits(number):
+    return number.bit_length()
+
+
+print(bits(True), bits(255), bits(False), bits(True))
+
+
+# A store site that sees an exception, a plain object and a class.
+def mark(obj):
+    obj.note = "n"
+    return obj.note
+
+
+class Plain:
+    pass
+
+
+for target in (Plain(), ValueError("v"), Plain, Plain()):
+    print(mark(target), end=" ")
+print()
