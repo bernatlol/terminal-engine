@@ -91,6 +91,8 @@ pub(crate) enum NetError {
     Refused(Refused),
     Local,
     TooManyRedirects,
+    /// A redirect would send what a form holds somewhere the user was not asked about.
+    Resend(String),
     Timeout,
     Cancelled,
     NotFound,
@@ -106,6 +108,10 @@ impl std::fmt::Display for NetError {
             NetError::Refused(why) => why.fmt(f),
             NetError::Local => LocalAddress.fmt(f),
             NetError::TooManyRedirects => f.write_str("too many redirects"),
+            NetError::Resend(to) => write!(
+                f,
+                "the form was not sent on to {to}: it is another server, without encryption"
+            ),
             NetError::Timeout => f.write_str("the server took too long"),
             NetError::Cancelled => f.write_str("cancelled"),
             NetError::NotFound => f.write_str("the server was not found"),
@@ -339,6 +345,11 @@ impl Client {
             )?;
             if next.scheme() == "about" {
                 return Err(Refused::Scheme.into());
+            }
+            // A redirect that keeps the body sends the form again. It may go on to a secure address,
+            // or stay where it was sent.
+            if post.is_some() && next.scheme() != "https" && next.origin() != url.origin() {
+                return Err(NetError::Resend(clean(&next)));
             }
             sender = Some(response.space);
             cross_site |= site(&next) != site(&url);
