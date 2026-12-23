@@ -3,14 +3,21 @@
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
-use te_gfx::encode::ColorDepth;
+use te_gfx::Framebuffer;
+use te_gfx::dither::Dither;
+use te_gfx::encode::{ColorDepth, Mode};
 use te_term::cell::CellGrid;
-use te_term::{App, Control, CrosstermBackend, Event, FrameInfo, RunOptions, caps, probe, run};
-use te_web::{Browser, Config, Outcome};
+use te_term::{
+    App, Control, CrosstermBackend, Event, FrameInfo, Graphics, Picture, RunOptions, caps, probe,
+    run,
+};
+use te_web::{Browser, Config, Outcome, PictureView};
 
 use crate::output::{Outputs, default_colors, parse_colors, parse_size};
+use crate::view::{has_sextants, real_picture};
 
 /// Longest wait for a page rendered to files.
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -20,9 +27,21 @@ const DEADLINE: Duration = Duration::from_secs(60);
 pub struct WebArgs {
     /// Address, file or words to search [default: the start page]
     url: Option<String>,
+    /// Show only the main text of pages, without their styles
+    #[arg(long)]
+    reader: bool,
+    /// Characters pictures are drawn with: ascii, half, quadrant, sextant, braille, octant or mosaic
+    #[arg(long, value_parser = parse_mode, default_value = "mosaic")]
+    mode: Mode,
     /// Colors: truecolor, 256, 16 or mono [default: what the terminal supports]
     #[arg(long, value_parser = parse_colors)]
     colors: Option<ColorDepth>,
+    /// Do not load pictures
+    #[arg(long)]
+    no_images: bool,
+    /// Keep nothing: no history, bookmarks or cookies are read or written
+    #[arg(long)]
+    private: bool,
     /// Save what would be shown as a PNG picture, without using the terminal
     #[arg(long, value_name = "FILE")]
     snapshot: Option<PathBuf>,
@@ -40,20 +59,102 @@ pub struct WebArgs {
     scroll: u32,
 }
 
+fn parse_mode(text: &str) -> Result<Mode, String> {
+    Mode::from_name(text)
+        .filter(|&mode| mode != Mode::Pixel)
+        .ok_or_else(|| {
+            let names: Vec<&str> = Mode::ALL.iter().map(|m| m.name()).collect();
+            format!("choose one of {}", names.join(", "))
+        })
+}
+
+/// Where bookmarks, history and cookies are kept: `~/.tern/web`.
+fn data_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
+    Some(PathBuf::from(home).join(".tern").join("web"))
+}
+
+/// What a real picture was made from.
+type Drawn = (Arc<Framebuffer>, (u16, u16, u16, u16), Graphics);
+
 /// The browser as an application of the terminal.
-struct Web(Browser);
+struct Web {
+    browser: Browser,
+    /// The last real picture, so that it is encoded once.
+    drawn: Option<(Drawn, CellGrid, Picture)>,
+    showing: bool,
+}
+
+impl Web {
+    fn new(browser: Browser) -> Web {
+        Web {
+            browser,
+            drawn: None,
+            showing: false,
+        }
+    }
+
+    /// Puts the real picture of `view` over the page area.
+    fn place(&mut self, view: PictureView, graphics: Graphics, grid: &mut CellGrid) {
+        let key = (
+            view.image,
+            (view.col, view.row, view.cols, view.rows),
+            graphics,
+        );
+        let same = self.drawn.as_ref().is_some_and(|(drawn, ..)| {
+            Arc::ptr_eq(&drawn.0, &key.0) && drawn.1 == key.1 && drawn.2 == key.2
+        });
+        if !same {
+            let mut cells = CellGrid::new(view.cols, view.rows);
+            let picture = real_picture(&key.0, Dither::default(), graphics, &mut cells);
+            self.drawn = picture.map(|mut picture| {
+                picture.col += view.col;
+                picture.row += view.row;
+                (key, cells, picture)
+            });
+        }
+        let Some((_, cells, _)) = &self.drawn else {
+            return;
+        };
+        for row in 0..cells.rows() {
+            for col in 0..cells.cols() {
+                if let Some(&cell) = cells.get(col, row) {
+                    grid.set(view.col + col, view.row + row, cell);
+                }
+            }
+        }
+        self.showing = true;
+    }
+}
 
 impl App for Web {
     fn event(&mut self, event: &Event) -> Control {
-        match self.0.handle(event) {
+        match self.browser.handle(event) {
             Outcome::Quit => Control::Quit,
             Outcome::Used | Outcome::Ignored => Control::Continue,
         }
     }
 
-    fn frame(&mut self, grid: &mut CellGrid, _info: &FrameInfo) -> Control {
-        self.0.draw(grid);
+    fn frame(&mut self, grid: &mut CellGrid, info: &FrameInfo) -> Control {
+        self.browser.draw(grid);
+        self.showing = false;
+        if let Some(graphics) = info.graphics
+            && let Some(view) = self.browser.picture()
+        {
+            self.place(view, graphics, grid);
+        }
         Control::Continue
+    }
+
+    fn wants_pictures(&self) -> bool {
+        true
+    }
+
+    fn picture(&mut self) -> Option<Picture> {
+        self.drawn
+            .as_ref()
+            .filter(|_| self.showing)
+            .map(|(_, _, picture)| picture.clone())
     }
 }
 
@@ -83,10 +184,18 @@ fn show(args: &WebArgs) -> io::Result<ExitCode> {
     if probe::interrupted() {
         return Ok(ExitCode::SUCCESS);
     }
+    // Rendering to files leaves nothing behind.
+    let keeps = !args.private && !outputs.wanted();
     let mut browser = Browser::new(Config {
         depth: args.colors.unwrap_or_else(|| default_colors(&caps)),
+        images: !args.no_images,
+        mode: args.mode,
+        sextants: has_sextants(&caps),
+        octants: caps.glyphs.octants == Some(true),
+        data_dir: keeps.then(data_dir).flatten(),
         ..Config::default()
     });
+    browser.set_reader(args.reader);
     let url = args.url.as_deref().unwrap_or("about:home");
 
     if outputs.wanted() {
@@ -97,6 +206,10 @@ fn show(args: &WebArgs) -> io::Result<ExitCode> {
             return Ok(ExitCode::FAILURE);
         }
         browser.scroll_to(args.scroll);
+        // The pictures of the rows now in view.
+        if !browser.wait_idle(DEADLINE) {
+            report("the pictures took too long");
+        }
         outputs.save(None, |_, grid| {
             browser.draw(grid);
             None
@@ -119,7 +232,7 @@ fn show(args: &WebArgs) -> io::Result<ExitCode> {
         max_frames: None,
         max_duration: None,
     };
-    run(&mut backend, &mut Web(browser), options)?;
+    run(&mut backend, &mut Web::new(browser), options)?;
     Ok(ExitCode::SUCCESS)
 }
 

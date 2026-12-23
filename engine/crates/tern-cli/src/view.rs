@@ -166,7 +166,7 @@ fn on_black(
 
 /// The real picture of `image`, as large as it fits in the grid, over the middle cells. The cells of the
 /// grid around it are black.
-fn real_picture(
+pub(crate) fn real_picture(
     image: &Framebuffer,
     dither: Dither,
     graphics: Graphics,
@@ -266,7 +266,7 @@ fn asked_mode(args: &ViewArgs) -> Option<Mode> {
 
 /// Whether to use sextants: what the glyph test said, and without it yes, except on the classic Windows
 /// console, whose fonts lack them.
-fn has_sextants(caps: &Caps) -> bool {
+pub(crate) fn has_sextants(caps: &Caps) -> bool {
     caps.glyphs
         .sextants
         .unwrap_or_else(|| !caps.terminal.contains("conhost"))

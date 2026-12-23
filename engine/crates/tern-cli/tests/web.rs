@@ -8,6 +8,9 @@ fn tern(dir: &std::path::Path, args: &[&str]) -> Output {
         .args(args)
         // The log is written under the current folder.
         .current_dir(dir)
+        // Where the browser would keep its bookmarks and history.
+        .env("USERPROFILE", dir.join("home"))
+        .env("HOME", dir.join("home"))
         .output()
         .expect("tern runs")
 }
@@ -50,6 +53,30 @@ fn a_page_rendered_to_files() {
             .expect("a whole command");
         assert_eq!(&command[end..=end], "m", "{command:?}");
     }
+
+    // Rendering to files keeps nothing.
+    assert!(!dir.join("home").join(".tern").join("web").exists());
+
+    // Reader mode, other characters for the pictures and no pictures at all are accepted.
+    let output = tern(
+        &dir,
+        &[
+            "page.html",
+            "--reader",
+            "--mode",
+            "half",
+            "--no-images",
+            "--private",
+            "--text",
+            "shot.txt",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let output = tern(
+        &dir,
+        &["page.html", "--mode", "pixel", "--text", "shot.txt"],
+    );
+    assert!(!output.status.success());
 
     // A page that cannot be loaded is saved as such, and said.
     let output = tern(&dir, &["missing.html\u{1b}", "--text", "error.txt"]);
