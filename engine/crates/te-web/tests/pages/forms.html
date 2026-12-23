@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Sign up for the newsletter</title>
+<style>
+body { max-width: 600px; margin: 0 auto; font-family: sans-serif }
+h1 { border-bottom: 1px solid #999 }
+.hint { color: #666 }
+</style>
+<h1>Newsletter</h1>
+<p>One letter a month about terminals. <a href="about:blank">Privacy</a></p>
+<form action="/subscribe" method="post">
+  <p><label for="name">Your name</label><br><input id="name" name="name" size="24" placeholder="Ada Lovelace"></p>
+  <p><label>Password <input type="password" name="secret" size="16"></label></p>
+  <p><label><input type="checkbox" name="weekly"> Send it every week</label></p>
+  <p>Format:
+    <label><input type="radio" name="format" value="text" checked> plain text</label>
+    <label><input type="radio" name="format" value="html"> pictures too</label></p>
+  <p><label for="from">Where you heard of it</label>
+    <select id="from" name="from">
+      <option value="">Choose one</option>
+      <option value="friend">A friend</option>
+      <option value="search">A search</option>
+      <option value="other">Somewhere else</option>
+    </select></p>
+  <p><label for="more">Anything else?</label><br><textarea id="more" name="more" rows="3" cols="36"></textarea></p>
+  <input type="hidden" name="list" value="monthly">
+  <p><button type="submit" name="go" value="yes">Subscribe</button> <input type="reset"></p>
+  <p class="hint">You can leave whenever you like.</p>
+</form>

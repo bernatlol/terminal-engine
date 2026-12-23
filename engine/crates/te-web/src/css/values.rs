@@ -1,6 +1,8 @@
 //! The properties that change how a page looks in cells, and how their values are read. A value that is
 //! not understood drops its declaration, as CSS asks.
 
+use std::sync::Arc;
+
 use cssparser::{Parser, Token};
 
 /// A length. What depends on the width is resolved at layout.
@@ -148,7 +150,49 @@ pub(crate) enum Prop {
     OverflowHidden,
     Clipped,
     Content,
+    FlexColumn,
+    FlexWrap,
+    FlexGrow,
+    FlexBasis,
+    ColumnGap,
+    RowGap,
+    Justify,
+    GridColumns,
+    GridAreas,
+    GridSpan,
 }
+
+/// Where the room left over on a flex line goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Justify {
+    #[default]
+    Start,
+    Center,
+    End,
+    Between,
+    Around,
+}
+
+/// One column of a grid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Track {
+    Fixed(Len),
+    /// A share of the room left over.
+    Fr(f32),
+    /// As wide as its contents.
+    Auto,
+}
+
+/// The columns of a grid.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Tracks {
+    List(Vec<Track>),
+    /// As many equal columns of at least this many pixels as fit.
+    Fill(f32),
+}
+
+/// Most columns of a grid.
+const MAX_TRACKS: usize = 24;
 
 /// The four sides in the order of the CSS shorthands: top, right, bottom, left.
 const MARGINS: [Prop; 4] = [
@@ -190,6 +234,11 @@ pub(crate) enum Val {
     Position(Position),
     /// The text of `content`; `None` for no box.
     Content(Option<String>),
+    Number(f32),
+    Justify(Justify),
+    Tracks(Option<Arc<Tracks>>),
+    /// Columns of a grid an item takes; 0 for all of them.
+    Span(u32),
 }
 
 /// One piece of a property value.
@@ -453,6 +502,81 @@ fn sides<T: Clone>(values: Vec<T>) -> Option<[T; 4]> {
     }
     .map(Clone::clone);
     Some([top, right, bottom, left])
+}
+
+/// One entry of a track list: `100px`, `2fr`, `auto`, `minmax(a, b)`.
+fn track(part: &Part) -> Track {
+    match part {
+        Part::Dim(v, unit) if unit == "fr" => Track::Fr(v.clamp(0.0, 100.0)),
+        Part::Func(name, args) if name == "minmax" => args
+            .iter()
+            .rfind(|a| !matches!(a, Part::Comma))
+            .map_or(Track::Auto, track),
+        part => match length(part) {
+            Some(Len::Auto) | None => Track::Auto,
+            Some(len) => Track::Fixed(len),
+        },
+    }
+}
+
+fn tracks(parts: &[Part]) -> Option<Tracks> {
+    let mut list = Vec::new();
+    for part in parts {
+        match part {
+            Part::Func(name, args) if name == "repeat" => {
+                let comma = args.iter().position(|a| matches!(a, Part::Comma))?;
+                let (count, rest) = (args.first()?, &args[comma + 1..]);
+                match count {
+                    Part::Number(n) => {
+                        for _ in 0..(*n as usize).min(MAX_TRACKS) {
+                            list.extend(rest.iter().map(track).take(MAX_TRACKS));
+                        }
+                    }
+                    // `auto-fill` and `auto-fit`: as many as fit.
+                    _ => {
+                        let least = match rest.first()? {
+                            Part::Func(name, args) if name == "minmax" => args.first()?,
+                            part => part,
+                        };
+                        return match length(least)? {
+                            Len::Px(v) => Some(Tracks::Fill(v.max(8.0))),
+                            _ => None,
+                        };
+                    }
+                }
+            }
+            // Names of lines.
+            Part::Other => {}
+            part => list.push(track(part)),
+        }
+        if list.len() > MAX_TRACKS {
+            list.truncate(MAX_TRACKS);
+        }
+    }
+    (!list.is_empty()).then_some(Tracks::List(list))
+}
+
+/// The columns of `grid-column`: `1 / -1`, `span 2`, `2 / 4`.
+fn column_span(parts: &[Part]) -> Option<u32> {
+    let slash = parts.iter().position(|p| matches!(p, Part::Slash));
+    let (from, to) = match slash {
+        Some(at) => (&parts[..at], &parts[at + 1..]),
+        None => (parts, &parts[..0]),
+    };
+    let span = |side: &[Part]| match side {
+        [Part::Ident(word), Part::Number(n)] if word == "span" => Some(*n as u32),
+        _ => None,
+    };
+    if let Some(n) = span(from).or_else(|| span(to)) {
+        return Some(n.clamp(1, MAX_TRACKS as u32));
+    }
+    match (from, to) {
+        ([Part::Number(_)], [Part::Number(end)]) if *end < 0.0 => Some(0),
+        ([Part::Number(a)], [Part::Number(b)]) => {
+            Some((b - a).clamp(1.0, MAX_TRACKS as f32) as u32)
+        }
+        _ => Some(1),
+    }
 }
 
 /// The declarations that `name: value` stands for, shorthands spread out. Nothing for a property that is
@@ -756,6 +880,87 @@ pub(crate) fn declare(name: &str, value: &str, out: &mut Vec<(Prop, Val)>) {
             };
             push(Prop::Content, content.map(Val::Content));
         }
+        "flex-direction" => push(
+            Prop::FlexColumn,
+            flag(&["column", "column-reverse"], &["row", "row-reverse"]),
+        ),
+        "flex-wrap" => push(Prop::FlexWrap, flag(&["wrap", "wrap-reverse"], &["nowrap"])),
+        "flex-flow" => {
+            for part in &parts {
+                match keyword(part) {
+                    "column" | "column-reverse" => push(Prop::FlexColumn, Some(Val::Flag(true))),
+                    "row" | "row-reverse" => push(Prop::FlexColumn, Some(Val::Flag(false))),
+                    "wrap" | "wrap-reverse" => push(Prop::FlexWrap, Some(Val::Flag(true))),
+                    "nowrap" => push(Prop::FlexWrap, Some(Val::Flag(false))),
+                    _ => {}
+                }
+            }
+        }
+        "flex-grow" => {
+            if let Part::Number(v) = first {
+                push(Prop::FlexGrow, Some(Val::Number(v.clamp(0.0, 1000.0))));
+            }
+        }
+        "flex-basis" => push(Prop::FlexBasis, len()),
+        "flex" => {
+            let (grow, basis) = match parts.as_slice() {
+                [only] if keyword(only) == "none" => (0.0, Len::Auto),
+                [only] if keyword(only) == "auto" => (1.0, Len::Auto),
+                [Part::Number(grow)] => (*grow, Len::Px(0.0)),
+                [Part::Number(grow), rest @ ..] => {
+                    let basis = match rest.last() {
+                        // A second number is how it shrinks.
+                        Some(Part::Number(v)) if *v != 0.0 => Len::Px(0.0),
+                        Some(part) => length(part).unwrap_or_default(),
+                        None => Len::Px(0.0),
+                    };
+                    (*grow, basis)
+                }
+                [only] => match length(only) {
+                    Some(basis) => (1.0, basis),
+                    None => return,
+                },
+                _ => return,
+            };
+            push(Prop::FlexGrow, Some(Val::Number(grow.clamp(0.0, 1000.0))));
+            push(Prop::FlexBasis, Some(Val::Len(basis)));
+        }
+        "column-gap" | "grid-column-gap" => push(Prop::ColumnGap, len()),
+        "row-gap" | "grid-row-gap" => push(Prop::RowGap, len()),
+        "gap" | "grid-gap" => {
+            let values: Option<Vec<Len>> = parts.iter().map(length).collect();
+            if let Some(values) = values.filter(|v| (1..=2).contains(&v.len())) {
+                push(Prop::RowGap, Some(Val::Len(values[0])));
+                push(Prop::ColumnGap, Some(Val::Len(values[values.len() - 1])));
+            }
+        }
+        "justify-content" => {
+            let justify = match word {
+                "flex-start" | "start" | "left" | "normal" => Some(Justify::Start),
+                "center" => Some(Justify::Center),
+                "flex-end" | "end" | "right" => Some(Justify::End),
+                "space-between" => Some(Justify::Between),
+                "space-around" | "space-evenly" => Some(Justify::Around),
+                _ => None,
+            };
+            push(Prop::Justify, justify.map(Val::Justify));
+        }
+        "grid-template-columns" => {
+            let value = tracks(&parts).map(Arc::new);
+            if value.is_some() || word == "none" {
+                push(Prop::GridColumns, Some(Val::Tracks(value)));
+            }
+        }
+        "grid-template-areas" => push(Prop::GridAreas, Some(Val::Flag(word != "none"))),
+        "grid-template" => {
+            if parts.iter().any(|p| matches!(p, Part::Str(_))) {
+                push(Prop::GridAreas, Some(Val::Flag(true)));
+            } else if let Some(at) = parts.iter().position(|p| matches!(p, Part::Slash)) {
+                let value = tracks(&parts[at + 1..]).map(Arc::new);
+                push(Prop::GridColumns, Some(Val::Tracks(value)));
+            }
+        }
+        "grid-column" => push(Prop::GridSpan, column_span(&parts).map(Val::Span)),
         _ => {}
     }
 }
@@ -789,6 +994,9 @@ fn longhands(name: &str) -> &'static [Prop] {
         "max-width" => &[Prop::MaxWidth],
         "float" => &[Prop::Float],
         "position" => &[Prop::Position],
+        "flex-direction" => &[Prop::FlexColumn],
+        "flex-wrap" => &[Prop::FlexWrap],
+        "justify-content" => &[Prop::Justify],
         _ => &[],
     }
 }
@@ -852,5 +1060,43 @@ mod tests {
             of("clip", "rect(0 0 0 0)"),
             [(Prop::Clipped, Val::Flag(true))]
         );
+    }
+
+    #[test]
+    fn flex_and_grid_values() {
+        assert_eq!(
+            of("flex", "1"),
+            [
+                (Prop::FlexGrow, Val::Number(1.0)),
+                (Prop::FlexBasis, Val::Len(Len::Px(0.0))),
+            ]
+        );
+        assert_eq!(of("flex", "0 0 160px")[1].1, Val::Len(Len::Px(160.0)));
+        assert_eq!(
+            of("grid-column", "1 / -1"),
+            [(Prop::GridSpan, Val::Span(0))]
+        );
+        assert_eq!(
+            of("grid-column", "span 2"),
+            [(Prop::GridSpan, Val::Span(2))]
+        );
+        assert_eq!(
+            tracks(&parts("10em minmax(0, 1fr) repeat(2, auto)")),
+            Some(Tracks::List(vec![
+                Track::Fixed(Len::Px(160.0)),
+                Track::Fr(1.0),
+                Track::Auto,
+                Track::Auto,
+            ]))
+        );
+        assert_eq!(
+            tracks(&parts("repeat(auto-fill, minmax(200px, 1fr))")),
+            Some(Tracks::Fill(200.0))
+        );
+        // Huge repeats stay bounded.
+        let Some(Tracks::List(list)) = tracks(&parts("repeat(1000000, 1px 2px)")) else {
+            panic!("not a list");
+        };
+        assert_eq!(list.len(), MAX_TRACKS);
     }
 }

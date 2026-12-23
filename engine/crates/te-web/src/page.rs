@@ -1,17 +1,22 @@
 //! Loading a page: the document, its style sheets and what they come to.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
+use encoding_rs::Encoding;
 use url::Url;
 
 use crate::address::{self, How};
 use crate::css::{Media, Rules, Screen, parse_media, parse_sheet};
-use crate::dom::{self, Dom, ROOT};
-use crate::layout::{self, CELL_WIDTH, Layout};
+use crate::dom::{self, Dom, NodeId, ROOT};
+use crate::forms::{DEFAULT_ENCODING, Forms};
+use crate::images::Sizes;
+use crate::layout::{self, CELL_WIDTH, Layout, Options};
 use crate::net::{self, Client, Kind, Origin, Request, Response, Space};
 use crate::pages;
+use crate::reader;
 use crate::style::cascade;
 
 /// Threads that fetch the style sheets of a page.
@@ -28,15 +33,37 @@ pub(crate) struct Page {
     pub(crate) title: String,
     pub(crate) dom: Dom,
     pub(crate) rules: Rules,
+    pub(crate) forms: Forms,
+    /// What forms are sent in.
+    pub(crate) encoding: &'static Encoding,
+    /// The part of the page that is its own text.
+    pub(crate) main: Option<NodeId>,
     /// Why this is an error page.
     pub(crate) failed: Option<String>,
     /// Something was cut off.
     pub(crate) truncated: bool,
 }
 
+/// How a page is to be laid out, besides its width.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct View {
+    pub(crate) sizes: Sizes,
+    pub(crate) images: bool,
+    /// The folded menus that are open.
+    pub(crate) expanded: HashSet<NodeId>,
+    /// Only the main text, without the style of the page.
+    pub(crate) reader: bool,
+}
+
 impl Page {
     /// Styles the document and lays it out for `cols` columns.
-    pub(crate) fn render(&self, client: &Client, cols: u16, cancel: &AtomicBool) -> Layout {
+    pub(crate) fn render(
+        &self,
+        client: &Client,
+        cols: u16,
+        view: &View,
+        cancel: &AtomicBool,
+    ) -> Layout {
         let screen = Screen {
             width: f32::from(layout::page_width(cols)) * CELL_WIDTH,
             dark: false,
@@ -45,7 +72,33 @@ impl Page {
         if styles.gave_up {
             tracing::warn!("styling took too long, the style sheets of the page are not used");
         }
-        layout::layout(&self.dom, &styles, &self.base, cols, &client.limits, cancel)
+        let root = view.reader.then_some(self.main).flatten();
+        // Reader mode looks like a page without style sheets of its own.
+        let plain = root.map(|_| {
+            let none = Rules {
+                rules: Vec::new(),
+                limit: 0,
+            };
+            cascade(&self.dom, &none, screen, client.limits.style_work)
+        });
+        let options = Options {
+            forms: &self.forms,
+            sizes: view.sizes.clone(),
+            images: view.images,
+            expanded: &view.expanded,
+            root,
+            heading: root.and_then(|main| reader::heading(&self.dom, main)),
+            hidden: plain.as_ref().map(|_| &styles),
+        };
+        layout::layout(
+            &self.dom,
+            plain.as_ref().unwrap_or(&styles),
+            &self.base,
+            cols,
+            &client.limits,
+            cancel,
+            &options,
+        )
     }
 }
 
@@ -54,6 +107,7 @@ struct Document {
     url: Url,
     space: Space,
     dom: Dom,
+    encoding: &'static Encoding,
     failed: Option<String>,
     truncated: bool,
 }
@@ -100,15 +154,23 @@ fn document(client: &Client, response: Response, cancel: &AtomicBool) -> Documen
         .to_string();
     let charset = response.charset.as_deref();
     let mut failed = None;
+    let mut encoding = DEFAULT_ENCODING;
+    let mut decode = |markup: bool| {
+        let (text, found) = net::decode(&response.body, charset, markup);
+        encoding = found;
+        text
+    };
     let html = if response.body.is_empty() && response.status >= 400 {
         let why = format!("The server answered with error {}.", response.status);
         let page = pages::error(response.url.as_str(), &why);
         failed = Some(why);
         page
     } else if is_markup(&mime) {
-        net::decode(&response.body, charset, true)
+        decode(true)
     } else if is_text(&mime) {
-        pages::plain(&name, &net::decode(&response.body, charset, false))
+        pages::plain(&name, &decode(false))
+    } else if mime.starts_with("image/") {
+        pages::image(&name, response.url.as_str())
     } else {
         pages::unsupported(&name, &mime, response.body.len())
     };
@@ -116,6 +178,7 @@ fn document(client: &Client, response: Response, cancel: &AtomicBool) -> Documen
         dom: parse(client, &html, cancel),
         url: response.url,
         space: response.space,
+        encoding,
         failed,
         truncated: response.truncated,
     }
@@ -165,20 +228,28 @@ fn base_of(dom: &Dom, url: &Url) -> Url {
         .unwrap_or_else(|| url.clone())
 }
 
-/// Loads what `request` asks for. It always gives a page: errors are pages too.
-pub(crate) fn load(client: &Client, mut request: Request, cancel: &AtomicBool) -> Page {
+/// Loads what `request` asks for. It always gives a page: errors are pages too. `internal` is the
+/// document of an `about:` address, which the browser writes itself.
+pub(crate) fn load(
+    client: &Client,
+    mut request: Request,
+    mut internal: Option<String>,
+    cancel: &AtomicBool,
+) -> Page {
     let deadline = Instant::now() + client.limits.page_timeout;
     let mut hops = 0;
     loop {
         let fragment = request.url.fragment().map(str::to_string);
         let mut refresh_header = None;
         let mut document = if request.url.scheme() == "about" {
-            let html = pages::about(request.url.path())
+            let html = internal
+                .take()
                 .unwrap_or_else(|| pages::error(request.url.as_str(), "There is no such page."));
             Document {
                 url: request.url.clone(),
                 space: Space::Loopback,
                 dom: parse(client, &html, cancel),
+                encoding: DEFAULT_ENCODING,
                 failed: None,
                 truncated: false,
             }
@@ -195,6 +266,7 @@ pub(crate) fn load(client: &Client, mut request: Request, cancel: &AtomicBool) -
                         url: request.url.clone(),
                         space: Space::Public,
                         dom: parse(client, &html, cancel),
+                        encoding: DEFAULT_ENCODING,
                         failed: Some(why),
                         truncated: false,
                     }
@@ -232,6 +304,7 @@ pub(crate) fn load(client: &Client, mut request: Request, cancel: &AtomicBool) -
                         space: document.space,
                     }),
                     reload: request.reload,
+                    post: None,
                 };
                 continue;
             }
@@ -271,6 +344,9 @@ fn finish(
         base,
         space: document.space,
         title,
+        forms: Forms::read(&document.dom),
+        main: reader::main_part(&document.dom),
+        encoding: document.encoding,
         dom: document.dom,
         rules,
         failed: document.failed,
@@ -303,17 +379,14 @@ impl Sheets<'_> {
             kind: Kind::Style,
             from: Some(self.origin.clone()),
             reload: self.reload,
+            post: None,
         };
         match self.client.fetch(&request, self.cancel, self.deadline) {
             Ok(response) if response.status == 200 => {
                 if response.mime.as_deref().is_some_and(is_markup) {
                     return None;
                 }
-                Some(net::decode(
-                    &response.body,
-                    response.charset.as_deref(),
-                    false,
-                ))
+                Some(net::decode(&response.body, response.charset.as_deref(), false).0)
             }
             Ok(_) => None,
             Err(error) => {

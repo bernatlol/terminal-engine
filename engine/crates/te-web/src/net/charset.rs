@@ -49,9 +49,13 @@ fn declared(bytes: &[u8]) -> Option<&'static Encoding> {
     None
 }
 
-/// The text of a document. `header` is the `charset` of the response, `markup` says whether a `<meta>`
-/// tag counts.
-pub(crate) fn decode(bytes: &[u8], header: Option<&str>, markup: bool) -> String {
+/// The text of a document and the encoding it was in. `header` is the `charset` of the response, `markup`
+/// says whether a `<meta>` tag counts.
+pub(crate) fn decode(
+    bytes: &[u8],
+    header: Option<&str>,
+    markup: bool,
+) -> (String, &'static Encoding) {
     let (encoding, rest) = match Encoding::for_bom(bytes) {
         Some((encoding, length)) => (encoding, &bytes[length..]),
         None => {
@@ -70,12 +74,15 @@ pub(crate) fn decode(bytes: &[u8], header: Option<&str>, markup: bool) -> String
             (encoding, bytes)
         }
     };
-    encoding.decode_without_bom_handling(rest).0.into_owned()
+    let text = encoding.decode_without_bom_handling(rest).0.into_owned();
+    (text, encoding)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    fn decode(bytes: &[u8], header: Option<&str>, markup: bool) -> String {
+        super::decode(bytes, header, markup).0
+    }
 
     #[test]
     fn the_order_of_the_sources() {

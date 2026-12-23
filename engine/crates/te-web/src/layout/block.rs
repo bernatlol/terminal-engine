@@ -3,14 +3,23 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use super::boxes::{Block, BoxId, Content, Tree};
+use super::boxes::{Block, BoxId, Content, Image, Tree};
+use super::float::{self, Floated};
 use super::inline::{align, break_lines, measure};
-use super::{Area, CELL_HEIGHT, CELL_WIDTH, Layout, Line, Look, Span, table};
-use crate::css::Len;
+use super::{Area, CELL_HEIGHT, CELL_WIDTH, Layout, Line, Look, Slot, Span, flex, table};
+use crate::css::{Align, Float, Len};
 use crate::limits::Limits;
 
 /// Most blank rows of the padding of one box.
 const MAX_PADDING: u32 = 3;
+/// Most rows a picture takes: about one screen.
+const MAX_IMAGE_ROWS: u32 = 30;
+/// The narrowest place where boxes float to a side instead of taking the whole width.
+const FLOATING_WIDTH: u32 = 60;
+/// Percent of its place a floating box may take.
+const FLOAT_SHARE: u32 = 45;
+/// Text beside a floating box needs at least this many columns.
+const LEAST_BESIDE: u32 = 12;
 
 pub(super) struct Painter<'a> {
     pub(super) tree: &'a Tree,
@@ -31,6 +40,8 @@ pub(super) struct Painter<'a> {
     /// Blank rows owed before the next content.
     pub(super) margin: u32,
     marker: Option<(u32, String, Look)>,
+    pub(super) floats: Vec<Floated>,
+    pictures: Vec<Slot>,
     content_width: u32,
     pub(super) measured: HashMap<BoxId, (u32, u32)>,
     truncated: bool,
@@ -135,9 +146,32 @@ impl<'a> Painter<'a> {
         self.areas.len() - 1
     }
 
+    /// Runs `what` in a place of its own: the floating boxes outside do not reach in, and those inside
+    /// do not reach out.
+    pub(super) fn isolated(&mut self, what: impl FnOnce(&mut Self)) {
+        let outside = std::mem::take(&mut self.floats);
+        what(self);
+        self.y = self.y.max(float::bottom(&self.floats, true, true));
+        self.floats = outside;
+    }
+
+    /// The row where the next content would start.
+    fn next_row(&self) -> u32 {
+        if self.y > 0 {
+            self.y + self.margin.min(1)
+        } else {
+            0
+        }
+    }
+
     /// A horizontal line, with the corners where the box also has sides.
     fn rule(&mut self, x: u32, width: u32, color: (u8, u8, u8), corners: [Option<char>; 2]) {
         let y = self.place();
+        let (x, width) = float::room(&self.floats, y, x, width);
+        if width == 0 {
+            self.y += 1;
+            return;
+        }
         let look = Look {
             fg: color,
             ..Look::default()
@@ -196,16 +230,97 @@ impl<'a> Painter<'a> {
         if self.tick() || self.full() {
             return;
         }
+        let tree = self.tree;
+        let block = &tree.boxes[id as usize];
+        if block.clear.0 || block.clear.1 {
+            let low = float::bottom(&self.floats, block.clear.0, block.clear.1);
+            if low > self.y {
+                (self.y, self.margin) = (low, 0);
+            }
+        }
+        if block.float != Float::None && self.float_box(id, x, width) {
+            return;
+        }
+        let (x, width) = self.beside(id, x, width);
         let place = self.horizontal(id, x, width);
         self.boxed(id, place, width);
     }
 
-    /// Lays out a table cell, which takes the whole of the columns it was given.
+    /// What cannot wrap around a floating box goes beside it if there is room, or below.
+    fn beside(&mut self, id: BoxId, x: u32, width: u32) -> (u32, u32) {
+        let block = &self.tree.boxes[id as usize];
+        if self.floats.is_empty()
+            || matches!(block.content, Content::Blocks(_) | Content::Inline(_))
+        {
+            return (x, width);
+        }
+        let (free_x, free) = float::room(&self.floats, self.next_row(), x, width);
+        if free >= width {
+            return (x, width);
+        }
+        if free >= width / 2 && self.measure(id).0 <= free {
+            return (free_x, free);
+        }
+        self.y = self.y.max(float::bottom(&self.floats, true, true));
+        (x, width)
+    }
+
+    /// Puts a box to one side, so that what follows goes around it. `false` if there is no room for that.
+    fn float_box(&mut self, id: BoxId, x: u32, width: u32) -> bool {
+        if width < FLOATING_WIDTH {
+            return false;
+        }
+        let block = &self.tree.boxes[id as usize];
+        let most = width * FLOAT_SHARE / 100;
+        let (min, max) = self.outer(id);
+        if min > most || max == 0 {
+            return false;
+        }
+        let asked = columns(block.width, width);
+        let own = asked.unwrap_or(max).clamp(min.max(1), most);
+        let left = block.float == Float::Left;
+        let mut top = self.next_row();
+        // Down until the boxes already floating leave room for it.
+        loop {
+            let (_, free) = float::room(&self.floats, top, x, width);
+            let next = self.floats.iter().map(|f| f.y1).filter(|&y| y > top).min();
+            match next {
+                Some(next) if free < own => top = next,
+                _ => break,
+            }
+        }
+        let (free_x, free) = float::room(&self.floats, top, x, width);
+        let at = if left {
+            free_x
+        } else {
+            (free_x + free).saturating_sub(own)
+        };
+        let (y, margin, marker) = (self.y, self.margin, self.marker.take());
+        (self.y, self.margin) = (top, 0);
+        let mut bottom = top;
+        self.isolated(|painter| {
+            painter.boxed(id, (at, own), width);
+            bottom = painter.y;
+        });
+        bottom = bottom.max(self.y);
+        (self.y, self.margin, self.marker) = (y, margin, marker);
+        self.floats.push(Floated {
+            x0: at,
+            x1: at + own,
+            y0: top,
+            y1: bottom,
+            left,
+        });
+        true
+    }
+
+    /// Lays out a table cell or an item placed beside others, which takes the whole of the columns it
+    /// was given.
     pub(super) fn cell(&mut self, id: BoxId, x: u32, width: u32) {
         if self.tick() || self.full() {
             return;
         }
-        self.boxed(id, (x, width), width);
+        self.isolated(|painter| painter.boxed(id, (x, width), width));
     }
 
     /// Lays out a box that goes at `x` and is `own` columns wide, borders and padding included, inside a
@@ -267,8 +382,21 @@ impl<'a> Painter<'a> {
                 }
             }
             Content::Inline(items) => {
-                let mut lines = break_lines(items, inner, block.indent);
-                align(&mut lines.lines, block.align, inner);
+                let first = self.next_row();
+                let floats = &self.floats;
+                let room = |line: usize| {
+                    if floats.is_empty() {
+                        return (0, inner);
+                    }
+                    let (x, free) = float::room(floats, first + line as u32, inner_x, inner);
+                    if free < inner.min(LEAST_BESIDE) {
+                        (0, 0)
+                    } else {
+                        (x - inner_x, free)
+                    }
+                };
+                let mut lines = break_lines(items, &room, block.indent);
+                align(&mut lines.lines, &lines.places, block.align);
                 if !lines.lines.is_empty() {
                     let y = self.place();
                     for (name, line) in lines.anchors.drain(..) {
@@ -297,6 +425,9 @@ impl<'a> Painter<'a> {
                 }
             }
             Content::Table(rows) => table::layout(self, id, rows, inner_x, inner),
+            Content::Image(image) => self.picture(image, block.align, inner_x, inner),
+            Content::Flex(container) => flex::row(self, container, inner_x, inner),
+            Content::Grid(container) => flex::grid(self, container, inner_x, inner),
         }
         if block.marker.is_some() {
             self.marker = None;
@@ -324,11 +455,40 @@ impl<'a> Painter<'a> {
         for (there, column) in [(border_left, x), (border_right, x + own.saturating_sub(1))] {
             if there > 0 {
                 for row in sides_from..sides_to.min(self.limits.rows as u32) {
-                    self.put(column, row, "│".into(), 1, look);
+                    if float::room(&self.floats, row, column, 1).1 > 0 {
+                        self.put(column, row, "│".into(), 1, look);
+                    }
                 }
             }
         }
         self.margin = self.margin.max(margin_rows(block.margin[2]));
+    }
+
+    /// Keeps the rows for a picture.
+    fn picture(&mut self, image: &Image, align: Align, x: u32, width: u32) {
+        let (cols, rows) = image_size(image, width);
+        let top = self.place();
+        let room = width.saturating_sub(cols);
+        let shift = match align {
+            Align::Left => 0,
+            Align::Center => room / 2,
+            Align::Right => room,
+        };
+        let asked = matches!(image.width, Len::Px(_)) && image.height.is_some();
+        self.pictures.push(Slot {
+            url: image.url.clone(),
+            x: x + shift,
+            y: top,
+            cols,
+            rows,
+            target: image.target,
+            alt: image.alt.clone(),
+            look: image.look,
+            unsized_until_loaded: image.natural.is_none() && !asked,
+        });
+        self.content_width = self.content_width.max(x + shift + cols);
+        self.y += rows;
+        self.line(self.y.saturating_sub(1));
     }
 
     /// The narrowest and the widest the contents of a box would like to be, without its own margins and
@@ -347,12 +507,36 @@ impl<'a> Painter<'a> {
             Content::Blocks(children) => {
                 let mut widest = (0, 0);
                 for &child in children {
-                    let (min, max) = self.outer(child);
+                    let (min, mut max) = self.outer(child);
+                    if self.tree.boxes[child as usize].wraps {
+                        max = min;
+                    }
                     widest = (widest.0.max(min), widest.1.max(max));
                 }
                 widest
             }
             Content::Table(rows) => table::measure(self, rows),
+            Content::Image(image) => {
+                let cols = image_size(image, 200).0;
+                (cols.min(10), cols)
+            }
+            Content::Flex(flex) => {
+                let (mut widest, mut total) = (0, 0);
+                for &item in &flex.items {
+                    let (min, max) = self.outer(item);
+                    widest = widest.max(min);
+                    total += max + u32::from(max > 0);
+                }
+                (widest, total.max(widest))
+            }
+            Content::Grid(grid) => {
+                let (mut least, mut widest) = (0, 0);
+                for &item in &grid.items {
+                    let (min, max) = self.outer(item);
+                    (least, widest) = (least.max(min), widest.max(max));
+                }
+                (least, widest)
+            }
         };
         if let Some((text, _)) = &block.marker {
             // The marker sits in the padding of the list, not in the item.
@@ -394,6 +578,45 @@ impl<'a> Painter<'a> {
     }
 }
 
+/// The columns and rows of a picture in a place of `width` columns.
+fn image_size(image: &Image, width: u32) -> (u32, u32) {
+    let natural = image
+        .natural
+        .filter(|&(w, h)| w > 0 && h > 0)
+        .map(|(w, h)| (w as f32, h as f32));
+    let asked = match image.width {
+        Len::Auto => None,
+        Len::Px(v) => Some(v),
+        Len::Percent(v) | Len::Vw(v) => Some(v / 100.0 * width as f32 * CELL_WIDTH),
+    };
+    // Without any size, room for its words until it arrives.
+    let words = (te_ui::text::text_width(&image.alt).max(8) as f32) * CELL_WIDTH;
+    let (mut w, mut h) = match (asked, image.height, natural) {
+        (Some(w), Some(h), _) => (w, h),
+        (Some(w), None, Some((nw, nh))) => (w, w * nh / nw),
+        (None, Some(h), Some((nw, nh))) => (h * nw / nh, h),
+        (None, None, Some(natural)) => natural,
+        (Some(w), None, None) => (w, CELL_HEIGHT),
+        (None, Some(h), None) => (words, h),
+        (None, None, None) => (words, CELL_HEIGHT),
+    };
+    let widest = width.max(1) as f32 * CELL_WIDTH;
+    if w > widest {
+        h *= widest / w;
+        w = widest;
+    }
+    let tallest = MAX_IMAGE_ROWS as f32 * CELL_HEIGHT;
+    if h > tallest {
+        w *= tallest / h;
+        h = tallest;
+    }
+    let cells = |v: f32, cell: f32, most: u32| ((v / cell).round().max(1.0) as u32).min(most);
+    (
+        cells(w, CELL_WIDTH, width.max(1)),
+        cells(h, CELL_HEIGHT, MAX_IMAGE_ROWS),
+    )
+}
+
 /// Lays out the whole tree. `None` if it took past the deadline.
 pub(super) fn run(
     tree: &Tree,
@@ -417,6 +640,8 @@ pub(super) fn run(
         y: 0,
         margin: 0,
         marker: None,
+        floats: Vec::new(),
+        pictures: Vec::new(),
         content_width: 0,
         measured: HashMap::new(),
         truncated: false,
@@ -425,6 +650,7 @@ pub(super) fn run(
     if painter.failed && deadline.is_some() && !stop() {
         return None;
     }
+    painter.y = painter.y.max(float::bottom(&painter.floats, true, true));
     let rows = (painter.y as usize).min(limits.rows);
     painter.lines.resize_with(rows, Line::default);
     Some(Layout {
@@ -432,6 +658,7 @@ pub(super) fn run(
         content_width: painter.content_width.max(u32::from(width)),
         lines: painter.lines,
         areas: painter.areas,
+        pictures: painter.pictures,
         targets: Vec::new(),
         anchors: painter.anchors,
         places: painter.places,

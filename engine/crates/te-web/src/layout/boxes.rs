@@ -1,13 +1,21 @@
 //! From the styled document to a tree of boxes: blocks, tables, and runs of inline content.
 
+use std::sync::Arc;
+
 use url::Url;
 
-use super::{CELL_WIDTH, Look, Target};
+use super::{CELL_WIDTH, Look, Options, Target};
 use crate::address;
-use crate::css::{Align, Display, Float, Len, ListStyle, Transform, WhiteSpace};
+use crate::css::{Align, Display, Float, Justify, Len, ListStyle, Tracks, Transform, WhiteSpace};
 use crate::dom::{Data, Dom, NodeId, ROOT};
+use crate::forms::{ControlKind, State};
 use crate::limits::Limits;
 use crate::style::{Rgb, Style, Styles, dimension};
+
+/// A menu with more links than this is folded into one line.
+const MENU_LINKS: usize = 8;
+/// The color of the line a folded menu is reduced to.
+const MENU_COLOR: Rgb = (6, 69, 173);
 
 pub(super) type BoxId = u32;
 
@@ -44,11 +52,45 @@ pub(super) struct Row {
     pub(super) background: Option<Rgb>,
 }
 
+/// A picture that takes lines of its own.
+#[derive(Debug)]
+pub(super) struct Image {
+    pub(super) url: Url,
+    /// The width the page asks for.
+    pub(super) width: Len,
+    /// The height the page asks for, in pixels.
+    pub(super) height: Option<f32>,
+    /// The size of the picture itself, once it arrived.
+    pub(super) natural: Option<(u32, u32)>,
+    pub(super) alt: String,
+    pub(super) target: Option<u32>,
+    pub(super) look: Look,
+}
+
+/// A container of items placed side by side.
+#[derive(Debug)]
+pub(super) struct Flex {
+    pub(super) items: Vec<BoxId>,
+    pub(super) wrap: bool,
+    pub(super) justify: Justify,
+    pub(super) gap: Len,
+}
+
+#[derive(Debug)]
+pub(super) struct Grid {
+    pub(super) items: Vec<BoxId>,
+    pub(super) tracks: Arc<Tracks>,
+    pub(super) gap: Len,
+}
+
 #[derive(Debug)]
 pub(super) enum Content {
     Blocks(Vec<BoxId>),
     Inline(Vec<Item>),
     Table(Vec<Row>),
+    Image(Box<Image>),
+    Flex(Flex),
+    Grid(Grid),
 }
 
 #[derive(Debug)]
@@ -73,6 +115,15 @@ pub(super) struct Block {
     pub(super) marker: Option<(String, Look)>,
     /// Names by which a link may point here.
     pub(super) anchors: Vec<String>,
+    pub(super) float: Float,
+    pub(super) clear: (bool, bool),
+    /// How it grows as an item of a flex line, and the width it starts from.
+    pub(super) grow: f32,
+    pub(super) basis: Len,
+    /// Columns of a grid it takes; 0 for all.
+    pub(super) span: u32,
+    /// The caption of a floating table, which wraps to the width of the table instead of setting it.
+    pub(super) wraps: bool,
     pub(super) content: Content,
 }
 
@@ -93,6 +144,12 @@ impl Block {
             centered: false,
             marker: None,
             anchors: Vec::new(),
+            float: Float::None,
+            clear: (false, false),
+            grow: 0.0,
+            basis: Len::Auto,
+            span: 1,
+            wraps: false,
             content,
         }
     }
@@ -118,6 +175,10 @@ impl Tree {
                 .iter()
                 .flat_map(|r| &r.cells)
                 .all(|c| self.blank(c.content)),
+            Content::Image(_) => false,
+            Content::Flex(Flex { items, .. }) | Content::Grid(Grid { items, .. }) => {
+                items.iter().all(|&c| self.blank(c))
+            }
         }
     }
 }
@@ -146,15 +207,23 @@ struct Builder<'a> {
     styles: &'a Styles,
     base: &'a Url,
     limits: &'a Limits,
+    options: &'a Options<'a>,
     tree: Tree,
 }
 
-pub(super) fn build(dom: &Dom, styles: &Styles, base: &Url, limits: &Limits) -> Tree {
+pub(super) fn build(
+    dom: &Dom,
+    styles: &Styles,
+    base: &Url,
+    limits: &Limits,
+    options: &Options,
+) -> Tree {
     let mut builder = Builder {
         dom,
         styles,
         base,
         limits,
+        options,
         tree: Tree::default(),
     };
     let default = Style::default();
@@ -170,7 +239,14 @@ pub(super) fn build(dom: &Dom, styles: &Styles, base: &Url, limits: &Limits) -> 
         target: None,
         inline_bg: None,
     };
-    if let Some(root) = root {
+    // Reader mode starts from the main part, and takes a page that sets no background.
+    if options.root.is_some() {
+        builder.tree.canvas = None;
+    }
+    if let Some(heading) = options.heading {
+        builder.visit(heading, context, &mut flow);
+    }
+    if let Some(root) = options.root.or(root) {
         builder.visit(root, context, &mut flow);
     }
     let block = builder.finish(
@@ -413,6 +489,83 @@ impl<'a> Builder<'a> {
     }
 
     fn visit(&mut self, node: NodeId, context: Context, flow: &mut Flow) {
+        self.visit_as(node, context, flow, false);
+    }
+
+    /// Adds a new target and gives its number.
+    fn target(&mut self, target: Target) -> u32 {
+        self.tree.targets.push(target);
+        self.tree.targets.len() as u32 - 1
+    }
+
+    /// Whether reader mode leaves an element out.
+    fn left_out(&self, node: NodeId) -> bool {
+        let Some(full) = self.options.hidden else {
+            return false;
+        };
+        if Some(node) == self.options.root {
+            return false;
+        }
+        // What the styles of the page hide stays hidden, and so does what surrounds the text.
+        matches!(self.dom.tag(node), "nav" | "aside" | "footer" | "form")
+            || matches!(
+                self.dom.attr(node, "role"),
+                Some("navigation" | "complementary" | "banner" | "contentinfo" | "search" | "menu")
+            )
+            || full.of(node).is_some_and(Style::hidden)
+    }
+
+    /// The links a menu shows, if it is one that may be folded.
+    fn menu(&self, node: NodeId) -> Option<usize> {
+        let dom = self.dom;
+        let menu = dom.tag(node) == "nav"
+            || matches!(
+                dom.attr(node, "role"),
+                Some("navigation" | "menu" | "menubar")
+            );
+        if !menu {
+            return None;
+        }
+        let links = dom
+            .descendants(node)
+            .filter(|&n| {
+                dom.tag(n) == "a"
+                    && dom.attr(n, "href").is_some()
+                    && self.styles.of(n).is_some_and(|s| !s.hidden())
+            })
+            .count();
+        (links > MENU_LINKS).then_some(links)
+    }
+
+    /// The line a menu is folded into, or that folds it again.
+    fn menu_line(&mut self, node: NodeId, style: &Style, links: Option<usize>, flow: &mut Flow) {
+        let (text, target) = match links {
+            Some(links) => (format!("[+ menu: {links} links]"), Target::Expand(node)),
+            None => ("[- menu]".to_string(), Target::Collapse(node)),
+        };
+        let target = self.target(target);
+        let look = Look {
+            fg: MENU_COLOR,
+            underline: false,
+            bold: false,
+            italic: false,
+            bg: None,
+        };
+        let item = Item::Atom {
+            text,
+            look,
+            target: Some(target),
+        };
+        let mut block = Block::anonymous(style, Content::Inline(vec![item]));
+        block.node = Some(node);
+        block.align = Align::Left;
+        block.anchors = std::mem::take(&mut flow.anchors);
+        let id = self.push(block);
+        flow.blocks.push(id);
+    }
+
+    /// `block` forces a box of its own, as the items of flex and grid containers get.
+    fn visit_as(&mut self, node: NodeId, context: Context, flow: &mut Flow, block: bool) {
         let dom = self.dom;
         let element = match &dom.node(node).data {
             Data::Text(text) => return self.text(text, context, flow),
@@ -423,7 +576,7 @@ impl<'a> Builder<'a> {
         let Some(style) = styles.of(node) else {
             return;
         };
-        if style.hidden() {
+        if style.hidden() || self.left_out(node) {
             return;
         }
         let name = if element.html { &*element.name } else { "" };
@@ -438,10 +591,15 @@ impl<'a> Builder<'a> {
             // Scripts are never run.
             && url.scheme() != "javascript"
         {
-            self.tree.targets.push(Target::Link(url));
-            context.target = Some(self.tree.targets.len() as u32 - 1);
+            context.target = Some(self.target(Target::Link(url)));
         }
-        let block = is_block(style);
+        if name == "label"
+            && context.target.is_none()
+            && let Some(control) = self.options.forms.label(node)
+        {
+            context.target = Some(self.target(Target::Label(control)));
+        }
+        let block = block || is_block(style);
         // The inline content before a block ends here, without the block's anchor.
         if block {
             self.flush(flow, context.style);
@@ -454,16 +612,21 @@ impl<'a> Builder<'a> {
             }
         }
 
+        if block && let Some(links) = self.menu(node) {
+            if !self.options.expanded.contains(&node) {
+                self.menu_line(node, style, Some(links), flow);
+                return;
+            }
+            self.menu_line(node, style, None, flow);
+        }
+
         match name {
             "br" => {
                 flow.inline.push(Item::Break);
                 return;
             }
-            "img" => return self.image(node, style, context, flow),
+            "img" => return self.image(node, style, context, flow, block),
             "input" | "select" | "textarea" | "button" => {
-                if block {
-                    self.flush(flow, context.style);
-                }
                 self.control(node, style, context, flow);
                 if block {
                     self.flush(flow, context.style);
@@ -477,8 +640,7 @@ impl<'a> Builder<'a> {
                     .and_then(|src| address::resolve(self.base, src))
                     .filter(|u| matches!(u.scheme(), "http" | "https" | "file"))
                 {
-                    self.tree.targets.push(Target::Link(url));
-                    let target = Some(self.tree.targets.len() as u32 - 1);
+                    let target = Some(self.target(Target::Link(url)));
                     self.atom("[frame]".into(), style, context, target, flow);
                 }
                 return;
@@ -494,8 +656,36 @@ impl<'a> Builder<'a> {
                 inline_bg: None,
                 ..inner
             };
-            let table = matches!(style.display, Display::Table);
-            if table {
+            let table = matches!(style.display, Display::Table | Display::InlineTable);
+            let flex =
+                matches!(style.display, Display::Flex | Display::InlineFlex) && !style.flex_column;
+            let grid = style
+                .tracks
+                .clone()
+                .filter(|_| style.display == Display::Grid && !style.grid_areas)
+                .filter(|t| !matches!(&**t, Tracks::List(list) if list.len() < 2));
+            if flex {
+                let items = self.items(node, inner);
+                block.content = Content::Flex(Flex {
+                    items,
+                    wrap: style.flex_wrap,
+                    justify: style.justify,
+                    gap: style.column_gap,
+                });
+            } else if let Some(tracks) = grid {
+                let items = self.items(node, inner);
+                block.content = Content::Grid(Grid {
+                    items,
+                    tracks,
+                    gap: style.column_gap,
+                });
+            } else if table && style.float != Float::None {
+                block.content = self.floating_table(node, inner);
+                // The lines of the table go around its rows, not around its caption.
+                block.border = [false; 4];
+                block.padding = [Len::Px(0.0); 4];
+                block.background = None;
+            } else if table {
                 block.content = Content::Table(self.rows(node, inner));
                 self.captions(node, inner, flow, false);
             } else {
@@ -518,13 +708,13 @@ impl<'a> Builder<'a> {
             }
             let id = self.push(block);
             flow.blocks.push(id);
-            if table {
+            if table && style.float == Float::None {
                 self.captions(node, inner, flow, true);
             }
             return;
         }
 
-        if style.display == Display::InlineTable {
+        if matches!(style.display, Display::InlineTable) {
             // Kept in the flow of its place, as a block.
             self.flush(flow, context.style);
             let mut block = self.styled_block(Some(node), style, context);
@@ -558,6 +748,64 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// The items of a flex or grid container: a box for each element, and one for each run of text.
+    fn items(&mut self, node: NodeId, context: Context) -> Vec<BoxId> {
+        let dom = self.dom;
+        let styles = self.styles;
+        let mut items = Vec::new();
+        let mut text = Flow::default();
+        let before = styles.before(node);
+        if let Some(before) = before {
+            self.generated(before, context, &mut text);
+        }
+        for child in dom.children(node) {
+            if dom.element(child).is_none() {
+                self.visit(child, context, &mut text);
+                continue;
+            }
+            self.item(&mut items, std::mem::take(&mut text), context.style);
+            let mut own = Flow::default();
+            self.visit_as(child, context, &mut own, true);
+            // The properties of the item go to the box that stands for it.
+            if let Some(id) = self.item(&mut items, own, context.style)
+                && let Some(style) = styles.of(child)
+            {
+                let block = &mut self.tree.boxes[id as usize];
+                block.grow = style.flex_grow;
+                block.basis = style.flex_basis;
+                block.span = style.span;
+                block.float = Float::None;
+            }
+        }
+        if let Some(after) = styles.after(node) {
+            self.generated(after, context, &mut text);
+        }
+        self.item(&mut items, text, context.style);
+        items
+    }
+
+    /// Makes one item of what was collected, if it shows anything.
+    fn item(&mut self, items: &mut Vec<BoxId>, flow: Flow, style: &Style) -> Option<BoxId> {
+        let shows = !flow.blocks.is_empty()
+            || flow.inline.iter().any(|item| match item {
+                Item::Text { text, .. } => text.contains(|c: char| !c.is_ascii_whitespace()),
+                Item::Atom { .. } => true,
+                _ => false,
+            });
+        if !shows {
+            return None;
+        }
+        let id = if flow.blocks.len() == 1 && flow.inline.is_empty() {
+            flow.blocks[0]
+        } else {
+            let block = Block::anonymous(style, Content::Blocks(Vec::new()));
+            let block = self.finish(block, flow, style);
+            self.push(block)
+        };
+        items.push(id);
+        Some(id)
+    }
+
     /// An empty box with the style of an element.
     fn styled_block(&self, node: Option<NodeId>, style: &Style, context: Context) -> Block {
         let canvas = node.is_some_and(|n| matches!(self.dom.tag(n), "html" | "body"));
@@ -577,6 +825,8 @@ impl<'a> Builder<'a> {
             align: style.align,
             indent: (style.text_indent / CELL_WIDTH).round().clamp(0.0, 16.0) as u32,
             centered: context.style.center_blocks,
+            float: style.float,
+            clear: style.clear,
             ..Block::anonymous(style, Content::Blocks(Vec::new()))
         }
     }
@@ -605,20 +855,53 @@ impl<'a> Builder<'a> {
         Some((marker(style.list_style, n)?, look(style, None)))
     }
 
-    fn image(&mut self, node: NodeId, style: &Style, context: Context, flow: &mut Flow) {
-        let dom = self.dom;
-        let size = |name: &str, css: Len| match css {
-            Len::Px(v) => Some(v),
-            _ => match dom.attr(node, name).and_then(dimension) {
-                Some(Len::Px(v)) => Some(v),
-                _ => None,
-            },
+    /// The address of the picture of an `img`.
+    fn source(&self, node: NodeId) -> Option<Url> {
+        let attr = |name: &str| self.dom.attr(node, name).map(str::trim);
+        let src = attr("src").filter(|s| !s.is_empty());
+        // A blank picture that stands in until a script puts the real one.
+        let lazy = attr("data-src")
+            .filter(|_| src.is_none_or(|s| s.starts_with("data:")))
+            .filter(|s| !s.is_empty());
+        let listed = || {
+            attr("srcset")?
+                .split(", ")
+                .next()?
+                .split_ascii_whitespace()
+                .next()
         };
-        let width = size("width", style.width);
-        let height = size("height", style.height);
+        let url = address::resolve(self.base, lazy.or(src).or_else(listed)?)?;
+        matches!(url.scheme(), "http" | "https" | "file" | "data").then_some(url)
+    }
+
+    fn image(
+        &mut self,
+        node: NodeId,
+        style: &Style,
+        context: Context,
+        flow: &mut Flow,
+        boxed: bool,
+    ) {
+        let dom = self.dom;
+        let width = match style.width {
+            Len::Auto => dom
+                .attr(node, "width")
+                .and_then(dimension)
+                .unwrap_or(Len::Auto),
+            asked => asked,
+        };
+        let pixels = |len| match len {
+            Len::Px(v) => Some(v),
+            _ => None,
+        };
+        let height = pixels(style.height).or_else(|| {
+            dom.attr(node, "height")
+                .and_then(dimension)
+                .and_then(pixels)
+        });
         // Spacers, used to indent and to separate.
-        if height.is_some_and(|h| h <= 2.0) || width.is_some_and(|w| w <= 2.0) {
-            let cells = (width.unwrap_or(0.0) / CELL_WIDTH)
+        if height.is_some_and(|h| h <= 2.0) || pixels(width).is_some_and(|w| w <= 2.0) {
+            let cells = (pixels(width).unwrap_or(0.0) / CELL_WIDTH)
                 .round()
                 .clamp(0.0, 100.0) as u32;
             if cells > 0 {
@@ -630,112 +913,123 @@ impl<'a> Builder<'a> {
         let label = match alt {
             Some(alt) if !alt.is_empty() => {
                 let short: String = alt.chars().take(200).collect();
-                format!("[{short}]")
+                Some(format!("[{short}]"))
             }
             // A picture that is the whole of a link must still show; a small icon takes little room.
-            _ if context.target.is_some() && width.is_some_and(|w| w <= 32.0) => "▫".to_string(),
-            _ if context.target.is_some() => "[image]".to_string(),
-            None if width.is_some_and(|w| w >= 100.0) => "[image]".to_string(),
-            _ => return,
+            _ if context.target.is_some() && pixels(width).is_some_and(|w| w <= 32.0) => {
+                Some("▫".to_string())
+            }
+            _ if context.target.is_some() => Some("[image]".to_string()),
+            None if pixels(width).is_some_and(|w| w >= 100.0) => Some("[image]".to_string()),
+            _ => None,
         };
-        let inner = Context {
-            style,
-            inline_bg: style.background.or(context.inline_bg),
-            ..context
-        };
-        self.text(&label, inner, flow);
+        let url = self
+            .source(node)
+            .filter(|_| self.options.images && style.visible);
+        if let Some(url) = url {
+            let natural = self.options.sizes.get(&url).copied();
+            // What would be drawn: what the page asks for, or else what the picture measures.
+            let drawn_width = pixels(width).or(natural.map(|n| n.0 as f32));
+            let drawn_height = height.or(natural.map(|n| n.1 as f32));
+            // Too small to make anything out: its words say more.
+            let small =
+                drawn_width.is_some_and(|w| w < 48.0) || drawn_height.is_some_and(|h| h < 32.0);
+            if natural != Some((0, 0)) && !small {
+                self.flush(flow, context.style);
+                let mut block = self.styled_block(Some(node), style, context);
+                block.background = None;
+                // A frame around a picture only takes cells from it.
+                block.border = [false; 4];
+                block.padding = [Len::Px(0.0); 4];
+                block.width = Len::Auto;
+                block.anchors = std::mem::take(&mut flow.anchors);
+                block.content = Content::Image(Box::new(Image {
+                    url,
+                    width,
+                    height,
+                    natural,
+                    alt: label.unwrap_or_default(),
+                    target: context.target,
+                    look: look(style, context.inline_bg),
+                }));
+                let id = self.push(block);
+                flow.blocks.push(id);
+                return;
+            }
+        }
+        if let Some(label) = label {
+            let inner = Context {
+                style,
+                inline_bg: style.background.or(context.inline_bg),
+                ..context
+            };
+            if boxed {
+                self.flush(flow, context.style);
+            }
+            self.text(&label, inner, flow);
+        }
     }
 
-    /// A form control, drawn as it starts.
+    /// A form control. What the user puts in it is drawn over it when painting, so that writing does not
+    /// lay the page out again.
     fn control(&mut self, node: NodeId, style: &Style, context: Context, flow: &mut Flow) {
-        let dom = self.dom;
-        let attr = |name: &str| dom.attr(node, name);
-        let cut = |text: &str| -> String {
-            text.chars()
-                .map(|c| if c.is_ascii_whitespace() { ' ' } else { c })
-                .take(60)
-                .collect()
+        let forms = self.options.forms;
+        let Some(index) = forms.of(node) else {
+            return;
         };
-        let field = |value: &str, width: usize| {
-            let shown = te_ui::text::truncate(&cut(value), width);
-            let room = width.saturating_sub(te_ui::text::text_width(&shown));
-            format!("[{shown}{}]", "_".repeat(room))
+        let Some(control) = forms.control(index) else {
+            return;
         };
-        let kind = attr("type").unwrap_or("").to_ascii_lowercase();
-        let text = match dom.tag(node) {
-            "textarea" => {
-                let columns = number(dom, node, "cols").unwrap_or(30).clamp(4, 60) as usize;
-                field(&dom.text(node, 200), columns)
-            }
-            "select" => {
-                let options = || dom.descendants(node).filter(|&n| dom.tag(n) == "option");
-                let chosen = options()
-                    .find(|&n| dom.attr(n, "selected").is_some())
-                    .or_else(|| options().next());
-                let label = chosen.map_or_else(String::new, |n| dom.text(n, 200));
-                format!("[{} ▾]", cut(label.trim()))
-            }
-            "button" => {
-                let mut label = dom.text(node, 200);
-                if label.trim().is_empty() {
-                    label = attr("aria-label")
-                        .or_else(|| attr("title"))
-                        .or_else(|| {
-                            dom.descendants(node)
-                                .find(|&n| dom.tag(n) == "img")
-                                .and_then(|n| dom.attr(n, "alt"))
-                        })
-                        .unwrap_or("button")
-                        .to_string();
-                }
-                let words: Vec<&str> = label.split_ascii_whitespace().collect();
-                format!("[ {} ]", cut(&words.join(" ")))
-            }
-            _ => match kind.as_str() {
-                "hidden" => return,
-                "checkbox" => if attr("checked").is_some() {
-                    "[x]"
-                } else {
-                    "[ ]"
-                }
-                .to_string(),
-                "radio" => if attr("checked").is_some() {
-                    "(•)"
-                } else {
-                    "( )"
-                }
-                .to_string(),
-                "submit" | "button" | "reset" => {
-                    let fallback = match kind.as_str() {
-                        "reset" => "Reset",
-                        "button" => "button",
-                        _ => "Submit",
-                    };
-                    // Icon fonts leave labels of characters no terminal has.
-                    let value = attr("value").filter(|v| {
-                        v.chars()
-                            .any(|c| !c.is_whitespace() && !matches!(c, '\u{e000}'..='\u{f8ff}'))
-                    });
-                    format!("[ {} ]", cut(value.unwrap_or(fallback)))
-                }
-                "image" => format!("[ {} ]", cut(attr("alt").unwrap_or("Submit"))),
-                "file" => "[file: not supported]".to_string(),
-                _ => {
-                    let width = number(dom, node, "size").unwrap_or(20).clamp(1, 40) as usize;
-                    let value = attr("value").unwrap_or("");
-                    if value.is_empty() {
-                        field(attr("placeholder").unwrap_or(""), width)
-                    } else if kind == "password" {
-                        field(&"•".repeat(value.chars().take(width).count()), width)
-                    } else {
-                        field(value, width)
-                    }
-                }
-            },
+        if control.kind == ControlKind::Hidden {
+            return;
+        }
+        let rows = if control.kind == ControlKind::Area {
+            control.rows
+        } else {
+            1
         };
-        self.tree.targets.push(Target::Control);
-        let target = Some(self.tree.targets.len() as u32 - 1);
-        self.atom(text, style, context, target, flow);
+        let block = is_block(style);
+        if block || rows > 1 {
+            self.flush(flow, context.style);
+        }
+        for line in 0..rows {
+            if line > 0 {
+                flow.inline.push(Item::Break);
+            }
+            let target = self.target(Target::Field {
+                control: index,
+                line,
+            });
+            let (text, _) = forms.render(index, line, &State::new(), None);
+            self.atom(text, style, context, Some(target), flow);
+        }
+        if block || rows > 1 {
+            self.flush(flow, context.style);
+        }
+    }
+
+    /// A table floating at a side takes its captions with it.
+    fn floating_table(&mut self, table: NodeId, context: Context) -> Content {
+        let mut around = Flow::default();
+        self.captions(table, context, &mut around, false);
+        self.flush(&mut around, context.style);
+        let above = around.blocks.len();
+        let mut rows = self.styled_block(Some(table), context.style, context);
+        rows.margin = [Len::Px(0.0); 4];
+        rows.width = Len::Auto;
+        rows.float = Float::None;
+        rows.clear = (false, false);
+        rows.content = Content::Table(self.rows(table, context));
+        let rows = self.push(rows);
+        around.blocks.push(rows);
+        self.captions(table, context, &mut around, true);
+        self.flush(&mut around, context.style);
+        for (i, &id) in around.blocks.iter().enumerate() {
+            if i != above {
+                self.wraps(id);
+            }
+        }
+        Content::Blocks(around.blocks)
     }
 
     /// The captions of a table that go above it, or below it.
@@ -749,6 +1043,12 @@ impl<'a> Builder<'a> {
             {
                 self.visit(child, context, flow);
             }
+        }
+    }
+
+    fn wraps(&mut self, id: BoxId) {
+        if let Some(block) = self.tree.boxes.get_mut(id as usize) {
+            block.wraps = true;
         }
     }
 

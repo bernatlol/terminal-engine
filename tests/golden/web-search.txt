@@ -1,0 +1,24 @@
+ Sample Search [terminal______________________] [ Search ]
+
+A short history of the terminal
+example.org/history
+From teleprinters to terminal emulators: how a screen of characters outlived the
+machines it was made for.
+
+Colors in a terminal
+example.net/colors
+Sixteen, two hundred and fifty six, or all of them.
+
+Games that run in a terminal
+example.com/games
+Twelve small games and what they teach about drawing quickly.
+
+[ Next page ]
+
+
+
+
+
+
+
+

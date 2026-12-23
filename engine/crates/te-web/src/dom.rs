@@ -70,9 +70,17 @@ pub(crate) struct Dom {
     nodes: Vec<Node>,
     /// The document was cut: too large, too many nodes or too slow to parse.
     pub(crate) truncated: bool,
+    /// The form of the controls that the parser found outside their form element, as happens with
+    /// forms written across the cells of a table.
+    owners: HashMap<NodeId, NodeId>,
 }
 
 impl Dom {
+    /// The form that `id` belongs to though it is not inside it.
+    pub(crate) fn form_owner(&self, id: NodeId) -> Option<NodeId> {
+        self.owners.get(&id).copied()
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.nodes.len()
     }
@@ -238,6 +246,7 @@ struct Sink {
     /// The names of elements by node, which the parser asks for all the time.
     names: RefCell<Vec<Option<(Namespace, LocalName)>>>,
     templates: RefCell<HashMap<NodeId, NodeId>>,
+    owners: RefCell<HashMap<NodeId, NodeId>>,
     created: Cell<Option<NodeId>>,
     max_depth: u32,
     max_attributes: usize,
@@ -393,6 +402,15 @@ impl TreeSink for Sink {
         }
         self.created.set(Some(id));
         id
+    }
+
+    fn associate_with_form(
+        &self,
+        target: &NodeId,
+        form: &NodeId,
+        _nodes: (&NodeId, Option<&NodeId>),
+    ) {
+        self.owners.borrow_mut().insert(*target, *form);
     }
 
     fn create_comment(&self, _text: StrTendril) -> NodeId {
@@ -574,6 +592,7 @@ pub(crate) fn parse(html: &str, limits: &Limits, stop: impl Fn() -> bool) -> Dom
         nodes: RefCell::new(Vec::new()),
         names: RefCell::new(Vec::new()),
         templates: RefCell::new(HashMap::new()),
+        owners: RefCell::new(HashMap::new()),
         created: Cell::new(None),
         max_depth: limits.dom_depth.max(8) as u32,
         max_attributes: limits.attributes,
@@ -615,6 +634,7 @@ pub(crate) fn parse(html: &str, limits: &Limits, stop: impl Fn() -> bool) -> Dom
     let mut nodes = sink.nodes.into_inner();
     normalize(&mut nodes);
     Dom {
+        owners: sink.owners.into_inner(),
         nodes,
         truncated: cut || full,
     }

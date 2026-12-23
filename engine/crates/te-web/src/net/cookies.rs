@@ -70,10 +70,55 @@ pub(crate) struct Context {
     pub(crate) navigation: bool,
 }
 
+/// Most cookies remembered as deleted, so that they are not taken back from the file.
+const REMOVED: usize = 1000;
+
 #[derive(Debug, Default)]
 pub(crate) struct Jar {
     cookies: Vec<Cookie>,
     counter: u64,
+    /// Something that is kept between runs changed since it was last written.
+    pub(crate) changed: bool,
+    /// The names, domains and paths of the cookies deleted in this run.
+    removed: std::collections::HashSet<(String, String, String)>,
+}
+
+/// One line of the cookie file: the fields separated by tabs.
+fn parse_line(line: &str, now: u64) -> Option<Cookie> {
+    let fields: Vec<&str> = line.split('\t').collect();
+    let &[
+        domain,
+        host_only,
+        path,
+        secure,
+        same_site,
+        expires,
+        name,
+        value,
+    ] = fields.as_slice()
+    else {
+        return None;
+    };
+    let flag = |f: &str| f == "1";
+    let expires: u64 = expires.parse().ok()?;
+    if expires <= now || domain.is_empty() || !path.starts_with('/') {
+        return None;
+    }
+    Some(Cookie {
+        name: name.to_string(),
+        value: value.to_string(),
+        domain: domain.to_string(),
+        host_only: flag(host_only),
+        path: path.to_string(),
+        secure: flag(secure),
+        same_site: match same_site {
+            "strict" => SameSite::Strict,
+            "none" => SameSite::None,
+            _ => SameSite::Lax,
+        },
+        expires: Some(expires),
+        created: 0,
+    })
 }
 
 fn seconds(now: SystemTime) -> u64 {
@@ -220,11 +265,20 @@ impl Jar {
             if self.cookies[i].secure && !secure_origin {
                 return;
             }
-            created = Some(self.cookies.remove(i).created);
+            let old = self.cookies.remove(i);
+            created = Some(old.created);
+            self.changed |= old.expires.is_some();
         }
         if expires.is_some_and(|e| e <= now_s) {
+            if self.removed.len() < REMOVED {
+                self.removed.insert((name.to_string(), domain, path));
+            }
+            self.changed = true;
             return;
         }
+        self.changed |= expires.is_some();
+        self.removed
+            .remove(&(name.to_string(), domain.clone(), path.clone()));
         self.counter += 1;
         let cookie = Cookie {
             name: name.to_string(),
@@ -239,6 +293,66 @@ impl Jar {
         };
         self.cookies.push(cookie);
         self.trim(url, limits);
+    }
+
+    /// Takes in the cookies of a file that are not already here.
+    pub(crate) fn read(&mut self, text: &str, now: SystemTime, limits: &Limits) {
+        let now = seconds(now);
+        for line in text.lines() {
+            if self.cookies.len() >= limits.cookies {
+                break;
+            }
+            let Some(mut cookie) = parse_line(line, now) else {
+                continue;
+            };
+            let key = (
+                cookie.name.clone(),
+                cookie.domain.clone(),
+                cookie.path.clone(),
+            );
+            let here = self
+                .cookies
+                .iter()
+                .any(|c| c.name == key.0 && c.domain == key.1 && c.path == key.2);
+            if here
+                || self.removed.contains(&key)
+                || cookie.name.len() + cookie.value.len() > limits.cookie_bytes
+            {
+                continue;
+            }
+            self.counter += 1;
+            cookie.created = self.counter;
+            self.cookies.push(cookie);
+        }
+    }
+
+    /// The cookies that outlive the browser, as the file has them.
+    pub(crate) fn write(&self) -> String {
+        let mut out = String::new();
+        for c in &self.cookies {
+            let Some(expires) = c.expires else { continue };
+            if [&c.name, &c.value, &c.domain, &c.path]
+                .iter()
+                .any(|f| f.contains(['\t', '\n', '\r']))
+            {
+                continue;
+            }
+            let same_site = match c.same_site {
+                SameSite::Strict => "strict",
+                SameSite::Lax => "lax",
+                SameSite::None => "none",
+            };
+            out.push_str(&format!(
+                "{}\t{}\t{}\t{}\t{same_site}\t{expires}\t{}\t{}\n",
+                c.domain,
+                u8::from(c.host_only),
+                c.path,
+                u8::from(c.secure),
+                c.name,
+                c.value
+            ));
+        }
+        out
     }
 
     /// Drops the oldest cookies beyond the limits.
@@ -439,6 +553,37 @@ mod tests {
             "n=3; Expires=Thu, 01 Jan 1970 00:00:10 GMT",
         );
         assert_eq!(sent(&mut jar, "https://example.org/", NAVIGATION), "s=1");
+    }
+
+    #[test]
+    fn what_is_kept_between_runs() {
+        let mut jar = Jar::default();
+        store(&mut jar, "https://example.org/", "session=1");
+        assert!(!jar.changed);
+        store(&mut jar, "https://example.org/", "kept=2; Max-Age=60");
+        store(&mut jar, "https://example.org/", "gone=3; Max-Age=60");
+        assert!(jar.changed);
+        let file = jar.write();
+        assert!(file.contains("kept\t2"), "{file}");
+        assert!(!file.contains("session"), "{file}");
+        store(&mut jar, "https://example.org/", "gone=; Max-Age=0");
+        // What the file still has of a deleted cookie does not come back.
+        jar.read(&file, at(1_000_001), &Limits::default());
+        assert_eq!(
+            sent(&mut jar, "https://example.org/", NAVIGATION),
+            "session=1; kept=2"
+        );
+        let mut other = Jar::default();
+        other.read(&jar.write(), at(1_000_001), &Limits::default());
+        other.read("broken\nline\t\t", at(1_000_001), &Limits::default());
+        assert_eq!(
+            sent(&mut other, "https://example.org/", NAVIGATION),
+            "kept=2"
+        );
+        // Expired ones are not read.
+        let mut late = Jar::default();
+        late.read(&file, at(2_000_000), &Limits::default());
+        assert_eq!(late.write(), "");
     }
 
     #[test]

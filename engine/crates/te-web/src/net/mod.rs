@@ -39,6 +39,8 @@ pub(crate) enum Kind {
     Page,
     /// A style sheet of a page.
     Style,
+    /// A picture of a page.
+    Image,
 }
 
 /// The page on whose behalf something is requested.
@@ -57,6 +59,15 @@ pub(crate) struct Request {
     pub(crate) from: Option<Origin>,
     /// Skip the cache: the user asked to load again.
     pub(crate) reload: bool,
+    /// What a form sends with `POST`.
+    pub(crate) post: Option<Arc<Post>>,
+}
+
+/// The body of a `POST` request.
+#[derive(Debug)]
+pub(crate) struct Post {
+    pub(crate) content_type: String,
+    pub(crate) body: Vec<u8>,
 }
 
 #[derive(Debug, Clone)]
@@ -226,6 +237,26 @@ impl Client {
         }
     }
 
+    /// Takes in the cookies saved in `path`.
+    pub(crate) fn read_cookies(&self, path: &std::path::Path) {
+        if let Some(text) = crate::store::read_small(path) {
+            lock(&self.jar).read(&text, SystemTime::now(), &self.limits);
+        }
+    }
+
+    /// Saves the cookies to `path` if they changed, keeping those another browser saved there.
+    pub(crate) fn write_cookies(&self, path: &std::path::Path) {
+        let mut jar = lock(&self.jar);
+        if !jar.changed {
+            return;
+        }
+        if let Some(text) = crate::store::read_small(path) {
+            jar.read(&text, SystemTime::now(), &self.limits);
+        }
+        crate::store::write_private(path, jar.write().as_bytes());
+        jar.changed = false;
+    }
+
     /// Where an address points, judging by what it says: for when no name was resolved.
     fn literal_space(&self, url: &Url) -> Space {
         let port = url.port_or_known_default().unwrap_or(80);
@@ -275,17 +306,27 @@ impl Client {
         // What the server that sent the browser here is, once there is one.
         let mut sender: Option<Space> = None;
         let mut cross_site = from.is_some_and(|f| site(&f.url) != site(&url));
+        let mut post = request.post.as_deref();
         for _ in 0..=self.limits.redirects {
-            let automatic = matches!(request.how, How::Resource | How::Redirect);
+            let automatic = matches!(request.how, How::Resource | How::Redirect | How::Form);
             let restricted = match sender {
                 Some(space) => space == Space::Public,
                 None => automatic && from.is_some_and(|f| f.space == Space::Public),
             };
-            let (response, location) =
-                self.one(request, &url, restricted, cross_site, cancel, deadline)?;
+            let hop = Hop {
+                url: &url,
+                post,
+                restricted,
+                cross_site,
+            };
+            let (response, location) = self.one(request, &hop, cancel, deadline)?;
             let Some(location) = location else {
                 return Ok(response);
             };
+            // After these the form has been sent: what follows only asks for the answer.
+            if matches!(response.status, 301..=303) {
+                post = None;
+            }
             let next = address::resolve(&url, &location)
                 .ok_or_else(|| NetError::Other("the server sent a broken redirect".into()))?;
             // A redirect never leads to a local file or an internal page.
@@ -310,12 +351,16 @@ impl Client {
     fn one(
         &self,
         request: &Request,
-        url: &Url,
-        restricted: bool,
-        cross_site: bool,
+        hop: &Hop,
         cancel: &AtomicBool,
         deadline: Instant,
     ) -> Result<(Response, Option<String>), NetError> {
+        let Hop {
+            url,
+            post,
+            restricted,
+            cross_site,
+        } = *hop;
         if cancel.load(Ordering::Relaxed) {
             return Err(NetError::Cancelled);
         }
@@ -332,6 +377,7 @@ impl Client {
                 .map_or_else(String::new, |f| site(&f.url))
         );
         if !request.reload
+            && post.is_none()
             && let Some((response, space)) = lock(&self.cache).get(&key, Instant::now())
         {
             if restricted && space != Space::Public {
@@ -345,35 +391,50 @@ impl Client {
             return Err(NetError::Timeout);
         }
         let agent = if restricted { &self.public } else { &self.open };
-        let mut fetch = agent
-            .get(url.as_str())
-            .config()
-            .timeout_global(Some(left))
-            .build()
-            .header(
-                "Accept",
-                match request.kind {
-                    Kind::Page => {
-                        "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5"
-                    }
-                    Kind::Style => "text/css,*/*;q=0.1",
-                },
-            )
-            .header("Accept-Language", "en-US,en;q=0.8");
+        let accept = match request.kind {
+            Kind::Page => {
+                "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5"
+            }
+            Kind::Style => "text/css,*/*;q=0.1",
+            Kind::Image => "image/png,image/jpeg,image/gif,image/webp,image/bmp,*/*;q=0.5",
+        };
+        let mut headers: Vec<(&str, String)> = vec![
+            ("Accept", accept.to_string()),
+            ("Accept-Language", "en-US,en;q=0.8".to_string()),
+        ];
         if let Some(referer) = from.and_then(|f| referer(&f.url, url)) {
-            fetch = fetch.header("Referer", &referer);
+            headers.push(("Referer", referer));
         }
         if cookies {
             let context = Context {
                 same_site: !cross_site,
-                navigation: !resource,
+                // `SameSite=Lax` cookies follow links, not forms posted from other sites.
+                navigation: !resource && post.is_none(),
             };
             if let Some(value) = lock(&self.jar).header(url, context, SystemTime::now()) {
-                fetch = fetch.header("Cookie", &value);
+                headers.push(("Cookie", value));
             }
         }
-        tracing::debug!(url = ?loggable(url), restricted, "request");
-        let response = fetch.call().map_err(|e| {
+        tracing::debug!(url = ?loggable(url), restricted, post = post.is_some(), "request");
+        let sent = match post {
+            None => with_headers(agent.get(url.as_str()), &headers)
+                .config()
+                .timeout_global(Some(left))
+                .build()
+                .call(),
+            Some(post) => {
+                headers.push(("Content-Type", post.content_type.clone()));
+                if let Some(from) = from {
+                    headers.push(("Origin", from.url.origin().ascii_serialization()));
+                }
+                with_headers(agent.post(url.as_str()), &headers)
+                    .config()
+                    .timeout_global(Some(left))
+                    .build()
+                    .send(&post.body[..])
+            }
+        };
+        let response = sent.map_err(|e| {
             let error = from_ureq(e);
             tracing::debug!(url = ?loggable(url), %error, "request failed");
             error
@@ -430,13 +491,11 @@ impl Client {
         if location.is_some() {
             return Ok((result, location));
         }
-        let limit = match request.kind {
-            Kind::Page => self.limits.html_bytes,
-            Kind::Style => self.limits.css_bytes,
-        };
+        let limit = self.limit_of(request.kind);
         let reader = response.into_body().into_reader();
         (result.body, result.truncated) = read_body(reader, limit, cancel, deadline)?;
         if let Some(age) = fresh
+            && post.is_none()
             && status == 200
             && !result.truncated
             && !sets_cookie
@@ -447,6 +506,15 @@ impl Client {
         Ok((result, None))
     }
 
+    /// The largest body of a request of this kind.
+    fn limit_of(&self, kind: Kind) -> usize {
+        match kind {
+            Kind::Page => self.limits.html_bytes,
+            Kind::Style => self.limits.css_bytes,
+            Kind::Image => self.limits.image_bytes,
+        }
+    }
+
     fn read_file(&self, url: &Url, kind: Kind) -> Result<Response, NetError> {
         let path = address::file_path(url)?;
         let fail = |e: std::io::Error| NetError::Other(clean(e));
@@ -454,10 +522,7 @@ impl Client {
         if !meta.is_file() {
             return Err(Refused::FilePath.into());
         }
-        let limit = match kind {
-            Kind::Page => self.limits.html_bytes,
-            Kind::Style => self.limits.css_bytes,
-        };
+        let limit = self.limit_of(kind);
         let file = std::fs::File::open(&path).map_err(fail)?;
         let mut body = Vec::new();
         file.take(limit as u64 + 1)
@@ -488,6 +553,26 @@ impl Client {
             refresh: None,
         })
     }
+}
+
+/// One exchange of a chain of redirects.
+#[derive(Clone, Copy)]
+struct Hop<'a> {
+    url: &'a Url,
+    post: Option<&'a Post>,
+    /// Only public addresses may be reached.
+    restricted: bool,
+    cross_site: bool,
+}
+
+fn with_headers<B>(
+    mut request: ureq::RequestBuilder<B>,
+    headers: &[(&str, String)],
+) -> ureq::RequestBuilder<B> {
+    for (name, value) in headers {
+        request = request.header(*name, value);
+    }
+    request
 }
 
 /// Reads a body up to `limit` bytes, as decompressed. An early end keeps what arrived.

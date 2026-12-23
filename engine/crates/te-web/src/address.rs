@@ -16,8 +16,10 @@ pub(crate) enum How {
     Link,
     /// The server or the page sent the browser there on its own.
     Redirect,
-    /// The page needs it: a style sheet.
+    /// The page needs it: a style sheet or an image.
     Resource,
+    /// The user sent a form of the page.
+    Form,
 }
 
 /// Why an address is not loaded.

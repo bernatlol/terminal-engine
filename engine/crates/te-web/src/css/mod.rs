@@ -13,8 +13,8 @@ use cssparser::{
 
 pub(crate) use selector::{Generated, Matcher, Selector, name_hash};
 pub(crate) use values::{
-    Align, CssColor, Display, Float, Len, ListStyle, Position, Prop, Transform, Val, WhiteSpace,
-    color, declare, parts,
+    Align, CssColor, Display, Float, Justify, Len, ListStyle, Position, Prop, Track, Tracks,
+    Transform, Val, WhiteSpace, color, declare, parts,
 };
 
 /// Deepest nesting of conditional rules.

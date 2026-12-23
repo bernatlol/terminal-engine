@@ -1,5 +1,12 @@
-//! The pages the browser writes itself: the start page, errors, and what stands for files that are not
-//! web pages. Everything that comes from outside is escaped.
+//! The pages the browser writes itself: the start page, bookmarks, history, help, errors, and what stands
+//! for files that are not web pages. Everything that comes from outside is escaped.
+
+use url::form_urlencoded;
+
+use crate::store::Store;
+
+/// Most visits the history page lists.
+const LISTED: usize = 500;
 
 /// `text` as HTML text or attribute value.
 pub(crate) fn escape(text: &str) -> String {
@@ -28,19 +35,100 @@ fn page(title: &str, body: &str) -> String {
     )
 }
 
+const HELP: &str = "\
+<h2>Moving</h2>\
+<dl><dt>Scroll</dt><dd>arrows, j and k, PageUp and PageDown, Space, Home and End, g and G, wheel</dd>\
+<dt>Main text</dt><dd>m jumps to it, R shows only it (reader mode)</dd>\
+<dt>Address</dt><dd>o or Ctrl+L: an address, a file, or words to search</dd>\
+<dt>Back and forward</dt><dd>Backspace or H, L, Alt+arrows</dd>\
+<dt>Reload and stop</dt><dd>r or F5, Esc</dd>\
+<dt>Tabs</dt><dd>t new, x close, u reopen, J and K or [ and ] change</dd></dl>\
+<h2>Links and forms</h2>\
+<dl><dt>Numbers</dt><dd>f numbers what can be chosen (F opens in a new tab); type the number</dd>\
+<dt>One by one</dt><dd>Tab and Shift+Tab, then Enter; or click</dd>\
+<dt>Fields</dt><dd>type when one is chosen; Enter sends the form, Esc leaves the field</dd></dl>\
+<h2>More</h2>\
+<dl><dt>Find</dt><dd>/ then the words; n and N go from one match to another</dd>\
+<dt>Bookmarks and history</dt><dd>d marks this page, b lists the marks, v the history</dd>\
+<dt>Pictures</dt><dd>i shows one on the whole screen, with real pixels where the terminal can</dd>\
+<dt>Colors</dt><dd>c switches between the colors of the page and those of the terminal</dd>\
+<dt>Quit</dt><dd>q or Ctrl+C</dd></dl>";
+
+fn link(url: &str, title: &str) -> String {
+    let text = if title.trim().is_empty() { url } else { title };
+    format!("<a href=\"{}\">{}</a>", escape(url), escape(text))
+}
+
+fn bookmarks(store: &Store) -> String {
+    if store.bookmarks().is_empty() {
+        return "<p>No bookmarks yet: press d on a page to add it.".into();
+    }
+    let items: String = store
+        .bookmarks()
+        .iter()
+        .map(|b| {
+            let remove: String = form_urlencoded::byte_serialize(b.url.as_bytes()).collect();
+            format!(
+                "<li>{} <small><a href=\"about:bookmarks?remove={remove}\">[remove]</a></small>",
+                link(&b.url, &b.title)
+            )
+        })
+        .collect();
+    format!("<ul>{items}</ul>")
+}
+
+/// A day and time, in UTC.
+fn date(time: u64) -> String {
+    let days = (time / 86_400) as i64 + 719_468;
+    let era = days.div_euclid(146_097);
+    let day_of_era = days - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month + 2) / 5 + 1;
+    let month = if month < 10 { month + 3 } else { month - 9 };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    let (hour, minute) = (time % 86_400 / 3600, time % 3600 / 60);
+    format!("{year}-{month:02}-{day:02} {hour:02}:{minute:02}")
+}
+
+fn history(store: &Store) -> String {
+    if store.history().is_empty() {
+        return "<p>No pages visited yet.".into();
+    }
+    let items: String = store
+        .history()
+        .iter()
+        .rev()
+        .take(LISTED)
+        .map(|p| format!("<li>{} {}", date(p.time), link(&p.url, &p.title)))
+        .collect();
+    format!("<p><a href=\"about:history?clear\">[clear the history]</a><ul>{items}</ul>")
+}
+
 /// The `about:` page called `name`.
-pub(crate) fn about(name: &str) -> Option<String> {
+pub(crate) fn about(name: &str, store: &Store) -> Option<String> {
     match name {
         "blank" => Some(String::new()),
-        "home" | "help" => Some(page(
+        "home" => Some(page(
             "Terminal Engine browser",
-            "<p>A light browser for the terminal. It shows text, links and tables; it runs no JavaScript.\
-             <dl><dt>Scroll</dt><dd>arrows, j and k, PageUp and PageDown, Space, Home and End, wheel</dd>\
-             <dt>Links</dt><dd>Tab and Shift+Tab choose, Enter follows, or click</dd>\
-             <dt>Back</dt><dd>Backspace or H</dd><dt>Reload</dt><dd>r or F5</dd>\
-             <dt>Colors</dt><dd>c switches between the colors of the page and those of the terminal</dd>\
-             <dt>Quit</dt><dd>q or Ctrl+C</dd></dl>",
+            &format!(
+                "<p>Press o to open an address or to search, and ? for the keys.\
+                 <p><a href=about:help>Help</a> · <a href=about:history>History</a>\
+                 <h2>Bookmarks</h2>{}",
+                bookmarks(store)
+            ),
         )),
+        "help" => Some(page(
+            "Help",
+            &format!(
+                "<p>A light browser for the terminal. It shows text, links, tables, forms and \
+                 pictures; it runs no JavaScript.{HELP}"
+            ),
+        )),
+        "bookmarks" => Some(page("Bookmarks", &bookmarks(store))),
+        "history" => Some(page("History", &history(store))),
         _ => None,
     }
 }
@@ -61,6 +149,16 @@ pub(crate) fn plain(title: &str, text: &str) -> String {
     )
 }
 
+/// A picture on its own.
+pub(crate) fn image(title: &str, url: &str) -> String {
+    format!(
+        "<!DOCTYPE html><title>{}</title><img src=\"{}\" alt=\"{}\">",
+        escape(title),
+        escape(url),
+        escape(title)
+    )
+}
+
 /// Something that cannot be shown.
 pub(crate) fn unsupported(title: &str, mime: &str, size: usize) -> String {
     page(
@@ -71,4 +169,25 @@ pub(crate) fn unsupported(title: &str, mime: &str, size: usize) -> String {
             size.div_ceil(1024)
         ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_listed_is_escaped() {
+        let mut store = Store::open(None, 10);
+        store.toggle_bookmark("https://a.org/?q=\"<x>&", "<script>title</script>");
+        store.visit("https://a.org/", "<b>");
+        for name in ["home", "bookmarks", "history"] {
+            let html = about(name, &store).unwrap();
+            assert!(!html.contains("<script>"), "{html}");
+            assert!(!html.contains("\"<x>"), "{html}");
+        }
+        assert_eq!(about("nothing", &store), None);
+        assert_eq!(date(0), "1970-01-01 00:00");
+        assert_eq!(date(1_623_233_894), "2021-06-09 10:18");
+        assert_eq!(date(1_709_164_800), "2024-02-29 00:00");
+    }
 }

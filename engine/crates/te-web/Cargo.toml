@@ -16,9 +16,11 @@ icu_normalizer = "2"
 psl = "2.1"
 # ring, not the default aws-lc-rs: it needs no CMake or assembler to build.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.230", features = ["derive"] }
 te-core = { version = "0.0.1", path = "../te-core" }
 te-gfx = { version = "0.0.1", path = "../te-gfx" }
 te-ui = { version = "0.0.1", path = "../te-ui" }
+toml = "1.2.3"
 tracing = "0.1.44"
 unicode-segmentation = "1.14"
 # The resolver and TLS settings used here are outside ureq's version promise: stay on 3.6.

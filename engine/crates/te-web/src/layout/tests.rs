@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
@@ -8,6 +9,10 @@ use crate::css::{Rules, Screen, parse_sheet};
 use crate::style::cascade;
 
 fn laid_with(html: &str, cols: u16, limits: &Limits) -> Layout {
+    laid_as(html, cols, limits, true)
+}
+
+fn laid_as(html: &str, cols: u16, limits: &Limits, images: bool) -> Layout {
     let dom = crate::dom::parse(html, limits, || false);
     let mut rules = Rules {
         rules: Vec::new(),
@@ -22,7 +27,19 @@ fn laid_with(html: &str, cols: u16, limits: &Limits) -> Layout {
     };
     let styles = cascade(&dom, &rules, screen, limits.style_work);
     let base = Url::parse("https://example.org/dir/page.html").unwrap();
-    layout(&dom, &styles, &base, cols, limits, &AtomicBool::new(false))
+    let forms = Forms::read(&dom);
+    let expanded = HashSet::new();
+    let options = Options {
+        forms: &forms,
+        sizes: Default::default(),
+        images,
+        expanded: &expanded,
+        root: None,
+        heading: None,
+        hidden: None,
+    };
+    let cancel = AtomicBool::new(false);
+    layout(&dom, &styles, &base, cols, limits, &cancel, &options)
 }
 
 /// The rows of the page as plain text.
@@ -179,7 +196,7 @@ fn links_controls_and_anchors() {
         .iter()
         .filter_map(|t| match t {
             Target::Link(url) => Some(url.to_string()),
-            Target::Control => None,
+            _ => None,
         })
         .collect();
     // A block inside a link in a paragraph ends the paragraph: the parser splits the link in two.
@@ -200,7 +217,64 @@ fn links_controls_and_anchors() {
 fn images_show_their_text() {
     let html = "<body style=margin:0><img src=a alt='A cat'> <a href=x><img src=b></a> \
                 <img src=c alt=''><img src=d><img src=e width=2 height=50>";
-    assert_eq!(show(html, 40), "[A cat] [image]");
+    let words = laid_as(html, 40, &Limits::default(), false);
+    assert_eq!(text(&words).join("\n"), "[A cat] [image]");
+    assert!(words.pictures.is_empty());
+    // With pictures on, each takes its own rows until it arrives.
+    let slots = laid_with(html, 40, &Limits::default());
+    let urls: Vec<&str> = slots.pictures.iter().map(|p| p.url.path()).collect();
+    assert_eq!(urls, ["/dir/a", "/dir/b", "/dir/c", "/dir/d"]);
+    assert!(slots.pictures.iter().all(|p| p.unsized_until_loaded));
+    assert_eq!(slots.pictures[0].alt, "[A cat]");
+}
+
+#[test]
+fn boxes_go_side_by_side_where_they_fit() {
+    let body = "<body style=margin:0>";
+    let row = format!("{body}<div style=display:flex><div>one</div><div>two</div></div>");
+    assert_eq!(show(&row, 40), "one two");
+    let spread = format!(
+        "{body}<div style='display:flex;justify-content:space-between'><b>a</b><b>b</b></div>"
+    );
+    assert_eq!(show(&spread, 20), format!("a{}b", " ".repeat(18)));
+    let grid = format!(
+        "{body}<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px'>\
+         <p>a<p>b<p>c</div>"
+    );
+    let shown = show(&grid, 21);
+    let rows: Vec<&str> = shown.lines().filter(|l| !l.is_empty()).collect();
+    assert_eq!(rows, ["a          b", "c"]);
+    // Text goes around a box floating at a side of a wide page.
+    let floating = format!(
+        "{body}<div style='float:right;width:160px'>side note</div><p style=margin:0>{}",
+        "word ".repeat(40)
+    );
+    let shown = show(&floating, 80);
+    let lines: Vec<&str> = shown.lines().collect();
+    assert!(lines[0].ends_with("side note"), "{shown}");
+    assert!(lines[0].starts_with("word word"), "{shown}");
+    assert!(lines[0].len() <= 80 && lines[1].len() > 60, "{shown}");
+    // On a narrow one it takes its own rows.
+    let narrow = show(&floating, 40);
+    assert_eq!(narrow.lines().next(), Some("side note"), "{narrow}");
+}
+
+#[test]
+fn a_floating_table_keeps_its_caption() {
+    let html = format!(
+        "<body style=margin:0><table style='float:right'><caption style='caption-side:bottom'>\
+         a rather long caption under the table</caption><tr><td>twenty columns here!</table>\
+         <p style=margin:0>{}",
+        "word ".repeat(60)
+    );
+    let shown = show(&html, 80);
+    let lines: Vec<&str> = shown.lines().collect();
+    assert!(lines[0].ends_with("twenty columns here!"), "{shown}");
+    assert!(
+        lines[1].contains("word") && lines[1].contains("a rather long"),
+        "{shown}"
+    );
+    assert!(lines[3].ends_with("table"), "{shown}");
 }
 
 #[test]

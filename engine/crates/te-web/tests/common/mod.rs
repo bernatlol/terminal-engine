@@ -3,7 +3,7 @@
 // Each test program uses the part it needs.
 #![allow(dead_code)]
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -14,10 +14,12 @@ use te_core::cell::CellGrid;
 use te_core::input::{Event, Key, KeyEvent, MouseButton, MouseEvent, MouseKind};
 use te_web::{Browser, Config};
 
-/// A request the server received: its path and headers.
+/// A request the server received.
 #[derive(Debug, Clone)]
 pub struct Seen {
+    pub method: String,
     pub path: String,
+    pub body: String,
     pub headers: Vec<(String, String)>,
 }
 
@@ -83,7 +85,9 @@ fn serve(
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut line = String::new();
     reader.read_line(&mut line)?;
-    let path = line.split(' ').nth(1).unwrap_or("/").to_string();
+    let mut first = line.split(' ');
+    let method = first.next().unwrap_or("").to_string();
+    let path = first.next().unwrap_or("/").to_string();
     let mut headers = Vec::new();
     loop {
         line.clear();
@@ -94,7 +98,19 @@ fn serve(
             headers.push((name.to_string(), value.trim().to_string()));
         }
     }
-    let request = Seen { path, headers };
+    let length = headers
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, v)| v.parse::<usize>().ok())
+        .unwrap_or(0);
+    let mut body = vec![0; length.min(1 << 20)];
+    reader.read_exact(&mut body)?;
+    let request = Seen {
+        method,
+        path,
+        body: String::from_utf8_lossy(&body).into_owned(),
+        headers,
+    };
     seen.lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push(request.clone());
@@ -227,16 +243,26 @@ impl Screen {
             .join("\n")
     }
 
-    /// The rows between the title and the status line, without empty ones at the end.
+    /// The rows between the bars, without empty ones at the end.
     pub fn page(&mut self) -> String {
         let all = self.draw();
         let rows: Vec<&str> = all.lines().collect();
         let end = rows.len().saturating_sub(1);
-        rows.get(1..end)
+        rows.get(2..end)
             .unwrap_or_default()
             .join("\n")
             .trim_end()
             .to_string()
+    }
+
+    /// Presses the keys that write `text`, one after another.
+    pub fn write(&mut self, text: &str) -> String {
+        for c in text.chars() {
+            let mut key = KeyEvent::press(Key::Char(te_core::input::lower(c)));
+            key.text = Some(c);
+            self.browser.handle(&Event::Key(key));
+        }
+        self.settle()
     }
 
     pub fn status(&mut self) -> String {

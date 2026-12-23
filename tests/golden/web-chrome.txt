@@ -1,0 +1,30 @@
+ Terminal Engine bro… ×  Help                 ×
+ ← → ↻  about:help
+ Help
+ ──────────────────────────────────────────────────────────────────────────────
+
+ A light browser for the terminal. It shows text, links, tables, forms and
+ pictures; it runs no JavaScript.
+
+ Moving
+
+ Scroll
+     arrows, j and k, PageUp and PageDown, Space, Home and End, g and G, wheel
+ Main text
+     m jumps to it, R shows only it (reader mode)
+ Address
+     o or Ctrl+L: an address, a file, or words to search
+ Back and forward
+     Backspace or H, L, Alt+arrows
+ Reload and stop
+     r or F5, Esc
+ Tabs
+     t new, x close, u reopen, J and K or [ and ] change
+
+ Links and forms
+
+ Numbers
+     f numbers what can be chosen (F opens in a new tab); type the number
+ One by one
+     Tab and Shift+Tab, then Enter; or click
+ Top · f links · o address · / find · ? help · q quit

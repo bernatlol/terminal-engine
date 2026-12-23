@@ -36,7 +36,9 @@ fn a_page_with_its_style_sheets_and_a_link_followed_and_back() {
     let server = site();
     let mut screen = Screen::new(Config::default());
     let text = screen.open(&server.url("/"));
-    assert!(text.contains("Start — http://127.0.0.1"), "{text}");
+    let mut bars = text.lines();
+    assert!(bars.next().unwrap().starts_with(" Start "), "{text}");
+    assert!(bars.next().unwrap().contains("http://127.0.0.1"), "{text}");
     assert!(text.contains("Welcome"), "{text}");
     assert!(!text.contains("hidden"), "{text}");
     assert_eq!(screen.browser.title(), "Start");
@@ -90,9 +92,9 @@ fn the_mouse_scrolls_shows_addresses_and_follows() {
     let (col, row) = screen.find("Second page");
     screen.mouse(MouseKind::Moved, col, row);
     assert_eq!(screen.status(), server.url("/two"));
-    let text = screen.mouse(MouseKind::WheelDown, 0, 3);
+    let text = screen.mouse(MouseKind::WheelDown, 0, 5);
     assert!(!text.contains("Welcome"), "{text}");
-    screen.mouse(MouseKind::WheelUp, 0, 3);
+    screen.mouse(MouseKind::WheelUp, 0, 5);
     let text = screen.click(col, row);
     assert!(text.contains("This is the second page."), "{text}");
 }
@@ -107,6 +109,15 @@ fn a_change_of_width_lays_the_page_out_again() {
     screen.grid.resize(20, 14);
     screen.settle();
     assert_eq!(screen.page().trim_start_matches('\n').lines().count(), 7);
+    // Any size at all can be drawn.
+    for (cols, rows) in [(1, 1), (0, 0), (3, 3), (9, 2), (7, 6), (200, 4), (60, 10)] {
+        screen.browser.handle(&Event::Resize { cols, rows });
+        screen.grid.resize(cols, rows);
+        screen.settle();
+        screen.press(Key::Tab);
+        screen.write("?");
+        screen.press(Key::Char('b'));
+    }
 }
 
 #[test]
@@ -115,13 +126,15 @@ fn quitting_and_events_that_are_not_for_the_browser() {
     screen.open("about:home");
     let key = |key| Event::Key(KeyEvent::press(key));
     assert_eq!(
-        screen.browser.handle(&key(Key::Char('x'))),
+        screen.browser.handle(&key(Key::Char('z'))),
         Outcome::Ignored
     );
-    let mut ctrl = KeyEvent::press(Key::Char('c'));
+    let mut ctrl = KeyEvent::press(Key::Char('z'));
     ctrl.ctrl = true;
     assert_eq!(screen.browser.handle(&Event::Key(ctrl)), Outcome::Ignored);
     assert_eq!(screen.browser.handle(&key(Key::Char('q'))), Outcome::Quit);
+    ctrl.key = Key::Char('c');
+    assert_eq!(screen.browser.handle(&Event::Key(ctrl)), Outcome::Quit);
 }
 
 #[test]

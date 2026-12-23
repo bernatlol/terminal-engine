@@ -3,16 +3,20 @@
 
 mod block;
 mod boxes;
+mod flex;
+mod float;
 mod inline;
 mod table;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use url::Url;
 
 use crate::dom::{Dom, NodeId};
+use crate::forms::Forms;
+use crate::images::Sizes;
 use crate::limits::Limits;
 use crate::style::{Rgb, Styles};
 
@@ -22,6 +26,26 @@ pub(crate) const CELL_HEIGHT: f32 = 16.0;
 
 /// Widest page: longer lines are hard to read, and wider "screens" get desktop layouts with columns.
 pub(crate) const MAX_WIDTH: u16 = 125;
+
+/// Widest text of reader mode.
+pub(crate) const READER_WIDTH: u16 = 80;
+
+/// What a layout is made with besides the document and its styles.
+pub(crate) struct Options<'a> {
+    pub(crate) forms: &'a Forms,
+    /// The sizes of the pictures that arrived.
+    pub(crate) sizes: Sizes,
+    /// Whether pictures are shown, or only their words.
+    pub(crate) images: bool,
+    /// The folded menus the user opened.
+    pub(crate) expanded: &'a HashSet<NodeId>,
+    /// Lay out only this element and what it holds.
+    pub(crate) root: Option<NodeId>,
+    /// The title of the page, when the part laid out does not hold it.
+    pub(crate) heading: Option<NodeId>,
+    /// In reader mode, the styles of the page: what they hide stays hidden.
+    pub(crate) hidden: Option<&'a Styles>,
+}
 
 /// The width of the page on a screen of `cols` columns.
 pub(crate) fn page_width(cols: u16) -> u16 {
@@ -70,8 +94,32 @@ pub(crate) struct Area {
 #[derive(Debug, Clone)]
 pub(crate) enum Target {
     Link(Url),
-    /// A form control. It is shown but cannot be used yet.
-    Control,
+    /// A row of a form control.
+    Field {
+        control: u32,
+        line: u16,
+    },
+    /// The words that name a control.
+    Label(u32),
+    /// A folded menu, and the line that folds it again.
+    Expand(NodeId),
+    Collapse(NodeId),
+}
+
+/// The place of a picture.
+#[derive(Debug, Clone)]
+pub(crate) struct Slot {
+    pub(crate) url: Url,
+    pub(crate) x: u32,
+    pub(crate) y: u32,
+    pub(crate) cols: u32,
+    pub(crate) rows: u32,
+    pub(crate) target: Option<u32>,
+    /// What stands for it until it arrives.
+    pub(crate) alt: String,
+    pub(crate) look: Look,
+    /// Its size is not known: the page is laid out again when it is.
+    pub(crate) unsized_until_loaded: bool,
 }
 
 #[derive(Debug, Default)]
@@ -84,6 +132,7 @@ pub(crate) struct Layout {
     pub(crate) lines: Vec<Line>,
     /// In the order they are painted.
     pub(crate) areas: Vec<Area>,
+    pub(crate) pictures: Vec<Slot>,
     /// In document order.
     pub(crate) targets: Vec<Target>,
     /// The row of each element with an `id` (or an `a` with a `name`).
@@ -105,9 +154,14 @@ pub(crate) fn layout(
     cols: u16,
     limits: &Limits,
     cancel: &AtomicBool,
+    options: &Options,
 ) -> Layout {
-    let width = page_width(cols);
-    let tree = boxes::build(dom, styles, base, limits);
+    let width = if options.root.is_some() {
+        page_width(cols).min(READER_WIDTH)
+    } else {
+        page_width(cols)
+    };
+    let tree = boxes::build(dom, styles, base, limits, options);
     let deadline = Instant::now() + limits.layout_time;
     let stop = || cancel.load(Ordering::Relaxed);
     let result = block::run(&tree, width, limits, Some(deadline), &stop).unwrap_or_else(|| {

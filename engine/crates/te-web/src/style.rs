@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use crate::css::{
-    Align, CssColor, Declaration, Display, Float, Generated, Len, ListStyle, Matcher, Position,
-    Prop, Rule, Rules, Screen, Transform, Val, What, WhiteSpace, color, declare, name_hash,
-    parse_inline, parse_sheet, parts,
+    Align, CssColor, Declaration, Display, Float, Generated, Justify, Len, ListStyle, Matcher,
+    Position, Prop, Rule, Rules, Screen, Tracks, Transform, Val, What, WhiteSpace, color, declare,
+    name_hash, parse_inline, parse_sheet, parts,
 };
 use crate::dom::{Dom, Element, NodeId, ROOT};
 
@@ -67,6 +67,17 @@ pub(crate) struct Style {
     overflow_hidden: bool,
     clipped: bool,
     pub(crate) content: Option<String>,
+    pub(crate) flex_column: bool,
+    pub(crate) flex_wrap: bool,
+    pub(crate) flex_grow: f32,
+    pub(crate) flex_basis: Len,
+    pub(crate) column_gap: Len,
+    pub(crate) row_gap: Len,
+    pub(crate) justify: Justify,
+    pub(crate) tracks: Option<Arc<Tracks>>,
+    pub(crate) grid_areas: bool,
+    /// Columns of a grid it takes; 0 for all of them.
+    pub(crate) span: u32,
 }
 
 impl Default for Style {
@@ -106,6 +117,16 @@ impl Default for Style {
             overflow_hidden: false,
             clipped: false,
             content: None,
+            flex_column: false,
+            flex_wrap: false,
+            flex_grow: 0.0,
+            flex_basis: Len::Auto,
+            column_gap: Len::Px(0.0),
+            row_gap: Len::Px(0.0),
+            justify: Justify::Start,
+            tracks: None,
+            grid_areas: false,
+            span: 1,
         }
     }
 }
@@ -489,6 +510,19 @@ fn apply(style: &mut Style, parent: &Style, prop: Prop, value: &Val) {
         Prop::Content => match value {
             Val::Content(text) => style.content.clone_from(text),
             _ => style.content = None,
+        },
+        Prop::FlexColumn => assign!(&Val::Flag(v) => v, flex_column),
+        Prop::FlexWrap => assign!(&Val::Flag(v) => v, flex_wrap),
+        Prop::FlexGrow => assign!(&Val::Number(v) => v, flex_grow),
+        Prop::FlexBasis => assign!(&Val::Len(v) => v, flex_basis),
+        Prop::ColumnGap => assign!(&Val::Len(v) => v, column_gap),
+        Prop::RowGap => assign!(&Val::Len(v) => v, row_gap),
+        Prop::Justify => assign!(&Val::Justify(v) => v, justify),
+        Prop::GridAreas => assign!(&Val::Flag(v) => v, grid_areas),
+        Prop::GridSpan => assign!(&Val::Span(v) => v, span),
+        Prop::GridColumns => match value {
+            Val::Tracks(tracks) => style.tracks.clone_from(tracks),
+            _ => set!(tracks),
         },
     }
 }

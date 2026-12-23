@@ -56,6 +56,22 @@ pub struct Limits {
     pub cookie_bytes: usize,
     /// Memory for cached responses.
     pub cache_bytes: usize,
+    /// Largest image file.
+    pub image_bytes: usize,
+    /// Most pixels of one image.
+    pub image_pixels: u64,
+    /// Most images of one page that are loaded.
+    pub images_per_page: usize,
+    /// Memory for decoded images.
+    pub image_memory: usize,
+    /// Largest body of a form that is sent.
+    pub form_bytes: usize,
+    /// Most tabs open at once.
+    pub tabs: usize,
+    /// Most pages a tab can go back through.
+    pub tab_history: usize,
+    /// Most entries of the history file.
+    pub history: usize,
 }
 
 impl Default for Limits {
@@ -86,6 +102,14 @@ impl Default for Limits {
             cookies_per_site: 50,
             cookie_bytes: 4096,
             cache_bytes: 32 << 20,
+            image_bytes: 5 << 20,
+            image_pixels: 16 << 20,
+            images_per_page: 200,
+            image_memory: 128 << 20,
+            form_bytes: 1 << 20,
+            tabs: 20,
+            tab_history: 100,
+            history: 5000,
         }
     }
 }

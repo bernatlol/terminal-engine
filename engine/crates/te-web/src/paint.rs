@@ -1,18 +1,25 @@
 //! Drawing a layout on a grid of cells, through a window that scrolls.
 
+use std::sync::Arc;
+
 use te_core::cell::{Attrs, CONTINUATION, Cell, CellGrid, Color, Style};
 use te_core::color::Rgba;
 use te_gfx::color::Palette;
 use te_gfx::encode::ColorDepth;
 use te_ui::Rect;
-use te_ui::text::{cluster_width, shown};
+use te_ui::text::{cluster_width, shown, truncate};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::layout::{Layout, Target};
+use crate::find::Mark;
+use crate::forms::{Forms, State};
+use crate::layout::{Layout, Slot, Target};
 use crate::style::{Rgb, TEXT};
 
 /// The background of a page that sets none.
-const CANVAS: Rgb = (250, 250, 248);
+pub(crate) const CANVAS: Rgb = (250, 250, 248);
+/// What the matches of a search are marked with, and the one the search is at.
+const FOUND: Rgb = (255, 229, 100);
+const FOUND_HERE: Rgb = (255, 150, 50);
 /// The least contrast text may have with what is behind it (that of WCAG for normal text).
 const CONTRAST: f32 = 4.5;
 
@@ -27,11 +34,23 @@ pub enum Colors {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Paint {
+pub(crate) struct Paint<'a> {
     pub(crate) colors: Colors,
     pub(crate) depth: ColorDepth,
     /// The target that has the keyboard.
     pub(crate) focus: Option<u32>,
+    /// The controls of the page and what the user put in them.
+    pub(crate) forms: &'a Forms,
+    pub(crate) state: &'a State,
+    /// The field being written in, and where in its text.
+    pub(crate) cursor: Option<(u32, usize)>,
+    pub(crate) marks: &'a [Mark],
+}
+
+/// The column of the area where the column 0 of the page is, before scrolling across: a page narrower than
+/// the area goes in the middle.
+pub(crate) fn margin(layout: &Layout, width: u32) -> u32 {
+    width.saturating_sub(layout.content_width) / 2
 }
 
 fn luminance((r, g, b): Rgb) -> f32 {
@@ -65,7 +84,7 @@ fn reduce((r, g, b): Rgb, depth: ColorDepth) -> Color {
     }
 }
 
-impl Paint {
+impl Paint<'_> {
     /// The colors of text of color `fg` over `bg`.
     fn colors(&self, fg: Rgb, bg: Rgb) -> (Color, Color) {
         let fg = if contrast(fg, bg) < CONTRAST {
@@ -97,8 +116,8 @@ impl Paint {
     }
 }
 
-/// Draws the part of the page that starts at row `top` and column `left` into `area` of the grid. A page
-/// narrower than the area goes in the middle.
+/// Draws the part of the page that starts at row `top` and column `left` into `area` of the grid.
+/// `picture` gives the cells of a picture that arrived.
 pub(crate) fn paint(
     layout: &Layout,
     grid: &mut CellGrid,
@@ -106,10 +125,11 @@ pub(crate) fn paint(
     left: u32,
     top: u32,
     paint: Paint,
+    picture: &mut dyn FnMut(&Slot) -> Option<Arc<CellGrid>>,
 ) {
     let width = area.w.max(0) as u32;
     let height = area.h.max(0) as u32;
-    let margin = width.saturating_sub(layout.content_width) / 2;
+    let margin = margin(layout, width);
     let canvas = layout.canvas.unwrap_or(CANVAS);
     let blank = paint.blank(layout);
     // The color behind each cell of the window.
@@ -150,30 +170,44 @@ pub(crate) fn paint(
             if span.x + margin + span.width <= left || span.x + margin >= left + width {
                 continue;
             }
-            let link = span
-                .target
-                .is_some_and(|t| matches!(layout.targets.get(t as usize), Some(Target::Link(_))));
+            let target = span.target.and_then(|t| layout.targets.get(t as usize));
+            let link = matches!(target, Some(Target::Link(_) | Target::Expand(_)));
+            let mut focused = span.target.is_some() && span.target == paint.focus;
+            // Controls show what is in them now.
+            let mut text = span.text.as_str();
+            let field;
+            let mut cursor = None;
+            if let Some(&Target::Field { control, line }) = target {
+                let writing = paint.cursor.filter(|c| c.0 == control);
+                let (shown, column) =
+                    paint
+                        .forms
+                        .render(control, line, paint.state, writing.map(|c| c.1));
+                field = shown;
+                text = &field;
+                cursor = column.map(|c| span.x + margin + c as u32);
+                // A field being written in shows its cursor rather than being turned over.
+                focused &= writing.is_none();
+            }
             let mut attrs = Attrs::NONE;
             for (on, attr) in [
                 (span.look.bold, Attrs::BOLD),
                 (span.look.italic, Attrs::ITALIC),
                 (span.look.underline, Attrs::UNDERLINE),
-                (
-                    span.target.is_some() && span.target == paint.focus,
-                    Attrs::REVERSE,
-                ),
+                (focused, Attrs::REVERSE),
             ] {
                 if on {
                     attrs = attrs.with(attr);
                 }
             }
             let mut at = span.x + margin;
-            for cluster in span.text.graphemes(true) {
+            let end = at + span.width;
+            for cluster in text.graphemes(true) {
                 let size = cluster_width(cluster) as u32;
                 // A wide character cut by either edge is left blank.
-                if at >= left && at + size <= left + width {
+                if at >= left && at + size <= left + width && at + size <= end {
                     let col = at - left;
-                    let style = match paint.colors {
+                    let mut style = match paint.colors {
                         Colors::Page => {
                             let behind = backgrounds[(row * width + col) as usize];
                             let (fg, bg) =
@@ -190,6 +224,27 @@ pub(crate) fn paint(
                             attrs,
                         },
                     };
+                    if cursor == Some(at) {
+                        style.attrs = style.attrs.with(Attrs::REVERSE);
+                    }
+                    if let Some(mark) = paint
+                        .marks
+                        .iter()
+                        .find(|m| m.row == top + row && at >= m.x0 + margin && at < m.x1 + margin)
+                    {
+                        match paint.colors {
+                            Colors::Page => {
+                                let color = if mark.current { FOUND_HERE } else { FOUND };
+                                (style.fg, style.bg) = paint.colors((0, 0, 0), color);
+                            }
+                            Colors::Terminal => {
+                                style.attrs = style.attrs.with(Attrs::REVERSE);
+                            }
+                        }
+                        if mark.current || paint.depth == ColorDepth::Mono {
+                            style.attrs = style.attrs.with(Attrs::REVERSE);
+                        }
+                    }
                     let mut offset = 0;
                     for ch in shown(cluster) {
                         set(col + offset, row, ch, style);
@@ -204,6 +259,64 @@ pub(crate) fn paint(
             }
         }
     }
+
+    for slot in &layout.pictures {
+        if slot.y + slot.rows <= top || slot.y >= top.saturating_add(height) {
+            continue;
+        }
+        let focused = slot.target.is_some() && slot.target == paint.focus;
+        let start = slot.x + margin;
+        if let Some(cells) = picture(slot) {
+            for y in slot.y.max(top)..(slot.y + slot.rows).min(top + height) {
+                for x in start.max(left)..(start + slot.cols).min(left + width) {
+                    let at = ((x - start) as u16, (y - slot.y) as u16);
+                    let Some(&cell) = cells.get(at.0, at.1) else {
+                        continue;
+                    };
+                    let mut cell = cell;
+                    if focused {
+                        cell.style.attrs = cell.style.attrs.with(Attrs::REVERSE);
+                    }
+                    set(x - left, y - top, cell.ch, cell.style);
+                }
+            }
+            continue;
+        }
+        // Its words, until it arrives or instead of it.
+        if slot.y < top {
+            continue;
+        }
+        let row = slot.y - top;
+        let mut at = start;
+        for ch in truncate(&slot.alt, slot.cols as usize)
+            .chars()
+            .flat_map(|c| {
+                let wide = te_core::cell::char_width(c) == 2;
+                [Some(c), wide.then_some(CONTINUATION)]
+            })
+        {
+            let Some(ch) = ch else { continue };
+            if at >= left && at < left + width {
+                let mut style = match paint.colors {
+                    Colors::Page => {
+                        let behind = backgrounds[(row * width + at - left) as usize];
+                        let (fg, bg) = paint.colors(slot.look.fg, behind);
+                        Style {
+                            fg,
+                            bg,
+                            attrs: Attrs::NONE,
+                        }
+                    }
+                    Colors::Terminal => Style::default(),
+                };
+                if focused {
+                    style.attrs = style.attrs.with(Attrs::REVERSE);
+                }
+                set(at - left, row, ch, style);
+            }
+            at += 1;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -214,16 +327,21 @@ mod tests {
 
     use super::*;
     use crate::css::{Rules, Screen};
-    use crate::layout::layout;
+    use crate::layout::{Options, layout};
     use crate::limits::Limits;
     use crate::style::cascade;
 
     #[test]
     fn unreadable_colors_are_replaced() {
+        let (forms, state) = (Forms::default(), State::new());
         let paint = Paint {
             colors: Colors::Page,
             depth: ColorDepth::TrueColor,
             focus: None,
+            forms: &forms,
+            state: &state,
+            cursor: None,
+            marks: &[],
         };
         let (fg, _) = paint.colors((200, 200, 200), (255, 255, 255));
         assert_eq!(fg, Color::Rgb(0, 0, 0));
@@ -256,7 +374,10 @@ mod tests {
     }
 
     fn document(random: &mut Random) -> String {
-        const TAGS: [&str; 24] = [
+        const TAGS: [&str; 27] = [
+            "form",
+            "textarea",
+            "nav",
             "div",
             "p",
             "span",
@@ -282,7 +403,13 @@ mod tests {
             "hr",
             "button",
         ];
-        const ATTRIBUTES: [&str; 8] = [
+        const ATTRIBUTES: [&str; 14] = [
+            "type=checkbox",
+            "type=password",
+            "src=a.png",
+            "width=400",
+            "height=200",
+            "role=navigation",
             "href=/x",
             "colspan=3",
             "rowspan=2",
@@ -292,7 +419,15 @@ mod tests {
             "hidden",
             "value=abc",
         ];
-        const STYLES: [&str; 20] = [
+        const STYLES: [&str; 28] = [
+            "display:flex",
+            "display:grid;grid-template-columns:1fr 2fr auto",
+            "flex-wrap:wrap;justify-content:center",
+            "flex:1 0 100px",
+            "float:left;width:200px",
+            "clear:both",
+            "grid-column:1/-1",
+            "gap:40px",
             "display:inline",
             "display:table",
             "display:none",
@@ -375,7 +510,26 @@ mod tests {
                 dark: false,
             };
             let styles = cascade(&dom, &rules, screen, limits.style_work);
-            let layout = layout(&dom, &styles, &base, cols, &limits, &AtomicBool::new(false));
+            let forms = Forms::read(&dom);
+            let expanded = std::collections::HashSet::new();
+            let options = Options {
+                forms: &forms,
+                sizes: Default::default(),
+                images: true,
+                expanded: &expanded,
+                root: None,
+                heading: None,
+                hidden: None,
+            };
+            let layout = layout(
+                &dom,
+                &styles,
+                &base,
+                cols,
+                &limits,
+                &AtomicBool::new(false),
+                &options,
+            );
             let rows = 1 + random.next(30) as u16;
             let mut grid = CellGrid::new(cols, rows);
             let area = Rect {
@@ -384,6 +538,13 @@ mod tests {
                 w: i32::from(cols),
                 h: i32::from(rows),
             };
+            let state = State::new();
+            let marks = [Mark {
+                row: random.next(5) as u32,
+                x0: 1,
+                x1: 9,
+                current: round % 3 == 0,
+            }];
             let paint = Paint {
                 colors: if round % 2 == 0 {
                     Colors::Page
@@ -392,9 +553,18 @@ mod tests {
                 },
                 depth: ColorDepth::ALL[round % ColorDepth::ALL.len()],
                 focus: Some(random.next(3) as u32),
+                forms: &forms,
+                state: &state,
+                cursor: (round % 5 == 0).then_some((0, 0)),
+                marks: &marks,
             };
             let top = random.next(layout.lines.len() + 2) as u32;
-            super::paint(&layout, &mut grid, area, random.next(4) as u32, top, paint);
+            let left = random.next(4) as u32;
+            super::paint(&layout, &mut grid, area, left, top, paint, &mut |_| None);
+            // Nothing the terminal would obey reaches the grid.
+            for cell in grid.cells() {
+                assert!(cell.ch == CONTINUATION || !cell.ch.is_control(), "{html}");
+            }
         }
     }
 }

@@ -19,9 +19,16 @@ pub(super) struct Lines {
     pub(super) widest: u32,
     /// The widest piece that cannot be broken.
     pub(super) longest_word: u32,
+    /// Where each line starts and how wide its place is.
+    pub(super) places: Vec<(u32, u32)>,
 }
 
-struct Breaker {
+/// The place for each line: how far in it starts and its width, which is 0 where there is no room.
+pub(super) type Room<'a> = dyn Fn(usize) -> (u32, u32) + 'a;
+
+struct Breaker<'a> {
+    room: &'a Room<'a>,
+    /// Of the line being filled.
     width: u32,
     out: Lines,
     line: Vec<Span>,
@@ -72,7 +79,7 @@ fn append(line: &mut Vec<Span>, piece: Span) {
     }
 }
 
-impl Breaker {
+impl Breaker<'_> {
     fn piece(&mut self, text: String, width: u32, look: Look, target: Option<u32>) {
         if width == 0 {
             return;
@@ -93,9 +100,19 @@ impl Breaker {
 
     fn new_line(&mut self) {
         self.out.widest = self.out.widest.max(self.used);
+        let (start, _) = (self.room)(self.out.lines.len());
+        self.out.places.push((start, self.width));
         self.out.lines.push(std::mem::take(&mut self.line));
         self.used = 0;
         self.space = None;
+        self.width = (self.room)(self.out.lines.len()).1;
+    }
+
+    /// Leaves empty the lines that have no room at all.
+    fn skip_full_lines(&mut self) {
+        while self.width == 0 && self.line.is_empty() {
+            self.new_line();
+        }
     }
 
     /// Puts the waiting word on the line, moving to the next one first if it does not fit.
@@ -103,6 +120,7 @@ impl Breaker {
         if self.word.is_empty() {
             return;
         }
+        self.skip_full_lines();
         self.out.longest_word = self.out.longest_word.max(self.word_width);
         if self.out.lines.is_empty() && self.line.is_empty() {
             self.used = self.indent.min(self.width / 2);
@@ -110,6 +128,7 @@ impl Breaker {
         let space = u32::from(self.space.is_some() && !self.line.is_empty());
         if self.wrap && !self.line.is_empty() && self.used + space + self.word_width > self.width {
             self.new_line();
+            self.skip_full_lines();
         }
         if let Some((look, target)) = self.space.take()
             && !self.line.is_empty()
@@ -310,10 +329,12 @@ impl Breaker {
     }
 }
 
-/// Breaks `items` into lines of `width` columns. With `u32::MAX` nothing is broken, which measures them.
-pub(super) fn break_lines(items: &[Item], width: u32, indent: u32) -> Lines {
+/// Breaks `items` into lines, each in the place `room` gives it. With a width of `u32::MAX` nothing is
+/// broken, which measures them.
+pub(super) fn break_lines(items: &[Item], room: &Room, indent: u32) -> Lines {
     let mut breaker = Breaker {
-        width: width.max(1),
+        room,
+        width: room(0).1,
         out: Lines::default(),
         line: Vec::new(),
         used: 0,
@@ -373,7 +394,7 @@ pub(super) fn break_lines(items: &[Item], width: u32, indent: u32) -> Lines {
 
 /// The narrowest and the widest these items would like to be.
 pub(super) fn measure(items: &[Item], indent: u32) -> (u32, u32) {
-    let lines = break_lines(items, u32::MAX, indent);
+    let lines = break_lines(items, &|_| (0, u32::MAX), indent);
     // Without wrapping, the whole line is one piece.
     let fixed = items.iter().any(|i| {
         matches!(
@@ -392,19 +413,17 @@ pub(super) fn measure(items: &[Item], indent: u32) -> (u32, u32) {
     (min, lines.widest.max(min))
 }
 
-/// Moves the lines to where the alignment puts them in `width` columns.
-pub(super) fn align(lines: &mut [Vec<Span>], align: Align, width: u32) {
-    if align == Align::Left {
-        return;
-    }
-    for line in lines {
+/// Moves the lines to where their places and the alignment put them.
+pub(super) fn align(lines: &mut [Vec<Span>], places: &[(u32, u32)], align: Align) {
+    for (line, &(start, width)) in lines.iter_mut().zip(places) {
         let used = line.iter().map(|s| s.x + s.width).max().unwrap_or(0);
         let free = width.saturating_sub(used);
-        let shift = if align == Align::Center {
-            free / 2
-        } else {
-            free
-        };
+        let shift = start
+            + match align {
+                Align::Left => 0,
+                Align::Center => free / 2,
+                Align::Right => free,
+            };
         for span in line {
             span.x += shift;
         }
