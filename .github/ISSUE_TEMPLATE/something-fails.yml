@@ -31,5 +31,5 @@ body:
     id: doctor
     attributes:
       label: What does your terminal report?
-      description: If you can, paste what Terminal Engine.bat (or tern doctor) prints.
+      description: If you can, paste what play\Terminal Engine.bat (or tern doctor) prints.
       render: text

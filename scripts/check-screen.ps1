@@ -1,5 +1,5 @@
 # The checks that need your eyes, one after another, with the answers saved to out\screen-check.txt.
-# Run it with "Check it all.bat" (double click). Nothing here is sent anywhere.
+# Run it with "play\Check it all.bat" (double click). Nothing here is sent anywhere.
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot

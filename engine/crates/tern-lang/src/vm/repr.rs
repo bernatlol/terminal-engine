@@ -284,7 +284,7 @@ impl Vm {
                 )
             }
             Object::Class(class) => {
-                if class.is_builtin() {
+                if class.is_builtin() && &*class.module == "builtins" {
                     format!("<class '{}'>", class.qualname)
                 } else {
                     format!("<class '{}.{}'>", class.module, class.qualname)
@@ -298,6 +298,12 @@ impl Vm {
                 }
             }
             Object::NotImplemented => "NotImplemented".into(),
+            Object::Module(module) => format!("<module '{}' (built-in)>", module.name),
+            &Object::MethodDescriptor { native, class, .. } => format!(
+                "<method '{}' of '{}' objects>",
+                native.name,
+                self.class(class).name
+            ),
             Object::Property(_) => format!("<property object at {:#x}>", Self::address(value)),
             &Object::StaticMethod(function) => {
                 format!("<staticmethod({})>", self.repr_of(function)?)

@@ -5,6 +5,7 @@ use std::rc::Rc;
 use crate::ast::Span;
 use crate::bytecode::{CodeKind, Handler, Instr, Signature, Suspends};
 
+use super::cache::Site;
 use super::value::Value;
 
 /// The text a code object was compiled from, for tracebacks.
@@ -60,6 +61,8 @@ pub struct Code {
     pub spans: Box<[Span]>,
     pub consts: Box<[Value]>,
     pub names: Box<[Rc<str>]>,
+    /// The inline cache of each name, for the instructions that read and write attributes.
+    pub sites: Box<[Site]>,
     pub kwnames: Box<[Box<[Rc<str>]>]>,
     pub children: Box<[Rc<Code>]>,
     pub signature: Signature,

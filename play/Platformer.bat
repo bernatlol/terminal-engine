@@ -2,7 +2,7 @@
 chcp 65001 >nul
 rem A 2D platformer: A and D or the side arrows walk, space jumps (hold to jump higher),
 rem squash enemies from above, avoid the spikes, reach the flag. R starts again, Q quits.
-cd /d "%~dp0"
+cd /d "%~dp0.."
 echo Preparing the game...
 set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"
 if not exist "%CARGO%" set "CARGO=cargo"

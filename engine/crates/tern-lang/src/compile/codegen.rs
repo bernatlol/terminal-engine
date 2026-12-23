@@ -1505,6 +1505,9 @@ impl<'a> Compiler<'a> {
             }
             let mut start = 0;
             let mut outermost = None;
+            // For each loop: where its next turn starts, the jumps of its filters that reject
+            // an item, and its `ForIter`, unless it is the `async for` kind.
+            let mut loops = Vec::with_capacity(generators.len());
             // The `async for` loops, whose ends are written after the body.
             let mut awaiting = Vec::new();
             for (i, generator) in generators.iter().enumerate() {
@@ -1517,22 +1520,24 @@ impl<'a> Compiler<'a> {
                 // When exhausted, an inner loop goes back to the one that encloses it.
                 let outer_start = start;
                 start = c.here();
+                let mut for_iter = None;
                 if generator.is_async {
                     // As for the statement, its errors show the line of the comprehension.
                     let range = c.next_awaited(span);
                     awaiting.push((range, i, outer_start));
                 } else {
                     let jump = c.emit(Instr::ForIter(outer_start), generator.iter.span);
+                    for_iter = Some(jump);
                     if i == 0 {
                         outermost = Some(jump);
                     }
                 }
                 c.store(&generator.target)?;
+                let mut again = Vec::new();
                 for condition in &generator.ifs {
-                    let mut again = Vec::new();
                     c.jump_if(condition, false, &mut again)?;
-                    again.into_iter().for_each(|j| c.patch_to(j, start));
                 }
+                loops.push((start, again, for_iter));
             }
             let depth = generators.len() as u32;
             let (first, second) = elements;
@@ -1548,7 +1553,19 @@ impl<'a> Compiler<'a> {
             } else {
                 c.emit(Instr::ListAppend(depth), first.span);
             }
-            c.emit(Instr::Jump(start), span);
+            // Every turn goes back with a `Jump`, where the interrupt hook counts it: the body
+            // and what a filter rejects, and an inner loop that has no more items. The innermost
+            // loop comes first, right after the body.
+            let mut exhausted_inner = None;
+            for (start, again, for_iter) in loops.into_iter().rev() {
+                let turn = c.here();
+                c.emit(Instr::Jump(start), span);
+                again.into_iter().for_each(|j| c.patch_to(j, turn));
+                if let Some(inner) = exhausted_inner {
+                    c.patch_to(inner, turn);
+                }
+                exhausted_inner = for_iter;
+            }
             let mut ends: Vec<usize> = outermost.into_iter().collect();
             for ((from, to), i, outer_start) in awaiting.into_iter().rev() {
                 let exhausted = c.here();

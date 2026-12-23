@@ -34,7 +34,7 @@ That is how text works in a terminal. The engine draws in pixels, then picks for
 
 ## Turn a model in your hands
 
-Drag an `.obj` file onto `View model.bat` and there it is, textures included. Drag with the mouse to turn it, roll the wheel to come closer, press W to see its wires.
+Drag an `.obj` file onto `View model.bat`, in the [`play`](play) folder, and there it is, textures included. Drag with the mouse to turn it, roll the wheel to come closer, press W to see its wires.
 
 <img src="docs/readme/models.png" width="100%" alt="A brick house with a slate roof and a wooden door, and a wooden crate, as the model viewer shows them in the terminal.">
 
@@ -50,7 +50,7 @@ Drag a PNG, JPEG, GIF, BMP or WebP onto `View picture.bat`. Animated GIFs move. 
 
 ## Write it in Tern
 
-Tern is the engine's own language, and it reads like Python. Today `tern run` runs scripts that print: [this one](scripts/readme/mandelbrot.tern) draws the Mandelbrot set. It has classes and exceptions too. `tern check` finds mistakes without running a script, and `Install VS Code extension.bat` brings colors and live errors to VS Code. Games written in Tern are not there yet; the 3D ones above are written in Rust.
+Tern is the engine's own language, and it reads like Python. Today `tern run` runs scripts that print: [this one](scripts/readme/mandelbrot.tern) draws the Mandelbrot set. It has classes and exceptions too. `tern check` finds mistakes without running a script, and `play\Install VS Code extension.bat` brings colors and live errors to VS Code. Games written in Tern are not there yet; the 3D ones above are written in Rust.
 
 <img src="docs/readme/tern.png" width="100%" alt="The function at the heart of a short Python-like script, next to what the script prints in the terminal: the Mandelbrot set, black inside, with bands of white, blue, yellow and orange around it.">
 
@@ -62,7 +62,7 @@ On Windows 10 or 11, with [Windows Terminal](https://aka.ms/terminal):
 
 1. Install [Git](https://git-scm.com/downloads/win), [Rust](https://rustup.rs) (1.88 or newer) and the Visual Studio 2022 Build Tools with the C++ tools. You do this once.
 2. Get the code: `git clone https://github.com/bernatlol/terminal-engine.git`
-3. Open the folder and double-click one of these. The first time, it builds the engine, which takes a minute or two.
+3. Open its [`play`](play) folder and double-click one of these. The first time, it builds the engine, which takes a minute or two.
 
 - **`Walk in 3D.bat`**: the hall with pillars.
 - **`Maze.bat`**: a new maze every time.
@@ -73,11 +73,11 @@ On Windows 10 or 11, with [Windows Terminal](https://aka.ms/terminal):
 - **`Music and sounds.bat`**: music, sound effects and a little keyboard to play.
 - **`Web browser.bat`**: a light browser with tabs, forms, bookmarks and pictures. It runs no JavaScript.
 
-On Windows 10, a double click usually opens the old, slower console. Open Windows Terminal in the folder instead and type the name of the file, such as `.\Maze.bat`.
+On Windows 10, a double click usually opens the old, slower console. Open Windows Terminal in the project folder instead and type the path of the file, such as `.\play\Maze.bat`.
 
-Q quits each of them. There are more in the folder, and [all their keys](docs/DEVELOPMENT.md#windows-launchers) are written down.
+Q quits each of them. There are more in `play`, and [all their keys](docs/DEVELOPMENT.md#windows-launchers) are written down.
 
-To run a Tern script, type this in a terminal opened in the folder:
+To run a Tern script, type this in a terminal opened in the project folder:
 
 ```
 cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- run scripts/readme/mandelbrot.tern
@@ -101,6 +101,7 @@ The engine and the language are written in Rust.
 
 | Folder | What is in it |
 |---|---|
+| [`play/`](play) | What you double-click on Windows |
 | [`engine/`](engine) | The engine, the language and the `tern` command |
 | [`examples/`](examples) | The example programs and the sample models and sounds |
 | [`docs/`](docs) | The design, the scripting API, the language and the decision records |

@@ -2,6 +2,8 @@
 #   tern run <script>               (the release tern binary)
 #   python -I -X utf8 <script>      (CPython 3.14, isolated mode; warnings, which Tern has none of, off)
 # and the two runs are compared on stdout, exit code and the error line of stderr.
+# Every tests\lang\traceback\*.tern script runs the same way, with -X no_debug_ranges for CPython, and
+# there the whole of stderr is compared (docs\decisions\010-tern-f6c.md).
 # Each difference is printed. Exit code 1 when any script differs, 0 when all match.
 # Without CPython 3.14 the script says so and exits 0 (nothing is compared), except when the variable
 # CI or TE_REQUIRE_CPYTHON is set: then it exits 1.
@@ -18,6 +20,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $compatDir = Join-Path (Join-Path (Join-Path $root 'tests') 'lang') 'compat'
+$tracebackDir = Join-Path (Join-Path (Join-Path $root 'tests') 'lang') 'traceback'
 $timeoutMs = 30000
 
 # rustup installs cargo in ~\.cargo\bin; if it is not on the PATH of this console, add it.
@@ -191,9 +194,52 @@ foreach ($script in $scripts) {
     }
 }
 
+# 4. The traceback scripts, which fail or exit on purpose: all of stderr counts.
+$tracebacks = @(Get-ChildItem -Path $tracebackDir -Filter '*.tern' -File | Sort-Object Name)
+if ($tracebacks.Count -eq 0) { throw "No .tern scripts found in $tracebackDir" }
+
+Write-Host "== Tracebacks against CPython: $($tracebacks.Count) scripts" -ForegroundColor Cyan
+foreach ($script in $tracebacks) {
+    $ternRun = Invoke-Captured $ternExe @('run', $script.FullName) $timeoutMs
+    $pythonRun = Invoke-Captured $pythonExe ($pythonSelector + @('-I', '-X', 'utf8', '-X', 'no_debug_ranges', '-W', 'ignore', $script.FullName)) $timeoutMs
+    # CPython ends an uncaught KeyboardInterrupt as Ctrl+C would, which on Windows is the status
+    # STATUS_CONTROL_C_EXIT: the same ending as the 130 of a shell (as in tests/common of tern-lang).
+    if ($env:OS -eq 'Windows_NT' -and $pythonRun.ExitCode -eq -1073741510) { $pythonRun.ExitCode = 130 }
+
+    $problems = @()
+    if ($ternRun.TimedOut) { $problems += "tern timed out after $($timeoutMs / 1000) s" }
+    if ($pythonRun.TimedOut) { $problems += "python timed out after $($timeoutMs / 1000) s" }
+
+    if (-not $ternRun.TimedOut -and -not $pythonRun.TimedOut) {
+        $ternOut = $ternRun.Stdout -replace "`r`n", "`n"
+        $pythonOut = $pythonRun.Stdout -replace "`r`n", "`n"
+        if ($ternOut -cne $pythonOut) {
+            $problems += 'stdout differs: ' + (Get-FirstStdoutDifference $ternOut $pythonOut)
+        }
+        if ($ternRun.ExitCode -ne $pythonRun.ExitCode) {
+            $problems += "exit code differs: tern $($ternRun.ExitCode), python $($pythonRun.ExitCode)"
+        }
+        $ternErr = $ternRun.Stderr -replace "`r`n", "`n"
+        $pythonErr = $pythonRun.Stderr -replace "`r`n", "`n"
+        if ($ternErr -cne $pythonErr) {
+            $problems += 'stderr differs: ' + (Get-FirstStdoutDifference $ternErr $pythonErr)
+        }
+    }
+
+    if ($problems.Count -eq 0) {
+        Write-Host "ok    $($script.Name)" -ForegroundColor Green
+    }
+    else {
+        $failed++
+        Write-Host "DIFF  $($script.Name)" -ForegroundColor Red
+        foreach ($problem in $problems) { Write-Host "      $problem" -ForegroundColor Red }
+    }
+}
+
+$total = $scripts.Count + $tracebacks.Count
 if ($failed -gt 0) {
-    Write-Host "FAILED: $failed of $($scripts.Count) scripts differ from CPython." -ForegroundColor Red
+    Write-Host "FAILED: $failed of $total scripts differ from CPython." -ForegroundColor Red
     exit 1
 }
-Write-Host "OK: all $($scripts.Count) scripts match CPython." -ForegroundColor Green
+Write-Host "OK: all $total scripts match CPython." -ForegroundColor Green
 exit 0

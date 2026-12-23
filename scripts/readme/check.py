@@ -50,7 +50,7 @@ def unlisted() -> list:
     """The launchers and examples that the development notes leave out: the README sends its
     reader there for the ones it does not name itself."""
     notes = (ROOT / "docs" / "DEVELOPMENT.md").read_text(encoding="utf-8")
-    launchers = [path.name for path in sorted(ROOT.glob("*.bat"))]
+    launchers = [path.name for path in sorted((ROOT / "play").glob("*.bat"))]
     examples = [path.name for path in sorted((ROOT / "examples" / "rust").iterdir())]
     return [
         f"docs/DEVELOPMENT.md: `{name}` is not listed"

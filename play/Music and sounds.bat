@@ -4,7 +4,7 @@ rem Music, sound effects, beeps and a keyboard instrument, with a picture that c
 rem program runs. The music starts by itself. M music, 1 2 3 effects, B beep, N noise, A to K play notes, arrows change the
 rem volume, Q quits. P writes a new picture on disk; or open out\jukebox\picture.png in Paint,
 rem draw something and save.
-cd /d "%~dp0"
+cd /d "%~dp0.."
 echo Preparing the sounds...
 set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"
 if not exist "%CARGO%" set "CARGO=cargo"

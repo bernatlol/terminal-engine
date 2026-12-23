@@ -10,7 +10,8 @@ use super::class::{Layout, Symbol};
 use super::dict::Dict;
 use super::error::{ExcKind, Missing, VmResult, error, type_error};
 use super::methods::{find_method, is_class_method, object};
-use super::object::{Object, Super, TypeId};
+use super::native::BindHook;
+use super::object::{Object, Property, Super, TypeId};
 use super::special::Special;
 use super::value::{Native, ObjRef, Value};
 
@@ -72,12 +73,25 @@ impl Vm {
     ) -> VmResult<Member> {
         Ok(match self.heap.object(member) {
             Some(Object::Function(_)) => (member, instance),
+            // Read through the class it stays as it is, and checks what it is called on. The
+            // functions of a property do so however they are reached.
+            Some(&Object::MethodDescriptor {
+                native,
+                class: of,
+                arguments,
+            }) => match arguments {
+                None if !instance.is_undefined() => {
+                    self.check_receiver(native, of, instance)?;
+                    (Value::Native(native), instance)
+                }
+                _ => (member, instance),
+            },
             Some(&Object::StaticMethod(function)) => (function, Value::Undefined),
             Some(&Object::ClassMethod(function)) => (function, Value::Obj(class)),
             Some(Object::Property(property)) if !instance.is_undefined() => {
                 let property = **property;
                 if matches!(property.get, Value::None) {
-                    return Err(error(ExcKind::AttributeError, "property has no getter"));
+                    return Err(self.missing_accessor(property, instance, "getter"));
                 }
                 // The getter may remove the property, and the object, from where they were.
                 let roots = self.root_all(&[member, instance]);
@@ -109,13 +123,7 @@ impl Vm {
         if let Some(member) = found
             && matches!(self.heap.object(member), Some(Object::Property(_)))
         {
-            let bound = match self.heap.object(member) {
-                Some(Object::Property(property)) if matches!(property.get, Value::None) => {
-                    Err(self.missing_accessor(object, name, "getter"))
-                }
-                _ => self.bind_member(member, object, class),
-            };
-            return match bound {
+            return match self.bind_member(member, object, class) {
                 // As in Python, `__getattr__` answers for a property that raises it too.
                 Err(e) if e.kind.is_a(ExcKind::AttributeError) => {
                     match self.class_special(class, Special::GetAttr) {
@@ -133,6 +141,11 @@ impl Vm {
             return Ok((value, Value::Undefined));
         }
         if let Some(member) = found {
+            if let Some(hook) = self.bind_hook(member) {
+                let value = self.bound_value(hook, member, object)?;
+                self.set_instance_attribute(object, name, value);
+                return Ok((value, Value::Undefined));
+            }
             return self.bind_member(member, object, class);
         }
         if let Some(native) = self.inherited_built_in(class, name) {
@@ -142,6 +155,37 @@ impl Vm {
             Some(hook) => self.get_attribute_hook(object, hook, name),
             None => Err(self.no_attribute(object, name)),
         }
+    }
+
+    /// What the bind hook of a class attribute gives an object. The hook runs once for the object
+    /// and the attribute, however the attribute is reached.
+    fn bound_value(&mut self, hook: BindHook, member: Value, object: Value) -> VmResult<Value> {
+        if let Some(value) = self.bound_to(object, member) {
+            return Ok(value);
+        }
+        let roots = self.root_all(&[object, member]);
+        let value = hook(self, member, object);
+        self.roots.truncate(roots);
+        let value = value?;
+        // The hook may have read the attribute itself.
+        if let Some(first) = self.bound_to(object, member) {
+            return Ok(first);
+        }
+        if let Some(instance) = self.instance_mut(object) {
+            let before = instance.bound.capacity();
+            instance.bound.push((member, value));
+            let grown = instance.bound.capacity() - before;
+            self.heap.grew(grown * size_of::<(Value, Value)>());
+        }
+        Ok(value)
+    }
+
+    fn bound_to(&self, object: Value, member: Value) -> Option<Value> {
+        let bound = &self.instance(object)?.bound;
+        bound
+            .iter()
+            .find(|(of, _)| of.identical(member))
+            .map(|&(_, value)| value)
     }
 
     fn get_attribute_hook(&mut self, object: Value, hook: Value, name: &str) -> VmResult<Member> {
@@ -195,6 +239,14 @@ impl Vm {
         let symbol = self.symbols.lookup(name);
         for &ancestor in &mro[after..] {
             if let Some(member) = symbol.and_then(|s| self.class(ancestor).attrs.get(s)) {
+                // The object gets its own value here too, but the name is left alone: the class
+                // of the object may define it anew.
+                if !instance.is_undefined()
+                    && let Some(hook) = self.bind_hook(member)
+                {
+                    let value = self.bound_value(hook, member, instance)?;
+                    return Ok((value, Value::Undefined));
+                }
                 return self.bind_member(member, instance, object_class);
             }
             if let Some(native) = self.built_in_member(ancestor, name) {
@@ -247,6 +299,10 @@ impl Vm {
             };
         };
         match self.heap.get(r) {
+            &Object::MethodDescriptor { native, .. } => match name {
+                "__name__" | "__qualname__" => Some(self.string(native.name)),
+                _ => None,
+            },
             Object::Function(function) => {
                 if let Some(attributes) = &function.attributes {
                     let found = attributes
@@ -336,6 +392,10 @@ impl Vm {
                 let proxy = **proxy;
                 return self.super_member(proxy, name);
             }
+            Some(Object::Module(_)) => {
+                let value = self.module_attribute(object, name)?;
+                return Ok((value, Value::Undefined));
+            }
             Some(Object::Class(class)) => {
                 match class.layout {
                     // `str.upper`: a method taken from its type receives the object as an
@@ -345,7 +405,7 @@ impl Vm {
                             return Ok((Value::Native(method), Value::Undefined));
                         }
                     }
-                    Layout::Object | Layout::Exception(_) => {
+                    Layout::Object | Layout::Exception(_) | Layout::Native(_) => {
                         if let Value::Obj(r) = object {
                             return self.class_member(r, name);
                         }
@@ -384,10 +444,13 @@ impl Vm {
         }
         let kind = self.type_name(object);
         // Looking it up must not run code of the program.
-        let known = self.instance(object).is_none() && self.get_method(object, name).is_ok()
-            || self
-                .instance_class(object)
-                .is_some_and(|c| self.inherited_built_in(c, name).is_some());
+        let known = match self.instance_class(object) {
+            Some(c) => {
+                self.class_attribute(c, name).is_some()
+                    || self.inherited_built_in(c, name).is_some()
+            }
+            None => self.get_method(object, name).is_ok(),
+        };
         let message = if known {
             format!("'{kind}' object attribute '{name}' is read-only")
         } else {
@@ -405,8 +468,11 @@ impl Vm {
 
     /// Whether the instance has a dictionary of attributes: not the ones of `object` itself.
     fn has_dictionary(&self, object: Value) -> bool {
-        self.instance(object)
-            .is_some_and(|i| i.exc.is_some() || !self.class(i.class).builtin)
+        self.instance(object).is_some_and(|i| {
+            i.exc.is_some()
+                || !self.class(i.class).builtin
+                || self.native_spec(i.class).is_some_and(|s| s.dictionary)
+        })
     }
 
     pub(super) fn set_attribute(
@@ -424,7 +490,7 @@ impl Vm {
     }
 
     /// The property that a class of the instance has under a name, if it has one.
-    fn property_of(&self, object: Value, name: &str) -> Option<super::object::Property> {
+    fn property_of(&self, object: Value, name: &str) -> Option<Property> {
         let member = self.class_attribute(self.instance_class(object)?, name)?;
         match self.heap.object(member) {
             Some(Object::Property(property)) => Some(**property),
@@ -432,14 +498,51 @@ impl Vm {
         }
     }
 
-    fn missing_accessor(&self, object: Value, name: &str, what: &str) -> Box<super::PyError> {
-        error(
-            ExcKind::AttributeError,
-            format!(
-                "property '{name}' of '{}' object has no {what}",
-                self.type_name(object)
-            ),
-        )
+    /// The error of a property without the function that was needed. CPython names the property as
+    /// the class body that defines it does, and after its getter when no class body did.
+    fn missing_accessor(
+        &self,
+        property: Property,
+        object: Value,
+        what: &str,
+    ) -> Box<super::PyError> {
+        let name = self
+            .heap
+            .as_str(property.name)
+            .map(|name| name.into_rc())
+            .or_else(|| match self.heap.object(property.get) {
+                Some(Object::Function(getter)) => Some(getter.code.name.clone()),
+                _ => match property.get {
+                    Value::Native(native) => Some(native.name.into()),
+                    _ => None,
+                },
+            });
+        let of = self.class(self.class_of(object)).qualname.clone();
+        let message = match name {
+            Some(name) => format!("property '{name}' of '{of}' object has no {what}"),
+            None => format!("property of '{of}' object has no {what}"),
+        };
+        error(ExcKind::AttributeError, message)
+    }
+
+    /// Whether writing the name would change in CPython what the object is or holds, which Tern
+    /// cannot do: keeping it as one more attribute would change nothing and say nothing.
+    fn changes_structure(&self, object: Value, name: &str) -> bool {
+        let program_class = || {
+            self.as_class(object)
+                .is_some_and(|(_, class)| !class.builtin)
+        };
+        match name {
+            "__class__" | "__dict__" => {
+                matches!(
+                    self.heap.object(object),
+                    Some(Object::Module(_) | Object::Function(_))
+                ) || self.has_dictionary(object)
+                    || program_class()
+            }
+            "__bases__" => program_class(),
+            _ => false,
+        }
     }
 
     /// What `object.__setattr__(name, value)` does: it does not call a `__setattr__` of the class.
@@ -451,10 +554,19 @@ impl Vm {
     ) -> VmResult<()> {
         if let Some(property) = self.property_of(object, name) {
             if matches!(property.set, Value::None) {
-                return Err(self.missing_accessor(object, name, "setter"));
+                return Err(self.missing_accessor(property, object, "setter"));
             }
             self.call_value(property.set, &[object, value])?;
             return Ok(());
+        }
+        if self.changes_structure(object, name) {
+            return Err(error(
+                ExcKind::NotImplementedError,
+                format!("assignment to '{name}' is not supported"),
+            ));
+        }
+        if matches!(self.heap.object(object), Some(Object::Module(_))) {
+            return self.set_module_attribute(object, name, Some(value));
         }
         if self.has_dictionary(object) {
             if !self.set_exception_attribute(object, name, value)? {
@@ -511,6 +623,7 @@ impl Vm {
             _ => None,
         };
         let symbol = self.symbols.intern(name);
+        self.symbols.changed(symbol);
         if let Object::Class(data) = self.heap.get_mut(class) {
             if let Some(module) = module {
                 data.module = module;
@@ -534,10 +647,13 @@ impl Vm {
     pub(super) fn delete_attribute(&mut self, object: Value, name: &str) -> VmResult<()> {
         if let Some(property) = self.property_of(object, name) {
             if matches!(property.delete, Value::None) {
-                return Err(self.missing_accessor(object, name, "deleter"));
+                return Err(self.missing_accessor(property, object, "deleter"));
             }
             self.call_value(property.delete, &[object])?;
             return Ok(());
+        }
+        if matches!(self.heap.object(object), Some(Object::Module(_))) {
+            return self.set_module_attribute(object, name, None);
         }
         if self.has_dictionary(object) {
             let special = match name {
@@ -569,6 +685,9 @@ impl Vm {
                 return Err(self.read_only(object, name));
             }
             let symbol = self.symbols.lookup(name);
+            if let Some(symbol) = symbol {
+                self.symbols.changed(symbol);
+            }
             let removed = symbol.is_some_and(|symbol| match self.heap.get_mut(r) {
                 Object::Class(data) => data.attrs.remove(symbol),
                 _ => false,

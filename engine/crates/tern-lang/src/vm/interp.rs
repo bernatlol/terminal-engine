@@ -82,7 +82,9 @@ impl Vm {
                 }
                 e.reraise = false;
             }
-            if let Some(handler) = handler {
+            if let Some(handler) = handler
+                && e.interrupted.is_none()
+            {
                 let exception = self.materialize(e);
                 let top = base + locals + handler.depth as usize;
                 debug_assert!(self.stack.len() >= top, "a handler deeper than the stack");
@@ -293,13 +295,23 @@ impl Vm {
                     }
 
                     Instr::LoadAttr(name) => {
-                        let value = self.get_attribute(self.top(), &code.names[name as usize])?;
+                        let (site, name) = (&code.sites[name as usize], &code.names[name as usize]);
+                        let object = self.top();
+                        let value = match self.cached_member(object, site, name)? {
+                            Some((value, Value::Undefined)) => value,
+                            Some((function, receiver)) => {
+                                self.heap.value(Object::BoundMethod { receiver, function })
+                            }
+                            None => self.get_attribute(object, name)?,
+                        };
                         *self.stack.last_mut().expect("the object") = value;
                     }
                     Instr::StoreAttr(name) => {
                         let n = self.stack.len();
                         let (value, object) = (self.stack[n - 2], self.stack[n - 1]);
-                        self.set_attribute(object, &code.names[name as usize], value)?;
+                        if !self.cached_store(object, &code.sites[name as usize], value) {
+                            self.set_attribute(object, &code.names[name as usize], value)?;
+                        }
                         self.stack.truncate(n - 2);
                     }
                     Instr::DeleteAttr(name) => {
@@ -308,9 +320,12 @@ impl Vm {
                         self.pop();
                     }
                     Instr::LoadMethod(name) => {
+                        let (site, name) = (&code.sites[name as usize], &code.names[name as usize]);
                         let object = self.top();
-                        let (callable, receiver) =
-                            self.get_method(object, &code.names[name as usize])?;
+                        let (callable, receiver) = match self.cached_member(object, site, name)? {
+                            Some(member) => member,
+                            None => self.get_method(object, name)?,
+                        };
                         *self.stack.last_mut().expect("the object") = callable;
                         self.push(receiver);
                     }
@@ -377,7 +392,13 @@ impl Vm {
                         }
                     }
 
-                    Instr::Jump(target) => self.ip = target as usize,
+                    Instr::Jump(target) => {
+                        // A jump back is a turn of a loop.
+                        if (target as usize) < self.ip {
+                            self.tick()?;
+                        }
+                        self.ip = target as usize;
+                    }
                     // The value stays on the stack, so rooted, while its truth is asked.
                     Instr::PopJumpIfFalse(target) => {
                         let truth = self.truthy(self.top())?;
@@ -508,7 +529,17 @@ impl Vm {
                     }
 
                     Instr::Subscr => {
-                        self.binary(|vm, object, index| vm.get_item(object, index))?;
+                        let n = self.stack.len();
+                        // A list or a tuple at an integer, the common case, needs no more.
+                        if let (Value::Obj(r), Value::Int(i)) =
+                            (self.stack[n - 2], self.stack[n - 1])
+                            && let Some(item) = self.heap.item(r, i)
+                        {
+                            self.stack.truncate(n - 1);
+                            self.stack[n - 2] = item;
+                        } else {
+                            self.binary(|vm, object, index| vm.get_item(object, index))?;
+                        }
                     }
                     Instr::StoreSubscr => {
                         let n = self.stack.len();

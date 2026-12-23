@@ -8,8 +8,8 @@ cannot use `te` yet, and `tern run` rejects `import`.
 
 ## Install
 
-On Windows, close VS Code and double-click `Install VS Code extension.bat` at the root of the
-repository. It builds `tern`, puts it inside the extension and installs both.
+On Windows, close VS Code and double-click `Install VS Code extension.bat` in the `play` folder of
+the repository. It builds `tern`, puts it inside the extension and installs both.
 
 By hand: build `tern` (`cargo build --release -p tern-cli` in `engine/`), then in VS Code run
 `Developer: Install Extension from Location...` and choose this folder. Either put `tern` in the

@@ -1,0 +1,74 @@
+# Tern cannot change the class of an object, the base of a class or the dictionary of an object, and
+# says so instead of doing nothing: see docs/decisions/010-tern-f6c.md.
+class A:
+    def who(self):
+        return "A"
+
+
+class B:
+    def who(self):
+        return "B"
+
+
+class C(A):
+    pass
+
+
+class Told:
+    def __setattr__(self, name, value):
+        print("told", name)
+        object.__setattr__(self, name, value)
+
+
+def function():
+    pass
+
+
+def attempt(change):
+    try:
+        change()
+    except NotImplementedError as e:
+        print(e)
+
+
+c = C()
+
+
+def assign_class():
+    c.__class__ = B
+
+
+def assign_bases():
+    C.__bases__ = (B,)
+
+
+def assign_dictionary():
+    c.__dict__ = {}
+
+
+def assign_to_function():
+    function.__class__ = B
+
+
+def assign_to_class():
+    C.__class__ = B
+
+
+def assign_to_exception():
+    ValueError().__class__ = KeyError
+
+
+def told():
+    Told().__class__ = B
+
+
+for change in (assign_class, assign_bases, assign_dictionary, assign_to_function, assign_to_class):
+    attempt(change)
+attempt(assign_to_exception)
+attempt(lambda: setattr(c, "__class__", B))
+attempt(told)
+print(c.who(), c.__class__.__name__)
+
+# On an object, `__bases__` is a name like any other.
+c.__bases__ = "mine"
+print(c.__bases__)

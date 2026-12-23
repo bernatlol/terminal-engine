@@ -11,7 +11,9 @@ Where Terminal Engine stands and where it is going. There is no release yet. The
   animated GIFs.
 - **Input and game loop**: held keys, mouse, a fixed-step loop and a performance overlay.
 - **Tern, the language core**: functions, classes, exceptions, generators, `async`/`await`, `with` and the
-  basic types, run with `tern run` and compared against CPython 3.14.
+  basic types, run with `tern run` and compared against CPython 3.14, with fast attribute and method lookups.
+- **Embedding Tern in Rust**: a program can load scripts, call into them, give them its own classes and
+  interrupt them. The engine will use it for its `te` module.
 
 ## Built, still being finished
 
@@ -32,10 +34,8 @@ These work and pass the automated tests, but are not complete or have not been t
 
 ## Next
 
-1. **Speed of Tern**: faster attribute and method lookups, and the interface the engine needs to hold on to
-   script objects.
-2. **Tern modules, standard library and REPL**, with a way to interrupt a running script and a memory limit.
-3. **Tern inside the engine**: the `te` module, `tern run` for games, `tern new`, reload on save, an error
+1. **Tern modules, standard library and REPL**, with a way to interrupt a running script and a memory limit.
+2. **Tern inside the engine**: the `te` module, `tern run` for games, `tern new`, reload on save, an error
    overlay, and example games written in Tern. This is what turns the engine into something to write games
    with.
 

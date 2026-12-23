@@ -1,0 +1,55 @@
+# How the errors of a property without a function name it: after the name it has in the class
+# body that defines it, else after its getter.
+
+
+def get_value(self):
+    return 1
+
+
+def say(action):
+    try:
+        action()
+    except AttributeError as error:
+        print(error)
+
+
+class Outer:
+    class Inner:
+        written = property(get_value)
+        copied = written.setter(lambda self, value: None)
+        empty = property()
+
+
+inner = Outer.Inner()
+
+
+def store():
+    inner.written = 2
+
+
+def remove():
+    del inner.copied
+
+
+def read():
+    return inner.empty
+
+
+say(store)
+say(remove)
+say(read)
+
+Outer.Inner.later = property(get_value)
+Outer.Inner.nothing = property()
+
+
+def store_later():
+    inner.later = 2
+
+
+def read_nothing():
+    return inner.nothing
+
+
+say(store_later)
+say(read_nothing)

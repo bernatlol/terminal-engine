@@ -211,18 +211,23 @@ Planned, not built yet: `dir`, `open` and the `tern.toml` permissions.
 - **GC**: our own heap (`vm/heap.rs`) with non-incremental *mark & sweep*. Allocating never collects;
   the interpreter collects between two instructions, and native loops over iterators between two items. Roots: the stack, frames, globals, modules and the
   VM's `roots` list, which native code uses to keep new objects alive across a call into Tern. A suspended
-  generator or coroutine keeps its frame in its own object. The **handle table** that the engine keeps over
-  Tern objects comes with the embedding interface. Later the collector may become generational or incremental
-  if pauses exceed 1 ms.
-- **Native functions**: `fn(&mut Vm, Args) -> VmResult<Value>`, gathered in tables by name. A macro
-  that converts Rust types ↔ `Value` to write bindings quickly will come with the engine bindings.
+  generator or coroutine keeps its frame in its own object. What the engine holds is in a **handle table**
+  (`vm/host.rs`), which is a root; weak handles are cleared when their object is collected. Later the collector
+  may become generational or incremental if pauses exceed 1 ms.
+- **Native functions**: `fn(&mut Vm, Args) -> VmResult<Value>`, gathered in tables by name. `Args::bind`
+  matches the arguments to parameters as Python does, with its messages. A macro that converts Rust types ↔
+  `Value` to write bindings quickly will come with the engine bindings.
+- **Embedding interface** (`vm/host.rs`, `vm/native.rs`, ADR 010): handles instead of values, loading a module
+  and calling into it, errors with traceback and frames, native modules and classes, coroutines resumed from
+  Rust and interrupting a script.
 - **Errors**: traceback in Python's format (`Traceback (most recent call last):` …, without the
   `^^^^` marker lines and with no traceback objects, ADR 010) and, planned, a version with the
   source underlined in the game's error overlay.
-- **Interruption** (planned): atomic flag checked on backward jumps and on calls
-  (Ctrl+C and *watchdog*).
-- **Performance** (partly planned): inline caches per call or attribute site, string *interning* and a fast path
-  for `int`/`float` in operators.
+- **Interruption**: a hook of the host, asked every so many backward jumps, calls and items of native loops
+  (Ctrl+C and *watchdog*). The error it raises is seen by no `except`, `finally` or `with`.
+- **Performance**: inline caches for attributes and methods (`vm/cache.rs`), string *interning* of constants
+  and attribute names, direct indexing and iteration of lists and tuples, and a fast path for `int` in
+  operators.
 
 ## 12. Complete example
 

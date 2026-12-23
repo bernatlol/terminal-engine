@@ -2,7 +2,7 @@
 chcp 65001 >nul
 rem Runs the noise demo for 20 seconds at 60 fps. Press q to stop early.
 rem Saves the numbers to out\noise-summary.txt.
-cd /d "%~dp0"
+cd /d "%~dp0.."
 echo Preparing the noise demo...
 set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"
 if not exist "%CARGO%" set "CARGO=cargo"
