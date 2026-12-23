@@ -232,14 +232,13 @@ impl<'a> Painter<'a> {
         }
         let tree = self.tree;
         let block = &tree.boxes[id as usize];
-        if block.clear.0 || block.clear.1 {
-            let low = float::bottom(&self.floats, block.clear.0, block.clear.1);
-            if low > self.y {
-                (self.y, self.margin) = (low, 0);
-            }
-        }
-        if block.float != Float::None && self.float_box(id, x, width) {
+        // A floating box that clears goes further down by itself: what follows still starts here.
+        let clearance = float::bottom(&self.floats, block.clear.0, block.clear.1);
+        if block.float != Float::None && self.float_box(id, x, width, clearance) {
             return;
+        }
+        if clearance > self.y {
+            (self.y, self.margin) = (clearance, 0);
         }
         let (x, width) = self.beside(id, x, width);
         let place = self.horizontal(id, x, width);
@@ -254,7 +253,7 @@ impl<'a> Painter<'a> {
         {
             return (x, width);
         }
-        let (free_x, free) = float::room(&self.floats, self.next_row(), x, width);
+        let (free_x, free) = float::room_from(&self.floats, self.next_row(), x, width);
         if free >= width {
             return (x, width);
         }
@@ -265,8 +264,9 @@ impl<'a> Painter<'a> {
         (x, width)
     }
 
-    /// Puts a box to one side, so that what follows goes around it. `false` if there is no room for that.
-    fn float_box(&mut self, id: BoxId, x: u32, width: u32) -> bool {
+    /// Puts a box to one side, at row `lowest` or further down, so that what follows goes around it.
+    /// `false` if there is no room for that.
+    fn float_box(&mut self, id: BoxId, x: u32, width: u32, lowest: u32) -> bool {
         if width < FLOATING_WIDTH {
             return false;
         }
@@ -279,7 +279,9 @@ impl<'a> Painter<'a> {
         let asked = columns(block.width, width);
         let own = asked.unwrap_or(max).clamp(min.max(1), most);
         let left = block.float == Float::Left;
-        let mut top = self.next_row();
+        // Nor higher than the box that floated before it.
+        let before = self.floats.last().map_or(0, |f| f.y0);
+        let mut top = self.next_row().max(lowest).max(before);
         // Down until the boxes already floating leave room for it.
         loop {
             let (_, free) = float::room(&self.floats, top, x, width);

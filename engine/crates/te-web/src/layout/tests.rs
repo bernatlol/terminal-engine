@@ -260,6 +260,32 @@ fn boxes_go_side_by_side_where_they_fit() {
 }
 
 #[test]
+fn floats_that_clear_stack_while_the_text_goes_on_beside_them() {
+    let html = "<body style=margin:0><style>div{float:right;clear:right;width:160px} p{margin:0}</style>\
+        <div>first<br>aside</div><div>second<br>aside</div>\
+        <p>one two three<br>four<br>five<br>six<table><tr><td>a table as wide as there is room for, \
+        which is not all of the page, and goes on long enough to need several rows of it</table>";
+    let shown = show(html, 80);
+    let rows: Vec<&str> = shown.lines().collect();
+    assert!(
+        rows[0].starts_with("one two three") && rows[0].ends_with("first"),
+        "{shown}"
+    );
+    assert!(
+        rows[1].starts_with("four") && rows[1].ends_with("aside"),
+        "{shown}"
+    );
+    assert!(
+        rows[2].starts_with("five") && rows[2].ends_with("second"),
+        "{shown}"
+    );
+    assert!(
+        rows[3].starts_with("six") && rows[3].ends_with("aside"),
+        "{shown}"
+    );
+}
+
+#[test]
 fn a_floating_table_keeps_its_caption() {
     let html = format!(
         "<body style=margin:0><table style='float:right'><caption style='caption-side:bottom'>\

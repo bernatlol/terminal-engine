@@ -27,6 +27,18 @@ pub(super) fn room(floats: &[Floated], y: u32, x: u32, width: u32) -> (u32, u32)
     (start, end.saturating_sub(start))
 }
 
+/// The part that is free from row `y` to the end, for what cannot go around a box that starts further
+/// down.
+pub(super) fn room_from(floats: &[Floated], y: u32, x: u32, width: u32) -> (u32, u32) {
+    let (mut start, mut end) = (x, x.saturating_add(width));
+    for f in floats.iter().filter(|f| f.y1 > y) {
+        let (from, free) = room(std::slice::from_ref(f), f.y0.max(y), x, width);
+        start = start.max(from);
+        end = end.min(from + free);
+    }
+    (start, end.saturating_sub(start))
+}
+
 /// The first row below the boxes floating at the sides asked about.
 pub(super) fn bottom(floats: &[Floated], left: bool, right: bool) -> u32 {
     floats
@@ -55,6 +67,8 @@ mod tests {
         assert_eq!(room(&floats, 2, 0, 40), (11, 18));
         assert_eq!(room(&floats, 4, 12, 10), (12, 10));
         assert_eq!(room(&floats, 5, 0, 40), (0, 40));
+        assert_eq!(room_from(&floats, 0, 0, 40), (11, 18));
+        assert_eq!(room_from(&floats, 5, 0, 40), (0, 40));
         assert_eq!(bottom(&floats, true, false), 5);
         assert_eq!(bottom(&[], true, true), 0);
     }
