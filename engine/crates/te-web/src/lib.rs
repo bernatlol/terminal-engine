@@ -5,12 +5,18 @@
 //! text only reaches the screen through the cell grid, which holds no control characters.
 
 mod address;
+mod browser;
 mod css;
 mod dom;
 mod layout;
 mod limits;
 mod net;
+mod page;
+mod pages;
+mod paint;
 mod style;
 
+pub use browser::{Browser, Config, Outcome};
 pub use limits::Limits;
 pub use net::{Classifier, Space, classify};
+pub use paint::Colors;

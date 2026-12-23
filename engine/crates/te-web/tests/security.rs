@@ -1,0 +1,363 @@
+//! What a hostile page or server must not be able to do.
+
+mod common;
+
+use std::io::Write;
+use std::net::{SocketAddr, TcpListener};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use common::{Reply, Screen, Server};
+use te_core::input::{Key, MouseKind};
+use te_web::{Config, Limits, Space};
+
+fn limited(limits: Limits) -> Screen {
+    Screen::new(Config {
+        limits,
+        ..Config::default()
+    })
+}
+
+#[test]
+fn endless_redirects_stop() {
+    let server = Server::start(|_| Reply::redirect("/again"));
+    let mut screen = Screen::new(Config::default());
+    let text = screen.open(&server.url("/"));
+    assert!(text.contains("too many redirects"), "{text}");
+    assert_eq!(server.paths().len(), 11);
+}
+
+#[test]
+fn endless_refreshes_stop() {
+    let server = Server::start(|request| {
+        let n: u32 = request.path.trim_start_matches('/').parse().unwrap_or(0);
+        Reply::html(format!(
+            "<meta http-equiv=refresh content='0;url=/{}'>page {n}",
+            n + 1
+        ))
+    });
+    let mut screen = Screen::new(Config::default());
+    let text = screen.open(&server.url("/0"));
+    assert!(text.contains("page 10"), "{text}");
+    assert_eq!(server.paths().len(), 11);
+}
+
+#[test]
+fn a_huge_body_is_cut() {
+    let server = Server::start(|request| {
+        if request.path == "/bomb" {
+            // Some tens of kilobytes that unpack to 64 MB.
+            let mut zip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+            let block = [b'a'; 1 << 16];
+            zip.write_all(b"<p>").unwrap();
+            for _ in 0..1024 {
+                zip.write_all(&block).unwrap();
+            }
+            Reply::html(zip.finish().unwrap()).with("Content-Encoding", "gzip")
+        } else {
+            Reply::html(format!("<p>start{}<p>finish", " filler".repeat(100_000)))
+        }
+    });
+    let mut screen = limited(Limits {
+        html_bytes: 32 * 1024,
+        ..Limits::default()
+    });
+    for path in ["/big", "/bomb"] {
+        screen.open(&server.url(path));
+        assert_eq!(
+            screen.status(),
+            "the page is too large and was cut",
+            "{path}"
+        );
+        assert!(!screen.press(Key::End).contains("finish"));
+    }
+}
+
+#[test]
+fn a_dripping_server_does_not_hold_the_browser() {
+    let server = Server::start(|_| {
+        let mut reply = Reply::html(vec![b'a'; 100_000]);
+        reply.drip = Some(Duration::from_millis(100));
+        reply
+    });
+    let mut screen = limited(Limits {
+        read_timeout: Duration::from_millis(500),
+        page_timeout: Duration::from_millis(1500),
+        ..Limits::default()
+    });
+    let start = Instant::now();
+    screen.open(&server.url("/"));
+    assert!(start.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn huge_headers_are_refused() {
+    let server = Server::start(|_| Reply::html("<p>x").with("X-Big", &"a".repeat(100_000)));
+    let mut screen = Screen::new(Config::default());
+    screen.open(&server.url("/"));
+    assert!(screen.browser.error().is_some());
+}
+
+#[test]
+fn style_sheets_are_bounded() {
+    let server = Server::start(|request| match request.path.as_str() {
+        "/many" => Reply::html(format!(
+            "{}<p>x",
+            (0..100)
+                .map(|i| format!("<link rel=stylesheet href=/s{i}.css>"))
+                .collect::<String>()
+        )),
+        "/deep" => Reply::html("<link rel=stylesheet href=/d0><p>x"),
+        "/big" => Reply::html("<link rel=stylesheet href=/huge.css><p class=a>shown"),
+        "/huge.css" => Reply::new(
+            200,
+            "text/css",
+            format!("{}.a {{ display: none }}", " ".repeat(4096)),
+        ),
+        path => match path.strip_prefix("/d").and_then(|n| n.parse::<u32>().ok()) {
+            Some(n) => Reply::new(200, "text/css", format!("@import '/d{}';", n + 1)),
+            None => Reply::new(200, "text/css", ""),
+        },
+    });
+    let mut screen = limited(Limits {
+        css_bytes: 1024,
+        ..Limits::default()
+    });
+    screen.open(&server.url("/many"));
+    assert_eq!(server.paths().len(), 1 + 20);
+    screen.open(&server.url("/deep"));
+    assert_eq!(server.paths().len(), 1 + 20 + 1 + 4);
+    // A sheet cut before its rule has no say.
+    assert!(screen.open(&server.url("/big")).contains("shown"));
+}
+
+#[test]
+fn a_web_page_cannot_reach_local_files() {
+    let dir = std::env::temp_dir().join(format!("te-web-secret-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("secret.txt"), "the secret").unwrap();
+    std::fs::write(dir.join("secret.css"), ".x { display: none }").unwrap();
+    let file = |name: &str| {
+        url::Url::from_file_path(dir.join(name))
+            .unwrap()
+            .to_string()
+    };
+    let (text_file, css_file) = (file("secret.txt"), file("secret.css"));
+
+    let target = text_file.clone();
+    let server = Server::start(move |request| match request.path.as_str() {
+        "/redirect" => Reply::redirect(&target),
+        "/refresh" => Reply::html(format!(
+            "<meta http-equiv=refresh content='0;url={target}'>here"
+        )),
+        _ => Reply::html(format!(
+            "<base href='{target}'><link rel=stylesheet href='{css_file}'>\
+             <p class=x>visible<p><a href='{target}'>link</a><iframe src='{target}'></iframe>"
+        )),
+    });
+    let mut screen = Screen::new(Config::default());
+    let text = screen.open(&server.url("/redirect"));
+    assert!(!text.contains("the secret"), "{text}");
+    assert!(screen.browser.error().is_some());
+    let text = screen.open(&server.url("/refresh"));
+    assert!(!text.contains("the secret"), "{text}");
+
+    let text = screen.open(&server.url("/page"));
+    assert!(text.contains("visible"), "{text}");
+    screen.press(Key::Tab);
+    let text = screen.press(Key::Enter);
+    assert!(!text.contains("the secret"), "{text}");
+    assert_eq!(screen.browser.url(), server.url("/page"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_public_page_cannot_load_from_this_machine() {
+    let inner = Server::start(|_| Reply::new(200, "text/css", ".x { display: none }"));
+    let target = inner.url("/private");
+    let by_name = format!("http://localhost:{}/private", inner.address.port());
+    let (to, name) = (target.clone(), by_name.clone());
+    let outer = Server::start(move |request| match request.path.as_str() {
+        "/redirect" => Reply::redirect(&to),
+        "/refresh" => Reply::html(format!("<meta http-equiv=refresh content='0;url={name}'>")),
+        _ => Reply::html(format!(
+            "<link rel=stylesheet href='{to}'><link rel=stylesheet href='{name}'>\
+             <p class=x>visible<p><a href='{to}'>link</a>"
+        )),
+    });
+    // The first server plays one on the internet.
+    let public = outer.address.port();
+    let config = || Config {
+        classifier: Some(Arc::new(move |address: SocketAddr| {
+            if address.port() == public {
+                Space::Public
+            } else {
+                Space::Loopback
+            }
+        })),
+        ..Config::default()
+    };
+
+    let mut screen = Screen::new(config());
+    let text = screen.open(&outer.url("/page"));
+    assert!(text.contains("visible"), "{text}");
+    for path in ["/redirect", "/refresh"] {
+        screen.open(&outer.url(path));
+        assert!(
+            screen.browser.error().is_some_and(|e| e.contains("local")),
+            "{path}: {:?}",
+            screen.browser.error()
+        );
+    }
+    assert!(inner.paths().is_empty(), "{:?}", inner.paths());
+
+    // Following a link is the choice of the user.
+    screen.open(&outer.url("/page"));
+    screen.press(Key::Tab);
+    screen.press(Key::Enter);
+    assert_eq!(screen.browser.url(), target);
+    assert_eq!(inner.paths(), ["/private"]);
+}
+
+#[test]
+fn a_certificate_nobody_vouches_for_is_rejected() {
+    use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+
+    let made = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+    let key = PrivatePkcs8KeyDer::from(made.signing_key.serialize_der());
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![made.cert.der().clone()], PrivateKeyDer::Pkcs8(key))
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    listener.set_nonblocking(true).unwrap();
+    let server = std::thread::spawn(move || {
+        let end = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < end {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(2));
+                continue;
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut tls = rustls::ServerConnection::new(Arc::new(config)).unwrap();
+            // The browser breaks off the handshake.
+            while tls.is_handshaking() && tls.complete_io(&mut stream).is_ok() {}
+            return true;
+        }
+        false
+    });
+    let mut screen = Screen::new(Config::default());
+    let text = screen.open(&format!("https://localhost:{port}/"));
+    assert!(server.join().unwrap(), "nothing connected");
+    assert!(text.contains("the secure connection failed"), "{text}");
+}
+
+/// Characters that move the cursor, reorder text or start terminal commands.
+fn harmful(c: char) -> bool {
+    c != te_core::cell::CONTINUATION
+        && (c.is_control()
+            || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+}
+
+#[test]
+fn nothing_a_page_says_reaches_the_terminal_as_a_command() {
+    const BAD: &str = "\x1b]0;owned\x07\x1b[2J\u{9b}31m\u{202e}\r\x08\x00";
+    let server = Server::start(|request| {
+        if request.path == "/type" {
+            return Reply::new(200, "a/b\u{9b}2J", BAD);
+        }
+        Reply::html(format!(
+            "<title>t{BAD}&#x1b;&#x9b;&#x202e;</title><p>text{BAD}&#x1b;[2J&#x9b;x&#x202e;\
+             <p><a href='/x{BAD}' title='{BAD}'>link{BAD}</a><img alt='alt{BAD}' src=a>\
+             <input value='value{BAD}'><input type=submit value='b{BAD}'><select><option>o{BAD}</select>\
+             <ul style='list-style: \"{BAD}\"'><li>item</ul><style>p::after {{ content: 'c\\1b [2J\\9b ' }}</style>\
+             <pre>pre{BAD}</pre><textarea>area{BAD}</textarea>"
+        ))
+    });
+    let mut screen = Screen::sized(Config::default(), 80, 40);
+    let check = |screen: &mut Screen| {
+        screen.draw();
+        for row in 0..screen.grid.rows() {
+            for col in 0..screen.grid.cols() {
+                let ch = screen.grid.get(col, row).unwrap().ch;
+                assert!(!harmful(ch), "U+{:04X} at {col},{row}", u32::from(ch));
+            }
+        }
+    };
+    screen.open(&server.url("/"));
+    check(&mut screen);
+    screen.press(Key::Tab);
+    check(&mut screen);
+    let (col, row) = screen.find("link");
+    screen.mouse(MouseKind::Moved, col, row);
+    check(&mut screen);
+    screen.press(Key::Enter);
+    check(&mut screen);
+    screen.open(&server.url("/type"));
+    check(&mut screen);
+    screen.open(&format!("http://127.0.0.1:1/{BAD}"));
+    check(&mut screen);
+}
+
+#[test]
+fn absurd_documents_are_survived() {
+    let server = Server::start(|request| {
+        let body = match request.path.as_str() {
+            "/deep" => format!("{}deep", "<div>".repeat(30_000)),
+            "/inline" => format!("{}deep", "<span><b><i>".repeat(10_000)),
+            "/tables" => format!("{}deep", "<table><tr><td>".repeat(5_000)),
+            "/nodes" => "<br>".repeat(210_000),
+            "/spans" => {
+                "<table><tr><td colspan=999999999 rowspan=999999999>x<td>y<tr><td>z</table>"
+                    .repeat(200)
+            }
+            "/wide" => format!("<table><tr>{}</table>", "<td>c".repeat(50_000)),
+            "/attributes" => format!(
+                "<p {}>x",
+                (0..20_000).map(|i| format!("a{i}=1 ")).collect::<String>()
+            ),
+            "/braces" => format!("<style>{}</style><p>x", "@media screen{a{".repeat(20_000)),
+            "/variables" => {
+                let mut css = String::from(":root{--a0:xxxxxxxxxx;");
+                for i in 1..40 {
+                    css.push_str(&format!("--a{i}:var(--a{0}) var(--a{0});", i - 1));
+                }
+                format!("<style>{css}}} p {{ color: var(--a39) }}</style><p>x")
+            }
+            "/selectors" => format!(
+                "<style>{}{{color:red}}</style>{}x",
+                "div ".repeat(3_000) + "p",
+                "<div>".repeat(250)
+            ),
+            _ => format!("<p>{}", "&amp;".repeat(200_000)),
+        };
+        Reply::html(body)
+    });
+    let mut screen = Screen::new(Config::default());
+    for path in [
+        "/deep",
+        "/inline",
+        "/tables",
+        "/nodes",
+        "/spans",
+        "/wide",
+        "/attributes",
+        "/braces",
+        "/variables",
+        "/selectors",
+        "/entities",
+    ] {
+        screen.open(&server.url(path));
+        screen.press(Key::End);
+        screen.press(Key::Tab);
+        assert_eq!(screen.browser.url(), server.url(path));
+    }
+}

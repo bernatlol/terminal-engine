@@ -83,7 +83,7 @@ engine/           Cargo workspace
     te-physics    collisions, raycasts, character controller
     te-ui         widgets and layout
     te-net        networking (empty)
-    te-web        browser (empty)
+    te-web        light browser
     te-media      video and audio with ffmpeg (empty)
     te-api        facade: the public API in neutral Rust types (empty)
     tern-lang     the Tern language: lexer, parser, compiler, VM, GC (no engine dependencies)

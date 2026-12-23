@@ -1,0 +1,64 @@
+The Sample Encyclopedia
+
+[Search the encyclop…] [ Search ]
+Article  Talk  History
+
+Lighthouse
+────────────────────────────────────────────────────────────────────────────────
+
+This page was written to test a browser. Its facts are made up.
+
+                         The lighthouse of Cape Sample
+                    ┌──────────────────────────────────────┐
+                    │      [A white tower on a rock]       │
+                    │Built  1871                           │
+                    │Height 41 m (135 ft)                  │
+                    │Range  22 nautical miles              │
+                    │Keeper None since 1987                │
+                    └──────────────────────────────────────┘
+
+A lighthouse is a tower that shows a light to guide ships at night. The first
+ones were fires kept on high ground; later ones used oil lamps behind lenses,
+and today most are electric and run without anybody.[1]
+
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Contents                                                                     │
+│                                                                              │
+│  1. History                                                                  │
+│  2. Lamps and lenses                                                         │
+│  3. Notes                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+History
+────────────────────────────────────────────────────────────────────────────────
+
+Harbour towns built towers long before anyone wrote down how. What we know comes
+from coins, from mosaics and from the complaints of sailors who found them dark.
+
+  • Open fires burned wood or coal.
+  • Candles came next, in glazed lanterns.
+  • Oil lamps with mirrors reached much further.
+
+    A light that is not lit on a bad night is worse than no light at all.
+
+Lamps and lenses
+────────────────────────────────────────────────────────────────────────────────
+
+  Source     Years in use   Typical range                  Notes
+ Wood fire   to 1800        5 miles         Needed a cartload of wood each
+                                            night and a person awake beside it.
+ Oil lamp    1780 to 1920   15 miles        The wick had to be trimmed every
+                                            few hours.
+ Electric    from 1920      25 miles        Runs on its own.
+
+A rotating lens turns a steady lamp into a flash with a rhythm of its own, so
+that a navigator can tell one tower from the next:
+
+flash  dark   flash  dark
+0.5 s  1.5 s  0.5 s  7.5 s
+
+Notes
+────────────────────────────────────────────────────────────────────────────────
+
+ 1. Invented for this page. Back to top
+
