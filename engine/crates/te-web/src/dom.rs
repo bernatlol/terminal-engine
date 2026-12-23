@@ -302,27 +302,42 @@ impl Sink {
         (n.parent, n.prev, n.next) = (None, None, None);
     }
 
-    /// Puts `child` under `parent`, before `before` or at the end. Nothing goes deeper than the limit: it
-    /// is attached higher up.
+    /// How many ancestors `id` has, counted up to `most`.
+    fn depth(&self, id: NodeId, most: u32) -> u32 {
+        let nodes = self.nodes.borrow();
+        let mut depth = 0;
+        let mut at = nodes[id as usize].parent;
+        while let Some(up) = at
+            && depth < most
+        {
+            depth += 1;
+            at = nodes[up as usize].parent;
+        }
+        depth
+    }
+
+    /// Puts `child` under `parent`, before `before` or at the end. A node that would go deeper than the
+    /// limit is attached higher up; what it holds is seen to once the document is complete.
     fn attach(&self, parent: NodeId, child: NodeId, before: Option<NodeId>) {
         self.detach(child);
         let mut nodes = self.nodes.borrow_mut();
         let (mut parent, mut before) = (parent, before);
-        while nodes[parent as usize].depth >= self.max_depth {
-            let Some(up) = nodes[parent as usize].parent else {
-                break;
-            };
-            (parent, before) = (up, None);
-        }
         // A node never goes inside itself.
+        let mut ancestors = 0;
         let mut above = Some(parent);
         while let Some(a) = above {
             if a == child {
                 return;
             }
             above = nodes[a as usize].parent;
+            ancestors += u32::from(above.is_some());
         }
-        let depth = nodes[parent as usize].depth + 1;
+        for _ in self.max_depth..=ancestors {
+            let Some(up) = nodes[parent as usize].parent else {
+                break;
+            };
+            (parent, before) = (up, None);
+        }
         let prev = match before {
             Some(b) => nodes[b as usize].prev,
             None => nodes[parent as usize].last,
@@ -337,7 +352,6 @@ impl Sink {
         }
         let n = &mut nodes[child as usize];
         (n.parent, n.prev, n.next) = (Some(parent), prev, before);
-        n.depth = depth;
     }
 
     /// Appends text, joining it to a text node just before.
@@ -545,17 +559,13 @@ impl TokenSink for Bounded {
         };
         self.builder.sink.created.set(None);
         let result = self.builder.process_token(token, line);
-        let (nodes, depth) = {
-            let nodes = self.builder.sink.nodes.borrow();
-            let depth = self
-                .builder
-                .sink
-                .created
-                .get()
-                .map_or(0, |id| nodes[id as usize].depth);
-            (nodes.len(), depth)
-        };
-        if nodes >= self.max_nodes {
+        let depth = self
+            .builder
+            .sink
+            .created
+            .get()
+            .map_or(0, |id| self.builder.sink.depth(id, self.max_depth));
+        if self.builder.sink.nodes.borrow().len() >= self.max_nodes {
             self.full.set(true);
         }
         if let Some(name) = opened
@@ -632,11 +642,42 @@ pub(crate) fn parse(html: &str, limits: &Limits, stop: impl Fn() -> bool) -> Dom
     let full = tokenizer.sink.full.get();
     let sink = tokenizer.sink.builder.sink;
     let mut nodes = sink.nodes.into_inner();
+    limit_depth(&mut nodes, limits.dom_depth.max(8) as u32);
     normalize(&mut nodes);
     Dom {
         owners: sink.owners.into_inner(),
         nodes,
         truncated: cut || full,
+    }
+}
+
+/// Gives each node of the document its depth, and moves what is deeper than `most` up to that depth,
+/// keeping the order of the document. Everything that walks the tree may then recurse: the parser moves
+/// whole branches around when tags are badly nested, so the depth cannot be kept while it builds.
+fn limit_depth(nodes: &mut [Node], most: u32) {
+    // Each node with the one it goes under; the next in document order is on top.
+    let mut waiting = Vec::new();
+    let take_children = |nodes: &mut [Node], of: NodeId, under: NodeId, waiting: &mut Vec<_>| {
+        let mut child = nodes[of as usize].last;
+        (nodes[of as usize].first, nodes[of as usize].last) = (None, None);
+        while let Some(c) = child {
+            waiting.push((c, under));
+            child = nodes[c as usize].prev;
+        }
+    };
+    take_children(nodes, ROOT, ROOT, &mut waiting);
+    while let Some((node, parent)) = waiting.pop() {
+        let depth = nodes[parent as usize].depth + 1;
+        let prev = nodes[parent as usize].last.replace(node);
+        match prev {
+            Some(p) => nodes[p as usize].next = Some(node),
+            None => nodes[parent as usize].first = Some(node),
+        }
+        let n = &mut nodes[node as usize];
+        (n.parent, n.prev, n.next, n.depth) = (Some(parent), prev, None, depth);
+        // What a node at the limit holds goes after it instead.
+        let under = if depth >= most { parent } else { node };
+        take_children(nodes, node, under, &mut waiting);
     }
 }
 
@@ -724,6 +765,47 @@ mod tests {
             long.attr(long.find("p").unwrap(), "title"),
             Some("0123456789")
         );
+    }
+
+    /// The real depth of the deepest node, counting its ancestors.
+    fn deepest(dom: &Dom) -> usize {
+        dom.descendants(ROOT)
+            .map(|n| std::iter::successors(dom.node(n).parent, |&up| dom.node(up).parent).count())
+            .max()
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn badly_nested_tags_cannot_deepen_the_tree() {
+        let limits = Limits {
+            dom_depth: 32,
+            ..Limits::default()
+        };
+        // Each makes the parser move whole branches to deeper places.
+        for soup in [
+            "<font><i><em><font><dd></i></a></dd><em></button></a></i><font><i>",
+            "<em><font><dd></i></a></dd><em></button></a></i><font><i>",
+            "<a><b><div></a></b><i><p></i>",
+        ] {
+            let html = soup.repeat(2000);
+            let dom = parse(&html, &limits, || false);
+            assert!(deepest(&dom) <= 32, "{soup}: {}", deepest(&dom));
+            let stored = dom.descendants(ROOT).map(|n| dom.node(n).depth).max();
+            assert_eq!(stored, Some(deepest(&dom) as u32), "{soup}");
+        }
+    }
+
+    #[test]
+    fn flattening_keeps_the_order_of_the_document() {
+        let limits = Limits {
+            dom_depth: 8,
+            ..Limits::default()
+        };
+        let html = "<div>a<div>b<div>c<div>d<div>e<div>f<div>g<div>h<div>i<div>j</div>k</div>l\
+                    </div>m</div>n</div>o</div>p</div>q</div>r</div>s</div>t</div>u";
+        let dom = parse(html, &limits, || false);
+        assert_eq!(dom.text(ROOT, 100), "abcdefghijklmnopqrstu");
+        assert!(deepest(&dom) <= 8, "{}", deepest(&dom));
     }
 
     #[test]
