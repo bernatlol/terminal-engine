@@ -99,6 +99,30 @@ fn font_glyph(ch: char) -> Option<[u8; 8]> {
         .or_else(|| font8x8::BOX_FONTS.get(ch))
         .or_else(|| font8x8::GREEK_FONTS.get(ch))
         .or_else(|| font8x8::HIRAGANA_FONTS.get(ch))
+        .or_else(|| punctuation(ch))
+}
+
+/// Punctuation and signs common in text that the font does not have, drawn the same way: one byte per
+/// row, the lowest bit at the left.
+fn punctuation(ch: char) -> Option<[u8; 8]> {
+    Some(match ch {
+        '\u{2013}' => [0, 0, 0, 0x3e, 0, 0, 0, 0],
+        '\u{2014}' => [0, 0, 0, 0xff, 0, 0, 0, 0],
+        '\u{2018}' => [0x0c, 0x06, 0x06, 0, 0, 0, 0, 0],
+        '\u{2019}' => [0x0c, 0x0c, 0x06, 0, 0, 0, 0, 0],
+        '\u{201c}' => [0x6c, 0x36, 0x36, 0, 0, 0, 0, 0],
+        '\u{201d}' => [0x36, 0x36, 0x1b, 0, 0, 0, 0, 0],
+        '\u{2022}' => [0, 0, 0x18, 0x3c, 0x3c, 0x18, 0, 0],
+        '\u{2026}' => [0, 0, 0, 0, 0, 0xdb, 0xdb, 0],
+        '\u{2039}' => [0, 0x18, 0x0c, 0x06, 0x0c, 0x18, 0, 0],
+        '\u{203a}' => [0, 0x06, 0x0c, 0x18, 0x0c, 0x06, 0, 0],
+        '\u{2190}' => [0, 0x08, 0x0c, 0xfe, 0x0c, 0x08, 0, 0],
+        '\u{2192}' => [0, 0x10, 0x30, 0x7f, 0x30, 0x10, 0, 0],
+        '\u{25ab}' => [0, 0, 0x3c, 0x24, 0x24, 0x3c, 0, 0],
+        '\u{25b8}' => [0, 0x04, 0x0c, 0x1c, 0x0c, 0x04, 0, 0],
+        '\u{25be}' => [0, 0, 0, 0x3e, 0x1c, 0x08, 0, 0],
+        _ => return None,
+    })
 }
 
 /// The shape of a character `width` cells wide, one entry per row. Unknown characters are a hollow box.
