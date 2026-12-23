@@ -74,7 +74,8 @@ impl Page {
             width: f32::from(layout::page_width(cols)) * CELL_WIDTH,
             dark: false,
         };
-        let styles = cascade(&self.dom, &self.rules, screen, client.limits.style_work);
+        let work = client.limits.style_work;
+        let styles = cascade(&self.dom, &self.rules, screen, work, cancel);
         if styles.gave_up {
             tracing::warn!("styling took too long, the style sheets of the page are not used");
         }
@@ -85,7 +86,7 @@ impl Page {
                 rules: Vec::new(),
                 limit: 0,
             };
-            cascade(&self.dom, &none, screen, client.limits.style_work)
+            cascade(&self.dom, &none, screen, work, cancel)
         });
         let options = Options {
             forms: &self.forms,

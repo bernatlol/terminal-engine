@@ -552,7 +552,8 @@ mod tests {
                 width: f32::from(cols) * 8.0,
                 dark: false,
             };
-            let styles = cascade(&dom, &rules, screen, limits.style_work);
+            let cancel = AtomicBool::new(false);
+            let styles = cascade(&dom, &rules, screen, limits.style_work, &cancel);
             let forms = Forms::read(&dom);
             let expanded = std::collections::HashSet::new();
             let options = Options {

@@ -25,7 +25,13 @@ fn laid_as(html: &str, cols: u16, limits: &Limits, images: bool) -> Layout {
         width: f32::from(page_width(cols)) * CELL_WIDTH,
         dark: false,
     };
-    let styles = cascade(&dom, &rules, screen, limits.style_work);
+    let styles = cascade(
+        &dom,
+        &rules,
+        screen,
+        limits.style_work,
+        &AtomicBool::new(false),
+    );
     let base = Url::parse("https://example.org/dir/page.html").unwrap();
     let forms = Forms::read(&dom);
     let expanded = HashSet::new();

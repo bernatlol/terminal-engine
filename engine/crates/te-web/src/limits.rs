@@ -30,7 +30,8 @@ pub struct Limits {
     pub import_depth: usize,
     /// Most style rules of one page.
     pub css_rules: usize,
-    /// Most selector tests done to style one page; the style sheets of the page are ignored after it.
+    /// Most work done to style one page, counted in selector tests and declarations applied; the style
+    /// sheets of the page are ignored after it.
     pub style_work: u64,
     /// Most nodes of a document.
     pub dom_nodes: usize,

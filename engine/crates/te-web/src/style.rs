@@ -1,6 +1,7 @@
 //! The cascade: which declarations reach each element, and what they come to.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use crate::css::{
@@ -268,7 +269,7 @@ fn default_rules() -> &'static Rules {
 /// Rules filed by what their subject must have, so that each element is tested against few of them.
 #[derive(Default)]
 struct Index<'a> {
-    rules: Vec<&'a Rule>,
+    rules: Vec<(&'a Rule, Weight)>,
     ids: HashMap<&'a str, Vec<u32>>,
     classes: HashMap<&'a str, Vec<u32>>,
     tags: HashMap<&'a str, Vec<u32>>,
@@ -278,12 +279,21 @@ struct Index<'a> {
 impl<'a> Index<'a> {
     fn new(rules: &'a Rules, screen: Screen) -> Self {
         let mut index = Index::default();
+        // The selectors of one list share their declarations: these are weighed once.
+        let mut last: Option<(&Rule, Weight)> = None;
         for rule in &rules.rules {
             if !rule.media.iter().all(|m| m.matches(screen)) {
                 continue;
             }
             let number = index.rules.len() as u32;
-            index.rules.push(rule);
+            let weight = match last {
+                Some((other, weight)) if Arc::ptr_eq(&other.declarations, &rule.declarations) => {
+                    weight
+                }
+                _ => weigh(&rule.declarations),
+            };
+            last = Some((rule, weight));
+            index.rules.push((rule, weight));
             let subject = &rule.selector.compounds[0];
             if let Some(id) = &subject.id {
                 index.ids.entry(id).or_default().push(number);
@@ -363,13 +373,74 @@ enum Level {
     InlineImportant,
 }
 
-/// A declaration that reaches an element, with what decides between two.
+/// The declarations of a rule that reaches an element, either those marked important or the rest, with
+/// what decides between two. One entry for a rule however many declarations it holds: a page may give
+/// each of thousands of rules a thousand.
 struct Matched<'a> {
     order: (Level, u32, u32),
-    declaration: &'a Declaration,
+    declarations: &'a [Declaration],
+    important: bool,
     generated: Option<Generated>,
 }
 
+/// What applying the declarations of a rule costs, and which kinds they are.
+#[derive(Debug, Clone, Copy, Default)]
+struct Weight {
+    work: u64,
+    normal: bool,
+    important: bool,
+}
+
+fn weigh(declarations: &[Declaration]) -> Weight {
+    let mut weight = Weight::default();
+    for declaration in declarations {
+        // A variable is looked up, expanded and read again for every element.
+        weight.work += match declaration.what {
+            What::Set(..) => 1,
+            What::Custom(..) => 4,
+            What::WithVar(..) => 16,
+        };
+        if declaration.important {
+            weight.important = true;
+        } else {
+            weight.normal = true;
+        }
+    }
+    weight
+}
+
+/// Adds what one kind of declaration of a rule says, if it has any.
+fn matched<'a>(
+    out: &mut Vec<Matched<'a>>,
+    (level, specificity, number): (Level, u32, u32),
+    declarations: &'a [Declaration],
+    weight: Weight,
+    generated: Option<Generated>,
+) {
+    let raised = if level == Level::Author {
+        Level::AuthorImportant
+    } else if level == Level::Inline {
+        Level::InlineImportant
+    } else {
+        level
+    };
+    for (important, level, any) in [
+        (false, level, weight.normal),
+        (true, raised, weight.important),
+    ] {
+        if any {
+            out.push(Matched {
+                order: (level, specificity, number),
+                declarations,
+                important,
+                generated,
+            });
+        }
+    }
+}
+
+/// Adds the rules of `index` that reach `node`. `false` if that costs more work than `limit`.
+#[allow(clippy::too_many_arguments)]
 fn collect<'a>(
     index: &Index<'a>,
     level: Level,
@@ -377,27 +448,31 @@ fn collect<'a>(
     ancestors: &Ancestors,
     node: NodeId,
     candidates: &[u32],
+    limit: u64,
     out: &mut Vec<Matched<'a>>,
-) {
+) -> bool {
+    // Passing over a rule is work too, though little: a page may have tens of thousands that no element
+    // gets past.
+    matcher.work += candidates.len() as u64 / 4;
     for &number in candidates {
-        let rule = index.rules[number as usize];
+        if matcher.work > limit {
+            return false;
+        }
+        let (rule, weight) = index.rules[number as usize];
         if !ancestors.may_match(&rule.selector.ancestors) || !matcher.matches(&rule.selector, node)
         {
             continue;
         }
-        for declaration in rule.declarations.iter() {
-            let level = if declaration.important && level == Level::Author {
-                Level::AuthorImportant
-            } else {
-                level
-            };
-            out.push(Matched {
-                order: (level, rule.selector.specificity, number),
-                declaration,
-                generated: rule.selector.generated,
-            });
-        }
+        matcher.work += weight.work;
+        matched(
+            out,
+            (level, rule.selector.specificity, number),
+            &rule.declarations,
+            weight,
+            rule.selector.generated,
+        );
     }
+    matcher.work <= limit
 }
 
 /// Replaces each `var()` by the value of its variable or by its fallback.
@@ -666,8 +741,15 @@ fn attributes(element: &Element, style: &mut Style) {
     }
 }
 
-/// Computes the style of every element. `rules` are those of the sheets of the page.
-pub(crate) fn cascade(dom: &Dom, rules: &Rules, screen: Screen, work_limit: u64) -> Styles {
+/// Computes the style of every element. `rules` are those of the sheets of the page. Once `cancel` is
+/// set the rest of the elements are left without a style.
+pub(crate) fn cascade(
+    dom: &Dom,
+    rules: &Rules,
+    screen: Screen,
+    work_limit: u64,
+    cancel: &AtomicBool,
+) -> Styles {
     let defaults = Index::new(default_rules(), screen);
     let author = Index::new(rules, screen);
     let mut matcher = Matcher::new(dom);
@@ -692,6 +774,9 @@ pub(crate) fn cascade(dom: &Dom, rules: &Rules, screen: Screen, work_limit: u64)
             ancestors.change(element, false);
             continue;
         }
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
         let parent = dom
             .node(node)
             .parent
@@ -707,34 +792,36 @@ pub(crate) fn cascade(dom: &Dom, rules: &Rules, screen: Screen, work_limit: u64)
             &ancestors,
             node,
             &candidates,
+            u64::MAX,
             &mut matched,
         );
         gave_up |= matcher.work > work_limit;
         if !gave_up {
             author.candidates(element, &mut candidates);
-            collect(
+            let own = matched.len();
+            if !collect(
                 &author,
                 Level::Author,
                 &mut matcher,
                 &ancestors,
                 node,
                 &candidates,
+                work_limit,
                 &mut matched,
-            );
+            ) {
+                // Not some of the rules of an element: none.
+                matched.truncate(own);
+                gave_up = true;
+            }
         }
         let inline = element.attr("style").map(parse_inline).unwrap_or_default();
-        for declaration in &inline {
-            let level = if declaration.important {
-                Level::InlineImportant
-            } else {
-                Level::Inline
-            };
-            matched.push(Matched {
-                order: (level, 0, 0),
-                declaration,
-                generated: None,
-            });
-        }
+        self::matched(
+            &mut matched,
+            (Level::Inline, 0, 0),
+            &inline,
+            weigh(&inline),
+            None,
+        );
         // Stable: declarations of one rule keep their order.
         matched.sort_by_key(|m| m.order);
 
@@ -786,12 +873,23 @@ fn resolve(
     element: Option<&Element>,
     room: &mut usize,
 ) -> Style {
-    let mine = || matched.iter().filter(|m| m.generated == generated);
+    // Each declaration that is meant, with the level it applies at.
+    let mine = || {
+        matched
+            .iter()
+            .filter(|m| m.generated == generated)
+            .flat_map(|m| {
+                m.declarations
+                    .iter()
+                    .filter(|d| d.important == m.important)
+                    .map(|d| (m.order.0, d))
+            })
+    };
     let mut style = parent.inherit();
     // Variables first: any declaration may use them.
     let mut own: HashMap<Arc<str>, Arc<str>> = HashMap::new();
-    for m in mine() {
-        if let What::Custom(name, value) = &m.declaration.what
+    for (_, declaration) in mine() {
+        if let What::Custom(name, value) = &declaration.what
             && (own.len() < MAX_OWN_VARIABLES || own.contains_key(name))
         {
             own.insert(name.clone(), value.clone());
@@ -802,15 +900,15 @@ fn resolve(
     }
     let mut hinted = false;
     let mut set = Vec::new();
-    for m in mine() {
+    for (level, declaration) in mine() {
         // The attributes of the element apply over the default sheet and under the page's.
-        if !hinted && m.order.0 > Level::Attribute {
+        if !hinted && level > Level::Attribute {
             hinted = true;
             if let Some(element) = element {
                 attributes(element, &mut style);
             }
         }
-        match &m.declaration.what {
+        match &declaration.what {
             What::Set(prop, value) => apply(&mut style, parent, *prop, value),
             What::WithVar(name, value) => {
                 if let Some(value) = expand(value, &style.variables, 0, &mut 0) {
@@ -853,7 +951,7 @@ mod tests {
             width: 640.0,
             dark: false,
         };
-        let styles = cascade(&dom, &rules, screen, work);
+        let styles = cascade(&dom, &rules, screen, work, &AtomicBool::new(false));
         (dom, styles)
     }
 
@@ -956,6 +1054,21 @@ mod tests {
             .map(|c| c.len())
             .sum();
         assert!(generated > 0 && generated <= MAX_GENERATED, "{generated}");
+    }
+
+    #[test]
+    fn a_cancelled_cascade_stops() {
+        let dom = crate::dom::parse("<p>x", &Limits::default(), || false);
+        let screen = Screen {
+            width: 640.0,
+            dark: false,
+        };
+        let none = Rules {
+            rules: Vec::new(),
+            limit: 0,
+        };
+        let styles = cascade(&dom, &none, screen, 1000, &AtomicBool::new(true));
+        assert!(dom.descendants(ROOT).all(|n| styles.of(n).is_none()));
     }
 
     #[test]

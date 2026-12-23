@@ -466,6 +466,8 @@ impl<'a> Matcher<'a> {
             let Some(value) = element.attr(&test.name) else {
                 return false;
             };
+            // A long value takes long to look through.
+            self.work += value.len() as u64 / 64;
             if !attribute_matches(test, value) {
                 return false;
             }

@@ -402,3 +402,36 @@ fn a_redirect_does_not_take_a_form_to_another_server() {
         ("POST", "key=secret")
     );
 }
+
+/// A page whose own sheet hides a paragraph, after `selectors` of a kind that is costly to apply.
+fn styled_page(selectors: &str, declarations: usize, elements: usize) -> Server {
+    let html = format!(
+        "<style>.gone {{ display: none }} {selectors} {{ {} }}</style>{}<p class=gone>shown",
+        "color:red;".repeat(declarations),
+        "<i></i>".repeat(elements),
+    );
+    Server::start(move |_| Reply::html(html.clone()))
+}
+
+/// The sheets of a page that cost too much to apply are given up, so its hidden paragraph shows.
+fn gives_up_its_sheets(server: Server) {
+    let mut screen = limited(Limits {
+        style_work: 100_000,
+        ..Limits::default()
+    });
+    let text = screen.open(&server.url("/"));
+    assert!(text.contains("shown"), "{text}");
+}
+
+#[test]
+fn declarations_count_as_styling_work() {
+    let selectors = vec!["*"; 200].join(",");
+    gives_up_its_sheets(styled_page(&selectors, 1000, 0));
+}
+
+#[test]
+fn rules_passed_over_count_as_styling_work() {
+    // No element has such an ancestor, which is seen without testing the selectors one by one.
+    let selectors = vec!["nope *"; 2000].join(",");
+    gives_up_its_sheets(styled_page(&selectors, 1, 500));
+}
