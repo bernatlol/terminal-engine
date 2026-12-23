@@ -120,6 +120,8 @@ fn load(client: &Client, url: Url, from: Origin, reload: bool, cancel: &AtomicBo
             from: Some(from),
             reload,
             post: None,
+            restricted: false,
+            cross_site: false,
         };
         let deadline = Instant::now() + limits.page_timeout;
         match client.fetch(&request, cancel, deadline) {

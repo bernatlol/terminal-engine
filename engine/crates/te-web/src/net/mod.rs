@@ -61,6 +61,20 @@ pub(crate) struct Request {
     pub(crate) reload: bool,
     /// What a form sends with `POST`.
     pub(crate) post: Option<Arc<Post>>,
+    /// Only public addresses may be reached, whatever `how` and `from` say: a page that a chain of
+    /// redirects led to from the internet is held to it when it is asked for again.
+    pub(crate) restricted: bool,
+    /// The same for a chain that left the site: the cookies of `SameSite` stay held back.
+    pub(crate) cross_site: bool,
+}
+
+impl Request {
+    /// Whether only public addresses may be reached: what a page from the internet asks for by itself
+    /// does not reach this computer or the local network.
+    pub(crate) fn held_to_public(&self) -> bool {
+        let automatic = matches!(self.how, How::Resource | How::Redirect | How::Form);
+        self.restricted || automatic && self.from.as_ref().is_some_and(|f| f.space == Space::Public)
+    }
 }
 
 /// The body of a `POST` request.
@@ -84,6 +98,11 @@ pub(crate) struct Response {
     pub(crate) space: Space,
     /// The `Refresh` header.
     pub(crate) refresh: Option<String>,
+    /// How the last exchange was made, after any redirect: whether it was held to public addresses,
+    /// whether the chain left its site, and whether it still sent what the form holds.
+    pub(crate) restricted: bool,
+    pub(crate) cross_site: bool,
+    pub(crate) posted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -311,13 +330,12 @@ impl Client {
         }
         // What the server that sent the browser here is, once there is one.
         let mut sender: Option<Space> = None;
-        let mut cross_site = from.is_some_and(|f| site(&f.url) != site(&url));
+        let mut cross_site = request.cross_site || from.is_some_and(|f| site(&f.url) != site(&url));
         let mut post = request.post.as_deref();
         for _ in 0..=self.limits.redirects {
-            let automatic = matches!(request.how, How::Resource | How::Redirect | How::Form);
             let restricted = match sender {
-                Some(space) => space == Space::Public,
-                None => automatic && from.is_some_and(|f| f.space == Space::Public),
+                Some(space) => request.restricted || space == Space::Public,
+                None => request.held_to_public(),
             };
             let hop = Hop {
                 url: &url,
@@ -325,8 +343,11 @@ impl Client {
                 restricted,
                 cross_site,
             };
-            let (response, location) = self.one(request, &hop, cancel, deadline)?;
+            let (mut response, location) = self.one(request, &hop, cancel, deadline)?;
             let Some(location) = location else {
+                response.restricted = restricted;
+                response.cross_site = cross_site;
+                response.posted = post.is_some();
                 return Ok(response);
             };
             // After these the form has been sent: what follows only asks for the answer.
@@ -487,7 +508,12 @@ impl Client {
         let fresh = cache::freshness(all("cache-control"), all("vary"));
         let refresh = text("refresh");
         let sets_cookie = headers.contains_key("set-cookie");
-        let space = self.space_of(url);
+        // What was reached as a public address is one, whatever its name says by now.
+        let space = if restricted {
+            Space::Public
+        } else {
+            self.space_of(url)
+        };
 
         let mut result = Response {
             url: url.clone(),
@@ -498,6 +524,9 @@ impl Client {
             truncated: false,
             space,
             refresh,
+            restricted: false,
+            cross_site: false,
+            posted: false,
         };
         if location.is_some() {
             return Ok((result, location));
@@ -562,6 +591,9 @@ impl Client {
             truncated,
             space: Space::Loopback,
             refresh: None,
+            restricted: false,
+            cross_site: false,
+            posted: false,
         })
     }
 }

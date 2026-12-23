@@ -114,8 +114,8 @@ pub struct PictureView {
 #[derive(Clone)]
 struct Entry {
     url: Url,
-    /// What a form sent to get this page.
-    post: Option<Arc<Post>>,
+    /// The request that brought it: who asked, how, and what a form sent.
+    request: Request,
     scroll: u32,
     /// What the user put in the forms.
     state: State,
@@ -129,10 +129,10 @@ struct Entry {
 }
 
 impl Entry {
-    fn new(url: Url) -> Entry {
+    fn new(request: Request) -> Entry {
         Entry {
-            url,
-            post: None,
+            url: request.url.clone(),
+            request,
             scroll: 0,
             state: State::new(),
             page: None,
@@ -142,6 +142,35 @@ impl Entry {
             title: String::new(),
         }
     }
+
+    /// The request for this place of the history once more. It is the only way to ask for it again, so
+    /// that it is never freer than the first time.
+    fn again(&self, reload: bool) -> Request {
+        Request {
+            url: self.url.clone(),
+            reload,
+            ..self.request.clone()
+        }
+    }
+
+    /// Whether this is the error page of an address that only a page asked for, and was refused.
+    fn refused(&self) -> bool {
+        self.request.held_to_public() && self.page.as_ref().is_some_and(|p| p.refused)
+    }
+
+    /// Without the document and what was done in it: the one loaded next may be another.
+    fn forget_page(&mut self) {
+        self.page = None;
+        self.state.clear();
+        self.expanded.clear();
+    }
+}
+
+/// An address as remembered to hold a password: the place it names in the page does not matter.
+fn secret_key(url: &Url) -> String {
+    let mut url = url.clone();
+    url.set_fragment(None);
+    url.into()
 }
 
 /// What a layout was made for.
@@ -292,7 +321,9 @@ pub struct Browser {
     size: (u16, u16),
     tabs: Vec<Tab>,
     active: usize,
-    closed: Vec<Url>,
+    closed: Vec<Entry>,
+    /// The addresses of this run that carry a password, sent there by a form. They are not kept.
+    secrets: HashSet<String>,
     overlay: Overlay,
     clipboard: String,
     /// What the status line says until the next action.
@@ -332,6 +363,7 @@ impl Browser {
             tabs: vec![Tab::new()],
             active: 0,
             closed: Vec::new(),
+            secrets: HashSet::new(),
             overlay: Overlay::None,
             clipboard: String::new(),
             message: None,
@@ -441,9 +473,6 @@ impl Browser {
         }
         // Only the pages of the browser itself can ask it to change what it keeps.
         self.internal_action(&mut url);
-        let mut entry = Entry::new(url.clone());
-        entry.post.clone_from(&post);
-        entry.reader = self.reader;
         let request = Request {
             url,
             how,
@@ -451,7 +480,11 @@ impl Browser {
             from,
             reload: false,
             post,
+            restricted: false,
+            cross_site: false,
         };
+        let mut entry = Entry::new(request.clone());
+        entry.reader = self.reader;
         self.fetch(request, Step::New, entry, true);
     }
 
@@ -554,17 +587,27 @@ impl Browser {
             ..
         } = loading;
         let cols = self.size.0;
+        // What a form answers is not kept between runs, nor is an address with a password in it,
+        // wherever it leads.
+        let answer = entry.request.post.is_some();
+        let secret = self.secrets.contains(&secret_key(&entry.url))
+            || self.secrets.contains(&secret_key(&page.url));
+        if secret {
+            self.secrets.insert(secret_key(&page.url));
+        }
         entry.url = page.url.clone();
+        entry.request = page.asked.clone();
         entry.title.clone_from(&page.title);
         entry.page = Some(page.clone());
         if fresh {
             let anchor = page.url.fragment().and_then(|f| layout.anchors.get(f));
             entry.scroll = anchor.copied().unwrap_or(0);
         }
-        // What is kept between runs: pages of the web and files, not the answers to forms.
+        // What is kept between runs: pages of the web and files.
         if step == Step::New
             && page.failed.is_none()
-            && entry.post.is_none()
+            && !answer
+            && !secret
             && matches!(page.url.scheme(), "http" | "https" | "file")
         {
             self.store.visit(page.url.as_str(), &page.title);
@@ -848,15 +891,7 @@ impl Browser {
         };
         let entry = tab.entries[to].clone();
         let Some(page) = entry.page.clone() else {
-            let request = Request {
-                url: entry.url.clone(),
-                how: How::Typed,
-                kind: Kind::Page,
-                from: None,
-                reload: false,
-                post: entry.post.clone(),
-            };
-            self.send_again(request, Step::To(to), entry);
+            self.send_again(entry.again(false), Step::To(to), entry);
             return;
         };
         // Laid out again from the copy kept.
@@ -901,35 +936,32 @@ impl Browser {
             return;
         };
         self.images.forget_failed();
-        // The new document may have other controls and folds.
-        entry.state.clear();
-        entry.expanded.clear();
-        entry.page = None;
-        let request = Request {
-            url: entry.url.clone(),
-            how: How::Typed,
-            kind: Kind::Page,
-            from: None,
-            reload: true,
-            post: entry.post.clone(),
-        };
-        self.send_again(request, Step::Same, entry);
+        entry.forget_page();
+        self.send_again(entry.again(true), Step::Same, entry);
     }
 
     /// Opens a tab and goes to `url` in it. In the background the current tab stays.
     fn open_tab(&mut self, url: Url, how: How, from: Option<Origin>, background: bool) {
-        if self.tabs.len() >= self.client.limits.tabs {
-            self.message = Some("there are too many tabs".into());
+        let back = self.active;
+        if !self.add_tab() {
             return;
         }
-        let back = self.active;
-        self.tabs.insert(back + 1, Tab::new());
-        self.active = back + 1;
-        self.overlay = Overlay::None;
         self.navigate(url, how, from, None);
         if background {
             self.active = back;
         }
+    }
+
+    /// Adds an empty tab after the current one and goes to it. `false` if there is no room.
+    fn add_tab(&mut self) -> bool {
+        if self.tabs.len() >= self.client.limits.tabs {
+            self.message = Some("there are too many tabs".into());
+            return false;
+        }
+        self.tabs.insert(self.active + 1, Tab::new());
+        self.active += 1;
+        self.overlay = Overlay::None;
+        true
     }
 
     /// Makes another tab the current one.
@@ -951,7 +983,9 @@ impl Browser {
         if let Some(entry) = tab.entry()
             && entry.url.scheme() != "about"
         {
-            self.closed.push(entry.url.clone());
+            let mut entry = entry.clone();
+            entry.forget_page();
+            self.closed.push(entry);
             if self.closed.len() > CLOSED {
                 self.closed.remove(0);
             }
@@ -970,11 +1004,24 @@ impl Browser {
     }
 
     fn reopen_tab(&mut self) {
-        match self.closed.pop() {
-            // The user had it open: it is theirs to open again.
-            Some(url) => self.open_tab(url, How::Typed, None, false),
-            None => self.message = Some("no tab was closed".into()),
+        if self.closed.is_empty() {
+            self.message = Some("no tab was closed".into());
+        } else if self.add_tab()
+            && let Some(entry) = self.closed.pop()
+        {
+            self.send_again(entry.again(false), Step::New, entry);
         }
+    }
+
+    /// The answer to a question was no.
+    fn not_sent(&mut self, held: Held) {
+        let tab = self.tab();
+        // A closed tab that was to be opened again stays closed.
+        if tab.entries.is_empty() && tab.loading.is_none() {
+            self.closed.push(held.entry);
+            self.close_tab(self.active);
+        }
+        self.message = Some("not sent".into());
     }
 
     /// The picture to show with real pixels, when one has the whole screen.

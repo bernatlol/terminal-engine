@@ -14,7 +14,7 @@ use crate::dom::{self, Dom, NodeId, ROOT};
 use crate::forms::{DEFAULT_ENCODING, Forms};
 use crate::images::Sizes;
 use crate::layout::{self, CELL_WIDTH, Layout, Options};
-use crate::net::{self, Client, Kind, Origin, Request, Response, Space};
+use crate::net::{self, Client, Kind, NetError, Origin, Request, Response, Space};
 use crate::pages;
 use crate::reader;
 use crate::style::cascade;
@@ -40,8 +40,14 @@ pub(crate) struct Page {
     pub(crate) main: Option<NodeId>,
     /// Why this is an error page.
     pub(crate) failed: Option<String>,
+    /// It failed because a page from the internet asked for an address of this computer or the local
+    /// network: nothing should make it easy to ask for it after all.
+    pub(crate) refused: bool,
     /// Something was cut off.
     pub(crate) truncated: bool,
+    /// The request that brought the page, as it was made after redirects and refreshes. Asking for the
+    /// page again asks the same way.
+    pub(crate) asked: Request,
 }
 
 /// How a page is to be laid out, besides its width.
@@ -109,6 +115,7 @@ struct Document {
     dom: Dom,
     encoding: &'static Encoding,
     failed: Option<String>,
+    refused: bool,
     truncated: bool,
 }
 
@@ -180,6 +187,7 @@ fn document(client: &Client, response: Response, cancel: &AtomicBool) -> Documen
         space: response.space,
         encoding,
         failed,
+        refused: false,
         truncated: response.truncated,
     }
 }
@@ -251,15 +259,23 @@ pub(crate) fn load(
                 dom: parse(client, &html, cancel),
                 encoding: DEFAULT_ENCODING,
                 failed: None,
+                refused: false,
                 truncated: false,
             }
         } else {
             match client.fetch(&request, cancel, deadline) {
                 Ok(response) => {
                     refresh_header.clone_from(&response.refresh);
+                    request.url.clone_from(&response.url);
+                    request.restricted = response.restricted;
+                    request.cross_site = response.cross_site;
+                    if !response.posted {
+                        request.post = None;
+                    }
                     document(client, response, cancel)
                 }
                 Err(error) => {
+                    let refused = error == NetError::Local;
                     let why = error.to_string();
                     let html = pages::error(request.url.as_str(), &why);
                     Document {
@@ -268,6 +284,7 @@ pub(crate) fn load(
                         dom: parse(client, &html, cancel),
                         encoding: DEFAULT_ENCODING,
                         failed: Some(why),
+                        refused,
                         truncated: false,
                     }
                 }
@@ -305,6 +322,8 @@ pub(crate) fn load(
                     }),
                     reload: request.reload,
                     post: None,
+                    restricted: false,
+                    cross_site: false,
                 };
                 continue;
             }
@@ -313,7 +332,7 @@ pub(crate) fn load(
                 document.dom.add_notice(&text, url.as_str());
             }
         }
-        return finish(client, document, base, request.reload, cancel, deadline);
+        return finish(client, document, base, request, cancel, deadline);
     }
 }
 
@@ -321,11 +340,11 @@ fn finish(
     client: &Client,
     document: Document,
     base: Url,
-    reload: bool,
+    asked: Request,
     cancel: &AtomicBool,
     deadline: Instant,
 ) -> Page {
-    let rules = style_sheets(client, &document, &base, reload, cancel, deadline);
+    let rules = style_sheets(client, &document, &base, asked.reload, cancel, deadline);
     let title: String = document
         .dom
         .find("title")
@@ -350,6 +369,8 @@ fn finish(
         dom: document.dom,
         rules,
         failed: document.failed,
+        refused: document.refused,
+        asked,
     }
 }
 
@@ -380,6 +401,8 @@ impl Sheets<'_> {
             from: Some(self.origin.clone()),
             reload: self.reload,
             post: None,
+            restricted: false,
+            cross_site: false,
         };
         match self.client.fetch(&request, self.cancel, self.deadline) {
             Ok(response) if response.status == 200 => {

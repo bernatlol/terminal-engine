@@ -6,7 +6,7 @@ use te_core::input::{Event, Key, KeyEvent, KeyKind, MouseButton, MouseEvent, Mou
 use te_ui::editor::{Editor, KeyUse, Motion};
 use url::Url;
 
-use super::{Browser, Held, Outcome, Overlay, Step, field_target};
+use super::{Browser, Entry, Held, Outcome, Overlay, Step, field_target, secret_key};
 use crate::address::How;
 use crate::find::Found;
 use crate::forms::{ControlKind, Sender, Value};
@@ -72,9 +72,13 @@ impl Browser {
             Overlay::Choose { control, at, top } => return self.choose_key(control, at, top, key),
             Overlay::Confirm { question, held } => {
                 match typed(key) {
-                    'y' | 'Y' => self.fetch(held.request, held.step, held.entry, true),
-                    'n' | 'N' => self.message = Some("not sent".into()),
-                    _ if key.key == Key::Esc => self.message = Some("not sent".into()),
+                    'y' | 'Y' => {
+                        // A page of the history comes back where it was.
+                        let fresh = held.step == Step::New;
+                        self.fetch(held.request, held.step, held.entry, fresh);
+                    }
+                    'n' | 'N' => self.not_sent(*held),
+                    _ if key.key == Key::Esc => self.not_sent(*held),
                     _ => self.overlay = Overlay::Confirm { question, held },
                 }
                 return Outcome::Used;
@@ -90,7 +94,13 @@ impl Browser {
     /// Opens the address bar, with the address on screen ready to be written over.
     fn edit_address(&mut self) {
         let url = self.url();
-        let url = if url.starts_with("about:") { "" } else { url };
+        // An address that a page was refused is not left one Enter away.
+        let refused = self.tab().entry().is_some_and(Entry::refused);
+        let url = if refused || url.starts_with("about:") {
+            ""
+        } else {
+            url
+        };
         let mut editor = Editor::new(url, false);
         editor.select_all();
         self.overlay = Overlay::Address(editor);
@@ -693,8 +703,13 @@ impl Browser {
 
     fn bookmark(&mut self) {
         let url = self.url().to_string();
-        if url.is_empty() || url.starts_with("about:") {
+        let entry = self.tab().entry();
+        if url.is_empty() || url.starts_with("about:") || entry.is_some_and(Entry::refused) {
             self.message = Some("this page cannot be bookmarked".into());
+            return;
+        }
+        if entry.is_some_and(|e| self.secrets.contains(&secret_key(&e.url))) {
+            self.message = Some("not bookmarked: the address holds a password".into());
             return;
         }
         let title = self.title().to_string();
@@ -992,6 +1007,9 @@ impl Browser {
         } else {
             None
         };
+        if sent.password && sent.post.is_none() {
+            self.secrets.insert(secret_key(&sent.url));
+        }
         let from = Origin {
             url: page.url.clone(),
             space: page.space,
@@ -1001,9 +1019,6 @@ impl Browser {
             .map(|(content_type, body)| Arc::new(Post { content_type, body }));
         match question {
             Some(question) => {
-                let mut entry = super::Entry::new(sent.url.clone());
-                entry.post.clone_from(&post);
-                entry.reader = self.reader;
                 let request = Request {
                     url: sent.url,
                     how: How::Form,
@@ -1011,7 +1026,11 @@ impl Browser {
                     from: Some(from),
                     reload: false,
                     post,
+                    restricted: false,
+                    cross_site: false,
                 };
+                let mut entry = Entry::new(request.clone());
+                entry.reader = self.reader;
                 self.overlay = Overlay::Confirm {
                     question,
                     held: Box::new(Held {
