@@ -39,6 +39,7 @@ try {
     Invoke-Step 'menu example: headless (120 frames)' { cargo run -q --release -p te-examples --example menu -- --headless --frames 120 --snapshot out\menu.png }
     Invoke-Step 'platformer example: headless (120 frames)' { cargo run -q --release -p te-examples --example platformer -- --headless --frames 120 --snapshot out\platformer.png }
     Invoke-Step 'arena example: headless (120 frames)' { cargo run -q --release -p te-examples --example arena -- --headless --frames 120 --snapshot out\arena.png }
+    Invoke-Step 'web example: headless (120 frames)' { cargo run -q --release -p te-examples --example web -- --headless --frames 120 --snapshot out\web.png }
 }
 finally {
     Pop-Location

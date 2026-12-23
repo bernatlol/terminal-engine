@@ -44,5 +44,7 @@ step 'platformer example: headless (120 frames)' \
     cargo run -q --release -p te-examples --example platformer -- --headless --frames 120 --snapshot out/platformer.png
 step 'arena example: headless (120 frames)' \
     cargo run -q --release -p te-examples --example arena -- --headless --frames 120 --snapshot out/arena.png
+step 'web example: headless (120 frames)' \
+    cargo run -q --release -p te-examples --example web -- --headless --frames 120 --snapshot out/web.png
 
 echo 'OK: everything is green.'
