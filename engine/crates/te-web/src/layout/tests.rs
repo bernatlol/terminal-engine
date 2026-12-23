@@ -1,0 +1,294 @@
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+use url::Url;
+
+use super::*;
+use crate::css::{Rules, Screen, parse_sheet};
+use crate::style::cascade;
+
+fn laid_with(html: &str, cols: u16, limits: &Limits) -> Layout {
+    let dom = crate::dom::parse(html, limits, || false);
+    let mut rules = Rules {
+        rules: Vec::new(),
+        limit: limits.css_rules,
+    };
+    for style in dom.descendants(0).filter(|&n| dom.tag(n) == "style") {
+        parse_sheet(&dom.text(style, 1 << 20), &[], &mut rules);
+    }
+    let screen = Screen {
+        width: f32::from(page_width(cols)) * CELL_WIDTH,
+        dark: false,
+    };
+    let styles = cascade(&dom, &rules, screen, limits.style_work);
+    let base = Url::parse("https://example.org/dir/page.html").unwrap();
+    layout(&dom, &styles, &base, cols, limits, &AtomicBool::new(false))
+}
+
+/// The rows of the page as plain text.
+fn text(layout: &Layout) -> Vec<String> {
+    layout
+        .lines
+        .iter()
+        .map(|line| {
+            let mut spans = line.spans.clone();
+            spans.sort_by_key(|s| s.x);
+            let mut out = String::new();
+            let mut at = 0;
+            for span in spans {
+                out.extend(std::iter::repeat_n(
+                    ' ',
+                    (span.x.saturating_sub(at)) as usize,
+                ));
+                out.push_str(&span.text);
+                at = span.x + span.width;
+            }
+            out.trim_end().to_string()
+        })
+        .collect()
+}
+
+fn show(html: &str, cols: u16) -> String {
+    text(&laid_with(html, cols, &Limits::default())).join("\n")
+}
+
+#[test]
+fn paragraphs_wrap_and_margins_collapse() {
+    let html = "<body style=margin:0><h1>Title</h1><p>one  two\n three four</p><p></p>\
+                <div><p>five</p></div><br><br>six";
+    assert_eq!(
+        show(html, 10),
+        "Title\n\none two\nthree four\n\nfive\n\n\n\nsix"
+    );
+}
+
+#[test]
+fn long_words_and_wide_characters_break() {
+    assert_eq!(
+        show("<body style=margin:0>abcdefghij k", 4),
+        "abcd\nefgh\nij k"
+    );
+    assert_eq!(
+        show("<body style=margin:0>漢字漢字 ab", 5),
+        "漢字\n漢字\nab"
+    );
+    assert_eq!(
+        show("<body style=margin:0>a<b>b</b>c d<i> e </i>f", 4),
+        "abc\nd e\nf"
+    );
+}
+
+#[test]
+fn preformatted_text_keeps_its_shape() {
+    let html = "<body style=margin:0><pre>a  b\n\tc\n\nlonger than the screen</pre>";
+    let layout = laid_with(html, 10, &Limits::default());
+    assert_eq!(
+        text(&layout),
+        ["a  b", "        c", "", "longer than the screen"]
+    );
+    assert_eq!(layout.content_width, 22);
+}
+
+#[test]
+fn lists_have_markers() {
+    let html = "<body style=margin:0><ul><li>a</li><li>b<ol start=3><li>c</li><li value=9>d</li>\
+                <li>e</li></ol></li></ul><ol type=a style='list-style-type: upper-roman'><li>x</li></ol>";
+    assert_eq!(
+        show(html, 30),
+        "  • a\n  • b\n     3. c\n     9. d\n    10. e\n\n I. x"
+    );
+}
+
+#[test]
+fn alignment_width_and_centering() {
+    let html = "<body style=margin:0><p style='text-align:right'>r</p><center><div style='width:40px'>mid</div>\
+                </center><div style='margin:0 auto; max-width:80px; text-align:center'>c</div>";
+    assert_eq!(
+        show(html, 20),
+        "                   r\n\n        mid\n         c"
+    );
+}
+
+#[test]
+fn borders_backgrounds_and_rules() {
+    let html =
+        "<body style=margin:0><hr><div style='border:1px solid; background:#eee'>boxed</div>";
+    let layout = laid_with(html, 9, &Limits::default());
+    assert_eq!(
+        text(&layout),
+        ["─────────", "", "┌───────┐", "│boxed  │", "└───────┘"]
+    );
+    assert_eq!(
+        layout.areas,
+        [Area {
+            x0: 0,
+            x1: 9,
+            y0: 2,
+            y1: 5,
+            color: (238, 238, 238)
+        }]
+    );
+}
+
+#[test]
+fn hidden_things_take_no_room() {
+    let html = "<body style=margin:0><div hidden>a</div><p style=display:none>b</p>\
+                <span style='position:absolute;left:-9999px'>c</span><noscript>d</noscript>\
+                <details><summary>e</summary>f</details><dialog>g</dialog>\
+                <span style=visibility:hidden>h<span style=visibility:visible>i</span></span>";
+    assert_eq!(show(html, 20), "d\ne\ni");
+}
+
+#[test]
+fn a_data_table_shares_the_width() {
+    let html = "<body style=margin:0><table><tr><th>Name</th><th>Kind of thing</th></tr>\
+                <tr><td>ab</td><td>a much longer description that has to wrap</td></tr></table>";
+    assert_eq!(
+        show(html, 24),
+        "Name    Kind of thing\n\
+         ab   a much longer\n     description that\n     has to wrap"
+    );
+}
+
+#[test]
+fn spans_rows_and_spacers_in_tables() {
+    let html = "<body style=margin:0><table><tr><td rowspan=2>A</td><td colspan=2>wide cell</td></tr>\
+                <tr><td>b</td><td>c</td></tr><tr><td><img src=s.gif width=40 height=1></td><td>d</td></tr></table>";
+    assert_eq!(show(html, 40), "A     wide cell\n      b  c\n      d");
+}
+
+#[test]
+fn a_table_without_room_is_taken_apart() {
+    let html = "<body style=margin:0><table><tr><td>abcdefgh</td><td>ijklmnop</td><td>qr</td></tr></table>";
+    assert_eq!(show(html, 10), "abcdefgh\nijklmnop\nqr");
+}
+
+#[test]
+fn links_controls_and_anchors() {
+    let html = "<body style=margin:0><p id=top><a href='a b'>one</a> <a href=#x><div>two</div></a>\
+                <a href='javascript:x()'>no</a><p id=x><input type=submit value=Go> \
+                <input type=hidden><input value=v size=3><input type=checkbox checked>\
+                <select><option>first<option selected>second</select><a name=here></a>";
+    let layout = laid_with(html, 40, &Limits::default());
+    assert_eq!(
+        text(&layout),
+        ["one", "", "two", "no", "", "[ Go ] [v__][x][second ▾]"]
+    );
+    let mut links: Vec<String> = layout
+        .targets
+        .iter()
+        .filter_map(|t| match t {
+            Target::Link(url) => Some(url.to_string()),
+            Target::Control => None,
+        })
+        .collect();
+    // A block inside a link in a paragraph ends the paragraph: the parser splits the link in two.
+    links.dedup();
+    assert_eq!(
+        links,
+        [
+            "https://example.org/dir/a%20b",
+            "https://example.org/dir/page.html#x"
+        ]
+    );
+    assert_eq!(layout.anchors["top"], 0);
+    assert_eq!(layout.anchors["x"], 5);
+    assert_eq!(layout.anchors["here"], 5);
+}
+
+#[test]
+fn images_show_their_text() {
+    let html = "<body style=margin:0><img src=a alt='A cat'> <a href=x><img src=b></a> \
+                <img src=c alt=''><img src=d><img src=e width=2 height=50>";
+    assert_eq!(show(html, 40), "[A cat] [image]");
+}
+
+#[test]
+fn generated_content_and_text_transform() {
+    let html = "<style>p::before { content: '> ' } q::after { content: '!'; color: red }\
+                .u { text-transform: uppercase } .c { text-transform: capitalize }</style>\
+                <body style=margin:0><p><q class=u>hi</q> <span class=c>to all</span>";
+    assert_eq!(show(html, 40), "> HI! To All");
+}
+
+#[test]
+fn the_row_limit_cuts_the_page() {
+    let limits = Limits {
+        rows: 50,
+        ..Limits::default()
+    };
+    let layout = laid_with(&"<p>x</p>".repeat(100), 20, &limits);
+    assert!(layout.truncated);
+    assert!(layout.lines.len() <= 50);
+}
+
+#[test]
+fn layout_out_of_time_takes_tables_apart() {
+    let limits = Limits {
+        layout_time: Duration::ZERO,
+        ..Limits::default()
+    };
+    let html = "<table><tr><td>a</td><td>b</td></tr></table>".repeat(200);
+    let layout = laid_with(&html, 40, &limits);
+    let all = text(&layout).join(" ");
+    assert_eq!(all.matches('a').count(), 200);
+    assert!(!all.contains("a b"));
+}
+
+#[test]
+fn nested_tables_are_quick_and_narrow_screens_do_not_fail() {
+    let html = "<table><tr><td>x<td>".repeat(60);
+    for cols in [1, 2, 7, 80, 300] {
+        let layout = laid_with(&html, cols, &Limits::default());
+        assert!(layout.width <= MAX_WIDTH);
+    }
+}
+
+/// Like [`show`], without the margin of the body.
+fn bare(html: &str, cols: u16) -> String {
+    show(&format!("<body style=margin:0>{html}"), cols)
+}
+
+#[test]
+fn relative_font_sizes_do_not_hide_text() {
+    for size in ["1em", "1rem", "100%", "0.875em", "medium", "12px"] {
+        let html = format!("<p style='font-size:{size}'>text</p>");
+        assert_eq!(bare(&html, 20), "text", "{size}");
+    }
+    for size in ["0", "0px", "1px", "0%"] {
+        let html = format!("<p style='font-size:{size}'>text</p>");
+        assert_eq!(bare(&html, 20), "", "{size}");
+    }
+}
+
+#[test]
+fn text_that_may_not_wrap_is_still_kept_on_screen() {
+    let html = "<p style='white-space:nowrap'>one two three four</p>";
+    assert_eq!(bare(html, 10), "one two\nthree four");
+    let html = "<p>see http://example.org/a-rather/long/address</p>";
+    assert_eq!(
+        bare(html, 16),
+        "see\nhttp://example.\norg/a-rather/\nlong/address"
+    );
+}
+
+#[test]
+fn borders_that_cannot_be_seen_or_frame_nothing() {
+    for border in ["1px solid transparent", "1px solid #fff", "1px solid white"] {
+        let html = format!("<div style='border:{border}'>x</div>");
+        assert_eq!(bare(&html, 10), "x", "{border}");
+    }
+    let html = "<div style='border:1px solid;border-color:transparent'>x</div>";
+    assert_eq!(bare(html, 10), "x");
+    let html = "<div style='border:1px solid'><span></span></div><p>y</p>";
+    assert_eq!(bare(html, 10), "y");
+}
+
+#[test]
+fn captions_go_where_they_say() {
+    let html = "<table><caption>above</caption><tr><td>cell</td></tr></table>";
+    assert_eq!(bare(html, 10), "  above\ncell");
+    let html =
+        "<table><caption style='caption-side:bottom'>below</caption><tr><td>cell</td></tr></table>";
+    assert_eq!(bare(html, 10), "cell\n  below");
+}

@@ -7,6 +7,7 @@
 mod address;
 mod css;
 mod dom;
+mod layout;
 mod limits;
 mod net;
 mod style;
