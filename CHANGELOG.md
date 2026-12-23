@@ -5,6 +5,9 @@ one day to the next.
 
 ## Not released yet · December 2026
 
+- **A light web browser.** `tern web` (or `Web browser.bat`) reads web pages in the terminal: links you
+  choose by number, forms, pictures, tabs, history, bookmarks, find and a reader mode, with no JavaScript.
+  Programs written in Rust can put it inside their menus.
 - **Pictures in the terminal.** `tern view` opens PNG, JPEG, GIF (also animated), BMP and WebP files in seven
   drawing modes.
 - **3D.** OBJ models with textures in `tern view`, a spinning cube, a walk through a hall and a maze.

@@ -24,6 +24,9 @@ These work and pass the automated tests, but are not complete or have not been t
 - **Node tree and physics**: from Rust only. Missing: tweens, a 3D grid map, pushing between bodies, platforms
   that carry their rider.
 - **Widgets**: from Rust only.
+- **Light web browser**: `tern web`, and the web view of the widgets from Rust. Pages with their text, links,
+  tables, forms and pictures; tabs, history, bookmarks, find and a reader mode. No JavaScript, no downloads or
+  file uploads, and real pictures only one at a time on the whole screen.
 - **Tools for Tern**: `tern check`, the language server and the VS Code extension. Missing: `tern fmt` and
   `tern doc` as commands, and opening `.tern` files with a double click.
 
@@ -38,7 +41,6 @@ These work and pass the automated tests, but are not complete or have not been t
 
 ## Later
 
-- A light web browser in the terminal.
 - A full browser mode that drives Edge or Chrome.
 - Video and a music player.
 - The same API from real Python, as a package (not published yet).
@@ -53,8 +55,10 @@ projects.
 ## Known limits
 
 - Made for Windows, with automated tests on Windows and Linux. The newer parts (3D and the model viewer,
-  sound, widgets, the platformer and the shooter, real pictures, `tern check` and the VS Code extension) have
-  not been tried by hand on Windows yet: reports are welcome.
+  sound, widgets, the platformer and the shooter, real pictures, the web browser, `tern check` and the VS Code
+  extension) have not been tried by hand on Windows yet: reports are welcome.
+- The web browser shows pages that need JavaScript only as far as they go without it, and its layout is
+  approximate: it is made to read pages, not to look like them.
 - macOS has not been tried at all.
 - Flicker in large windows is still to be checked, and a slow terminal may stutter in full-screen 3D.
 - In a window 80 columns wide, the help line of `cube`, `walk`, `maze` and `noise` is cut short.

@@ -62,4 +62,4 @@ made of several.
   needs cells that hold a whole cluster (or a normalisation table for some cases); the text itself is kept as
   written.
 - Flags made of two regional indicators are shown as their two letters' symbols, as many terminals do.
-- `WebView` is a placeholder until there is a browser.
+- `WebView` was a placeholder until there was a browser; now it shows the one given to it (ADR 015).

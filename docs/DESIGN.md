@@ -16,8 +16,9 @@ An engine that turns any terminal into a full platform:
 - **Programming all of it in its own language, Tern** (`.tern` files). It reads like Python, and the same API
   is meant to be usable from real Python.
 
-Today the engine draws pictures, 2D and 3D, plays sound and has widgets, all usable from Rust; Tern runs as a
-language on its own. The bridge between the two, the browser, video, networking and Python are not built yet.
+Today the engine draws pictures, 2D and 3D, plays sound and has widgets, all usable from Rust, and has the
+light browser (`tern web`); Tern runs as a language on its own. The bridge between the engine and Tern, the full
+browser mode, video, networking and Python are not built yet.
 
 ### Beyond ASCII
 
@@ -57,7 +58,7 @@ from TERminal ENgine: short, easy to say, and also a bird.
 | Terminal | `crossterm`, and the console API on Windows | Windows and Unix. Games need real key presses and releases (ADR 003). |
 | Math | `glam`, with `libm` | Fast vectors and matrices, with the same results on every system (ADR 006). |
 | Parallelism | `rayon` | Tiled rasterization and encoding. |
-| Layout | `taffy` | Flexbox and grid. Used by the widgets, and meant to be reused by the browser. |
+| Layout | `taffy` | Flexbox and grid of the widgets. The browser lays pages out in cells with its own code (ADR 015). |
 | Scripting language | **Tern, our own**, with a bytecode VM in Rust | Python syntax and no dependency on CPython. Meant to be integrated into the engine, with coroutines for games and permissions (planned). |
 | Python compatibility | The same `te` API exposed to Python with PyO3 (planned) | A script that only uses the common syntax works in Tern **and** in CPython. |
 | Scene model | A **node tree** like Godot's (`Node`, `Node2D`, `Node3D`…) plus an immediate API like PICO-8's (planned) | The tree is good for large projects and immediate mode for 20-line scripts. |
@@ -117,8 +118,9 @@ tern-cli ─┬─ tern-bind ─┬─ te-api ─┬─ te-scene ─┬─ te-3d
                                    └─ te-term ─── te-core
 ```
 
-Today `tern-cli` uses `te-term`, `te-gfx`, `te-3d`, `tern-lang` and `tern-lsp` directly, and the Rust examples
-use the engine crates directly.
+Today `tern-cli` uses `te-term`, `te-gfx`, `te-3d`, `te-web`, `tern-lang` and `tern-lsp` directly, and the Rust
+examples use the engine crates directly. `te-web` uses `te-ui` to be the contents of its web views; `te-ui` does
+not depend on it.
 
 ## 4. Frame pipeline
 
@@ -259,22 +261,22 @@ come later behind the same API.
 Built for Rust; not yet reachable from scripts.
 
 - Retained widgets: panels, boxes and grids, labels, buttons, text fields (one line and several), checkboxes,
-  sliders, lists, tables, tabs, scroll views, images, progress bars, dialogs and menus. `WebView` is a
-  placeholder until the browser exists.
+  sliders, lists, tables, tabs, scroll views, images, progress bars, dialogs and menus. `WebView` shows the
+  light browser of §5.10, or anything else that implements `te_ui::WebSurface`.
 - Layout in cells with `taffy`. Wide characters (CJK, most emoji) take two cells.
 - Focus and keyboard navigation, mouse and shortcuts.
 - Themes: colors, borders and shadows. How it behaves is in ADR 014.
 
 ### 5.10 te-web: browser
 
-Planned.
+**Light mode**, built (`tern web`, and `WebView` from Rust), without external programs: `ureq` and `rustls`
+for the network with cookies and a cache, `html5ever` for HTML, a subset of CSS with our own cascade and layout
+in cells, images drawn with characters (or on the whole screen with real pixels), numbered links, forms, tabs,
+history, bookmarks, find in page and a reader mode. No JavaScript. Everything a server sends is untrusted:
+it is bounded in size and time, a public page cannot reach the local machine or network, and certificates are
+always verified. How it behaves is in ADR 015.
 
-**Light mode**, without external programs: `ureq` and `rustls` for the network with cookies and a cache,
-`html5ever` for HTML, a subset of CSS with our own cascade, `taffy` for layout in cells, images drawn with the
-active encoder, numbered links, forms, tabs, history, bookmarks, find in page and a reader mode. No
-JavaScript.
-
-**Full mode**: starts Edge or Chrome without a window and controls it through the Chrome DevTools Protocol.
+**Full mode**, planned: starts Edge or Chrome without a window and controls it through the Chrome DevTools Protocol.
 Its screencast frames go through the encoders, mouse and keyboard are forwarded, and it uses a separate,
 temporary profile so that the user's own is not touched.
 
@@ -322,11 +324,11 @@ names (it already refuses network paths, ADR 006).
 
 ### 5.15 Tools
 
-- Built: `tern doctor`, `view`, `run`, `check` and `lsp` (diagnostics, completion and formatting), and the VS
-  Code extension with its grammar.
-- Planned: `new`, `repl`, `fmt`, `test`, `build`, `web`, `serve`, `doc`, `add`, `remove` and `home`;
+- Built: `tern doctor`, `view`, `run`, `web`, `check` and `lsp` (diagnostics, completion and formatting), and
+  the VS Code extension with its grammar.
+- Planned: `new`, `repl`, `fmt`, `test`, `build`, `serve`, `doc`, `add`, `remove` and `home`;
   `tern run` without a terminal with snapshots; hover and go to definition in the language server.
-- `--snapshot` (in `tern view` and the examples) saves the screen as a PNG, with block characters drawn by
+- `--snapshot` (in `tern view`, `tern web` and the examples) saves the screen as a PNG, with block characters drawn by
   their shape and text in a built-in bitmap font (ADR 004).
 - The F3 overlay shows frame rate, time per stage and bytes per frame.
 - Planned: an error overlay that pauses the game, shows the traceback and continues when the file is saved;
