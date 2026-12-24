@@ -4,7 +4,6 @@ Nothing here is part of the API of `te`.
 """
 
 import builtins
-import gc
 import inspect
 import io
 import logging
@@ -155,10 +154,6 @@ def node_of(value):
 
 def shape_of(value):
     return getattr(value, "__dict__", {}).get("_te_shape")
-
-
-def memory():
-    return sys.getallocatedblocks(), sum(s["collections"] for s in gc.get_stats())
 
 
 # ----- The streams of a program -----

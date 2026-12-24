@@ -11,7 +11,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use pyo3::exceptions::{PyRuntimeError, PyStopIteration, PyTypeError};
+use pyo3::exceptions::{
+    PyException, PyKeyboardInterrupt, PyRuntimeError, PyStopIteration, PyTypeError,
+};
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -70,6 +72,20 @@ static RUNTIME: PyOnceLock<Py<PyModule>> = PyOnceLock::new();
 pub(crate) fn runtime(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     let module = RUNTIME.get_or_try_init(py, || py.import("te._runtime").map(Bound::unbind))?;
     Ok(module.bind(py).clone())
+}
+
+/// An error of a helper that the engine has no way to give to the script. What is not an ordinary
+/// error (Ctrl+C that arrived while the helper ran, `sys.exit`, the watchdog) is sent again, so
+/// that it is not lost.
+pub(crate) fn lost(py: Python<'_>, what: &str, error: PyErr) {
+    if error.is_instance_of::<PyException>(py) {
+        tracing::error!("{what}: {error}");
+    } else if error.is_instance_of::<PyKeyboardInterrupt>(py) {
+        // SAFETY: it only raises a flag, as the signal does.
+        unsafe { ffi::PyErr_SetInterrupt() };
+    } else {
+        set_async_exc(py, Some(error.get_type(py).into_any()));
+    }
 }
 
 // ----- The watchdog -----
@@ -196,7 +212,7 @@ pub(crate) fn script_error(py: Python<'_>, error: PyErr) -> ScriptError {
         .and_then(|runtime| runtime.call_method1("describe_error", (&value,)))
         .and_then(|d| d.extract::<(String, String, Vec<(String, u32, String)>, String, i32)>());
     let (message, traceback, frames, class, status) = described.unwrap_or_else(|e| {
-        tracing::error!("cannot describe an error: {e}");
+        lost(py, "cannot describe an error", e);
         let text = value.to_string();
         (text.clone(), text, Vec::new(), "error".to_string(), 0)
     });
@@ -433,7 +449,7 @@ impl ScriptHost for PyHost {
                         .and_then(|r| r.call_method1("overrides", (&object, v.name())))
                         .and_then(|b| b.is_truthy())
                         .unwrap_or_else(|e| {
-                            tracing::error!("overrides: {e}");
+                            lost(py, "overrides", e);
                             false
                         })
                 })
@@ -446,7 +462,10 @@ impl ScriptHost for PyHost {
             runtime(py)
                 .and_then(|r| r.call_method1("is_coroutine", (held(py, value),)))
                 .and_then(|b| b.is_truthy())
-                .unwrap_or(false)
+                .unwrap_or_else(|e| {
+                    lost(py, "is_coroutine", e);
+                    false
+                })
         })
     }
 
@@ -492,7 +511,7 @@ impl ScriptHost for PyHost {
             let kept = runtime(py)
                 .and_then(|r| r.call_method1("keep", (held(py, owner), held(py, value))));
             if let Err(error) = kept {
-                tracing::error!("keep: {error}");
+                lost(py, "keep", error);
             }
         });
     }
@@ -502,7 +521,7 @@ impl ScriptHost for PyHost {
             let gone = runtime(py)
                 .and_then(|r| r.call_method1("unkeep", (held(py, owner), held(py, value))));
             if let Err(error) = gone {
-                tracing::error!("unkeep: {error}");
+                lost(py, "unkeep", error);
             }
         });
     }
@@ -515,7 +534,7 @@ impl ScriptHost for PyHost {
             WeakObj(Rc::new(match weak {
                 Ok(weak) => Held(Some(weak.unbind())),
                 Err(error) => {
-                    tracing::error!("downgrade: {error}");
+                    lost(py, "downgrade", error);
                     Held(None)
                 }
             }))
@@ -524,9 +543,12 @@ impl ScriptHost for PyHost {
 
     fn upgrade(&mut self, weak: &WeakObj) -> Option<Obj> {
         let weak = weak.0.downcast_ref::<Held>()?;
-        Python::attach(|py| {
-            let object = weak.bind(py).call0().ok()?;
-            (!object.is_none()).then(|| obj(&object))
+        Python::attach(|py| match weak.bind(py).call0() {
+            Ok(object) => (!object.is_none()).then(|| obj(&object)),
+            Err(error) => {
+                lost(py, "upgrade", error);
+                None
+            }
         })
     }
 
@@ -568,10 +590,15 @@ impl ScriptHost for PyHost {
     }
 
     fn call_site(&mut self) -> Option<Obj> {
-        Python::attach(|py| {
-            let site = runtime(py).and_then(|r| r.call_method0("call_site")).ok()?;
-            (!site.is_none()).then(|| obj(&site))
-        })
+        Python::attach(
+            |py| match runtime(py).and_then(|r| r.call_method0("call_site")) {
+                Ok(site) => (!site.is_none()).then(|| obj(&site)),
+                Err(error) => {
+                    lost(py, "call_site", error);
+                    None
+                }
+            },
+        )
     }
 
     fn add_call_site(&mut self, site: &Obj, error: ScriptError) -> ScriptError {
@@ -596,7 +623,7 @@ impl ScriptHost for PyHost {
             match noted {
                 Ok(_) => script_error(py, PyErr::from_value(value)),
                 Err(e) => {
-                    tracing::error!("add_call_site: {e}");
+                    lost(py, "add_call_site", e);
                     error
                 }
             }
@@ -617,22 +644,40 @@ impl ScriptHost for PyHost {
         Python::attach(|py| {
             let told = runtime(py).and_then(|r| r.call_method1("terminal_owned", (owned,)));
             if let Err(error) = told {
-                tracing::error!("terminal_owned: {error}");
+                lost(py, "terminal_owned", error);
             }
         });
     }
 
+    /// Asked every frame, so it runs no code of Python's own: a signal would be handled in it.
     fn memory(&self) -> MemoryStats {
+        static FUNCTIONS: PyOnceLock<(Py<PyAny>, Py<PyAny>)> = PyOnceLock::new();
         Python::attach(|py| {
-            runtime(py)
-                .and_then(|r| r.call_method0("memory"))
-                .and_then(|m| m.extract::<(usize, u64)>())
-                .map(|(live_objects, collections)| MemoryStats {
+            let counted = FUNCTIONS
+                .get_or_try_init(py, || {
+                    let blocks = py.import("sys")?.getattr("getallocatedblocks")?;
+                    let stats = py.import("gc")?.getattr("get_stats")?;
+                    PyResult::Ok((blocks.unbind(), stats.unbind()))
+                })
+                .and_then(|(blocks, stats)| {
+                    let live_objects = blocks.call0(py)?.extract(py)?;
+                    let mut collections = 0;
+                    for generation in stats.call0(py)?.bind(py).try_iter()? {
+                        collections += generation?.get_item("collections")?.extract::<u64>()?;
+                    }
+                    Ok((live_objects, collections))
+                });
+            match counted {
+                Ok((live_objects, collections)) => MemoryStats {
                     live_objects,
                     live_bytes: 0,
                     collections,
-                })
-                .unwrap_or_default()
+                },
+                Err(error) => {
+                    lost(py, "memory", error);
+                    MemoryStats::default()
+                }
+            }
         })
     }
 }

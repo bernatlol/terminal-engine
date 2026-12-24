@@ -67,14 +67,16 @@ struct PyStream;
 
 fn stream(call: &str, args: Option<String>) -> io::Result<()> {
     Python::attach(|py| {
-        let runtime = host::runtime(py)?;
-        match args {
+        let written = host::runtime(py).and_then(|runtime| match args {
             Some(text) => runtime.call_method1(call, (text,)),
             None => runtime.call_method0(call),
-        }?;
-        Ok(())
+        });
+        written.map(drop).map_err(|error| {
+            let failed = io::Error::other(error.to_string());
+            host::lost(py, call, error);
+            failed
+        })
     })
-    .map_err(|e: PyErr| io::Error::other(e.to_string()))
 }
 
 impl Write for PyStream {
