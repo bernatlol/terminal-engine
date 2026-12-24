@@ -60,4 +60,5 @@ are handled between bytecodes, and nothing can stop a running function from outs
   what surrounds it, listed in §14 of [API.md](../API.md).
 - A new name of the API has to be added to `tern-bind`, to the package and to the table of the stubs;
   `engine/crates/te-py/tests/test_names.py` fails when the package or the stubs lack one.
-- Publishing to PyPI is not done. It needs wheels built on each system and, on Linux, a `manylinux` image.
+- Publishing to PyPI is not done. It needs wheels built on each system (on Linux in a `manylinux` image), and
+  `LICENSE` and `NOTICE.md` inside them: neither maturin nor Cargo takes a file from outside the workspace.
