@@ -28,7 +28,7 @@ fn entry(vm: &mut Vm, main: ModuleId, source: &str) -> Result<(), (String, Optio
 }
 
 const SETUP: &str = "\
-import collections, json, re
+import collections, json, os, re
 
 def shared(leaf):
     t = (leaf,)
@@ -50,6 +50,11 @@ deep, other = shared(1), shared(1)
 classes = shared(str)
 hash(deep), hash(other)
 table = {deep: 1}
+slices = 1
+for i in range(60):
+    slices = slice(slices, slices)
+prefixes = ('b',) * 100_000
+kinds = (ValueError,) * 100_000
 ";
 
 /// Each is one operation that runs no loop or call of the script, so that only native code can ask
@@ -112,6 +117,18 @@ const OPERATIONS: &[&str] = &[
     "repr(deep)",
     "json.dumps(deep)",
     "isinstance(1, classes)",
+    "hash(slices)",
+    "{slices: 1}",
+    "(slices,) in keys",
+    "s.startswith(prefixes)",
+    "s.endswith(prefixes)",
+    "'x'.strip(s)",
+    "'%s' % s",
+    "'{}'.format(s)",
+    "format(s, '>1')",
+    "os.path.basename(s)",
+    "os.path.join(s, s)",
+    "try:\n    raise KeyError\nexcept kinds:\n    pass\nexcept KeyError:\n    pass",
 ];
 
 #[test]
@@ -322,5 +339,153 @@ print(P(), P.__init__.__name__)
             .collect::<String>()
             + "P(x=1) __init__\n";
         assert_eq!(output.text(), expected);
+    });
+}
+
+#[test]
+fn what_a_script_dropped_does_not_count_against_the_next_allocation() {
+    on_a_big_stack(|| {
+        for source in [
+            "x = 'a' * 15_000_000\nx = None\ny = 'b' * 10_000_000\n",
+            "def work():\n    s = 'a' * 11_000_000\n    return len(s)\n\
+             for i in range(5):\n    work()\n",
+            "x = 'a' * 15_000_000\nfor i in range(3):\n    del x\n    x = 'a' * 15_000_000\n",
+            "x = [0] * 800_000\ndel x\ny = [0] * 500_000\n",
+            "x = 'a' * 15_000_000\ntry:\n    y = 'b' * 10_000_000\nexcept MemoryError:\n    \
+             x = None\n    y = 'b' * 10_000_000\n",
+            "x = 'a' * 15_000_000\nx = None\ny = 'b' * 5_000_000\nz = f'{y}{y}'\n",
+            "x = 'a' * 15_000_000\nx = None\ny = ['b' * 1000] * 10_000\nz = ''.join(y)\n",
+            // Native code that makes many strings, after what there was before was dropped.
+            "y = 'b ' * 220_000\nx = 'a' * 18_000_000\nx = None\nz = y.split()\n",
+        ] {
+            for stress in [false, true] {
+                let mut vm = Vm::new(Box::new(SharedBuffer::default()));
+                vm.set_memory_limit(Some(20 << 20));
+                vm.set_gc_stress(stress);
+                let main = load(&mut vm, source);
+                vm.execute(main)
+                    .unwrap_or_else(|e| panic!("{source}stress {stress}: {e}"));
+            }
+        }
+        // What is still held does count, however it is asked for.
+        for source in [
+            "x = 'a' * 15_000_000\ny = 'b' * 10_000_000\n",
+            "x = ['a' * 15_000_000]\ny = x\nx = None\nz = 'b' * 10_000_000\n",
+            "def work():\n    s = 'a' * 15_000_000\n    return 'b' * 10_000_000\nwork()\n",
+        ] {
+            let mut vm = Vm::new(Box::new(SharedBuffer::default()));
+            vm.set_memory_limit(Some(20 << 20));
+            let main = load(&mut vm, source);
+            let error = vm.execute(main).expect_err(source);
+            assert_eq!(error.type_name, "MemoryError", "{source}{error}");
+        }
+    });
+}
+
+#[test]
+fn moving_a_key_that_is_stopped_leaves_the_dictionary_whole() {
+    on_a_big_stack(|| {
+        for operation in [
+            "d.move_to_end(0)",
+            "d.move_to_end(0, last=False)",
+            "d.move_to_end(99_999, last=False)",
+        ] {
+            let output = SharedBuffer::default();
+            let mut vm = Vm::new(Box::new(output.clone()));
+            let main = load(
+                &mut vm,
+                "import collections\n\
+                 d = collections.OrderedDict((i, i) for i in range(100_000))\n",
+            );
+            vm.execute(main).expect("the setup runs");
+            vm.set_interrupt_hook(500, Box::new(|| Some(1)));
+            let stopped = entry(&mut vm, main, operation);
+            vm.clear_interrupt_hook();
+            assert!(
+                matches!(stopped, Err((_, Some(1)))),
+                "{operation}: {stopped:?}"
+            );
+            entry(
+                &mut vm,
+                main,
+                "print(len(d), 0 in d, 99_999 in d, sum(d) == sum(range(100_000)))\n",
+            )
+            .expect("it goes on");
+            assert_eq!(output.text(), "100000 True True True\n", "{operation}");
+        }
+    });
+}
+
+#[test]
+fn a_comparison_that_is_stopped_never_answers() {
+    on_a_big_stack(|| {
+        // `-1` and `-2` hash alike in CPython, so these keys do too, and only comparing their
+        // nested items tells them apart.
+        let setup = "\
+def shared(leaf):
+    t = (leaf,)
+    for i in range(60):
+        t = (t, t)
+    return t
+
+one, two = shared(-1), shared(-2)
+table = {one: 'one'}
+members = {one}
+frozen = {frozenset([one]): 'one'}
+other = frozenset([two])
+assert hash(one) == hash(two)
+";
+        for operation in [
+            "table[two] = 'two'",
+            "del table[two]",
+            "table.pop(two)",
+            "table.setdefault(two, 'two')",
+            "members.add(two)",
+            "members.discard(two)",
+            "members.remove(two)",
+            "frozen[other] = 'two'",
+        ] {
+            let output = SharedBuffer::default();
+            let mut vm = Vm::new(Box::new(output.clone()));
+            let main = load(&mut vm, setup);
+            vm.execute(main).expect("the setup runs");
+            vm.set_interrupt_hook(1, Box::new(|| Some(1)));
+            let stopped = entry(&mut vm, main, operation);
+            vm.clear_interrupt_hook();
+            assert!(
+                matches!(stopped, Err((_, Some(1)))),
+                "{operation}: {stopped:?}"
+            );
+            entry(
+                &mut vm,
+                main,
+                "print(list(table.values()), len(members), one in members, two in members, \
+                 list(frozen.values()))\n",
+            )
+            .expect("it goes on");
+            assert_eq!(
+                output.text(),
+                "['one'] 1 True False ['one']\n",
+                "{operation}"
+            );
+        }
+    });
+}
+
+#[test]
+fn the_names_of_attributes_count_against_the_memory_limit() {
+    on_a_big_stack(|| {
+        for target in ["c", "C", "sys"] {
+            let source = format!(
+                "import sys\nclass C:\n    pass\nc = C()\nfor i in range(40_000):\n    \
+                 name = str(i) + 'x' * 1000\n    setattr({target}, name, 1)\n    \
+                 delattr({target}, name)\n"
+            );
+            let mut vm = Vm::new(Box::new(SharedBuffer::default()));
+            vm.set_memory_limit(Some(16 << 20));
+            let main = load(&mut vm, &source);
+            let error = vm.execute(main).expect_err(target);
+            assert_eq!(error.type_name, "MemoryError", "{target}: {error}");
+        }
     });
 }

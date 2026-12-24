@@ -239,6 +239,9 @@ impl Vm {
         Ok(match self.heap.object(value) {
             Some(Object::Str(s)) => s.chars as u64,
             Some(Object::List(items)) => items.len() as u64,
+            Some(Object::Tuple(_)) if self.named_override(value, Special::Len).is_some() => {
+                self.instance_length(value)?
+            }
             Some(Object::Tuple(items)) => items.len() as u64,
             Some(Object::Dict(dict)) => dict.len() as u64,
             Some(Object::Set(set)) => set.len() as u64,
@@ -345,7 +348,8 @@ impl Vm {
                 args.no_keywords(name)?;
                 expected(name, args.positional.len(), 0, 1)?;
                 match args.positional.first() {
-                    Some(&value) if matches!(self.heap.object(value), Some(Object::Tuple(_))) => {
+                    // A named tuple gives a plain one.
+                    Some(&value) if matches!(self.heap.object(value), Some(Object::Tuple(t)) if t.class.is_none()) => {
                         Ok(value)
                     }
                     Some(&iterable) => {
@@ -554,14 +558,16 @@ impl Vm {
             self.roots.truncate(roots);
             return result;
         }
-        if self.is_instance(value) {
-            // The protocol of sequences: a length and items by position.
-            if self.special(value, Special::GetItem).is_none()
-                || self.special(value, Special::Len).is_none()
+        let of_class = self.overrides_any(value, &[Special::GetItem, Special::Len]);
+        if self.is_instance(value) || of_class {
+            // The protocol of sequences: a length and items by position. A named tuple has both.
+            if !of_class
+                && (self.special(value, Special::GetItem).is_none()
+                    || self.special(value, Special::Len).is_none())
             {
                 return Err(not_reversible(self));
             }
-            let left = i64::try_from(self.instance_length(value)?).map_err(|_| overflow())?;
+            let left = i64::try_from(self.length_of(value)?).map_err(|_| overflow())?;
             let iter = Iter::GetItemReverse {
                 object: value,
                 left,
@@ -1052,7 +1058,9 @@ impl Vm {
                     | Object::StaticMethod(_)
                     | Object::MethodDescriptor { .. },
                 ) => true,
-                Some(Object::Instance(_)) => self.special(value, Special::Call).is_some(),
+                Some(Object::Instance(_) | Object::Tuple(_)) => {
+                    self.special(value, Special::Call).is_some()
+                }
                 _ => false,
             },
         }
@@ -1359,7 +1367,13 @@ fn delattr(vm: &mut Vm, args: Args) -> R {
 
 fn hash(vm: &mut Vm, args: Args) -> R {
     let value = one("hash", &args)?;
-    match vm.hash_of(value)? {
+    let hash = vm.hash_of(value)?;
+    hash_value(hash)
+}
+
+/// What `hash()` returns or raises.
+pub(super) fn hash_value(hash: Result<u64, HashError>) -> VmResult<Value> {
+    match hash {
         Ok(h) => Ok(Value::Int(h as i64)),
         Err(HashError::Unhashable(kind)) => Err(type_error(format!("unhashable type: '{kind}'"))),
         Err(HashError::TooDeep | HashError::NeedsMachine) => Err(too_deep()),

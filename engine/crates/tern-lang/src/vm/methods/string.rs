@@ -368,7 +368,9 @@ fn affix(vm: &mut Vm, args: Args, name: &str, at_start: bool) -> R {
         )));
     };
     // As in CPython, the items after the first that matches are not looked at.
-    for &item in items.iter() {
+    let items = items.to_vec();
+    vm.work(items.len())?;
+    for item in items {
         let Some(affix) = vm.text(item) else {
             return Err(type_error(format!(
                 "tuple for {} must only contain str, not {}",
@@ -376,6 +378,7 @@ fn affix(vm: &mut Vm, args: Args, name: &str, at_start: bool) -> R {
                 vm.type_name(item)
             )));
         };
+        vm.work_bytes(affix.len())?;
         if matches(&affix) {
             return Ok(Value::Bool(true));
         }
@@ -644,9 +647,21 @@ fn strip_impl(vm: &mut Vm, args: Args, name: &str, left: bool, right: bool) -> R
         },
     };
     let mut text: &str = &s;
-    let test = |c: char| match &chars {
-        Some(set) => set.contains(c),
-        None => is_space(c),
+    // A long set of characters is sorted, so that looking a character up does not take as long
+    // as the set is.
+    let sorted: Option<Vec<char>> = match &chars {
+        Some(set) if set.len() > 32 => {
+            vm.work_bytes(set.len())?;
+            let mut sorted: Vec<char> = set.chars().collect();
+            sorted.sort_unstable();
+            Some(sorted)
+        }
+        _ => None,
+    };
+    let test = |c: char| match (&sorted, &chars) {
+        (Some(sorted), _) => sorted.binary_search(&c).is_ok(),
+        (None, Some(set)) => set.contains(c),
+        (None, None) => is_space(c),
     };
     if left {
         text = text.trim_start_matches(test);

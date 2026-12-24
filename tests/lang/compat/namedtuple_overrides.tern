@@ -1,0 +1,167 @@
+# What a class of named tuples defines takes the place of what tuples do, and the rest stays.
+from collections import namedtuple
+
+B = namedtuple('B', 'x y')
+
+
+class Eq(B):
+    def __eq__(self, other):
+        print('eq', other)
+        return False
+
+
+a, b = Eq(1, 2), Eq(1, 2)
+print(a == b, a != b)
+print([a] == [b], a in [b], (a,) == (b,), [b].count(a))
+for attempt in (lambda: hash(a), lambda: {a}, lambda: {a: 1}, lambda: (a,) in {}):
+    try:
+        attempt()
+    except TypeError as e:
+        print(e)
+
+
+class Lt(B):
+    def __lt__(self, other):
+        print('lt', other)
+        return False
+
+
+print(Lt(1, 2) > Lt(0, 0), Lt(1, 2) < Lt(0, 0), Lt(1, 2) == Lt(1, 2), Lt(1, 2) <= Lt(1, 2))
+print((0, 0) > Lt(1, 2), (0, 0) < Lt(1, 2), sorted([Lt(2, 1), Lt(1, 2)]))
+
+
+class Unsure(B):
+    def __eq__(self, other):
+        print('asked', other)
+        return NotImplemented
+
+
+print(Unsure(1, 2) == Unsure(1, 2))
+print(Unsure(1, 2) == (1, 2), (1, 2) == Unsure(1, 2), Unsure(1, 2) == 5)
+
+
+class Shape(B):
+    def __len__(self):
+        return 0
+
+    def __getitem__(self, i):
+        return 'item %s' % (i,)
+
+    def __iter__(self):
+        yield 'it'
+
+    def __contains__(self, value):
+        return value == 'zz'
+
+
+s = Shape(1, 2)
+print(len(s), bool(s), s[0], s[-1], s[0:1], s.x, s.y)
+print(list(s), tuple(s), type(tuple(s)).__name__, [*s], sorted(s), max(s), ','.join(s))
+first, = s
+print(first, 'zz' in s, 1 in s, 'zz' not in s)
+for item in s:
+    print('for', item)
+
+
+def gather(*args):
+    return args
+
+
+print(gather(*s), s == (1, 2), hash(s) == hash((1, 2)), s.count(1), s.index(2))
+print('%s-%s' % s, repr(s), s + (3,), type(tuple(B(1, 2))).__name__)
+
+
+class Walk(B):
+    def __iter__(self):
+        yield 'only'
+
+
+w = Walk(1, 2)
+print(1 in w, len(w), w[0], bool(w), list(w))
+
+
+class Back(B):
+    def __len__(self):
+        return 1
+
+
+print(list(reversed(Back(5, 6))), bool(Back(5, 6)), Back(5, 6)[1])
+
+
+class Up(B):
+    def __eq__(self, other):
+        return super().__eq__(other)
+
+    def __ne__(self, other):
+        return super().__ne__(other)
+
+    def __lt__(self, other):
+        return super().__lt__(other)
+
+    def __hash__(self):
+        return super().__hash__()
+
+    def __len__(self):
+        return super().__len__()
+
+    def __getitem__(self, i):
+        return super().__getitem__(i)
+
+    def __iter__(self):
+        return super().__iter__()
+
+    def __contains__(self, value):
+        return super().__contains__(value)
+
+
+u = Up(1, 2)
+print(u == (1, 2), u != (1, 2), u < (1, 3), (1, 3) > u, u == [1, 2])
+print(hash(u) == hash((1, 2)), len(u), u[1], u[0:2], list(u), 2 in u, {u: 'u'}[1, 2])
+print(B.__len__(B(1, 2)), B(1, 2).__getitem__(1), B(3, 3) == B(3, 3), B(1, 2).__eq__((1, 2)))
+
+
+class Never(B):
+    __hash__ = None
+
+
+try:
+    {Never(1, 2)}
+except TypeError as e:
+    print(e)
+
+
+class Called(B):
+    def __call__(self, more=0):
+        return self.x + more
+
+    def __bool__(self):
+        return False
+
+
+print(Called(1, 2)(), Called(1, 2)(5), callable(Called(1, 2)), bool(Called(1, 2)), callable(B(1, 2)))
+print('truthy' if Called(1, 2) else 'falsy', not Shape(1, 2))
+
+
+class Key(B):
+    def __hash__(self):
+        return 7
+
+    def __eq__(self, other):
+        return self.x == other[0]
+
+
+table = {Key(1, 2): 'a', Key(2, 2): 'b'}
+print(table[Key(1, 99)], len({Key(1, 2), Key(1, 3), (1, 2)}), hash(Key(1, 2)))
+print(Key(1, 2) in table, (1, 2) in table, {(Key(1, 2), 3): 4}[Key(1, 0), 3])
+later = namedtuple('Later', 'x')
+
+
+class Grown(later):
+    pass
+
+
+g = Grown(1)
+print(g == Grown(1), len({g, Grown(1)}))
+Grown.__eq__ = lambda self, other: False
+Grown.__len__ = lambda self: 9
+print(g == Grown(1), len(g))
