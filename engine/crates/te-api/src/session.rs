@@ -304,6 +304,8 @@ pub(crate) struct Session<'a> {
     pending: f64,
     /// The error on screen, with the picture it was drawn over.
     errored: Option<Box<ScriptError>>,
+    /// The lines of the script around that error.
+    source: Option<error_overlay::Source>,
     frozen: CellGrid,
     scroll: usize,
     /// What `te.run` raises when the window has closed.
@@ -338,6 +340,7 @@ impl<'a> Session<'a> {
             step,
             pending: 0.0,
             errored: None,
+            source: None,
             frozen: CellGrid::new(0, 0),
             scroll: 0,
             outcome: None,
@@ -393,6 +396,7 @@ impl<'a> Session<'a> {
                 input::forget(&mut e.input.input);
                 e.input.events.clear();
             });
+            self.source = error_overlay::Source::of(&self.shared, &error);
             self.errored = Some(Box::new(error));
             self.scroll = 0;
             self.held = 0;
@@ -739,14 +743,8 @@ impl<'a> Session<'a> {
                 self.frozen.resize(grid.cols(), grid.rows());
             }
             let reloads = self.host.reloads();
-            error_overlay::draw(
-                &self.shared,
-                grid,
-                &self.frozen,
-                error,
-                self.scroll,
-                reloads,
-            );
+            let source = self.source.as_ref();
+            error_overlay::draw(grid, &self.frozen, error, source, self.scroll, reloads);
             console::overlay(&self.shared, grid);
         }
         time::end_frame(&self.shared);
@@ -777,7 +775,9 @@ impl<'a> Session<'a> {
         );
         if shown {
             let behind = grid.clone();
-            error_overlay::draw(&self.shared, grid, &behind, error, 0, self.host.reloads());
+            let source = error_overlay::Source::of(&self.shared, error);
+            let reloads = self.host.reloads();
+            error_overlay::draw(grid, &behind, error, source.as_ref(), 0, reloads);
         }
         shown
     }
@@ -1018,6 +1018,7 @@ pub fn show_error(
     }
     let mut session = Session::new(shared.clone(), host, Callbacks::default(), config);
     session.watching = reload;
+    session.source = error_overlay::Source::of(shared, &error);
     session.errored = Some(Box::new(error));
     live(&mut session, backend)?;
     let restart = session

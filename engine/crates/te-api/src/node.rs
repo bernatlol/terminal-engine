@@ -369,6 +369,13 @@ fn deliver_events(
         if batch.is_empty() {
             return Ok(());
         }
+        // Held until the last one is called: an `exit` can take apart what kept the next node.
+        let _held: Vec<Obj> = batch
+            .iter()
+            .filter_map(|event| match *event {
+                TreeEvent::Ready(node) | TreeEvent::Exit(node) => object(shared, host, node),
+            })
+            .collect();
         let mut batch = batch.into_iter();
         while let Some(event) = batch.next() {
             let (node, method) = match event {
@@ -553,35 +560,47 @@ pub(crate) fn step(
 }
 
 /// Emits in scripts the signals that nodes emitted by themselves.
+///
+/// What all of them carry is held before the first one is emitted: a handler may take a node out
+/// of the tree and let it go, and a later signal of the same step still has to give it.
 pub(crate) fn deliver(
     shared: &Shared,
     host: &mut dyn ScriptHost,
 ) -> std::result::Result<(), ScriptError> {
     let emitted = shared.with(|e| e.node.tree.take_emitted());
-    for signal in emitted {
-        let Some(owner) = object(shared, host, signal.node) else {
-            continue;
-        };
-        let other = signal.other.map(|other| object(shared, host, other));
-        // An area keeps the bodies in it, so that `body_exited` still has the one that was freed.
-        if let Some(Some(body)) = &other
-            && signal.signal == "body_entered"
+    let held: Vec<(&str, Obj, Option<Option<Obj>>)> = emitted
+        .into_iter()
+        .filter_map(|signal| {
+            let owner = object(shared, host, signal.node)?;
+            let other = signal.other.map(|other| object(shared, host, other));
+            Some((signal.signal, owner, other))
+        })
+        .collect();
+    // An area keeps the bodies in it, so that `body_exited` still has the one that was freed. Kept
+    // at once: a handler that fails does not leave a later body of the step unkept.
+    for (signal, owner, other) in &held {
+        if let Some(Some(body)) = other
+            && *signal == "body_entered"
         {
-            host.keep(&owner, body);
+            host.keep(owner, body);
         }
-        let args: Vec<Arg> = other
-            .iter()
-            .map(|other| other.clone().map_or(Arg::None, Arg::Obj))
-            .collect();
-        let emitted = host.emit(&owner, signal.signal, &args);
-        if let Some(Some(body)) = &other
-            && signal.signal == "body_exited"
-        {
-            host.unkeep(&owner, body);
-        }
-        emitted?;
     }
-    Ok(())
+    let mut result = Ok(());
+    for (signal, owner, other) in &held {
+        if result.is_ok() {
+            let args: Vec<Arg> = other
+                .iter()
+                .map(|other| other.clone().map_or(Arg::None, Arg::Obj))
+                .collect();
+            result = host.emit(owner, signal, &args);
+        }
+        if let Some(Some(body)) = other
+            && *signal == "body_exited"
+        {
+            host.unkeep(owner, body);
+        }
+    }
+    result
 }
 
 /// `node.z` of a 2D node: the drawing order, added to the parent's.

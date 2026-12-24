@@ -384,6 +384,21 @@ pub trait ScriptHost {
     /// `object.name = value`.
     fn set_attr(&mut self, object: &Obj, name: &str, value: Arg) -> Result<(), ScriptError>;
 
+    /// Whether an error says that a value was of the wrong type.
+    fn is_type_error(&mut self, _error: &ScriptError) -> bool {
+        false
+    }
+
+    /// Where the running script is, to say it in an error of something that runs later.
+    fn call_site(&mut self) -> Option<Obj> {
+        None
+    }
+
+    /// The error with a place of [`ScriptHost::call_site`] in its traceback.
+    fn add_call_site(&mut self, _site: &Obj, error: ScriptError) -> ScriptError {
+        error
+    }
+
     /// A number that stands for a value by its content (numbers, text, vectors, colors, resources), so
     /// that a reload can tell whether an edit changed what a module body wrote.
     fn value_key(&mut self, value: &Arg) -> u64;
