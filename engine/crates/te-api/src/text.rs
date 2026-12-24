@@ -106,7 +106,7 @@ struct Piece {
 }
 
 /// The text of the frame being made.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct State {
     pieces: Vec<Piece>,
 }

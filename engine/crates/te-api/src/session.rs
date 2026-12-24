@@ -747,6 +747,7 @@ fn window(
 
     time::cancel_all(shared, host);
     audio::window_closed(shared);
+    debug::window_closed(shared);
     drop(input::take_events(shared));
     shared.with(|e| {
         let top = e.node.tree.root();
