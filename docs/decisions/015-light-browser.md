@@ -43,11 +43,12 @@ an interface (`ui.WebView` in `docs/API.md`). Everything a server sends is untru
   document, style rules and work, table cells, rows, pictures, cookies and cache. The numbers are in
   `te-web/src/limits.rs`.
 - **Styling work** counts each test of a selector, with what it has to look through (a long list of
-  classes, a long value, the children of an element), the nodes passed over, the rules passed over and the
-  declarations applied. A compound selector holds at most 64 names, classes, attributes and pseudo classes;
-  a rule with more is ignored. Past the limit of work, the sheets of the page are applied to no further
-  element: what was styled until then keeps its look and the rest is styled as without them. Cancelling
-  a page also stops the matching of selectors.
+  classes, a long value, the children of an element), the nodes passed over, the rules passed over, the
+  declarations applied and what expanding `var()` looks through and produces. A compound selector holds at
+  most 64 names, classes, attributes and pseudo classes; a rule with more is ignored. Past the limit of
+  work, the sheets of the page are applied to no further element and no more `var()` is expanded: what was
+  styled until then keeps its look and the rest is styled as without them. Cancelling a page also stops the
+  matching of selectors and the expanding of variables.
 - **Its text reaches the screen only through the cell grid**, which holds no control characters.
 - **Addresses.** `http` and `https`. `file:` only when the user writes it, or follows a link to it in a local file
   or in the bookmarks and history, and never for a network share or a device: opening a share on Windows sends the
@@ -60,13 +61,22 @@ an interface (`ui.WebView` in `docs/API.md`). Everything a server sends is untru
   - What counts is the address connected to, not the name. Local are the loopback, private, link-local and
     other special ranges, every address of this computer, and an IPv6 address whose first 64 bits are those
     of the address this computer would send to it from.
+  - `198.18.0.0/15` and `fc00::/18` count as public, except for an address in them given to this computer on
+    its own, such as that of a tunnel. VPN and DNS tools make addresses up in these ranges to stand for
+    names that they look up themselves, so that every site seems to be there. Its pages are held back like
+    any other from the internet, and can still load what is theirs.
   - Each connection is marked when it is made and keeps the mark for as long as it is used again, whatever
     its name resolves to by then. A name with public and local addresses counts as public for what it
     serves, and a request held to the internet is refused if any address of the name is local.
   - **What is not covered.** With a proxy, names are looked up by the proxy: only addresses written as
     numbers and `localhost` can be checked, so a name that the proxy resolves to a local address is reached.
-    A device of the local network with a public IPv4 address, or an IPv6 one outside those 64 bits, cannot
-    be told from the internet; nor can the public address of a router that leads back into the network.
+    The same goes for a tool that makes addresses up. A transparent gateway or a name server that resolves
+    public names to private addresses is not covered either: their pages count as local ones, as they do
+    under a tool that makes up addresses in other ranges than the two above. A device of the local network
+    with a public IPv4 address, one in those two ranges, or an IPv6 one outside those 64 bits cannot be told
+    from the internet; nor can the public address of a router that leads back into the network. On a system
+    set to let programs listen on addresses that are not its own, only the address it sends from is known
+    to be this computer's.
 - **Proxies** are those of the environment. The first of `ALL_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY`, each
   also in lower case, that is not empty names the proxy of every web request. Only HTTP and HTTPS proxies
   can be used: with a SOCKS proxy, or a value that cannot be read, web pages are not loaded and the browser
@@ -81,9 +91,10 @@ an interface (`ui.WebView` in `docs/API.md`). Everything a server sends is untru
   refused address cannot be bookmarked and the address bar does not start with it; writing it is the user's
   choice.
 - **HTTPS is always verified** against the certificates of the system, with no way around it. What a secure page
-  loads is loaded securely. The browser asks before it sends a password without encryption, sends a form from a
-  secure page to an insecure one, or sends a form again. A redirect never takes what was posted on to another
-  server without encryption.
+  loads is loaded securely, also where a redirect sends it, unless it is asked of this computer by
+  `localhost` or a loopback address. The browser asks before it sends a password without encryption, sends a
+  form from a secure page to an insecure one, or sends a form again. A redirect never takes what was posted
+  on to another server without encryption.
 - **Cookies are first party only**: a resource of another site gets and sets none. `SameSite` is `Lax` unless
   said. The jar is our own, with the public suffix list (`psl`), so that the rules apply to every redirect.
 
@@ -97,10 +108,11 @@ an interface (`ui.WebView` in `docs/API.md`). Everything a server sends is untru
   `history.tsv`, `cookies.tsv`; readable only by their owner on Linux) and written at each change. `--private`
   and rendering to files keep and read nothing.
 - The history does not keep the answers to forms, nor an address that a form put a password in (sent with
-  `GET`) or where that led, nor any address whose query or fragment says a password that was sent, also
-  when percent encoded several times over (one of fewer than 4 bytes only as a whole value). Such an address
-  cannot be bookmarked either. A password in the path of an address, or written some other way (in base 64,
-  say), is not recognised. Passwords are remembered only while the browser runs.
+  `GET`) or where that led, also when the page is asked for again. Nor does it keep any address whose query
+  or fragment says a password that was sent, also when percent encoded several times over (one of fewer than
+  4 bytes only as a whole value). An address with a password cannot be bookmarked either. A password in the
+  path of an address, or written some other way (in base 64, say), is not recognised. Passwords are
+  remembered only while the browser runs.
 - The `User-Agent` says `Mozilla/5.0 (compatible; TerminalEngine/<version>; text browser)`.
 
 ### Inside an interface
