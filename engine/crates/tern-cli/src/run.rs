@@ -45,7 +45,7 @@ pub struct RunArgs {
     /// With --snapshot, also write every Nth frame
     #[arg(long, value_name = "N", requires = "snapshot")]
     every: Option<u64>,
-    /// Keys of a headless run, as "10:space,20:+right,60:-right,70:click@12,8"
+    /// Keys of a headless run, as "10:space,20:+right,60:-right,65:ctrl+s,70:click@12,8"
     #[arg(long, value_name = "SPEC")]
     keys: Option<String>,
     /// The seed of `random` (0 in headless runs)

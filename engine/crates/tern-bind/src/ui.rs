@@ -10,10 +10,10 @@
 
 use std::any::Any;
 
-use te_api::Obj;
 use te_api::image::Image;
 use te_api::node::NodeId;
 use te_api::ui::{self, Callback, Property, UiValue, WidgetClass};
+use te_api::{ApiError, Obj};
 use tern_lang::{Args, ClassSpec, Construct, HostValue, Native, PropertySpec, Value, Vm, VmResult};
 
 use crate::context::ctx;
@@ -233,8 +233,22 @@ macro_rules! read_only {
 
 // ----- Callbacks -----
 
+/// What a callback that the class of the script defines finds in the class of the widget, so that
+/// `super().on_click()` does nothing.
+fn nothing(_vm: &mut Vm, _args: Args) -> VmResult<Value> {
+    Ok(Value::None)
+}
+
+static NOTHING: Native = method!("callback", nothing);
+
 fn get_callback(vm: &mut Vm, args: &Args, which: Callback) -> VmResult<Value> {
     let id = this(vm, args)?;
+    let target = vm.to_host(args.positional[0]);
+    // The property is only reached past a definition of the script through `super()`: what the
+    // widget keeps is that very definition, and giving it back would call itself.
+    if vm.overrides(&target, which.name()) {
+        return Ok(Value::Native(&NOTHING));
+    }
     let shared = ctx(vm).shared.clone();
     let function = ui::callback(&shared, &mut TernHost::new(vm), id, which).map_err(raise)?;
     Ok(function.map_or(Value::None, |f| vm.to_value(&object_of(&f))))
@@ -376,6 +390,27 @@ fn payload(vm: &mut Vm, kind: WidgetClass) -> VmResult<Box<dyn Any>> {
     Ok(Box::new(handle))
 }
 
+/// A slider made with its ends the wrong way round would not move, so it is refused. Ends that are
+/// not numbers are left to the properties to refuse.
+fn check_ends(args: &Args) -> VmResult<()> {
+    let end = |at: usize, name: &str, otherwise: f64| {
+        let keyword = args.keywords.iter().find(|(n, _)| &**n == name);
+        let given = args.positional.get(at).copied();
+        match given.or(keyword.map(|&(_, value)| value)) {
+            Some(Value::Int(i)) => i as f64,
+            Some(Value::Float(f)) => f,
+            _ => otherwise,
+        }
+    };
+    let (min, max) = (end(1, "min", 0.0), end(2, "max", 100.0));
+    if max < min {
+        return Err(raise(ApiError::value(format!(
+            "ui.Slider: max must not be less than min, and min is {min} and max is {max}"
+        ))));
+    }
+    Ok(())
+}
+
 /// The constructor of a widget: the properties, then the children, then the callbacks that the class
 /// of the script defines.
 fn widget_init(
@@ -387,6 +422,9 @@ fn widget_init(
 ) -> VmResult<Value> {
     let object = args.positional[0];
     let id = this(vm, &args)?;
+    if ui::class(&ctx(vm).shared, id) == Some(WidgetClass::Slider) {
+        check_ends(&args)?;
+    }
     let mut children = Vec::new();
     if holds && let Some(at) = args.keywords.iter().position(|(n, _)| &**n == "children") {
         let (_, value) = args.keywords.remove(at);
