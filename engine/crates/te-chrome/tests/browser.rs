@@ -255,6 +255,29 @@ fn a_page_with_scripts_is_clicked_scrolled_and_searched_from() {
 }
 
 #[test]
+fn the_mouse_follows_a_real_picture_wherever_it_is() {
+    let temp = folder("picture");
+    let Some(mut browser) = browser(&temp) else {
+        return;
+    };
+    let site = server();
+    browser.set_pictures(Some((10, 20)));
+    browser.open(&format!("{site}/"));
+    until(&mut browser, "the page", |b| {
+        b.title() == "Form" && b.frame().is_some()
+    });
+    let mut grid = CellGrid::new(COLS, ROWS);
+    let area = browser.draw(&mut grid).expect("a real picture");
+    assert_eq!((area.col, area.row, area.cols, area.rows), (0, 2, COLS, 30));
+    // Shown at half size further in, as a terminal that limits pictures does: the button, 400 by 100
+    // of the page's 700 by 420, is then in the first 29 columns and 4 rows of it.
+    browser.set_picture_place(Some((20, 10, 50, 15)));
+    mouse(&mut browser, 40, 11, MouseKind::Down(MouseButton::Left));
+    mouse(&mut browser, 40, 11, MouseKind::Up(MouseButton::Left));
+    until(&mut browser, "the click", |b| b.title() == "clicked");
+}
+
+#[test]
 fn tabs_questions_and_downloads() {
     let temp = folder("tabs");
     let Some(mut browser) = browser(&temp) else {

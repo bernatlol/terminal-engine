@@ -63,6 +63,12 @@ impl Full {
         {
             self.place(area, graphics, grid);
         }
+        let place = self
+            .drawn
+            .as_ref()
+            .filter(|_| self.showing)
+            .map(|(_, _, p)| (p.col, p.row, p.cols, p.rows));
+        self.browser.set_picture_place(place);
     }
 
     /// Puts the real picture of the page over its area.

@@ -170,6 +170,8 @@ pub struct FullBrowser {
     pub(crate) size: (u16, u16),
     /// Size of a cell in pixels when the page is shown as a real picture.
     pub(crate) cell: Option<(u16, u16)>,
+    /// The cells a real picture of the page was put on, if not all those of the page.
+    placed: Option<(u16, u16, u16, u16)>,
     pub(crate) overlay: Overlay,
     pub(crate) message: Option<String>,
     pub(crate) drawn: Drawn,
@@ -260,6 +262,7 @@ impl FullBrowser {
             waiting: HashMap::new(),
             size: (cols, rows),
             cell: None,
+            placed: None,
             overlay: Overlay::None,
             message: None,
             drawn: Drawn::default(),
@@ -575,6 +578,12 @@ impl FullBrowser {
             self.cell = cell;
             self.reshape_all();
         }
+    }
+
+    /// Says where the real picture of the page went, as column, row, columns and rows: a terminal that
+    /// limits the size of pictures shows it smaller than the page's cells, and the mouse follows it.
+    pub fn set_picture_place(&mut self, place: Option<(u16, u16, u16, u16)>) {
+        self.placed = place;
     }
 
     fn activate(&mut self, index: usize) {
@@ -1076,14 +1085,19 @@ impl FullBrowser {
     /// The place of the page under a cell of the screen, if the cell is in the page.
     fn page_point(&self, col: u16, row: u16) -> Option<(f64, f64)> {
         let shape = self.shape();
-        let inside = col < shape.cols && row >= shape.top && row < shape.top + shape.rows;
+        // A real picture may cover less than the page's cells.
+        let (left, top, cols, rows) = self
+            .placed
+            .filter(|_| self.cell.is_some())
+            .unwrap_or((0, shape.top, shape.cols, shape.rows));
+        let inside = col >= left && col - left < cols && row >= top && row - top < rows;
         inside.then(|| {
             let at = |cell: u16, cells: u16, pixels: u32| {
                 (f64::from(cell) + 0.5) * f64::from(pixels) / f64::from(cells)
             };
             (
-                at(col, shape.cols, shape.view.0),
-                at(row - shape.top, shape.rows, shape.view.1),
+                at(col - left, cols, shape.view.0),
+                at(row - top, rows, shape.view.1),
             )
         })
     }
