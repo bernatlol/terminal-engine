@@ -6,7 +6,7 @@ use te_core::input::{Event, Key, KeyEvent, KeyKind, MouseButton, MouseEvent, Mou
 use te_ui::editor::{Editor, KeyUse, Motion};
 use url::Url;
 
-use super::{Browser, Entry, Held, Outcome, Overlay, Step, field_target, secret_key};
+use super::{Browser, Entry, Held, Outcome, Overlay, Step, field_target};
 use crate::address::How;
 use crate::find::Found;
 use crate::forms::{ControlKind, Sender, Value};
@@ -708,7 +708,7 @@ impl Browser {
             self.message = Some("this page cannot be bookmarked".into());
             return;
         }
-        if entry.is_some_and(|e| self.secrets.contains(&secret_key(&e.url))) {
+        if entry.is_some_and(|e| self.secrets.holds(&e.url)) {
             self.message = Some("not bookmarked: the address holds a password".into());
             return;
         }
@@ -1015,8 +1015,12 @@ impl Browser {
         } else {
             None
         };
+        // Kept from now on, also if the answer puts it in an address again.
+        for password in &sent.passwords {
+            self.secrets.password(password);
+        }
         if sent.password && sent.post.is_none() {
-            self.secrets.insert(secret_key(&sent.url));
+            self.secrets.address(&sent.url);
         }
         let from = Origin {
             url: page.url.clone(),

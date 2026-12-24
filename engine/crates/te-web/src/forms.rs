@@ -118,6 +118,8 @@ pub(crate) struct Submission {
     pub(crate) post: Option<(String, Vec<u8>)>,
     /// A password travels in it.
     pub(crate) password: bool,
+    /// The passwords, as typed and as encoded for this form.
+    pub(crate) passwords: Vec<Vec<u8>>,
 }
 
 /// The forms and controls of a document.
@@ -483,6 +485,7 @@ impl Forms {
         let mut entries: Vec<(String, String)> = Vec::new();
         let mut files = Vec::new();
         let mut password = false;
+        let mut secrets = Vec::new();
         for (i, control) in self.controls.iter().enumerate() {
             let i = i as u32;
             if control.form != Some(index) || control.disabled {
@@ -539,8 +542,12 @@ impl Forms {
                     .replace("\r\n", "\n")
                     .replace('\n', "\r\n"),
                 ControlKind::Password => {
-                    password |= !self.text(i, state).is_empty();
-                    self.text(i, state).to_string()
+                    let typed = self.text(i, state);
+                    if !typed.is_empty() {
+                        password = true;
+                        secrets.push(typed.to_string());
+                    }
+                    typed.to_string()
                 }
                 ControlKind::Text | ControlKind::Hidden => self.text(i, state).to_string(),
             };
@@ -577,10 +584,15 @@ impl Forms {
                 urlencoded().into_bytes(),
             ))
         };
+        let passwords = secrets
+            .iter()
+            .flat_map(|s| [s.as_bytes().to_vec(), encode(s).into_owned()])
+            .collect();
         Ok(Submission {
             url,
             post,
             password,
+            passwords,
         })
     }
 

@@ -2,6 +2,7 @@
 
 mod draw;
 mod input;
+mod secrets;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -26,6 +27,7 @@ use crate::page::{self, Page, View};
 use crate::pages;
 use crate::paint::Colors;
 use crate::store::{self, Store};
+use secrets::Secrets;
 
 /// Pages of a tab kept to go back and forward to without loading them again.
 const KEPT: usize = 8;
@@ -170,13 +172,6 @@ impl Entry {
         self.state.clear();
         self.expanded.clear();
     }
-}
-
-/// An address as remembered to hold a password: the place it names in the page does not matter.
-fn secret_key(url: &Url) -> String {
-    let mut url = url.clone();
-    url.set_fragment(None);
-    url.into()
 }
 
 /// What a layout was made for.
@@ -329,7 +324,7 @@ pub struct Browser {
     active: usize,
     closed: Vec<Entry>,
     /// The addresses of this run that carry a password, sent there by a form. They are not kept.
-    secrets: HashSet<String>,
+    secrets: Secrets,
     overlay: Overlay,
     clipboard: String,
     /// What the status line says until the next action.
@@ -374,7 +369,7 @@ impl Browser {
             tabs: vec![Tab::new()],
             active: 0,
             closed: Vec::new(),
-            secrets: HashSet::new(),
+            secrets: Secrets::default(),
             overlay: Overlay::None,
             clipboard: String::new(),
             message: None,
@@ -601,10 +596,9 @@ impl Browser {
         // What a form answers is not kept between runs, nor is an address with a password in it,
         // wherever it leads.
         let answer = entry.request.post.is_some();
-        let secret = self.secrets.contains(&secret_key(&entry.url))
-            || self.secrets.contains(&secret_key(&page.url));
+        let secret = self.secrets.holds(&entry.url) || self.secrets.holds(&page.url);
         if secret {
-            self.secrets.insert(secret_key(&page.url));
+            self.secrets.address(&page.url);
         }
         entry.url = page.url.clone();
         entry.request = page.asked.clone();

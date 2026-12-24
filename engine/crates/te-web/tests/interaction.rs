@@ -523,6 +523,64 @@ fn a_page_from_outside_cannot_reach_in() {
 }
 
 #[test]
+fn a_password_is_not_kept_wherever_an_address_carries_it() {
+    let server = Server::start(|request| {
+        let path = request.path.split('?').next().unwrap_or_default();
+        Reply::html(match path {
+            "/" => {
+                "<form action=/in><input type=password name=p><input type=submit value=Go></form>"
+            }
+            "/in" => "<p><a href='/next?token=s%c3%a9cr%23t%20word'>next</a>",
+            // A delayed refresh shows as a link to follow.
+            "/next" => {
+                "<meta http-equiv=refresh content='9;url=/later?back=%3Fp%3Ds%25C3%25A9cr%2523t%2Bword'>\
+                 <p>second page"
+            }
+            "/later" => "<p><a href='/harmless?q=secret'>on</a>",
+            _ => "<p>last page",
+        })
+    });
+    let dir = folder("carried");
+    let mut screen = Screen::sized(
+        Config {
+            data_dir: Some(dir.clone()),
+            ..Config::default()
+        },
+        90,
+        20,
+    );
+    screen.open(&server.url("/"));
+    screen.press(Key::Tab);
+    screen.write("s\u{e9}cr#t word");
+    screen.press(Key::Enter);
+    assert_eq!(
+        screen.status(),
+        "Send the password without encryption? (y/n)"
+    );
+    screen.write("y");
+    for expected in ["second page", "on", "last page"] {
+        screen.press(Key::Tab);
+        let text = screen.press(Key::Enter);
+        assert!(text.contains(expected), "{expected}: {text}");
+        if expected != "last page" {
+            screen.press(Key::Char('d'));
+            assert_eq!(
+                screen.status(),
+                "not bookmarked: the address holds a password"
+            );
+        }
+    }
+    let history = std::fs::read_to_string(dir.join("history.tsv")).unwrap();
+    for kept in ["/next", "/later", "/in?"] {
+        assert!(!history.contains(kept), "{history}");
+    }
+    assert!(history.contains("/harmless?q=secret"), "{history}");
+    assert!(!dir.join("bookmarks.toml").exists());
+    drop(screen);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn details_open_and_close() {
     let server = Server::start(|_| {
         Reply::html(
