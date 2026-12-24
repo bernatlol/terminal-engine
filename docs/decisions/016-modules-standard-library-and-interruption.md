@@ -15,6 +15,10 @@ must match letter for letter, so that a project that works on Windows works else
 namespace packages and no `sys.path`: the host decides the folders. For the same reason the folder of a
 package is remembered by the interpreter and not read from `__path__`, which a script can set to anything.
 
+A module is collected like any object once nothing reaches it: not `sys.modules`, a function or a
+generator of its code, or the host that loaded it. This matters beyond reloading, since `dataclass` and
+`__annotations__` compile code in modules of their own.
+
 **Standard library.** Each module is native Rust, a source written in Tern and compiled in the binary, or
 both. The frames of the Tern part are marked hidden: they do not show in tracebacks and do not count
 towards the recursion limit, so that a script sees what it would see of a function written in C. What

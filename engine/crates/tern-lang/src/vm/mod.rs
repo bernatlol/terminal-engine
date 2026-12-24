@@ -161,6 +161,8 @@ struct ModuleData {
     /// from `__path__`, which a script can change: that would let it run and read what is outside
     /// the folders that the host set.
     package: Option<std::path::PathBuf>,
+    /// The host loaded it and holds its [`ModuleId`], so it stays for good.
+    pinned: bool,
 }
 
 pub struct Vm {
@@ -168,6 +170,8 @@ pub struct Vm {
     stack: Vec<Value>,
     frames: Vec<Frame>,
     modules: Vec<ModuleData>,
+    /// Places in `modules` that the collector emptied.
+    free_modules: Vec<u32>,
     /// The classes of the built-in types, indexed by [`TypeId`].
     types: Vec<ObjRef>,
     /// The classes of the built-in exceptions, indexed by [`ExcKind`].
@@ -258,6 +262,7 @@ impl Vm {
             stack: Vec::with_capacity(1024),
             frames: Vec::with_capacity(64),
             modules: Vec::new(),
+            free_modules: Vec::new(),
             types,
             exc_types,
             symbols,
@@ -431,19 +436,41 @@ impl Vm {
         for &(_, class) in &self.native_classes {
             self.heap.mark_ref(class, &mut work);
         }
-        for module in &self.modules {
-            for &value in &module.values {
-                self.heap.mark(value, &mut work);
-            }
+        // A module lives while something can reach it: `sys.modules`, a function or a generator
+        // of its code, a frame that runs it, or the host that loaded it.
+        let running = self.frames.iter().map(|f| &self.modules[f.module as usize]);
+        for module in self.modules.iter().filter(|m| m.pinned).chain(running) {
             self.heap.mark(module.object, &mut work);
         }
         for &r in self.types.iter().chain(&self.exc_types) {
             self.heap.mark_ref(r, &mut work);
         }
-        self.heap.trace(&mut work);
+        self.heap.trace(&mut work, &self.modules);
+        self.free_dead_modules();
         let heap = &self.heap;
         self.weak_handles.forget(|r| heap.is_marked(r));
         self.heap.sweep();
+    }
+
+    /// Empties the places of the modules that nothing reaches any more, for new ones to take.
+    fn free_dead_modules(&mut self) {
+        for (index, module) in self.modules.iter_mut().enumerate() {
+            let Value::Obj(object) = module.object else {
+                continue;
+            };
+            if !self.heap.is_marked(object) {
+                module.object = Value::Undefined;
+                module.names = Vec::new();
+                module.values = Vec::new();
+                module.fallback = Vec::new();
+                module.index = Default::default();
+                module.package = None;
+                // Under stress a place is never taken again, to catch what still points to it.
+                if !self.heap.stress() {
+                    self.free_modules.push(index as u32);
+                }
+            }
+        }
     }
 
     /// Collects if a collection is due, and raises the error of a comparison that could not finish or

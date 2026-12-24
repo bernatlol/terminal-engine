@@ -15,6 +15,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use super::dict::DictKind;
+use super::ModuleData;
 use super::meter::Meter;
 use super::object::{Iter, Object, PyStr, Text};
 use super::value::{ObjRef, Value};
@@ -166,6 +167,10 @@ impl Heap {
             self.pending.set(true);
         }
         stop
+    }
+
+    pub(crate) fn stress(&self) -> bool {
+        self.stress
     }
 
     pub fn set_stress(&mut self, stress: bool) {
@@ -343,8 +348,9 @@ impl Heap {
         }
     }
 
-    /// Marks everything reachable from the objects in `work`, without recursion.
-    pub(crate) fn trace(&mut self, work: &mut Vec<ObjRef>) {
+    /// Marks everything reachable from the objects in `work`, without recursion. The globals of
+    /// `modules` are reached through their objects and through the functions of their code.
+    pub(super) fn trace(&mut self, work: &mut Vec<ObjRef>, modules: &[ModuleData]) {
         let Heap { objects, marks, .. } = self;
         while let Some(r) = work.pop() {
             let mut visit = |value: Value| {
@@ -400,6 +406,7 @@ impl Heap {
                 Object::Slice(parts) => parts.iter().for_each(|&v| visit(v)),
                 Object::Cell(value) => visit(*value),
                 Object::Function(function) => {
+                    visit(modules[function.module as usize].object);
                     function.defaults.iter().for_each(|&v| visit(v));
                     function.kwdefaults.iter().for_each(|&v| visit(v));
                     function.closure.iter().for_each(|&c| visit(Value::Obj(c)));
@@ -429,9 +436,18 @@ impl Heap {
                 }
                 Object::NotImplemented => {}
                 Object::MethodDescriptor { class, .. } => visit(Value::Obj(*class)),
-                Object::Module(module) => module.attrs.values().for_each(&mut visit),
+                Object::Module(module) => {
+                    module.attrs.values().for_each(&mut visit);
+                    if let Some(index) = module.script {
+                        modules[index as usize]
+                            .values
+                            .iter()
+                            .for_each(|&v| visit(v));
+                    }
+                }
                 Object::CoroutineWrapper(coroutine) => visit(Value::Obj(*coroutine)),
                 Object::Generator(generator) => {
+                    visit(modules[generator.module as usize].object);
                     visit(generator.function);
                     visit(generator.handled);
                     generator.saved.iter().for_each(|&v| visit(v));

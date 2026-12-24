@@ -336,10 +336,13 @@ impl Vm {
     /// leaves it if it fails.
     fn run_import(&mut self, name: &str, index: u32) -> VmResult<Value> {
         let module = self.modules[index as usize].object;
+        // The body may take itself out of `sys.modules`.
+        let roots = self.root_all(&[module]);
         self.register_loaded(name, module);
         self.modules[index as usize].initializing = true;
         let result = self.run_module(index);
         self.modules[index as usize].initializing = false;
+        self.roots.truncate(roots);
         if let Err(e) = result {
             self.unregister(name);
             return Err(e);
@@ -451,9 +454,13 @@ impl Vm {
         source: &str,
         hidden: bool,
     ) -> super::ModuleId {
+        // What the code takes is not an object: it is counted so that a script that makes many
+        // modules, as one that declares dataclasses in a loop does, collects them in time.
+        self.heap.grew(source.len() * 8);
         let source = Rc::new(SourceFile::new(filename, source));
         let code = self.load(&program.code, &source, hidden);
-        let index = self.modules.len() as u32;
+        let free = self.free_modules.pop();
+        let index = free.unwrap_or(self.modules.len() as u32);
         let object = self.heap.value(Object::Module(Box::new(Module {
             name: name.into(),
             attrs: Attrs::default(),
@@ -461,7 +468,7 @@ impl Vm {
             script: Some(index),
         })));
         let doc = code.doc;
-        self.modules.push(ModuleData {
+        let data = ModuleData {
             names: Vec::new(),
             values: Vec::new(),
             fallback: Vec::new(),
@@ -470,7 +477,12 @@ impl Vm {
             object,
             initializing: false,
             package: None,
-        });
+            pinned: false,
+        };
+        match free {
+            Some(at) => self.modules[at as usize] = data,
+            None => self.modules.push(data),
+        }
         for global in &program.globals {
             self.global_slot(index, global);
         }

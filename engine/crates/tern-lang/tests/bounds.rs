@@ -199,3 +199,105 @@ fn native_code_that_builds_many_objects_stops_at_the_memory_limit() {
         }
     });
 }
+
+#[test]
+fn modules_that_nothing_reaches_are_freed() {
+    on_a_big_stack(|| {
+        let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("bounds_modules");
+        std::fs::create_dir_all(&folder).expect("a folder");
+        std::fs::write(
+            folder.join("big.tern"),
+            "data = list(range(20_000))\ndef first():\n    return data[0]\n",
+        )
+        .expect("a file");
+        let source = "\
+import dataclasses, sys
+
+def make(data):
+    @dataclasses.dataclass(order=True)
+    class P:
+        x: object = dataclasses.field(default_factory=lambda: data)
+    class Q:
+        y: list = data
+    Q.__annotations__
+    return P
+
+kept = make([1])
+for i in range(200):
+    make(list(range(20_000)))
+    import big
+    f = big.first
+    del sys.modules['big']
+    del big
+    assert f() == 0
+assert kept().x == [1] and kept() == kept()
+";
+        let mut vm = Vm::new(Box::new(SharedBuffer::default()));
+        vm.set_import_roots(Some(&folder), None);
+        vm.set_memory_limit(Some(64 << 20));
+        let main = load(&mut vm, source);
+        vm.execute(main).unwrap_or_else(|e| panic!("{e}"));
+        vm.collect_garbage();
+        let held = vm.memory().live_bytes;
+        assert!(held < 4 << 20, "{held} bytes held");
+    });
+}
+
+#[test]
+fn functions_keep_their_modules_when_the_collector_runs_all_the_time() {
+    on_a_big_stack(|| {
+        let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("bounds_stress");
+        std::fs::create_dir_all(&folder).expect("a folder");
+        std::fs::write(
+            folder.join("mod.tern"),
+            "import sys\nsize = 3\ndef count():\n    for i in range(size):\n        yield i\n\
+             def show():\n    return [size, __name__]\n",
+        )
+        .expect("a file");
+        std::fs::write(
+            folder.join("gone.tern"),
+            "import sys\ndel sys.modules[__name__]\nword = 'still ' + 'here'\n",
+        )
+        .expect("a file");
+        let source = "\
+import dataclasses, sys
+
+def take():
+    import mod
+    pair = (mod.count(), mod.show)
+    del sys.modules['mod']
+    return pair
+
+@dataclasses.dataclass
+class P:
+    x: int = 1
+
+for i in range(3):
+    numbers, show = take()
+    print(list(numbers), show())
+    @dataclasses.dataclass
+    class Q:
+        y: 'int' = i
+    print(Q(), Q.__annotations__ == {'y': 'int'})
+    import gone
+    print(gone.word)
+print(P(), P.__init__.__name__)
+";
+        let output = SharedBuffer::default();
+        let mut vm = Vm::new(Box::new(output.clone()));
+        vm.set_import_roots(Some(&folder), None);
+        vm.set_gc_stress(true);
+        let main = load(&mut vm, source);
+        vm.execute(main).unwrap_or_else(|e| panic!("{e}"));
+        let expected: String = (0..3)
+            .map(|i| {
+                format!(
+                    "[0, 1, 2] [3, 'mod']\ntake.<locals>.Q(y={i}) True\nstill here\n"
+                )
+                .replace("take.<locals>.", "")
+            })
+            .collect::<String>()
+            + "P(x=1) __init__\n";
+        assert_eq!(output.text(), expected);
+    });
+}

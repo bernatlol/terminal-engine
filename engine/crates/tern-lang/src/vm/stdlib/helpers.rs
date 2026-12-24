@@ -107,6 +107,8 @@ impl Vm {
         };
         let module = self.load_module_data(&program, name, "<string>", source, true);
         let index = self.module_index(module);
+        // Rooted for the caller, which reads what the code left.
+        self.roots.push(self.modules[index as usize].object);
         for (global, value) in globals {
             if &*global != "__name__" {
                 self.set_module_global(index, &global, value);

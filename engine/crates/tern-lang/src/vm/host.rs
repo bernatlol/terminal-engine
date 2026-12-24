@@ -680,6 +680,7 @@ impl Vm {
     ) -> ModuleId {
         let module = self.load_module_data(program, name, filename, source, false);
         let index = self.module_index(module);
+        self.modules[index as usize].pinned = true;
         let object = self.modules[index as usize].object;
         self.register_loaded(name, object);
         let file = self.string(filename);
