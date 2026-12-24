@@ -42,7 +42,7 @@ are handled between bytecodes, and nothing can stop a running function from outs
 - A thread watches the callback that runs. After a tenth of a second it asks the main thread to look for a
   typed Ctrl+C (`Py_AddPendingCall`), and after `watchdog_ms` it raises `ScriptBlocked`, a `BaseException`, in
   it. Both are delivered between bytecodes: a long call inside a C extension finishes first.
-- `python -m te run` takes the options of `tern run`. A program run as `python game.py` opens the terminal
+- `python -m te run` takes the options of `tern run`, all but `--memory-limit`; a folder means its `main.py`. A program run as `python game.py` opens the terminal
   too; after F5 on the error screen it is read and run again in the same process.
 - There is no reload on save.
 

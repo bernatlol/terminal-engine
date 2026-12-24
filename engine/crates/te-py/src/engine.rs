@@ -27,7 +27,7 @@ use crate::host::{self, PyHost};
 use crate::nodes::NodeRef;
 use crate::pinned;
 
-/// The engine of the process.
+/// The thread of the engine: the first that used `te`.
 static OWNER: OnceLock<ThreadId> = OnceLock::new();
 
 thread_local! {

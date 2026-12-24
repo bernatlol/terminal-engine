@@ -364,5 +364,5 @@ What surrounds `te` is not the same, because CPython is not the engine's to chan
   Python: a long call inside a C extension finishes first. The exception of the watchdog is a `BaseException`,
   so `except Exception` does not catch it, but `finally` and a bare `except:` run.
 - **Starting it.** `python game.py` opens the window. `python -m te run game.py` takes the options of
-  `tern run`, such as `--headless --frames 120 --snapshot out`; without it, `random` is not seeded in a
-  headless run.
+  `tern run` (all but `--memory-limit`), such as `--headless --frames 120 --snapshot out`; without it,
+  `random` is not seeded in a headless run.
