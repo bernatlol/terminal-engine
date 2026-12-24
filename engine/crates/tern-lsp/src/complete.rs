@@ -248,7 +248,7 @@ fn members_of(symbols: &Symbols, of: &Type) -> Vec<Completion> {
 fn modules(folder: Option<&Path>) -> Vec<Completion> {
     let mut names: BTreeSet<String> = tern_lang::stdlib_modules().map(str::to_string).collect();
     names.insert("te".to_string());
-    for root in folder.map(project::roots).unwrap_or_default() {
+    for root in folder.map(project::near).unwrap_or_default() {
         let Ok(entries) = std::fs::read_dir(root) else {
             continue;
         };

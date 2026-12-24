@@ -14,6 +14,9 @@ use crate::types::{bound_names, walk};
 
 const MAX_PROBLEMS: usize = 50;
 
+/// The modules that are built in, whose names no file of a project takes.
+const BUILT_IN: &[&str] = &["sys", "math", "time", "itertools", "__future__"];
+
 /// The parts of `te` that are modules to `import`; `te.screen` and the like are objects.
 const SUBMODULES: &[&str] = &[
     "te.ui",
@@ -63,6 +66,16 @@ impl<'a> Checker<'a> {
                 help,
             });
         }
+    }
+
+    /// Whether a name is that of the standard library here: a file of the project may take it.
+    fn standard(&self, first: &str) -> bool {
+        tern_lang::stdlib_modules().any(|m| m == first)
+            && (BUILT_IN.contains(&first)
+                || self
+                    .roots
+                    .as_ref()
+                    .is_none_or(|roots| project::find(roots, first).is_none()))
     }
 
     fn missing_module(&mut self, name: &str, span: Span) {
@@ -152,7 +165,7 @@ impl<'a> Checker<'a> {
                 }
                 continue;
             }
-            if tern_lang::stdlib_modules().any(|m| m == first) {
+            if self.standard(first) {
                 if name != first && name != "os.path" {
                     self.missing_module(name, alias.span);
                 }
@@ -189,7 +202,7 @@ impl<'a> Checker<'a> {
                 return;
             }
             // The names of the standard library are not listed here.
-            if tern_lang::stdlib_modules().any(|m| m == first) {
+            if self.standard(first) {
                 return;
             }
             let Some(roots) = &self.roots else {
@@ -351,6 +364,14 @@ pub(crate) fn wrong_names(module: &Module, source: &str, folder: Option<&Path>) 
                 }
             }
         });
+    }
+    // A `te.tern` of the project comes before the engine's `te` (`docs/LANGUAGE.md` §9).
+    let engine = checker
+        .roots
+        .as_ref()
+        .is_none_or(|roots| project::find(roots, "te").is_none());
+    if !engine {
+        return Vec::new();
     }
     checker.aliases = as_te
         .into_iter()

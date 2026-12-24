@@ -45,6 +45,15 @@ pub(crate) struct Found {
     pub package: Option<PathBuf>,
 }
 
+/// The folders whose modules are offered while typing: without a `tern.toml`, only the file's own.
+pub(crate) fn near(folder: &Path) -> Vec<PathBuf> {
+    let mut found = roots(folder);
+    if !found.iter().any(|dir| dir.join("tern.toml").is_file()) {
+        found.truncate(2);
+    }
+    found
+}
+
 /// The module or package with this name directly in a folder.
 fn in_folder(folder: &Path, name: &str) -> Option<Found> {
     let package = folder.join(name);

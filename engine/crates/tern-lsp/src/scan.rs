@@ -95,7 +95,14 @@ pub(crate) fn logical_lines(blanked: &str) -> Vec<Logical> {
     let mut depth = 0usize;
     let mut goes_on = false;
     let mut offset = 0;
+    let mut after_return = false;
     for piece in blanked.split_inclusive(['\n', '\r']) {
+        // `\r\n` is one line break.
+        if piece == "\n" && after_return {
+            (after_return, offset) = (false, offset + 1);
+            continue;
+        }
+        after_return = piece.ends_with('\r');
         let line = piece.trim_end_matches(['\n', '\r']);
         let code = line.trim_start();
         let indent = line.len() - code.len();
@@ -253,6 +260,10 @@ mod tests {
             .map(|l| l.text.split_whitespace().collect::<Vec<_>>().join(" "))
             .collect();
         assert_eq!(lines, ["x = f(1, 2)", "y = 3", "z = (", "import te"]);
+        let windows = logical_lines("a = 1 + \\\r\n    2\r\nb = 3\r\n");
+        assert_eq!(windows.len(), 2);
+        assert!(windows[0].text.ends_with('2'), "{:?}", windows[0].text);
+        assert_eq!(windows[1].start, 18);
     }
 
     #[test]

@@ -259,11 +259,14 @@ impl Api {
     pub fn find<'a>(&'a self, name: &str) -> Vec<&'a Entry> {
         let name = name.trim_end_matches("()");
         let with_te = format!("te.{name}");
+        let suffix = format!(".{name}");
         type Rule<'r> = &'r dyn Fn(&Entry) -> bool;
-        let rules: [Rule; 5] = [
+        let rules: [Rule; 6] = [
             &|e| e.name == name,
             &|e| e.name == with_te,
             &|e| e.name.eq_ignore_ascii_case(name) || e.name.eq_ignore_ascii_case(&with_te),
+            // `Button.on_click`.
+            &|e| e.name.ends_with(&suffix),
             &|e| e.member == name,
             &|e| e.member.eq_ignore_ascii_case(name),
         ];

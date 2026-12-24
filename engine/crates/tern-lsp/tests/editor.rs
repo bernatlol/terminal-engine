@@ -356,6 +356,26 @@ fn imports_of_the_project_are_checked() {
             "4 ModuleNotFoundError: No module named 'math.more'",
         ]
     );
+    // A file of the project may take the name of a module of the standard library, or of `te`.
+    let shadowing = Project::new(
+        "shadowing",
+        &[("random/__init__.tern", ""), ("random/extra.tern", "")],
+    );
+    assert_eq!(
+        problems(
+            Some(&shadowing.0),
+            "import random.extra\nfrom random import extra\n"
+        ),
+        [""; 0]
+    );
+    let own = Project::new("own-te", &[("te.tern", "def hello():\n    pass\n")]);
+    assert_eq!(
+        problems(
+            Some(&own.0),
+            "import te\nfrom te import hello\nte.hello()\n"
+        ),
+        [""; 0]
+    );
     // Without a folder nothing is known of the project.
     assert_eq!(problems(None, "import utils\n"), [""; 0]);
     assert_eq!(
