@@ -18,7 +18,7 @@ set "OVER=%BOTH:~7500,1%"
 if defined OVER goto full
 set ALLOW=%ALLOW% --allow "files=%ITEM%"
 set PICTURES=%PICTURES% "%ITEM%"
-rem Plain "shift" would move %0 too, which says where this file is.
+rem A plain "shift" would also lose the name of this file, which says where the project is.
 shift /1
 goto next
 :full

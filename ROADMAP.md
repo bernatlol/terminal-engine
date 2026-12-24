@@ -65,7 +65,8 @@ projects.
   sound, widgets, the platformer and the shooter, real pictures, the web browser, `tern check`, the VS Code
   extension and the examples written in Tern) have not been tried by hand on Windows yet: reports are welcome.
 - Most terminals on Linux do not say when a key is let go: there a tapped key counts as held for about half a
-  second, which makes the paddles of pong and breakout move in long steps.
+  second (and a second tap in that time is not noticed), which makes the paddles of pong and breakout move in
+  long steps.
 - The web browser shows pages that need JavaScript only as far as they go without it, and its layout is
   approximate: it is made to read pages, not to look like them.
 - macOS has not been tried at all.
