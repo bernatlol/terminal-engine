@@ -2544,3 +2544,89 @@ te.run(update, draw, fps=200, fixed_hz=200)
         mended,
     );
 }
+
+#[test]
+fn what_no_name_holds_is_still_the_same_after_a_save() {
+    const V1: &str = "\
+import te
+from collections import deque
+hit = te.Signal()
+class Log:
+    def __init__(self, name):
+        self.name = name
+        self.count = 0
+    def note(self):
+        self.count += 1
+        seen[self.name] = self.count
+seen = {}
+queue = deque()
+hit.connect(Log('signal').note)
+te.every(1 / 60, Log('timer').note)
+te.every(1 / 60, queue.clear)
+n = 0
+def update(dt):
+    global n
+    n += 1
+    queue.append(n)
+    hit.emit()
+    print(seen.get('signal', 0), seen.get('timer', 0), len(queue) < 3)
+te.run(update)
+";
+    fn hook() -> Hook {
+        Box::new(|frame, _, folder| match frame {
+            3 => folder.save("main.tern", &format!("{V1}# a comment\n")),
+            6 => folder.save("main.tern", &format!("{V1}# another\n")),
+            _ => HookActions::default(),
+        })
+    }
+    play(
+        "no_name",
+        &[("main.tern", V1)],
+        headless(10),
+        hook,
+        |printed, _| {
+            let printed = lines(printed);
+            // The connection and the timer go on counting, once each a frame, and the timer of the
+            // queue goes on emptying the one that the program fills.
+            assert_eq!(printed[9], "10 10 True", "{printed:#?}");
+        },
+    );
+}
+
+#[test]
+fn a_handle_kept_by_the_program_cancels_the_timer_that_was_made_again() {
+    const V1: &str = "\
+import te
+def beat():
+    print('beat')
+pulse = te.every(1 / 60, beat)
+n = 0
+def update(dt):
+    global n
+    n += 1
+    if n == 6:
+        pulse.cancel()
+    print(n)
+te.run(update)
+";
+    fn hook() -> Hook {
+        Box::new(|frame, _, folder| match frame {
+            2 => folder.save("main.tern", &V1.replace("print('beat')", "print('boom')")),
+            3 => {
+                let text = V1.replace("print('beat')", "print('boom')");
+                folder.save("main.tern", &text.replace("1 / 60", "1 / 61"))
+            }
+            _ => HookActions::default(),
+        })
+    }
+    play(
+        "kept_handle",
+        &[("main.tern", V1)],
+        headless(10),
+        hook,
+        |printed, _| {
+            let after = printed.split("\n6\n").nth(1).expect("a sixth frame");
+            assert_eq!(after, "7\n8\n9\n10\n", "{printed}");
+        },
+    );
+}

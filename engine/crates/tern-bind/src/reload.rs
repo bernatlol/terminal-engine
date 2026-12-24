@@ -1527,9 +1527,10 @@ struct Merge {
     reach_new: HashSet<u64>,
     /// Items of lists and dictionaries that follow an edit.
     items: Vec<(HostValue, HostValue, HostValue)>,
-    /// Which old timer and task each new one goes on as.
+    /// Which old timer, task and connection each new one goes on as.
     timer_matches: Vec<Option<usize>>,
     task_matches: Vec<Option<usize>>,
+    connection_matches: Vec<Option<usize>>,
 }
 
 impl Merge {
@@ -1562,6 +1563,7 @@ impl Merge {
             items: Vec::new(),
             timer_matches: Vec::new(),
             task_matches: Vec::new(),
+            connection_matches: Vec::new(),
         }
     }
 
@@ -1788,7 +1790,9 @@ impl Merge {
                     }
                 }
             }
-            Kind::Plain | Kind::Other => {}
+            // Such as a queue that a timer takes from.
+            Kind::Other => self.pair(vm, new, &target),
+            Kind::Plain => {}
         }
         false
     }
@@ -2044,7 +2048,9 @@ impl Merge {
                 // What the body made then is gone: what is there now takes its place.
                 _ => {
                     vm.restore_global(globals, &name);
-                    if was == is && matches!(is, Kind::Instance | Kind::List | Kind::Dict) {
+                    let object =
+                        matches!(is, Kind::Instance | Kind::List | Kind::Dict | Kind::Other);
+                    if was == is && object {
                         self.pair(vm, &new, &old);
                     }
                 }
@@ -2682,11 +2688,8 @@ impl Merge {
             .iter()
             .map(|c| Call::connection(vm, c))
             .collect();
-        for (new, found) in new
-            .connections
-            .iter()
-            .zip(self.match_calls(vm, &calls, &news))
-        {
+        self.connection_matches = self.match_calls(vm, &calls, &news);
+        for (new, found) in new.connections.iter().zip(self.connection_matches.clone()) {
             let Some(old) = found
                 .map(|at| connections[at])
                 .filter(|_| mine(&new.module))
@@ -2808,8 +2811,12 @@ impl Merge {
                     timer.id = old.id.clone();
                 }
                 _ => {
+                    // A handle that the program keeps goes on standing for it.
                     if let Some(old) = &old {
                         time::cancel_timer(shared, old.id.get());
+                        old.id.set(timer.id.get());
+                        timer.id = old.id.clone();
+                        timer.handle = old.handle.clone();
                     }
                     let called = kept_callee.clone().unwrap_or_else(|| callee.clone());
                     time::install_timer(
@@ -2931,9 +2938,13 @@ impl Merge {
                 .partition(|c| c.module == Some(id));
         let mut kept = others;
         let new = std::mem::take(&mut new.connections);
-        let new: Vec<(Option<ModuleId>, HostValue, HostValue)> = new
+        let new: Vec<(usize, Connection, HostValue, HostValue)> = new
             .into_iter()
-            .filter_map(|c| Some((c.module, c.signal.get(vm)?, c.function.object.get(vm)?)))
+            .enumerate()
+            .filter_map(|(n, c)| {
+                let (signal, function) = (c.signal.get(vm)?, c.function.object.get(vm)?);
+                Some((n, c, signal, function))
+            })
             .collect();
         let old: Vec<(Option<HostValue>, Option<HostValue>)> = mine
             .iter()
@@ -2941,27 +2952,54 @@ impl Merge {
             .collect();
         let equal = |vm: &mut Vm, a: &HostValue, b: &HostValue| vm.are_equal(a, b).unwrap_or(false);
         let mut stays = vec![false; old.len()];
-        for (module, signal, function) in &new {
+        for (n, made, signal, function) in &new {
             let was = old.iter().position(|(s, f)| {
                 matches!((s, f), (Some(s), Some(f))
                     if vm.identical(s, signal) && equal(vm, f, function))
             });
-            match was {
+            // Or the one of the same function and objects, when no name holds them: its method is
+            // then not equal to the new one, and what is connected stays connected.
+            let matched = self.connection_matches.get(*n).copied().flatten();
+            let matched = matched.filter(|&at| {
+                made.module == Some(id)
+                    && !stays[at]
+                    && old[at].1.is_some()
+                    && old[at].0.as_ref().is_some_and(|s| vm.identical(s, signal))
+            });
+            let mut function = function.clone();
+            let mut held = None;
+            match was.or(matched) {
                 // Left as the program has it: it may have disconnected it.
-                Some(at) => stays[at] = true,
+                Some(at) => {
+                    stays[at] = true;
+                    if was.is_none()
+                        && let Some(kept) = old[at].1.clone()
+                    {
+                        function = kept;
+                        held = Some(mine[at].slots.clone());
+                    }
+                }
                 None => {
                     let connected =
-                        vm.invoke_method(signal, "connect", std::slice::from_ref(function));
+                        vm.invoke_method(signal, "connect", std::slice::from_ref(&function));
                     if let Err(error) = connected {
                         self.error = Some(engine_side(error));
                     }
                 }
             }
+            let mut slots = slots(vm, &function);
+            // The same objects, as the body made them this time.
+            if let Some(held) = held {
+                for (slot, (was, now)) in slots.iter_mut().zip(held.into_iter().zip(&made.slots)) {
+                    slot.object = was.object;
+                    slot.key = now.key;
+                }
+            }
             let mut connection = Connection {
-                module: *module,
+                module: made.module,
                 signal: Ref::Strong(signal.clone()),
-                function: Builder::default().shape(vm, function, 0),
-                slots: slots(vm, function),
+                function: Builder::default().shape(vm, &function, 0),
+                slots,
             };
             for slot in &mut connection.slots {
                 slot.object.weaken(vm);
@@ -2983,7 +3021,7 @@ impl Merge {
             let found = vm
                 .object_id(&signal)
                 .is_some_and(|id| self.signals.contains(&id));
-            let still = !found && new.iter().any(|(_, _, f)| equal(vm, f, &function));
+            let still = !found && new.iter().any(|(.., f)| equal(vm, f, &function));
             if !whole || still {
                 kept.push(connection);
                 continue;
