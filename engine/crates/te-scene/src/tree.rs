@@ -466,7 +466,17 @@ impl Tree {
             node.parent = None;
         }
         if let Some(node) = self.node_mut(parent) {
-            node.children.retain(|&c| c != child);
+            // From both ends at once: many children are mostly taken out in order, or in reverse.
+            let children = &mut node.children;
+            let length = children.len();
+            let found = (0..length.div_ceil(2)).find_map(|from| {
+                [from, length - 1 - from]
+                    .into_iter()
+                    .find(|&at| children[at] == child)
+            });
+            if let Some(at) = found {
+                children.remove(at);
+            }
         }
         self.restructured();
         Ok(())
