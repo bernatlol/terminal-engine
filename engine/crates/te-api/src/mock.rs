@@ -32,6 +32,8 @@ pub struct MockObj {
     body: Option<Body>,
     coroutine: Option<Coroutine>,
     closed: Cell<bool>,
+    /// What closing a coroutine runs, as its `finally` would.
+    finally: RefCell<Option<Body>>,
     attrs: RefCell<BTreeMap<String, Arg>>,
     methods: RefCell<HashMap<Virtual, Body>>,
     kept: RefCell<Vec<Obj>>,
@@ -46,6 +48,7 @@ impl MockObj {
             body: None,
             coroutine: None,
             closed: Cell::new(false),
+            finally: RefCell::new(None),
             attrs: RefCell::default(),
             methods: RefCell::default(),
             kept: RefCell::default(),
@@ -114,6 +117,14 @@ impl MockHost {
         let mut object = MockObj::named(name);
         object.coroutine = Some(Rc::new(body));
         Obj::new(object)
+    }
+
+    /// Gives a coroutine a `finally` clause, run when it is closed.
+    pub fn finally(
+        coroutine: &Obj,
+        body: impl Fn(&mut MockHost, &[Arg]) -> Result<Arg, ScriptError> + 'static,
+    ) {
+        *mock(coroutine).finally.borrow_mut() = Some(Rc::new(body));
     }
 
     /// An object with no attributes.
@@ -254,9 +265,17 @@ impl ScriptHost for MockHost {
         }
     }
 
+    /// The body is called with the error as one string, as a script that catches it would go on.
+    fn throw(&mut self, coroutine: &Obj, error: &ApiError) -> Result<Resumed, ScriptError> {
+        self.resume(coroutine, &[Arg::Str(format!("raised {error}"))])
+    }
+
     fn close(&mut self, coroutine: &Obj) -> Result<(), ScriptError> {
         mock(coroutine).closed.set(true);
         self.log.push(format!("close {}", mock(coroutine).name));
+        if let Some(finally) = mock(coroutine).finally.borrow_mut().take() {
+            finally(self, &[])?;
+        }
         Ok(())
     }
 

@@ -14,8 +14,14 @@ tables of `docs/API.md` also leave many details open.
 
 - `te-api` holds the behaviour, the defaults, the rounding, the scheduling and the error messages in plain
   Rust. It names no scripting language. A binding only converts values and raises the errors.
-- The engine calls scripts through one trait, `ScriptHost`: call a function or a virtual method, resume or
-  close a coroutine, emit a signal, keep an object alive, hold it weakly, read and write an attribute.
+- The engine calls scripts through one trait, `ScriptHost`: call a function or a virtual method, resume,
+  close or throw into a coroutine, emit a signal, keep an object alive, hold it weakly, read and write an
+  attribute.
+- An error that the engine makes by itself in the middle of a frame (a tween of something that is no longer
+  a number) keeps its exception class in `ScriptError.kind`, for the binding to raise.
+- What the engine completes later (a request, a video) is awaited as an "external": it succeeds with values,
+  which can be bytes or a value that only the binding can show, or fails with an error raised at the `await`.
+  One that ends before anything awaits it is kept for the first that does.
 - The state is one `Engine` behind a `RefCell`, with one part per area, each in the module of that area. No
   script runs while it is borrowed, and no reference to a script object is dropped while it is borrowed (in
   Python a drop can run code). Destructors only write to a queue that the engine empties between callbacks.
@@ -42,15 +48,27 @@ tables of `docs/API.md` also leave many details open.
 
 ### Files and permissions
 
-- A project is the folder with `tern.toml` nearest above the script, else the script's folder.
+- A project is the folder with `tern.toml` nearest above the script, else the script's folder. The script's
+  links and `..` are followed first, so that the folders searched are those it is really in. The search
+  stops before the user's home folder and the root of the disk: a `tern.toml` left there is only the project
+  of the scripts next to it.
 - Reading assets inside the project is always allowed. `te.fs`, writing pictures and reading outside the
   project need a place listed in `files`, `--allow`, or the user's yes. A listed place outside the project
   is asked about too: a program from someone else could list the whole disk.
+- Reading and writing are answered apart. A yes to reading does not allow writing, which is then asked as
+  "read and write". A yes to writing allows both. A no to reading covers writing; a no to writing a file
+  leaves reading it to be asked. An entry of `files`, and `--allow`, mean both.
 - Paths are compared after following links (dangling ones too) and `..`, and what was checked is what is
-  opened.
+  opened. Remembered places are compared as they were written, without following links, so that a link put
+  there later is not allowed.
+- A place on the network (`\\server\share`, `\??\UNC\...`, and the device paths of Windows other than
+  drives) is refused before it is looked at, on every system, because on Windows looking sends the user's
+  sign-in to the server. This covers what a script names, the entries of `files`, `[project] main`, and links
+  to such places. The shares the user chose (where the project is, `--allow`) can be used.
 - "Once" lasts until the program ends; "always" is remembered for that project in
-  `~/.tern/permissions.toml`, which no program may write. A refusal is not asked again in the same run.
-  Headless runs ask nothing.
+  `~/.tern/permissions.toml` (`files` for reading and writing, `read` for reading), which no program may
+  write. If that file cannot be read it is left as it is. A refusal is not asked again in the same run.
+  Headless runs ask nothing. The time the user takes to answer does not count for the watchdog.
 - `te.save` writes JSON to `~/.tern/saves/<name>-<hash of the project's path>/<key>.json`, whole or not at
   all. A key has 1 to 64 letters, digits, `_` or `-`, and is not a device name of Windows. `TERN_DATA_DIR`
   replaces `~/.tern`.
@@ -69,7 +87,7 @@ tables of `docs/API.md` also leave many details open.
 | `fps=0` | No limit (60 in headless runs). |
 | `update` and node `fixed_update` | Once per logic step with `dt = 1/fixed_hz`; `fixed_update` first. `draw` once per frame. |
 | `te.time`, `dt`, `frame`, `fps` | Time of the logic (it stops while paused or on an error); the step in logic and the frame time in `draw`; frames from 0; measured (the configured ones headless). |
-| `te.quit()`, `app.quit()` | The window closes after the current callback. Outside a window it does nothing. |
+| `te.quit()`, `app.quit()` | The window closes after the current callback. Outside a window they do nothing; `app.quit()` closes the window of its own app only. |
 | `te.run` inside a callback; a second run | `RuntimeError`; allowed. |
 | Drawing outside `draw` | Pixels stay; text shows in the next frame. |
 | `cls` | Fills the canvas and forgets the text written. Otherwise the canvas keeps the last frame (with nodes and no 3D camera it starts black). |
@@ -81,7 +99,9 @@ tables of `docs/API.md` also leave many details open.
 | `pixel_text(font=)` | `None`, or the path of a BDF font. |
 | `Image.get` outside, `set` outside, a bad sprite index | Transparent; ignored; `IndexError`. `from_frame` copies pixels, not text. A loaded image becomes the script's own at its first write. |
 | `te.screen` before `te.run` | From the settings or the terminal. `set_mode` clears the canvas. |
-| `on_resize(fn)` | `fn(cols, rows)`, after the screen was fitted, before the steps. The first `ready` and `update` already see the real size. |
+| `on_resize(fn)` | `fn(cols, rows)`, after the screen was fitted, before the steps. The first `ready` and `update` already see the real size. Forgotten when the window closes. |
+| Few frames a second | The logic of a frame catches up with at most 0.25 s, or two frames of the `fps` asked for if that is more. |
+| The mouse outside a screen of a fixed `size` | Not seen. A button pressed on the screen is followed outside it, held to the edge, until it is released. |
 | Color constants | `BLACK WHITE RED GREEN BLUE YELLOW CYAN MAGENTA GRAY ORANGE PURPLE TRANSPARENT`, with the CSS values. |
 | Color values | Immutable and hashable; `.r .g .b .a`, `.rgb`, `lerp`. A bare string is not a color. |
 | Vectors | `f64`, mutable, unhashable; `==` is exact; `* /` work on each component; division by zero is `ZeroDivisionError`; `normalized()` of zero is zero; swizzles copy. `vec3()` is zero. |
@@ -101,11 +121,13 @@ tables of `docs/API.md` also leave many details open.
 | `after` | Returns a timer handle (not the `Timer` node). `every` runs at most once per step and does not drift; 0 or less is `ValueError`. |
 | `spawn` | Takes a coroutine, not a function (`TypeError`). It first runs in the next step. `cancel` closes it. |
 | A script error among timers | What was due and did not run, runs first in the next step. A repeating timer that fails is cancelled. |
-| `tween` | Starts at the call, which checks the name and the type; reads the start value at its first step; the last step writes exactly the target. A new one on the same attribute replaces the old one, whose waiters go on. Eases: `linear`, and `quad cubic sine expo back elastic bounce` with `_in`, `_out`, `_in_out`. |
-| When the window closes | Timers, tweens and tasks are cancelled, and the tasks closed. |
+| `tween` | Starts at the call, which checks the name and the type; reads the start value at its first step; the last step writes exactly the target. A new one on the same attribute replaces the old one, whose waiters go on; one that fails ends the same way. Eases: `linear`, and `quad cubic sine expo back elastic bounce` with `_in`, `_out`, `_in_out`. |
+| When the window closes | Timers, tweens and tasks are cancelled, and the tasks closed; then `exit` runs, and what it or a `finally` started is cancelled too. |
 | Node names | Without a `name`, the name of the class. |
 | `add` of a node with a parent; `visible` | `ValueError`; `visible = False` hides the subtree. |
-| `ready` | When the node first enters a running tree (children first); at once for `add` during play. |
+| `ready` | When the node first enters a running tree (children first); at once for `add` during play. A node taken out before its turn gets neither `ready` nor `exit`, and is ready when it next enters. |
+| `ready` that adds a node whose `ready` adds one... | `RuntimeError` at 100 deep. |
+| A method assigned to a node object after `add` | Called from the next step or frame: the binding tells the engine (`node::assigned`) when an attribute with the name of a virtual method is assigned, and reads all nodes again (`refresh_virtuals`) when a class changes. |
 | `queue_free` | The node leaves its parent at the end of the step (`exit` runs); it goes on as a loose node while the script holds it. |
 | Cameras | The last one given `current=True`, else the first in the tree; with none there is no 3D. |
 | `rotation`, `quaternion` | The last one assigned wins; the other is derived. |

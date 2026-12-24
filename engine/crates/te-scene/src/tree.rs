@@ -6,7 +6,7 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 
 use glam::{DAffine2, DAffine3, DMat3, DQuat, DVec2, DVec3, EulerRot};
@@ -193,7 +193,8 @@ pub enum TreeEvent {
     /// The node entered the running tree for the first time: `ready`. Children come first, and
     /// siblings in their order.
     Ready(NodeId),
-    /// The node left the running tree: `exit`. Children come first.
+    /// The node left the running tree: `exit`. Children come first. A node that leaves before its
+    /// `ready` was run gets neither.
     Exit(NodeId),
 }
 
@@ -235,6 +236,8 @@ struct Node {
     groups: BTreeSet<String>,
     inside: bool,
     ready: bool,
+    /// Its `Ready` was recorded and nobody has run it yet.
+    unstarted: bool,
     queued: bool,
 }
 
@@ -351,6 +354,7 @@ impl Tree {
             groups: BTreeSet::new(),
             inside: false,
             ready: false,
+            unstarted: false,
             queued: false,
         };
         let index = self.free.pop().unwrap_or_else(|| {
@@ -491,6 +495,7 @@ impl Tree {
                 && !node.ready
             {
                 node.ready = true;
+                node.unstarted = true;
                 self.events.push(TreeEvent::Ready(id));
             }
         }
@@ -498,17 +503,54 @@ impl Tree {
 
     fn leave(&mut self, id: NodeId) {
         let subtree = self.subtree(id);
+        let mut never_ran = HashSet::new();
         for &id in subtree.iter().rev() {
             if let Some(node) = self.node_mut(id) {
                 node.inside = false;
-                self.events.push(TreeEvent::Exit(id));
+                if node.unstarted {
+                    // As if it had never entered: it is ready the next time it does.
+                    (node.unstarted, node.ready) = (false, false);
+                    never_ran.insert(id);
+                } else {
+                    self.events.push(TreeEvent::Exit(id));
+                }
             }
+        }
+        if !never_ran.is_empty() {
+            self.events
+                .retain(|event| !matches!(event, TreeEvent::Ready(id) if never_ran.contains(id)));
         }
     }
 
-    /// What has happened since the last call.
+    /// What has happened since the last call, for a caller that runs all of it: every `ready` in it
+    /// counts as run. One that runs them one by one, while they can change the tree, uses
+    /// [`Tree::take_pending_events`].
     pub fn take_events(&mut self) -> Vec<TreeEvent> {
+        let events = std::mem::take(&mut self.events);
+        for event in &events {
+            if let TreeEvent::Ready(id) = *event {
+                self.start_ready(id);
+            }
+        }
+        events
+    }
+
+    /// What has happened since the last call. Before running the `ready` of a [`TreeEvent::Ready`],
+    /// ask [`Tree::start_ready`].
+    pub fn take_pending_events(&mut self) -> Vec<TreeEvent> {
         std::mem::take(&mut self.events)
+    }
+
+    /// Whether the `ready` of a node still has to run, which it then counts as doing. False if the
+    /// node left the tree since the event was recorded.
+    pub fn start_ready(&mut self, id: NodeId) -> bool {
+        match self.node_mut(id) {
+            Some(node) if node.unstarted && node.inside => {
+                node.unstarted = false;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Records a signal of a node.

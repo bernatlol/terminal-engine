@@ -22,7 +22,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use te_term::{
-    App, Backend, CellGrid, Control, Event, FrameInfo, Graphics, Key, KeyKind, Picture, RunOptions,
+    App, Backend, CellGrid, Control, Event, FrameInfo, Graphics, Key, KeyKind, MouseEvent,
+    MouseKind, Picture, RunOptions,
 };
 
 use crate::app::{self, AppId};
@@ -37,7 +38,8 @@ use crate::{
     time, ui,
 };
 
-/// Longest stretch of time that logic catches up with.
+/// Longest stretch of time that logic catches up with in a frame, at the usual rates (see
+/// [`catch_up_limit`]).
 const MAX_CATCH_UP: f64 = 0.25;
 /// How often [`poll_ctrl_c`] reads the terminal.
 const POLL_EVERY: Duration = Duration::from_millis(50);
@@ -238,6 +240,16 @@ fn open(shared: &Shared, config: &RunConfig) -> Result<SharedBackend> {
     Ok(backend)
 }
 
+/// The longest stretch of time that the logic of one frame catches up with: a stall must not turn
+/// into a long run of steps, but a program that asked for few frames a second still runs at its
+/// speed.
+fn catch_up_limit(fps: u32) -> f64 {
+    match fps {
+        0 => MAX_CATCH_UP,
+        fps => MAX_CATCH_UP.max(2.0 / f64::from(fps)),
+    }
+}
+
 /// How much time a frame brings.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Timing {
@@ -264,6 +276,8 @@ pub(crate) struct Session<'a> {
     /// What `te.run` raises when the window has closed.
     outcome: Option<Box<ScriptError>>,
     steps_last: u32,
+    /// The mouse buttons that went down on the screen and have not come up, one bit each.
+    held: u8,
 }
 
 impl<'a> Session<'a> {
@@ -286,6 +300,7 @@ impl<'a> Session<'a> {
             scroll: 0,
             outcome: None,
             steps_last: 0,
+            held: 0,
         }
     }
 
@@ -318,6 +333,7 @@ impl<'a> Session<'a> {
             });
             self.errored = Some(Box::new(error));
             self.scroll = 0;
+            self.held = 0;
         } else {
             self.outcome = Some(Box::new(error));
             self.quit();
@@ -381,26 +397,51 @@ impl<'a> Session<'a> {
             return;
         }
         // From the terminal's cells to those of the screen.
-        let size = self.config.size;
-        let event = self.shared.with(|e| {
-            let (left, top) = e.screen.offset();
-            match *event {
-                Event::Mouse(mut m) => {
-                    m.col = m.col.saturating_sub(left);
-                    m.row = m.row.saturating_sub(top);
-                    Event::Mouse(m)
-                }
-                Event::Resize { cols, rows } => {
-                    let (cols, rows) = size.unwrap_or((cols, rows));
-                    Event::Resize { cols, rows }
-                }
-                other => other,
+        let event = match *event {
+            Event::Mouse(mouse) => match self.on_screen(mouse) {
+                Some(mouse) => Event::Mouse(mouse),
+                None => return,
+            },
+            Event::Resize { cols, rows } => {
+                let (cols, rows) = self.config.size.unwrap_or((cols, rows));
+                Event::Resize { cols, rows }
             }
-        });
+            other => other,
+        };
         // What the interface takes, the game does not see.
         if !ui::handle(&self.shared, &event) {
             input::handle(&self.shared, &event, Instant::now());
         }
+    }
+
+    /// A mouse event in the cells of the screen, or `None` for one in the margin around a screen of
+    /// a fixed size, which the program does not see. What began on the screen is followed outside it,
+    /// held to the edge, so that a button dragged out and released is not left down.
+    fn on_screen(&mut self, mut mouse: MouseEvent) -> Option<MouseEvent> {
+        let (left, top, cols, rows) = self.shared.with(|e| {
+            let (left, top) = e.screen.offset();
+            let screen = &e.screen.screen;
+            (left, top, screen.cols(), screen.rows())
+        });
+        let col = mouse.col.checked_sub(left).filter(|&col| col < cols);
+        let row = mouse.row.checked_sub(top).filter(|&row| row < rows);
+        let inside = col.is_some() && row.is_some();
+        match mouse.kind {
+            MouseKind::Down(button) if inside => self.held |= 1 << button as u8,
+            MouseKind::Up(button) => {
+                let bit = 1 << button as u8;
+                if self.held & bit == 0 {
+                    return None;
+                }
+                self.held &= !bit;
+            }
+            MouseKind::Moved if self.held != 0 => {}
+            _ if !inside => return None,
+            _ => {}
+        }
+        mouse.col = mouse.col.saturating_sub(left).min(cols.saturating_sub(1));
+        mouse.row = mouse.row.saturating_sub(top).min(rows.saturating_sub(1));
+        Some(mouse)
     }
 
     /// One logic step.
@@ -480,7 +521,7 @@ impl<'a> Session<'a> {
         time::collect(&self.shared);
         let (steps, frame_dt) = match timing {
             Timing::Real { dt, .. } => {
-                self.pending = (self.pending + dt).min(MAX_CATCH_UP);
+                self.pending = (self.pending + dt).min(catch_up_limit(self.config.fps));
                 // A step is due a rounding error early rather than a frame late.
                 let steps = ((self.pending + 1.0e-6) / self.step).floor();
                 self.pending -= steps * self.step;
@@ -760,7 +801,11 @@ fn window(
     } else {
         Ok(())
     };
-    // What did not get its `ready` or `exit` does not get it in another window.
+    // Nothing of this window goes on in the next one, what `exit` started included.
+    time::cancel_all(shared, host);
+    let on_resize = shared.with(|e| e.app.on_resize.take());
+    drop(on_resize);
+    // Calls still queued after a failure are not made in another window.
     node::forget_events(shared);
     node::collect(shared);
     ran?;

@@ -9,7 +9,7 @@ use common::{Hook, engine, headless};
 use te_api::config::RunArgs;
 use te_api::mock::{MockHost, raise};
 use te_api::session::{self, Callbacks, HookActions};
-use te_api::{Arg, Obj, Resumed, Shared, Wait, time};
+use te_api::{ApiError, Arg, Obj, Resumed, Shared, Virtual, Wait, app, time};
 
 /// Runs `frames` frames at 60 steps and 60 frames a second, with `setup` done in the first `update`.
 fn run(frames: u64, setup: impl Fn(&Shared, &mut MockHost) + 'static) -> Vec<String> {
@@ -416,4 +416,131 @@ fn an_error_does_not_lose_what_was_due_with_it() {
     // Everything is cancelled with the window.
     session::run(&shared, &mut host, callbacks(), RunArgs::default()).unwrap();
     assert!(host.take_log().is_empty());
+}
+
+/// Calls the engine when it is dropped, as a finalizer of a script can.
+struct CallsWhenDropped(Shared);
+
+impl Drop for CallsWhenDropped {
+    fn drop(&mut self) {
+        time::time(&self.0);
+    }
+}
+
+#[test]
+fn a_task_that_cancels_itself_and_awaits_a_test_lets_go_of_it_safely() {
+    let log = run(6, |shared, host| {
+        let engine = shared.clone();
+        let own = Rc::new(Cell::new(None));
+        let slot = own.clone();
+        let task = MockHost::coroutine("self", move |host, _| {
+            time::cancel_task(&engine, host, slot.get().expect("set below")).unwrap();
+            let guard = CallsWhenDropped(engine.clone());
+            let test = MockHost::function("until", move |_, _| {
+                let _held = &guard;
+                Ok(Arg::Bool(true))
+            });
+            Ok(Resumed::Await(Wait::Until(test)))
+        });
+        own.set(Some(time::spawn(shared, host, task).unwrap()));
+    });
+    assert_eq!(log, ["close self"]);
+}
+
+#[test]
+fn nothing_started_while_a_window_closes_goes_on_in_the_next() {
+    let shared = engine(6);
+    let mut host = MockHost::new();
+    // In a `finally` of a task.
+    let waiting = script(&shared, "waiting", vec![Wait::Seconds(10.0)]);
+    let inner = shared.clone();
+    MockHost::finally(&waiting, move |_, _| {
+        time::every(&inner, 0.01, MockHost::logger("from finally")).unwrap();
+        Ok(Arg::None)
+    });
+    time::spawn(&shared, &mut host, waiting).unwrap();
+    // In the `exit` of a node.
+    let root_object = MockHost::object("root");
+    let root = host.node(&shared, &root_object, te_scene::Plain);
+    let inner = shared.clone();
+    let resized = MockHost::logger("resized");
+    let callback = resized.clone();
+    MockHost::method(&root_object, Virtual::Exit, move |_, _| {
+        time::every(&inner, 0.01, MockHost::logger("from exit")).unwrap();
+        app::on_resize(&inner, Some(callback.clone()));
+        Ok(Arg::None)
+    });
+    let app = app::new_app(&shared, root.id(), RunArgs::default());
+    session::run_app(&shared, &mut host, app, root_object).unwrap();
+    assert_eq!(host.take_log(), ["waiting 0", "close waiting"]);
+    // The object with the `exit` is gone with the run: only the test still holds the function.
+    assert_eq!(Rc::strong_count(&resized.0), 1, "`on_resize` is forgotten");
+    session::run(&shared, &mut host, Callbacks::default(), RunArgs::default()).unwrap();
+    assert!(host.take_log().is_empty());
+}
+
+#[test]
+fn what_is_awaited_from_outside_can_fail_and_can_come_early() {
+    let log = run(8, |shared, host| {
+        let late = time::new_external(shared);
+        let early = time::new_external(shared);
+        let early_failure = time::new_external(shared);
+        time::complete_external(shared, early, &[Arg::Bytes(vec![1, 2].into())]);
+        // The first outcome counts.
+        time::fail_external(shared, early, ApiError::os("too late"));
+        time::fail_external(shared, early_failure, ApiError::value("bad answer"));
+        for (name, id) in [("late", late), ("early", early), ("failed", early_failure)] {
+            let task = script(shared, name, vec![Wait::External(id)]);
+            time::spawn(shared, host, task).unwrap();
+        }
+        let engine = shared.clone();
+        time::after(
+            shared,
+            0.05,
+            MockHost::function("answer", move |_, _| {
+                time::fail_external(&engine, late, ApiError::os("no route"));
+                Ok(Arg::None)
+            }),
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        log,
+        [
+            "late 1",
+            "early 1",
+            "failed 1",
+            "early 2 [Bytes([1, 2])]",
+            "failed 2 [Str(\"raised ValueError: bad answer\")]",
+            "late 4 [Str(\"raised OSError: no route\")]",
+        ]
+    );
+}
+
+#[test]
+fn a_value_of_the_engine_reaches_the_task_that_awaits_it() {
+    struct Response(u16);
+    let log = run(6, |shared, host| {
+        let request = time::new_external(shared);
+        let waiting = MockHost::coroutine("waiting", move |host, values| {
+            if let [Arg::Native(value)] = values {
+                let response = value.downcast_ref::<Response>().expect("a response");
+                host.log.push(format!("status {}", response.0));
+                return Ok(Resumed::Done);
+            }
+            Ok(Resumed::Await(Wait::External(request)))
+        });
+        time::spawn(shared, host, waiting).unwrap();
+        let engine = shared.clone();
+        time::after(
+            shared,
+            0.05,
+            MockHost::function("answer", move |_, _| {
+                time::complete_external(&engine, request, &[Arg::Native(Rc::new(Response(200)))]);
+                Ok(Arg::None)
+            }),
+        )
+        .unwrap();
+    });
+    assert_eq!(log, ["status 200"]);
 }

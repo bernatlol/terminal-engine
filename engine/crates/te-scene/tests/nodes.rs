@@ -685,3 +685,62 @@ fn siblings_added_together_are_ready_in_their_order_and_after_their_children() {
     let order = [tile, map, player, level].map(TreeEvent::Ready);
     assert_eq!(tree.take_events(), order);
 }
+
+#[test]
+fn a_node_that_leaves_before_its_ready_gets_neither_ready_nor_exit() {
+    let mut tree = Tree::new();
+    let level = tree.create("level", Plain);
+    let a = tree.spawn(level, "a", Plain);
+    let b = tree.spawn(level, "b", Plain);
+    tree.add(tree.root(), level).unwrap();
+    assert_eq!(
+        tree.take_pending_events(),
+        [a, b, level].map(TreeEvent::Ready)
+    );
+    assert!(tree.start_ready(a));
+    assert!(!tree.start_ready(a), "once");
+    // What `a` did in its `ready`.
+    tree.remove(level, b).unwrap();
+    assert!(!tree.start_ready(b));
+    assert_eq!(tree.take_pending_events(), []);
+    // It is ready when it next enters.
+    tree.add(level, b).unwrap();
+    assert_eq!(tree.take_pending_events(), [TreeEvent::Ready(b)]);
+    // Still queued when the node goes: the queue forgets it.
+    tree.remove(level, b).unwrap();
+    tree.add(level, b).unwrap();
+    assert_eq!(tree.take_pending_events(), [TreeEvent::Ready(b)]);
+}
+
+/// Takes a node out in its `ready`, and writes down what it runs.
+struct Remover(Log, Option<(NodeId, NodeId)>);
+
+impl Behavior for Remover {
+    fn ready(&mut self, stage: &mut Stage, node: NodeId) {
+        self.0
+            .borrow_mut()
+            .push(format!("ready {}", stage.tree.name(node)));
+        if let Some((parent, child)) = self.1 {
+            stage.tree.remove(parent, child).unwrap();
+        }
+    }
+
+    fn exit(&mut self, stage: &mut Stage, node: NodeId) {
+        self.0
+            .borrow_mut()
+            .push(format!("exit {}", stage.tree.name(node)));
+    }
+}
+
+#[test]
+fn a_stage_runs_no_ready_for_a_node_that_an_earlier_one_took_out() {
+    let log = Log::default();
+    let mut stage = Stage::default();
+    let a = stage.add_root("a", Plain);
+    let b = stage.add_root("b", Plain);
+    let root = stage.tree.root();
+    stage.attach(a, Remover(log.clone(), Some((root, b))));
+    stage.attach(b, Remover(log.clone(), None));
+    steps(&mut stage, 2);
+    assert_eq!(take(&log), ["ready a"]);
+}

@@ -49,3 +49,27 @@ fn no_name_is_listed_twice() {
     }
     assert!(seen.len() > 200, "{}", seen.len());
 }
+
+#[test]
+fn the_fields_of_events_and_the_members_of_the_math_types_are_listed() {
+    let listed: BTreeSet<&str> = names::all().map(|(name, _)| name).collect();
+    for name in [
+        "Event.button",
+        "Event.wheel",
+        "Event.text",
+        "Event.col",
+        "Event.row",
+        "vec2.length",
+        "vec2.angle",
+        "vec3.cross",
+        "vec4.w",
+        "quat.from_euler",
+        "quat.slerp",
+        "mat4.inverse",
+        "color.rgb",
+        "rect.intersects",
+        "Ray.at",
+    ] {
+        assert!(listed.contains(name), "{name}");
+    }
+}

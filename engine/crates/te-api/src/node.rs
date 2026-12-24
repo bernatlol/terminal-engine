@@ -48,9 +48,13 @@ pub const NAMES: &[Name] = &[
     ("Node.exit", Group::Base),
 ];
 
-/// Most nodes that `ready` and `exit` can be called for in one go: a `ready` that adds a node whose
-/// `ready` adds another and so on ends here instead of never.
+/// Most calls of `ready` and `exit` that one [`flush`] makes, as a last stop for callbacks that keep
+/// queueing more. A `flush` made from inside one of them (by `add` or `remove`) counts its own, and
+/// [`MOST_NESTED`] bounds those.
 const MOST_EVENTS: usize = 100_000;
+/// Deepest that `ready` and `exit` can run inside one another: a `ready` that adds a node whose
+/// `ready` adds another and so on ends here with an error instead of running out of stack.
+const MOST_NESTED: u32 = 100;
 
 /// A script object's hold on its node. A binding keeps it in the object's payload; vectors that view
 /// the node keep a clone of the `Rc`.
@@ -88,6 +92,8 @@ pub(crate) struct State {
     scripts: HashMap<NodeId, Script>,
     /// `ready` and `exit` not yet called because an earlier one failed.
     pending: Vec<TreeEvent>,
+    /// Calls of [`flush`] that are running, one inside another.
+    nested: u32,
 }
 
 /// Makes a detached node of a kind, for a script class called `class`; without a `name`, it is
@@ -107,8 +113,8 @@ pub fn create<K: NodeKind>(
 }
 
 /// Tells the engine which script object a node has, and reads which virtual methods it defines.
-/// [`add`] does it; a binding needs it only for a node that is used before it is added anywhere (the
-/// root of a `te.App`).
+/// [`add`] does it; a binding needs it for a node that is used before it is added anywhere (the root
+/// of a `te.App`). Methods are read at these moments only: see [`assigned`].
 pub fn bind(shared: &Shared, host: &mut dyn ScriptHost, node: NodeId, object: &Obj) {
     let script = Script {
         object: host.downgrade(object),
@@ -116,6 +122,22 @@ pub fn bind(shared: &Shared, host: &mut dyn ScriptHost, node: NodeId, object: &O
     };
     let old = shared.with(|e| e.node.scripts.insert(node, script));
     drop(old);
+}
+
+/// For a binding, when a script assigns an attribute of a node object: if it has the name of a
+/// virtual method (`node.update = f`), the node's methods are read again, and the engine calls the
+/// new one from the next step or frame. A change to a class, which touches many objects, takes
+/// [`refresh_virtuals`].
+pub fn assigned(
+    shared: &Shared,
+    host: &mut dyn ScriptHost,
+    node: NodeId,
+    object: &Obj,
+    attribute: &str,
+) {
+    if Virtual::ALL.iter().any(|v| v.name() == attribute) {
+        bind(shared, host, node, object);
+    }
 }
 
 /// Reads again which virtual methods every node object defines, after code changed.
@@ -205,13 +227,39 @@ pub fn remove(
 
 /// Calls the `ready` and `exit` that the tree has queued.
 pub fn flush(shared: &Shared, host: &mut dyn ScriptHost) -> std::result::Result<(), ScriptError> {
+    let too_deep = shared.with(|e| {
+        let too_deep = e.node.nested >= MOST_NESTED;
+        if too_deep {
+            // Those that did not get their `ready` will not get an `exit` either.
+            drop(e.node.tree.take_pending_events());
+        } else {
+            e.node.nested += 1;
+        }
+        too_deep
+    });
+    if too_deep {
+        return Err(ApiError::runtime(
+            "`ready` and `exit` are nested too deeply: does `ready` add a node whose `ready` adds \
+             another?",
+        )
+        .into());
+    }
+    let result = deliver_events(shared, host);
+    shared.with(|e| e.node.nested -= 1);
+    result
+}
+
+fn deliver_events(
+    shared: &Shared,
+    host: &mut dyn ScriptHost,
+) -> std::result::Result<(), ScriptError> {
     let mut calls = 0;
     loop {
         // What an earlier failure left first, then what has happened since. A nested flush (an `add`
         // inside a `ready`) only sees the new ones, and runs them at once.
         let batch = shared.with(|e| {
             let mut batch = std::mem::take(&mut e.node.pending);
-            batch.extend(e.node.tree.take_events());
+            batch.extend(e.node.tree.take_pending_events());
             batch
         });
         if batch.is_empty() {
@@ -220,6 +268,10 @@ pub fn flush(shared: &Shared, host: &mut dyn ScriptHost) -> std::result::Result<
         let mut batch = batch.into_iter();
         while let Some(event) = batch.next() {
             let (node, method) = match event {
+                // What ran before may have taken it out again.
+                TreeEvent::Ready(node) if !shared.with(|e| e.node.tree.start_ready(node)) => {
+                    continue;
+                }
                 TreeEvent::Ready(node) => (node, Virtual::Ready),
                 TreeEvent::Exit(node) => (node, Virtual::Exit),
             };
@@ -240,7 +292,7 @@ pub fn flush(shared: &Shared, host: &mut dyn ScriptHost) -> std::result::Result<
 pub(crate) fn forget_events(shared: &Shared) {
     shared.with(|e| {
         e.node.pending.clear();
-        drop(e.node.tree.take_events());
+        drop(e.node.tree.take_pending_events());
     });
 }
 

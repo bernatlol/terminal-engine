@@ -53,8 +53,20 @@ pub struct TweenId(pub u64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ExternalId(pub u64);
 
-/// What a signal carried to the tasks waiting for it.
-type Values = Rc<[Arg]>;
+/// What wakes the tasks waiting for a signal: what it carried, or why what they awaited failed.
+type Values = std::result::Result<Rc<[Arg]>, Rc<ApiError>>;
+
+/// Something that the engine completes later.
+struct External {
+    signal: SignalId,
+    /// What came of it while no task was waiting for it, for the one that will.
+    outcome: Option<Values>,
+}
+
+/// Most outcomes kept that no task has asked for: past it, the oldest is forgotten.
+const MOST_UNCLAIMED: usize = 1024;
+/// Most times that closing what waits can leave more to close.
+const MOST_ROUNDS: u32 = 16;
 
 /// A script object's hold on its signal. When it is dropped, tasks waiting for the signal, which can
 /// never wake, are forgotten.
@@ -143,7 +155,7 @@ pub(crate) struct State {
     /// Frames per second, measured (the configured ones in headless runs).
     pub fps: f64,
     tweens: BTreeMap<TweenId, Tween>,
-    externals: BTreeMap<ExternalId, SignalId>,
+    externals: BTreeMap<ExternalId, External>,
     next: u64,
     /// What was due and has not run.
     due: VecDeque<Due<Obj, Values>>,
@@ -280,28 +292,63 @@ pub fn new_signal(shared: &Shared) -> Rc<SignalHandle> {
 /// Wakes the tasks awaiting a signal, in the next step. The binding calls the connections itself,
 /// before this.
 pub fn emit(shared: &Shared, signal: SignalId, values: &[Arg]) {
-    let values: Values = values.into();
+    wake(shared, signal, Ok(values.into()));
+}
+
+fn wake(shared: &Shared, signal: SignalId, values: Values) {
     // A clone for the scheduler, so that nothing is dropped while the engine is borrowed.
     let copy = values.clone();
     shared.with(|e| e.time.sched.emit(signal, copy));
     drop(values);
 }
 
-/// A new thing to be completed later with [`complete_external`].
+/// A new thing to be completed later with [`complete_external`] or [`fail_external`].
 pub fn new_external(shared: &Shared) -> ExternalId {
     shared.with(|e| {
         let id = ExternalId(e.time.id());
         let signal = e.time.sched.new_signal();
-        e.time.externals.insert(id, signal);
+        let external = External {
+            signal,
+            outcome: None,
+        };
+        e.time.externals.insert(id, external);
         id
     })
 }
 
-/// Wakes who awaits it, with these values.
+/// Wakes who awaits it, with these values. If no task awaits it yet, the first one that does gets
+/// them.
 pub fn complete_external(shared: &Shared, external: ExternalId, values: &[Arg]) {
-    if let Some(signal) = shared.with(|e| e.time.externals.remove(&external)) {
-        emit(shared, signal, values);
-    }
+    settle(shared, external, Ok(values.into()));
+}
+
+/// Makes the `await` of it raise `error`, now or when a task gets there.
+pub fn fail_external(shared: &Shared, external: ExternalId, error: ApiError) {
+    settle(shared, external, Err(Rc::new(error)));
+}
+
+/// The first outcome is the one that counts.
+fn settle(shared: &Shared, id: ExternalId, outcome: Values) {
+    // Both clones stay until the engine is free again.
+    let (for_tasks, to_keep) = (outcome.clone(), outcome.clone());
+    let forgotten = shared.with(|e| {
+        let time = &mut e.time;
+        let external = time.externals.get_mut(&id)?;
+        if external.outcome.is_some() {
+            return None;
+        }
+        if time.sched.emit(external.signal, for_tasks) > 0 {
+            return time.externals.remove(&id);
+        }
+        external.outcome = Some(to_keep);
+        let mut unclaimed = time.externals.iter().filter(|(_, x)| x.outcome.is_some());
+        let oldest = *unclaimed.next()?.0;
+        if unclaimed.count() < MOST_UNCLAIMED {
+            return None;
+        }
+        time.externals.remove(&oldest)
+    });
+    drop((forgotten, outcome));
 }
 
 /// Ends a tween where it is; who awaits it goes on.
@@ -380,8 +427,20 @@ pub fn tween(
     }))
 }
 
-/// Moves one tween a step.
+/// Moves one tween a step. One that fails ends there, or it would fail again at every step.
 fn step_tween(
+    shared: &Shared,
+    host: &mut dyn ScriptHost,
+    id: TweenId,
+) -> std::result::Result<(), ScriptError> {
+    let moved = move_tween(shared, host, id);
+    if moved.is_err() {
+        cancel_tween(shared, id);
+    }
+    moved
+}
+
+fn move_tween(
     shared: &Shared,
     host: &mut dyn ScriptHost,
     id: TweenId,
@@ -422,11 +481,11 @@ fn step_tween(
             "te.tween: {property} and the value to reach are of different types"
         )))
     })?;
-    let written = host.set_attr(&object, &property, value);
-    if last || written.is_err() {
+    host.set_attr(&object, &property, value)?;
+    if last {
         cancel_tween(shared, id);
     }
-    written
+    Ok(())
 }
 
 /// Puts a task back to sleep, or closes it if it was cancelled while it ran.
@@ -437,7 +496,19 @@ fn suspend(
     coroutine: Obj,
     wait: Wait,
 ) -> std::result::Result<(), ScriptError> {
-    let cancelled = shared.with(|e| {
+    // Cancelled by itself while it ran. What it waits for may hold a script object, which must not
+    // be dropped while the engine is borrowed.
+    if !shared.with(|e| e.time.sched.is_alive(task)) {
+        drop(wait);
+        return host.close(&coroutine);
+    }
+    let external = match wait {
+        Wait::External(id) => Some(id),
+        _ => None,
+    };
+    // What it waited for before, to be dropped outside.
+    let before = shared.with(|e| e.time.sched.held(task));
+    let (cancelled, settled) = shared.with(|e| {
         let sleep = match wait {
             Wait::Seconds(s) => Sleep::Seconds(s),
             Wait::NextFrame => Sleep::NextFrame,
@@ -453,10 +524,20 @@ fn suspend(
                 .time
                 .externals
                 .get(&id)
-                .map_or(Sleep::Seconds(0.0), |&s| Sleep::Signal(s)),
+                .map_or(Sleep::Seconds(0.0), |x| Sleep::Signal(x.signal)),
         };
-        e.time.sched.suspend(task, coroutine, sleep)
+        let cancelled = e.time.sched.suspend(task, coroutine, sleep);
+        // It came before the task got here: it is woken at once.
+        let settled = external.and_then(|id| {
+            e.time.externals.get(&id)?.outcome.as_ref()?;
+            let settled = e.time.externals.remove(&id)?;
+            let outcome = settled.outcome.clone()?;
+            e.time.sched.emit(settled.signal, outcome);
+            Some(settled)
+        });
+        (cancelled, settled)
     });
+    drop((before, settled));
     match cancelled {
         Some(coroutine) => host.close(&coroutine),
         None => Ok(()),
@@ -467,12 +548,17 @@ fn resume(
     shared: &Shared,
     host: &mut dyn ScriptHost,
     task: TaskId,
-    values: &[Arg],
+    values: Option<&Values>,
 ) -> std::result::Result<(), ScriptError> {
     let Some(coroutine) = shared.with(|e| e.time.sched.take(task)) else {
         return Ok(());
     };
-    match host.resume(&coroutine, values) {
+    let resumed = match values {
+        Some(Err(error)) => host.throw(&coroutine, error),
+        Some(Ok(values)) => host.resume(&coroutine, values),
+        None => host.resume(&coroutine, &[]),
+    };
+    match resumed {
         Ok(Resumed::Await(wait)) => suspend(shared, host, task, coroutine, wait),
         finished => {
             let left = shared.with(|e| e.time.sched.cancel_task(task));
@@ -499,13 +585,13 @@ fn run_due(
             }
             result
         }
-        Due::Resume(task, values) => resume(shared, host, task, values.as_deref().unwrap_or(&[])),
+        Due::Resume(task, values) => resume(shared, host, task, values.as_ref()),
         Due::Test(task, test) => {
             if !shared.with(|e| e.time.sched.is_alive(task)) {
                 return Ok(());
             }
             match host.call_truthy(&test) {
-                Ok(true) => resume(shared, host, task, &[]),
+                Ok(true) => resume(shared, host, task, None),
                 Ok(false) => Ok(()),
                 Err(error) => {
                     let _held = shared.with(|e| e.time.sched.held(task));
@@ -586,20 +672,28 @@ pub fn collect(shared: &Shared) {
     drop(tasks);
 }
 
-/// Cancels every timer, task and tween, when a window closes. The coroutines are closed.
+/// Cancels every timer, task and tween, when a window closes. The coroutines are closed, and what
+/// their `finally` clauses start is cancelled too.
 pub(crate) fn cancel_all(shared: &Shared, host: &mut dyn ScriptHost) {
-    let ((callees, tasks, values), tweens, due) = shared.with(|e| {
-        e.time.externals.clear();
-        (
-            e.time.sched.drain(),
-            std::mem::take(&mut e.time.tweens),
-            std::mem::take(&mut e.time.due),
-        )
-    });
-    drop((callees, values, tweens, due));
-    for task in tasks {
-        if let Err(error) = host.close(&task) {
-            tracing::warn!("closing a task: {error}");
+    for _ in 0..MOST_ROUNDS {
+        let ((callees, tasks, values), tweens, due, externals) = shared.with(|e| {
+            (
+                e.time.sched.drain(),
+                std::mem::take(&mut e.time.tweens),
+                std::mem::take(&mut e.time.due),
+                std::mem::take(&mut e.time.externals),
+            )
+        });
+        let nothing = callees.is_empty() && tasks.is_empty() && tweens.is_empty();
+        drop((callees, values, tweens, due, externals));
+        if nothing {
+            return;
+        }
+        for task in tasks {
+            if let Err(error) = host.close(&task) {
+                tracing::warn!("closing a task: {error}");
+            }
         }
     }
+    tracing::warn!("closing tasks keeps starting more: they are left");
 }

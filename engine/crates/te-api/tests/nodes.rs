@@ -336,3 +336,104 @@ fn a_method_an_object_got_before_being_added_is_called() {
     world.run();
     assert_eq!(world.host.take_log(), ["late.update"]);
 }
+
+#[test]
+fn a_node_removed_before_its_ready_gets_neither_ready_nor_exit() {
+    let mut world = World::new(1);
+    let (_parent_object, parent) = world.node("parent");
+    let (b_object, b) = world.node("b");
+    let (_c_object, c) = world.node("c");
+    world.add(&parent, &b).unwrap();
+    world.add(&parent, &c).unwrap();
+    let shared = world.shared.clone();
+    let (parent_id, c_id) = (parent.id(), c.id());
+    MockHost::method(&b_object, Virtual::Ready, move |host, _| {
+        host.log.push("b.ready".into());
+        node::remove(&shared, host, parent_id, c_id)?;
+        Ok(Arg::None)
+    });
+    node::bind(&world.shared, &mut world.host, b.id(), &b_object);
+    let root = world.root.clone();
+    world.add(&root, &parent).unwrap();
+    world.run();
+    assert_eq!(
+        world.host.take_log(),
+        ["b.ready", "parent.ready", "b.exit", "parent.exit"]
+    );
+    // It had no `ready` yet, so it has it when it gets in.
+    world.add(&parent, &c).unwrap();
+    world.run();
+    assert_eq!(
+        world.host.take_log(),
+        ["c.ready", "c.exit", "b.exit", "parent.exit"]
+    );
+}
+
+/// A node whose `ready` adds another such node below it.
+fn breeder(shared: &Shared, host: &mut MockHost) -> (Obj, Rc<NodeHandle>) {
+    let object = MockHost::object("breeder");
+    let handle = host.node(shared, &object, te_scene::Plain);
+    let (engine, id) = (shared.clone(), handle.id());
+    MockHost::method(&object, Virtual::Ready, move |host, _| {
+        let (_object, child) = breeder(&engine, host);
+        host.add(&engine, id, child.id())?;
+        Ok(Arg::None)
+    });
+    node::bind(shared, host, id, &object);
+    (object, handle)
+}
+
+#[test]
+fn a_ready_that_adds_without_end_is_an_error() {
+    let mut world = World::new(1);
+    let (_object, first) = breeder(&world.shared, &mut world.host);
+    let root = world.root.clone();
+    world.add(&root, &first).unwrap();
+    let object = world.root_object.clone();
+    let result = session::run_app(&world.shared, &mut world.host, world.app, object);
+    let message = result.unwrap_err().to_string();
+    assert!(message.contains("nested too deeply"), "{message}");
+}
+
+#[test]
+fn a_method_assigned_after_add_is_called_once_the_engine_is_told() {
+    let mut world = World::new(1);
+    let object = MockHost::object("late");
+    let handle = world.host.node(&world.shared, &object, te_scene::Plain);
+    let root = world.root.clone();
+    world.add(&root, &handle).unwrap();
+    MockHost::log_methods(&object, &[Virtual::Update]);
+    node::assigned(
+        &world.shared,
+        &mut world.host,
+        handle.id(),
+        &object,
+        "update",
+    );
+    world.run();
+    assert_eq!(world.host.take_log(), ["late.update"]);
+}
+
+#[test]
+fn an_app_quits_its_own_window_only() {
+    let mut world = World::new(5);
+    let other_root = MockHost::object("other");
+    let other = world.host.node(&world.shared, &other_root, te_scene::Plain);
+    let other = app::new_app(&world.shared, other.id(), RunArgs::default());
+    let object = MockHost::object("quitter");
+    let handle = world.host.node(&world.shared, &object, te_scene::Plain);
+    let (shared, own) = (world.shared.clone(), world.app);
+    MockHost::method(&object, Virtual::Update, move |host, _| {
+        host.log.push("update".into());
+        app::quit_app(&shared, other);
+        if host.log.len() == 3 {
+            app::quit_app(&shared, own);
+        }
+        Ok(Arg::None)
+    });
+    node::bind(&world.shared, &mut world.host, handle.id(), &object);
+    let root = world.root.clone();
+    world.add(&root, &handle).unwrap();
+    world.run();
+    assert_eq!(world.host.take_log(), ["update", "update", "update"]);
+}

@@ -336,7 +336,7 @@ impl Stage {
 
     fn dispatch_events(&mut self) {
         for _ in 0..16 {
-            let events = self.tree.take_events();
+            let events = self.tree.take_pending_events();
             if events.is_empty() {
                 return;
             }
@@ -346,6 +346,8 @@ impl Stage {
                     TreeEvent::Ready(id) if !self.tree.contains(id) => {
                         self.behaviors.remove(&id);
                     }
+                    // An earlier `ready` may have taken it out: then it gets neither.
+                    TreeEvent::Ready(id) if !self.tree.start_ready(id) => {}
                     TreeEvent::Ready(id) => self.call(id, |b, stage| b.ready(stage, id)),
                     TreeEvent::Exit(id) => self.call(id, |b, stage| b.exit(stage, id)),
                 }

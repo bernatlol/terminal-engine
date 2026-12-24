@@ -15,8 +15,10 @@ use te_api::engine::Launch;
 use te_api::mock::{MockHost, raise};
 use te_api::project::Project;
 use te_api::session::{self, Callbacks, HookActions};
-use te_api::{Arg, Error, ErrorClass, Event, Interrupt, Key, KeyEvent, ScriptError, Shared, input};
-use te_term::{Backend, CellGrid, HeadlessBackend};
+use te_api::{
+    Arg, Error, ErrorClass, ErrorKind, Event, Interrupt, Key, KeyEvent, ScriptError, Shared, input,
+};
+use te_term::{Backend, CellGrid, HeadlessBackend, MouseButton, MouseEvent, MouseKind};
 
 fn update_only(update: te_api::Obj) -> Callbacks {
     Callbacks {
@@ -455,4 +457,138 @@ fn a_terminal_that_cannot_be_opened_is_an_error() {
         "{message}"
     );
     assert!(!te_api::app::running(&shared));
+}
+
+#[test]
+fn a_tween_that_fails_keeps_its_kind_and_does_not_fail_again_after_a_reload() {
+    let thing = MockHost::object("thing");
+    MockHost::put(&thing, "x", Arg::Int(0));
+    let update = |shared: &Shared, thing: &te_api::Obj| {
+        let (engine, thing) = (shared.clone(), thing.clone());
+        let started = Cell::new(false);
+        MockHost::function("update", move |host, _| {
+            if !started.replace(true) {
+                te_api::time::tween(
+                    &engine,
+                    host,
+                    thing.clone(),
+                    "x",
+                    Arg::Int(1),
+                    1.0,
+                    "linear",
+                )?;
+                // Not a number any more when the tween reads it.
+                MockHost::put(&thing, "x", Arg::Str("gone".into()));
+            }
+            Ok(Arg::None)
+        })
+    };
+
+    let shared = engine(10);
+    let mut host = MockHost::new();
+    let callbacks = update_only(update(&shared, &thing));
+    let result = session::run(&shared, &mut host, callbacks, RunArgs::default());
+    let error = script_error(result);
+    assert_eq!(error.kind, Some(ErrorKind::Type), "{error}");
+    assert!(error.raised.is_none());
+
+    MockHost::put(&thing, "x", Arg::Int(0));
+    let mut reloaded = false;
+    let mut after = 0;
+    let shared = Shared::new(on_terminal(move |frame, grid| {
+        let mut actions = HookActions::default();
+        if te_gfx::raster::to_text(grid).contains("Script error") && !reloaded {
+            reloaded = true;
+            actions.changed = vec![PathBuf::from("main.tern")];
+        } else if reloaded {
+            after += 1;
+        }
+        actions.quit = after >= 20 || frame > 2000;
+        actions
+    }));
+    host.reload = Some(Rc::new(|_, _| Some(Ok(()))));
+    let callbacks = update_only(update(&shared, &thing));
+    session::run(&shared, &mut host, callbacks, quick()).unwrap();
+}
+
+fn mouse(col: u16, row: u16, kind: MouseKind) -> Event {
+    Event::Mouse(MouseEvent { col, row, kind })
+}
+
+#[test]
+fn the_margin_around_a_screen_of_a_fixed_size_is_not_clicked() {
+    use MouseKind::{Down, Moved, Up, WheelUp};
+    let left = MouseButton::Left;
+    // A screen of 20 x 6 in the middle of 60 x 16 starts at column 20, row 5.
+    let shared = Shared::new(on_terminal(move |frame, _| {
+        let events = match frame {
+            2 => vec![
+                mouse(0, 0, Down(left)),
+                mouse(59, 15, WheelUp),
+                mouse(40, 7, Down(left)),
+            ],
+            8 => vec![mouse(0, 0, Up(left)), mouse(40, 7, Up(left))],
+            14 => vec![mouse(25, 7, Down(left))],
+            // Dragged out and released there: still seen, at the edge.
+            20 => vec![mouse(59, 15, Moved), mouse(59, 15, Up(left))],
+            _ => Vec::new(),
+        };
+        HookActions {
+            events,
+            quit: frame == 40,
+            ..HookActions::default()
+        }
+    }));
+    let mut host = MockHost::new();
+    let engine = shared.clone();
+    let update = MockHost::function("update", move |host, _| {
+        let at = input::mouse(&engine);
+        for (happened, name) in [
+            (input::mouse_pressed(&engine, "left")?, "pressed"),
+            (input::mouse_released(&engine, "left")?, "released"),
+            (at.wheel != 0, "wheel"),
+        ] {
+            if happened {
+                host.log.push(format!("{name} {} {}", at.col, at.row));
+            }
+        }
+        Ok(Arg::None)
+    });
+    let args = RunArgs {
+        size: Some((20, 6)),
+        ..quick()
+    };
+    session::run(&shared, &mut host, update_only(update), args).unwrap();
+    assert_eq!(
+        host.take_log(),
+        [
+            "terminal taken",
+            "pressed 5 2",
+            "released 19 5",
+            "terminal given back"
+        ]
+    );
+}
+
+#[test]
+fn a_game_of_few_frames_a_second_runs_at_its_speed() {
+    let shared = Shared::new(on_terminal(|frame, _| HookActions {
+        quit: frame == 2,
+        ..HookActions::default()
+    }));
+    let mut host = MockHost::new();
+    let steps = Rc::new(Cell::new(0));
+    let count = steps.clone();
+    let update = MockHost::function("update", move |_, _| {
+        count.set(count.get() + 1);
+        Ok(Arg::None)
+    });
+    let args = RunArgs {
+        fps: Some(2),
+        fixed_hz: Some(60),
+        ..RunArgs::default()
+    };
+    session::run(&shared, &mut host, update_only(update), args).unwrap();
+    // Two frames of half a second after the first one: 61 steps, or a few less or more.
+    assert!(steps.get() >= 50, "{}", steps.get());
 }

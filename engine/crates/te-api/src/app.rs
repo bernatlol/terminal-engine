@@ -88,8 +88,16 @@ pub fn set_paused(shared: &Shared, app: AppId, paused: bool) {
     });
 }
 
-/// `te.quit()` and `app.quit()`: the window closes after the current callback. Without an open window
-/// it does nothing.
+/// `app.quit()`: [`quit`], if the window that is open is this app's.
+pub fn quit_app(shared: &Shared, app: AppId) {
+    let running = shared.with(|e| e.app.running);
+    if running == Some(app) {
+        quit(shared);
+    }
+}
+
+/// `te.quit()`: the window closes after the current callback. Without an open window it does
+/// nothing.
 pub fn quit(shared: &Shared) {
     shared.with(|e| {
         if e.app.running.is_some() {

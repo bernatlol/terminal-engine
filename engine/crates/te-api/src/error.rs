@@ -162,6 +162,7 @@ impl From<ApiError> for ScriptError {
             frames: Vec::new(),
             class: ErrorClass::Error,
             raised: None,
+            kind: Some(error.kind),
         }
     }
 }
