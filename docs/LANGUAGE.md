@@ -237,13 +237,19 @@ of CPython's.
   source underlined in the game's error overlay.
 - **Standard library**: native code (`vm/stdlib/`), with parts written in Tern whose frames do not show in
   tracebacks (ADR 016).
-- **Interruption**: a hook of the host, asked every so many backward jumps, calls and items of native loops,
-  and during `time.sleep` and `input` (Ctrl+C and *watchdog*). The error it raises is seen by no `except`,
-  `finally` or `with`. In `tern run` and `tern repl`, Ctrl+C shows a `KeyboardInterrupt` traceback; the
+- **Interruption**: a hook of the host, asked every so many steps (backward jumps, calls and items of native
+  loops; native work over a whole string or container counts in proportion to its size), and during
+  `time.sleep` and `input` (Ctrl+C and *watchdog*). The error it raises is seen by no `except`,
+  `finally` or `with`. A single operation on data that is already in memory, such as one regular expression
+  search, is not cut in the middle: the script stops when it ends. In `tern run` and `tern repl`, Ctrl+C shows a `KeyboardInterrupt` traceback; the
   script exits with 130, the prompt goes on.
 - **Memory limit**: the host sets how much the objects of a script may take, 1 GB in `tern run` and
-  `tern repl` (`--memory-limit`). Going over it raises `MemoryError`. It is an estimate of the heap, not of
-  the whole process.
+  `tern repl` (`--memory-limit`). Going over it raises `MemoryError`, which the script can catch once to let
+  things go: what it keeps may grow to a quarter more than the limit, and past that the `MemoryError` is seen
+  by no `except`, `finally` or `with` and ends the run (at the prompt, the entry). The script is told again
+  only after it has been back under seven eighths of the limit. The limit is an estimate of the heap, not of
+  the whole process, and it is looked at between instructions and by the native loops that build much, so
+  the heap can pass it by a margin before the script hears.
 - **Prompt** (`tern repl`): entries of one or more lines, the value of an expression shown and kept in `_`,
   history (`~/.tern_history`, or the file in `TERN_HISTORY`) and completion with Tab. `exit()` and `quit()`
   end it.

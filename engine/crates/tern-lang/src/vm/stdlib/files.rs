@@ -338,6 +338,7 @@ fn readlines(vm: &mut Vm, args: Args) -> R {
         }
         size += line.len() + 32;
         vm.check_memory(size)?;
+        vm.work(1 + line.len() / 64)?;
         lines.push(vm.string(line));
     }
     Ok(vm.list(lines))
@@ -350,10 +351,14 @@ fn write_text(vm: &mut Vm, args: &Args, value: Value) -> VmResult<usize> {
             vm.argument_type(value)
         )));
     };
+    vm.work_bytes(text.len())?;
     let file = open_file(vm, args)?;
     if !file.writable {
         return Err(error(ExcKind::OSError, "not writable"));
     }
+    let buffered = file.output.len().saturating_add(text.len());
+    vm.check_memory(buffered)?;
+    let file = open_file(vm, args)?;
     if cfg!(windows) {
         file.output
             .extend_from_slice(text.replace('\n', "\r\n").as_bytes());

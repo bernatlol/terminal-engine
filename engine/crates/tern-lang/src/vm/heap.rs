@@ -15,6 +15,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use super::dict::DictKind;
+use super::meter::Meter;
 use super::object::{Iter, Object, PyStr, Text};
 use super::value::{ObjRef, Value};
 
@@ -50,9 +51,20 @@ pub struct Heap {
     pub(crate) eq_depth: Cell<u32>,
     /// The most bytes the objects may take, or 0 for no limit.
     limit: usize,
-    /// A script that went over the limit was told: it is not told again until it is well under,
-    /// or far over.
+    /// A script that went over the limit was told: it is not told again until it is well under.
     told: bool,
+    /// Native code that does not let the collector run has allocated past the ceiling.
+    pub(crate) runaway: bool,
+    /// The steps of the script, and the hook of the host that may stop it.
+    pub(crate) meter: Meter,
+}
+
+/// How far over its limit of memory a script is.
+pub(crate) enum Over {
+    /// Over it: the script is told, and has a quarter of the limit more to do something.
+    Limit,
+    /// Over that too: the script cannot go on.
+    Ceiling,
 }
 
 fn object_size(object: &Object) -> usize {
@@ -95,8 +107,14 @@ impl Heap {
     pub fn set_limit(&mut self, limit: Option<usize>) {
         self.limit = limit.map_or(0, |limit| limit.max(1));
         self.told = false;
+        self.runaway = false;
         self.threshold = self.next_threshold(self.live_bytes);
         self.pending.set(true);
+    }
+
+    /// The most that may survive a collection: the limit and a quarter of it.
+    fn ceiling(&self) -> usize {
+        self.limit.saturating_add(self.limit / 4)
     }
 
     /// How many bytes may be allocated before the next collection: with a limit, no more than
@@ -111,22 +129,24 @@ impl Heap {
 
     /// Whether the objects that survived a collection are more than the limit allows, and the
     /// script has to hear of it.
-    pub fn over_limit(&mut self) -> bool {
+    pub fn over_limit(&mut self) -> Option<Over> {
         let limit = self.limit;
         if limit == 0 {
-            return false;
+            return None;
         }
         if self.live_bytes <= limit {
             if self.live_bytes <= limit - limit / 8 {
                 self.told = false;
             }
-            return false;
+            return None;
         }
-        // Handling the error takes some memory too: a quarter more is allowed for it.
-        let again = self.live_bytes > limit.saturating_add(limit / 4);
-        let tell = !self.told || again;
-        self.told = true;
-        tell
+        // Handling the error takes some memory too: a quarter more is allowed for it. A script
+        // that has not heard yet is told first, however far a list or a dictionary that grows
+        // by doubling took it at once.
+        if !std::mem::replace(&mut self.told, true) {
+            return Some(Over::Limit);
+        }
+        (self.live_bytes > self.ceiling()).then_some(Over::Ceiling)
     }
 
     /// Whether one allocation of `bytes` more would go over the limit. Small ones are left to the
@@ -135,6 +155,17 @@ impl Heap {
         self.limit != 0
             && bytes > self.limit / 16
             && bytes.saturating_add(self.live_bytes) > self.limit
+    }
+
+    /// Counts work of native code. True when the script is to stop, which happens before its next
+    /// instruction.
+    #[inline]
+    pub(crate) fn charge(&self, steps: usize) -> bool {
+        let stop = self.meter.count(steps);
+        if stop {
+            self.pending.set(true);
+        }
+        stop
     }
 
     pub fn set_stress(&mut self, stress: bool) {
@@ -175,7 +206,7 @@ impl Heap {
         };
         self.live += 1;
         if self.stress || self.allocated >= self.threshold {
-            self.pending.set(true);
+            self.collection_due();
         }
         match self.free.pop() {
             Some(slot) => {
@@ -205,7 +236,18 @@ impl Heap {
     pub fn grew(&mut self, bytes: usize) {
         self.allocated = self.allocated.saturating_add(bytes);
         if self.allocated >= self.threshold {
-            self.pending.set(true);
+            self.collection_due();
+        }
+    }
+
+    fn collection_due(&mut self) {
+        self.pending.set(true);
+        // Native code that allocates on and on is stopped by its own loops, which look at this.
+        if self.limit != 0
+            && self.allocated > self.limit / 8
+            && self.live_bytes.saturating_add(self.allocated) > self.ceiling()
+        {
+            self.runaway = true;
         }
     }
 
@@ -224,6 +266,7 @@ impl Heap {
         let (text, taken) = PyStr::concat(x, y);
         let value = self.value(Object::Str(text));
         self.grew(taken);
+        self.charge(taken / 64);
         value
     }
 
@@ -452,6 +495,7 @@ impl Heap {
         self.live = live;
         self.live_bytes = bytes;
         self.allocated = 0;
+        self.runaway = false;
         self.threshold = self.next_threshold(bytes);
         self.pending.set(false);
         self.collections += 1;

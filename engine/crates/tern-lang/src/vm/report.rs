@@ -74,15 +74,21 @@ impl Vm {
         if let Some(data) = self.exception(exception) {
             e.traceback = data.traceback.clone();
         }
-        if e.interrupted.is_some() {
+        if e.passes_handlers() {
             // The script was stopped: no more of its code runs for the report.
             let mut report = String::new();
             if !e.traceback.is_empty() {
                 write_traceback(&mut report, &e.traceback);
             }
-            report.push_str("KeyboardInterrupt");
+            if e.fatal {
+                report.push_str("MemoryError: ");
+                report.push_str(&e.message);
+                message = Some(e.message.clone());
+            } else {
+                report.push_str("KeyboardInterrupt");
+                message = Some(String::new());
+            }
             e.report = Some(report);
-            message = Some(String::new());
         } else if e.kind.is_a(ExcKind::SystemExit) {
             let (status, text) = self.system_exit(exception, &mut e.interrupted);
             e.status = Some(status);

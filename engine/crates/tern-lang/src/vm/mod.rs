@@ -26,6 +26,7 @@ mod interp;
 mod io;
 mod iter;
 mod keys;
+mod meter;
 mod methods;
 mod model;
 mod native;
@@ -68,7 +69,7 @@ pub use value::{Args, Native, NativeFn, ObjRef, Value};
 use class::Symbols;
 use code::Code;
 use dict::DictKind;
-use heap::Heap;
+use heap::{Heap, Over};
 use object::{Object, Tuple, TypeId};
 
 /// An output buffer that can be read after the machine wrote to it: for tests and embedding.
@@ -234,9 +235,6 @@ pub struct Vm {
     pattern_error: Value,
     /// The class of the files that `open` gives.
     file_class: Option<ObjRef>,
-    /// Steps left until the interrupt hook is asked.
-    ticks: u32,
-    interrupter: Option<host::Interrupter>,
 }
 
 impl Vm {
@@ -296,8 +294,6 @@ impl Vm {
             match_class: ObjRef(0),
             pattern_error: Value::None,
             file_class: None,
-            ticks: u32::MAX,
-            interrupter: None,
         };
         vm.define_builtins();
         vm.sys_modules = vm.new_dict();
@@ -460,6 +456,9 @@ impl Vm {
 
     #[cold]
     fn attend(&mut self) -> VmResult<()> {
+        if let Some(code) = self.heap.meter.take() {
+            return Err(PyError::interrupt(code));
+        }
         if self.heap.eq_overflow.replace(false) {
             return Err(ops::too_deep());
         }
@@ -467,10 +466,11 @@ impl Vm {
             return Err(error::error(ExcKind::MemoryError, "out of memory"));
         }
         self.collect_garbage();
-        if self.heap.over_limit() {
-            return Err(Self::memory_error());
+        match self.heap.over_limit() {
+            None => Ok(()),
+            Some(Over::Limit) => Err(Self::memory_error()),
+            Some(Over::Ceiling) => Err(PyError::out_of_memory_for_good()),
         }
-        Ok(())
     }
 
     fn memory_error() -> Box<PyError> {
@@ -489,6 +489,14 @@ impl Vm {
             // A collection before the next instruction counts what was dropped since the last.
             self.heap.pending.set(true);
             return Err(Self::memory_error());
+        }
+        Ok(())
+    }
+
+    /// Fails when a text that is being built, now this long, has no room in the limit of memory.
+    fn built(&mut self, length: usize) -> VmResult<()> {
+        if length > 1 << 16 {
+            self.check_memory(length.saturating_mul(2))?;
         }
         Ok(())
     }

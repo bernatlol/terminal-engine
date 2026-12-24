@@ -3,6 +3,7 @@
 use super::methods;
 use crate::vm::Vm;
 use crate::vm::args::{expected, takes};
+use crate::vm::containers::reserve;
 use crate::vm::error::{ExcKind, VmResult, type_error, value_error};
 use crate::vm::object::{Object, PyStr, Text};
 use crate::vm::ops::check_length;
@@ -36,7 +37,7 @@ fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)
 }
 
-fn self_str(vm: &Vm, args: &Args, name: &str, min: usize, max: usize) -> VmResult<Text> {
+fn self_str(vm: &mut Vm, args: &Args, name: &str, min: usize, max: usize) -> VmResult<Text> {
     args.no_keywords(name)?;
     let given = args.positional.len().saturating_sub(1);
     // CPython words the count of the methods with optional arguments another way.
@@ -45,7 +46,18 @@ fn self_str(vm: &Vm, args: &Args, name: &str, min: usize, max: usize) -> VmResul
     } else {
         takes(name, given, min, max)?;
     }
-    vm.this_str(args)
+    let text = vm.this_str(args)?;
+    // The methods that look at the ends alone cost what their argument does.
+    if !matches!(name, "str.startswith" | "str.endswith") {
+        vm.work_bytes(text.len())?;
+    }
+    Ok(text)
+}
+
+/// Room for a text as long as another one, or `MemoryError`.
+fn text_like(vm: &mut Vm, other: &str) -> VmResult<String> {
+    vm.check_memory(other.len())?;
+    Ok(String::with_capacity(other.len()))
 }
 
 fn str_value(vm: &mut Vm, text: String) -> R {
@@ -56,14 +68,14 @@ fn str_value(vm: &mut Vm, text: String) -> R {
 
 fn upper(vm: &mut Vm, args: Args) -> R {
     let s = self_str(vm, &args, "str.upper", 0, 0)?;
-    let mut text = String::with_capacity(s.len());
+    let mut text = text_like(vm, &s)?;
     s.chars().for_each(|c| unicode::push_upper(&mut text, c));
     str_value(vm, text)
 }
 
 fn lower(vm: &mut Vm, args: Args) -> R {
     let s = self_str(vm, &args, "str.lower", 0, 0)?;
-    let mut text = String::with_capacity(s.len());
+    let mut text = text_like(vm, &s)?;
     for (at, c) in s.char_indices() {
         unicode::push_lower(&mut text, &s, at, c);
     }
@@ -72,14 +84,14 @@ fn lower(vm: &mut Vm, args: Args) -> R {
 
 fn casefold(vm: &mut Vm, args: Args) -> R {
     let s = self_str(vm, &args, "str.casefold", 0, 0)?;
-    let mut text = String::with_capacity(s.len());
+    let mut text = text_like(vm, &s)?;
     s.chars().for_each(|c| unicode::push_fold(&mut text, c));
     str_value(vm, text)
 }
 
 fn capitalize(vm: &mut Vm, args: Args) -> R {
     let s = self_str(vm, &args, "str.capitalize", 0, 0)?;
-    let mut text = String::with_capacity(s.len());
+    let mut text = text_like(vm, &s)?;
     for (at, c) in s.char_indices() {
         if at == 0 {
             unicode::push_title(&mut text, c);
@@ -92,7 +104,7 @@ fn capitalize(vm: &mut Vm, args: Args) -> R {
 
 fn swapcase(vm: &mut Vm, args: Args) -> R {
     let s = self_str(vm, &args, "str.swapcase", 0, 0)?;
-    let mut text = String::with_capacity(s.len());
+    let mut text = text_like(vm, &s)?;
     for (at, c) in s.char_indices() {
         if is_lower(c) {
             unicode::push_upper(&mut text, c);
@@ -107,7 +119,7 @@ fn swapcase(vm: &mut Vm, args: Args) -> R {
 
 fn title(vm: &mut Vm, args: Args) -> R {
     let s = self_str(vm, &args, "str.title", 0, 0)?;
-    let mut text = String::with_capacity(s.len());
+    let mut text = text_like(vm, &s)?;
     let mut previous_cased = false;
     for (at, c) in s.char_indices() {
         if previous_cased {
@@ -409,44 +421,72 @@ fn split_impl(vm: &mut Vm, mut args: Args, name: &str, from_right: bool) -> R {
         Some(value) => vm.index_arg(value)?,
     };
     let limit = usize::try_from(maxsplit).ok();
-    let parts: Vec<&str> = match &separator {
+    vm.work_bytes(s.len())?;
+    // Each part goes to the script as it is found: of a long text there can be millions, and the
+    // limit of memory has to see them grow.
+    let mut items = Vec::new();
+    match &separator {
         Some(sep) => {
             if sep.is_empty() {
                 return Err(value_error("empty separator"));
             }
             match (limit, from_right) {
-                (None, _) => s.split(&**sep).collect(),
-                (Some(n), false) => s.splitn(n.saturating_add(1), &**sep).collect(),
+                (None, _) => {
+                    for part in s.split(&**sep) {
+                        vm.push_part(&mut items, part)?;
+                    }
+                }
+                (Some(n), false) => {
+                    for part in s.splitn(n.saturating_add(1), &**sep) {
+                        vm.push_part(&mut items, part)?;
+                    }
+                }
                 (Some(n), true) => {
-                    let mut parts: Vec<&str> = s.rsplitn(n.saturating_add(1), &**sep).collect();
-                    parts.reverse();
-                    parts
+                    for part in s.rsplitn(n.saturating_add(1), &**sep) {
+                        vm.push_part(&mut items, part)?;
+                    }
+                    items.reverse();
                 }
             }
         }
-        None => split_whitespace(&s, limit, from_right),
-    };
-    let items = parts.into_iter().map(|p| vm.string(p)).collect();
+        None => split_whitespace(vm, &s, limit, from_right, &mut items)?,
+    }
     Ok(vm.list(items))
 }
 
-fn split_whitespace(s: &str, limit: Option<usize>, from_right: bool) -> Vec<&str> {
+impl Vm {
+    /// Adds a part of a text to the items of a list being built.
+    fn push_part(&mut self, items: &mut Vec<Value>, part: &str) -> VmResult<()> {
+        self.work(1 + part.len() / 64)?;
+        reserve(items, 1)?;
+        items.push(self.string(part));
+        self.heap.grew(size_of::<Value>());
+        Ok(())
+    }
+}
+
+fn split_whitespace(
+    vm: &mut Vm,
+    s: &str,
+    limit: Option<usize>,
+    from_right: bool,
+    parts: &mut Vec<Value>,
+) -> VmResult<()> {
     let limit = limit.unwrap_or(usize::MAX);
-    let mut parts = Vec::new();
     if !from_right {
         let mut rest = s;
         while parts.len() < limit {
             rest = rest.trim_start_matches(is_space);
             if rest.is_empty() {
-                return parts;
+                return Ok(());
             }
             let end = rest.find(is_space).unwrap_or(rest.len());
-            parts.push(&rest[..end]);
+            vm.push_part(parts, &rest[..end])?;
             rest = &rest[end..];
         }
         let rest = rest.trim_start_matches(is_space);
         if !rest.is_empty() {
-            parts.push(rest);
+            vm.push_part(parts, rest)?;
         }
     } else {
         let mut rest = s;
@@ -454,21 +494,21 @@ fn split_whitespace(s: &str, limit: Option<usize>, from_right: bool) -> Vec<&str
             rest = rest.trim_end_matches(is_space);
             if rest.is_empty() {
                 parts.reverse();
-                return parts;
+                return Ok(());
             }
             let start = rest.rfind(is_space).map_or(0, |i| {
                 i + rest[i..].chars().next().map_or(1, char::len_utf8)
             });
-            parts.push(&rest[start..]);
+            vm.push_part(parts, &rest[start..])?;
             rest = &rest[..start];
         }
         let rest = rest.trim_end_matches(is_space);
         if !rest.is_empty() {
-            parts.push(rest);
+            vm.push_part(parts, rest)?;
         }
         parts.reverse();
     }
-    parts
+    Ok(())
 }
 
 fn split(vm: &mut Vm, args: Args) -> R {
@@ -488,6 +528,7 @@ fn splitlines(vm: &mut Vm, mut args: Args) -> R {
         Some(value) => vm.truthy(value)?,
         None => false,
     };
+    vm.work_bytes(s.len())?;
     let mut lines = Vec::new();
     let mut start = 0;
     let mut chars = s.char_indices().peekable();
@@ -512,14 +553,13 @@ fn splitlines(vm: &mut Vm, mut args: Args) -> R {
             chars.next();
             end += 1;
         }
-        lines.push(&s[start..if keep { end } else { i }]);
+        vm.push_part(&mut lines, &s[start..if keep { end } else { i }])?;
         start = end;
     }
     if start < s.len() {
-        lines.push(&s[start..]);
+        vm.push_part(&mut lines, &s[start..])?;
     }
-    let items = lines.into_iter().map(|l| vm.string(l)).collect();
-    Ok(vm.list(items))
+    Ok(vm.list(lines))
 }
 
 fn join(vm: &mut Vm, args: Args) -> R {
@@ -535,6 +575,8 @@ fn join(vm: &mut Vm, args: Args) -> R {
     for (i, &item) in items.iter().enumerate() {
         match vm.heap.as_str(item) {
             Some(text) => {
+                vm.heap.charge((separator.len() + text.len()) / 64 + 1);
+                vm.work(0)?;
                 if i > 0 {
                     out.push_str(&separator);
                 }
@@ -659,6 +701,7 @@ fn replace(vm: &mut Vm, mut args: Args) -> R {
         None => -1,
         Some(value) => vm.index_arg(value)?,
     };
+    vm.work_bytes(s.len())?;
     if count == 0 || !s.contains(&*old) {
         return Ok(args.positional[0]);
     }
@@ -730,7 +773,8 @@ fn justify(vm: &mut Vm, args: Args, name: &str, mode: char) -> R {
         return Ok(args.positional[0]);
     }
     check_length(width)?;
-    vm.check_memory(width)?;
+    vm.check_memory(width.saturating_mul(fill.len_utf8()))?;
+    vm.work_bytes(width)?;
     let pad = width - length;
     let (left, right) = match mode {
         'l' => (0, pad),
@@ -769,6 +813,7 @@ fn zfill(vm: &mut Vm, args: Args) -> R {
     }
     check_length(width)?;
     vm.check_memory(width)?;
+    vm.work_bytes(width)?;
     let zeros = "0".repeat(width - length);
     let text = match s.chars().next() {
         Some(sign @ ('+' | '-')) => format!("{sign}{zeros}{}", &s[1..]),
@@ -786,6 +831,7 @@ fn expandtabs(vm: &mut Vm, mut args: Args) -> R {
         None => 8,
         Some(value) => vm.index_arg(value)?,
     };
+    vm.work_bytes(s.len())?;
     let mut out = String::new();
     let mut column: i64 = 0;
     for c in s.chars() {
@@ -795,6 +841,7 @@ fn expandtabs(vm: &mut Vm, mut args: Args) -> R {
                     let fill = size - column % size;
                     check_length(out.len().saturating_add(fill as usize))?;
                     vm.check_memory(out.len().saturating_add(fill as usize))?;
+                    vm.work_bytes(fill as usize)?;
                     out.push_str(&" ".repeat(fill as usize));
                     column += fill;
                 }
@@ -894,6 +941,7 @@ fn maketrans(vm: &mut Vm, args: Args) -> R {
         ));
     }
     for (a, b) in from.chars().zip(to.chars()) {
+        vm.work(1)?;
         vm.dict_set(table, code(a), code(b))?;
     }
     if let Some(&removed) = args.positional.get(2) {
@@ -911,6 +959,10 @@ fn translate(vm: &mut Vm, args: Args) -> R {
     let table = args.get(1);
     let mut out = String::new();
     for c in s.chars() {
+        vm.work(1)?;
+        if out.len() > 1 << 16 {
+            vm.check_memory(out.len() * 2)?;
+        }
         let key = Value::Int(i64::from(u32::from(c)));
         let found = match vm.get_item(table, key) {
             Ok(value) => value,

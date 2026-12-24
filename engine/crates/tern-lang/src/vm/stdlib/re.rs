@@ -262,6 +262,8 @@ impl Vm {
         };
         let start = string.byte_offset(pos);
         let end = string.byte_offset(endpos.max(pos));
+        // Every operation on a pattern walks the text from here.
+        self.work_bytes(end.saturating_sub(start))?;
         Ok(Subject {
             value,
             text,
@@ -532,7 +534,7 @@ impl Vm {
             let Some((start, end)) = groups[0] else {
                 break;
             };
-            self.tick()?;
+            self.work(1 + (end - at) / 64)?;
             size += 64 + end - start;
             self.check_memory(size)?;
             let item = if matches!(operation, Operation::FindIter) {
@@ -598,7 +600,7 @@ impl Vm {
             let Some((start, end)) = groups[0] else {
                 break;
             };
-            self.tick()?;
+            self.work(1 + (end - at) / 64)?;
             out.push_str(&text[copied..start]);
             match &template {
                 Some(pieces) => expand(&mut out, pieces, &groups, text),
@@ -652,7 +654,7 @@ impl Vm {
             let Some((start, end)) = groups[0] else {
                 break;
             };
-            self.tick()?;
+            self.work(1 + (end - at) / 64)?;
             self.check_memory((self.roots.len() - roots) * 64 + text.len())?;
             let part = self.string(&text[copied..start]);
             self.roots.push(part);

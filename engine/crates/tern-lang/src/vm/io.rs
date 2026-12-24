@@ -167,7 +167,7 @@ impl Vm {
             return line;
         }
         let failed = |e: std::io::Error| error(ExcKind::OSError, e.to_string());
-        if self.interrupter.is_none() {
+        if !self.heap.meter.has_hook() {
             return read_line().map_err(failed);
         }
         let gone = || error(ExcKind::OSError, "the input cannot be read");

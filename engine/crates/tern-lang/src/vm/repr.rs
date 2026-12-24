@@ -130,6 +130,7 @@ impl Vm {
     }
 
     pub(super) fn repr_of(&mut self, value: Value) -> VmResult<String> {
+        self.work(1)?;
         Ok(match value {
             Value::Undefined => "<undefined>".into(),
             Value::None => "None".into(),
@@ -181,12 +182,21 @@ impl Vm {
         let mut length = 0;
         for &item in items {
             let part = self.repr_of(item)?;
-            // The same long text many times over could not be held.
             length += part.len() + 2;
-            check_length(length)?;
+            self.check_text(length)?;
             parts.push(part);
         }
         Ok(parts.join(", "))
+    }
+
+    /// Fails when a text of this length, built of many parts, would be too long to hold: the same
+    /// long part many times over could be.
+    fn check_text(&mut self, length: usize) -> VmResult<()> {
+        check_length(length)?;
+        if length > 1 << 16 {
+            self.check_memory(length * 2)?;
+        }
+        Ok(())
     }
 
     /// `repr` of a list, read as it is at each step: printing an item can change it.
@@ -198,9 +208,8 @@ impl Vm {
             let part = self.repr_of(item);
             self.roots.truncate(roots);
             let part = part?;
-            // The same long text many times over could not be held.
             length += part.len() + 2;
-            check_length(length)?;
+            self.check_text(length)?;
             parts.push(part);
         }
         Ok(format!("[{}]", parts.join(", ")))
@@ -274,7 +283,12 @@ impl Vm {
         };
         Ok(match self.heap.get(r) {
             Object::Free => "<freed object>".into(),
-            Object::Str(s) => str_repr(&s.text()),
+            Object::Str(s) => {
+                let text = s.text();
+                self.check_memory(text.len().saturating_mul(2))?;
+                self.work_bytes(text.len())?;
+                str_repr(&text)
+            }
             Object::List(_) => self.repr_list(value)?,
             Object::Tuple(tuple) => {
                 let (items, class) = (tuple.to_vec(), tuple.class);

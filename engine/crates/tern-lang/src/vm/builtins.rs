@@ -594,7 +594,10 @@ impl Vm {
                 }
             }
             Object::Str(s) => {
-                let chars: Vec<char> = s.text().chars().collect();
+                let text = s.text();
+                self.check_memory(text.len().saturating_mul(32))?;
+                self.work(text.len())?;
+                let chars: Vec<char> = text.chars().collect();
                 let items: Vec<Value> = chars.into_iter().map(|c| self.char_string(c)).collect();
                 let left = items.len();
                 let tuple = self.tuple(items);
@@ -680,6 +683,7 @@ impl Vm {
     }
 
     fn int_from_text(&mut self, text: &str, base: u32) -> R {
+        self.work_bytes(text.len())?;
         match parse_int(text, base) {
             Ok(n) => Ok(Value::Int(n)),
             Err(IntError::Overflow) => Err(overflow()),
@@ -924,6 +928,8 @@ fn print(vm: &mut Vm, mut args: Args) -> R {
             }
         }
         check_length(out.len())?;
+        vm.check_memory(out.len())?;
+        vm.work(1)?;
     }
     out.push_str(&end);
     vm.write_out(&out)?;
@@ -1409,20 +1415,29 @@ fn input(vm: &mut Vm, args: Args) -> R {
 }
 
 impl Vm {
-    /// The classes of the second argument of `isinstance` or `issubclass`: a class, or a tuple of
-    /// classes and of such tuples.
-    fn classes_of(&self, classes: Value, refusal: &str, depth: u32) -> VmResult<Vec<ObjRef>> {
+    /// Whether `actual` is one of the classes of the second argument of `isinstance` or
+    /// `issubclass`, or derives from one: a class, or a tuple of classes and of such tuples. As in
+    /// CPython, what follows the first that matches is not looked at.
+    fn is_one_of(
+        &mut self,
+        actual: ObjRef,
+        classes: Value,
+        refusal: &str,
+        depth: u32,
+    ) -> VmResult<bool> {
+        self.work(1)?;
         match self.heap.object(classes) {
             Some(Object::Class(_)) => match classes {
-                Value::Obj(r) => Ok(vec![r]),
+                Value::Obj(class) => Ok(self.is_subclass(actual, class)),
                 _ => unreachable!("a class is in the heap"),
             },
             Some(Object::Tuple(items)) if depth < 100 => {
-                let mut all = Vec::with_capacity(items.len());
-                for &item in items {
-                    all.extend(self.classes_of(item, refusal, depth + 1)?);
+                for item in items.to_vec() {
+                    if self.is_one_of(actual, item, refusal, depth + 1)? {
+                        return Ok(true);
+                    }
                 }
-                Ok(all)
+                Ok(false)
             }
             _ => Err(type_error(refusal)),
         }
@@ -1433,11 +1448,9 @@ fn isinstance(vm: &mut Vm, args: Args) -> R {
     args.no_keywords("isinstance")?;
     expected("isinstance", args.positional.len(), 2, 2)?;
     let refusal = "isinstance() arg 2 must be a type, a tuple of types, or a union";
-    let classes = vm.classes_of(args.positional[1], refusal, 0)?;
     let actual = vm.class_of(args.positional[0]);
-    Ok(Value::Bool(
-        classes.iter().any(|&class| vm.is_subclass(actual, class)),
-    ))
+    let found = vm.is_one_of(actual, args.positional[1], refusal, 0)?;
+    Ok(Value::Bool(found))
 }
 
 fn issubclass(vm: &mut Vm, args: Args) -> R {
@@ -1447,10 +1460,8 @@ fn issubclass(vm: &mut Vm, args: Args) -> R {
         return Err(type_error("issubclass() arg 1 must be a class"));
     };
     let refusal = "issubclass() arg 2 must be a class, a tuple of classes, or a union";
-    let classes = vm.classes_of(args.positional[1], refusal, 0)?;
-    Ok(Value::Bool(
-        classes.iter().any(|&class| vm.is_subclass(sub, class)),
-    ))
+    let found = vm.is_one_of(sub, args.positional[1], refusal, 0)?;
+    Ok(Value::Bool(found))
 }
 
 fn iter(vm: &mut Vm, args: Args) -> R {

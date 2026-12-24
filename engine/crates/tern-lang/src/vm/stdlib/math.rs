@@ -766,7 +766,7 @@ fn comb(vm: &mut Vm, args: Args) -> R {
         if result > i128::from(i64::MAX) {
             return Err(overflow());
         }
-        vm.tick()?;
+        vm.work(1)?;
     }
     Ok(Value::Int(result as i64))
 }
@@ -796,7 +796,7 @@ fn perm(vm: &mut Vm, args: Args) -> R {
     let mut result = 1i64;
     for i in 0..k {
         result = result.checked_mul(n - i).ok_or_else(overflow)?;
-        vm.tick()?;
+        vm.work(1)?;
     }
     Ok(Value::Int(result))
 }
@@ -921,7 +921,7 @@ fn fsum(vm: &mut Vm, args: Args) -> R {
                 partials.push(x);
             }
         }
-        vm.tick()?;
+        vm.work(1)?;
     }
     if special_sum != 0.0 {
         if f64::is_nan(inf_sum) {
@@ -1076,7 +1076,7 @@ fn sumprod(vm: &mut Vm, args: Args) -> R {
     let mut total = Value::Int(0);
     vm.roots.push(total);
     for (&a, &b) in p.iter().zip(&q) {
-        vm.tick()?;
+        vm.work(1)?;
         let product = vm.binary_op(BinOp::Mul, a, b, false)?;
         vm.roots.push(product);
         total = vm.binary_op(BinOp::Add, total, product, false)?;

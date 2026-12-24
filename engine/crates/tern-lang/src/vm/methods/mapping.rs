@@ -52,6 +52,7 @@ fn dict_clear(vm: &mut Vm, args: Args) -> R {
 fn dict_copy(vm: &mut Vm, args: Args) -> R {
     let dict = dict_receiver(vm, &args, "dict.copy", 0, 0)?;
     let entries = vm.dict(dict).hashed_entries();
+    vm.work(entries.len())?;
     let copy = vm.new_dict();
     for (hash, key, value) in entries {
         vm.dict_push(copy, hash, key, value);

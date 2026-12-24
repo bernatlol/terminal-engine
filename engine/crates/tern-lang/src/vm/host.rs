@@ -153,6 +153,8 @@ pub struct ScriptError {
     pub class: ErrorClass,
     /// The exception object, to raise it again with [`Vm::reraise`].
     pub exception: Option<Handle>,
+    /// A `MemoryError` that no handler of the script may see, also when it is raised again.
+    pub(super) fatal: bool,
 }
 
 impl fmt::Display for ScriptError {
@@ -197,11 +199,6 @@ pub struct MemoryStats {
 
 /// Asked from time to time whether the script has to stop: a code to stop it with, or `None`.
 pub type InterruptHook = Box<dyn FnMut() -> Option<u32>>;
-
-pub(super) struct Interrupter {
-    every: u32,
-    hook: InterruptHook,
-}
 
 impl Vm {
     // ----- Values -----
@@ -310,6 +307,7 @@ impl Vm {
         if self.frames.is_empty() && self.native_depth == 0 {
             self.heap.eq_overflow.set(false);
             self.heap.out_of_memory.set(false);
+            self.heap.meter.take();
         }
     }
 
@@ -386,6 +384,7 @@ impl Vm {
             frames,
             class,
             exception: Some(Handle(self.handles.insert(exception))),
+            fatal: e.fatal,
         }
     }
 
@@ -400,6 +399,7 @@ impl Vm {
             None => super::error::error(ExcKind::RuntimeError, error.message.clone()),
         };
         e.in_context = true;
+        e.fatal = error.fatal;
         if let ErrorClass::Interrupted(code) = error.class {
             e.interrupted = Some(code);
         }
@@ -643,7 +643,7 @@ impl Vm {
             let r = vm.driven(coroutine)?;
             vm.roots.push(Value::Obj(r));
             let mut thrown = vm.reraise(error);
-            let step = if thrown.interrupted.is_some() {
+            let step = if thrown.passes_handlers() {
                 vm.resume_generator(r, Input::Throw(thrown))?
             } else {
                 let exception = vm.materialize(&mut thrown);
@@ -853,23 +853,21 @@ impl Vm {
 
     // ----- Interrupting -----
 
-    /// Asks `hook` whether to stop, every `every` backward jumps, calls and items of native loops.
+    /// Asks `hook` whether to stop, every `every` steps: backward jumps, calls and items of the
+    /// loops of native code, which counts its work over a whole string or container in proportion.
     /// When it gives a code the script stops with an error that no `except` or `finally` sees.
     pub fn set_interrupt_hook(&mut self, every: u32, hook: InterruptHook) {
-        let every = every.max(1);
-        self.ticks = every;
-        self.interrupter = Some(Interrupter { every, hook });
+        self.heap.meter.set(every, hook);
     }
 
     pub fn clear_interrupt_hook(&mut self) {
-        self.interrupter = None;
-        self.ticks = u32::MAX;
+        self.heap.meter.clear();
     }
 
     /// Asks the hook now: for what waits, such as `time.sleep` and `input`.
     pub(super) fn check_interrupt(&mut self) -> VmResult<()> {
-        if self.interrupter.is_some() {
-            self.ticks = 1;
+        if self.heap.meter.has_hook() {
+            self.heap.meter.due();
             self.tick()?;
         }
         Ok(())
@@ -888,24 +886,40 @@ impl Vm {
     /// Counts one step of a loop or one call.
     #[inline]
     pub(super) fn tick(&mut self) -> VmResult<()> {
-        self.ticks -= 1;
-        if self.ticks == 0 {
-            return self.poll_interrupt();
+        if self.heap.meter.count(1) {
+            return Err(self.interrupted());
         }
         Ok(())
     }
 
-    #[cold]
-    fn poll_interrupt(&mut self) -> VmResult<()> {
-        let Some(interrupter) = &mut self.interrupter else {
-            self.ticks = u32::MAX;
-            return Ok(());
-        };
-        self.ticks = interrupter.every;
-        match (interrupter.hook)() {
-            Some(code) => Err(PyError::interrupt(code)),
-            None => Ok(()),
+    /// Counts `steps` of a loop of native code, or of work that it does over a whole container at
+    /// once. It also stops a loop that builds more than the limit of memory has room for.
+    #[inline]
+    pub(super) fn work(&mut self, steps: usize) -> VmResult<()> {
+        if self.heap.runaway {
+            return Err(Self::memory_error());
         }
+        if self.heap.meter.count(steps) {
+            return Err(self.interrupted());
+        }
+        Ok(())
+    }
+
+    /// [`Vm::work`] over text: a step is 64 bytes.
+    #[inline]
+    pub(super) fn work_bytes(&mut self, bytes: usize) -> VmResult<()> {
+        self.work(bytes / 64)
+    }
+
+    /// Counts work where no error can be raised: a stop waits for the next step or instruction.
+    #[inline]
+    pub(super) fn charge(&self, steps: usize) {
+        self.heap.charge(steps);
+    }
+
+    #[cold]
+    fn interrupted(&mut self) -> Box<PyError> {
+        PyError::interrupt(self.heap.meter.take().unwrap_or_default())
     }
 }
 

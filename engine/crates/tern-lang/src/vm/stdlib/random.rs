@@ -433,7 +433,7 @@ fn shuffle(vm: &mut Vm, args: Args) -> R {
         vm.set_item(sequence, i, first)?;
         vm.set_item(sequence, j, second)?;
         vm.roots.truncate(roots);
-        vm.tick()?;
+        vm.work(1)?;
     }
     Ok(Value::None)
 }
@@ -463,6 +463,7 @@ fn sample(vm: &mut Vm, args: Args) -> R {
     let chosen = positions(vm, &args, n, k)?;
     let roots = vm.roots.len();
     for at in chosen {
+        vm.work(1)?;
         let item = vm.get_item(population, Value::Int(at as i64))?;
         vm.roots.push(item);
     }
@@ -485,7 +486,7 @@ fn positions(vm: &mut Vm, args: &Args, n: u64, k: u64) -> VmResult<Vec<u64>> {
             let j = twister(vm, args)?.below(n - i) as usize;
             result.push(pool[j]);
             pool[j] = pool[(n - i - 1) as usize];
-            vm.tick()?;
+            vm.work(1)?;
         }
     } else {
         let mut selected = std::collections::HashSet::new();
@@ -495,7 +496,7 @@ fn positions(vm: &mut Vm, args: &Args, n: u64, k: u64) -> VmResult<Vec<u64>> {
                 j = twister(vm, args)?.below(n);
             }
             result.push(j);
-            vm.tick()?;
+            vm.work(1)?;
         }
     }
     Ok(result)
@@ -600,7 +601,7 @@ fn choices(vm: &mut Vm, args: Args) -> R {
             for _ in 0..k {
                 let r = twister(vm, &args)?.random();
                 chosen.push((r * n as f64).floor() as u64);
-                vm.tick()?;
+                vm.work(1)?;
             }
             chosen
         }
@@ -622,13 +623,14 @@ fn choices(vm: &mut Vm, args: Args) -> R {
                 let r = twister(vm, &args)?.random() * total;
                 let at = totals[..totals.len() - 1].partition_point(|&c| c <= r);
                 chosen.push(at as u64);
-                vm.tick()?;
+                vm.work(1)?;
             }
             chosen
         }
     };
     let roots = vm.roots.len();
     for at in chosen {
+        vm.work(1)?;
         let item = vm.get_item(population, Value::Int(at as i64))?;
         vm.roots.push(item);
     }

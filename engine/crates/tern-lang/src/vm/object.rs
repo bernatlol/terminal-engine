@@ -1,5 +1,6 @@
 //! What lives in the heap.
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::ops::Deref;
 use std::rc::Rc;
@@ -94,13 +95,19 @@ impl Range {
 pub struct Tuple {
     pub items: Box<[Value]>,
     pub class: Option<ObjRef>,
+    /// The hash, once asked for; 0 before.
+    pub(crate) hash: Cell<u64>,
+    /// The levels of tuples that the hash took.
+    pub(crate) height: Cell<u32>,
+    /// Whether comparing it may run code of the program: 0 not known, 1 no, 2 yes.
+    pub(crate) custom: Cell<u8>,
 }
 
 impl From<Vec<Value>> for Tuple {
     fn from(items: Vec<Value>) -> Tuple {
         Tuple {
             items: items.into_boxed_slice(),
-            class: None,
+            ..Tuple::default()
         }
     }
 }

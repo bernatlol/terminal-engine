@@ -77,6 +77,7 @@ fn chunks(vm: &mut Vm, args: Args) -> VmResult<Value> {
         return Err(type_error("expected string or bytes-like object"));
     };
     vm.check_memory(text.len().saturating_mul(32))?;
+    vm.work_bytes(text.len())?;
     let hyphens = vm.truthy(hyphens)?;
     let chars: Vec<char> = text.chars().collect();
     let mut result = Vec::new();
@@ -86,7 +87,7 @@ fn chunks(vm: &mut Vm, args: Args) -> VmResult<Value> {
         let chunk: String = chars[from..end].iter().collect();
         result.push(vm.string(chunk));
         from = end;
-        vm.tick()?;
+        vm.work(1)?;
     }
     Ok(vm.list(result))
 }

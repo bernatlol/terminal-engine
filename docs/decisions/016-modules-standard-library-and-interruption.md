@@ -30,15 +30,21 @@ named tuples are tuples that carry their class; `defaultdict`, `OrderedDict` and
 metaclasses that scripts can write); members of an `IntEnum` hold the int they stand for; and `dataclass`
 compiles the `__init__` of a class from source, as CPython does.
 
-**Interruption.** The hook of the host is also asked while native loops run, while `time.sleep` waits and
-while `input` waits for a line. What it raises passes every `except`, `finally` and `with`, so that a script
+**Interruption.** The hook of the host is also asked while native loops run, in proportion to the items or
+bytes they work over, while `time.sleep` waits and while `input` waits for a line. A tuple keeps its hash
+once computed, as in CPython, so that hashing shared structures takes no more than their size. What it raises passes every `except`, `finally` and `with`, so that a script
 cannot hold on. `tern run` and `tern repl` use it for Ctrl+C: the traceback ends in `KeyboardInterrupt`,
 `tern run` exits with 130 and the prompt goes on. A third Ctrl+C with nothing stopping ends the process.
 
 **Memory.** The host may set a limit for the estimated size of the objects of a script. When what survives
 a collection is over it, or one allocation would go over it, the script gets a `MemoryError`, which it can
-handle with a quarter of the limit more to do so. It is not a limit for the process: the memory of the
-interpreter and of the engine is not counted. `tern run` and `tern repl` set 1 GB; the library sets none.
+handle with a quarter of the limit more to do so. If what survives is over that quarter too, the
+`MemoryError` passes every `except`, `finally` and `with`, as an interruption does: a script that catches
+the error and goes on filling memory would otherwise have no bound. Native code that builds many objects at
+once (`split`, `findall`, `json.loads`) stops by itself at the same point. It is not a limit for the
+process: the memory of the interpreter and of the engine is not counted, and what the script has not yet
+dropped or the collector not yet freed can pass it by a margin. `tern run` and `tern repl` set 1 GB; the
+library sets none.
 
 **The host** sets the folders of `import`, registers native modules and classes, gives `sys.argv` and the
 seed of `random`, replaces `sys.stdout` and `sys.stderr`, reads the lines of `input` itself or makes it
@@ -56,6 +62,8 @@ Known differences from CPython:
 - `deque`, `Counter`, `defaultdict` and `OrderedDict` cannot be subclassed.
 - There is no `typing.NamedTuple`, no `Flag` or `StrEnum`, no `slots` or `InitVar` in `dataclass`, and no
   `functools.cached_property` or `cmp_to_key`.
-- A script cannot catch the interruption of its host, where CPython's `KeyboardInterrupt` can be caught.
+- A script cannot catch the interruption of its host, where CPython's `KeyboardInterrupt` can be caught,
+  nor a `MemoryError` once far over the limit.
+- A single search of a regular expression is not interrupted in the middle.
 
 The permissions that `tern.toml` will declare are a permission hook away, but are not built.
