@@ -718,10 +718,7 @@ impl Formatter<'_> {
 
         let before = &source[..span.start as usize];
         let line_start = before.rfind(['\n', '\r']).map_or(0, |i| i + 1);
-        let old_indent = source[line_start..]
-            .chars()
-            .take_while(|&c| c == ' ' || c == '\t')
-            .count();
+        let old = blanks(&source[line_start..]);
         let new_indent = level * INDENT.len();
 
         let mut lines = Vec::new();
@@ -733,12 +730,16 @@ impl Formatter<'_> {
             if offset == 0 || in_string {
                 lines.push(line.to_string());
             } else {
-                let code = line.trim_start_matches([' ', '\t']);
-                let width = line.len() - code.len();
+                let indent = blanks(line);
+                let code = &line[indent.len()..];
                 if code.is_empty() {
                     lines.push(String::new());
                 } else {
-                    let width = (width + new_indent).saturating_sub(old_indent);
+                    // What goes past the indentation of the statement is kept past the new one.
+                    let width = match indent.strip_prefix(old) {
+                        Some(past) => new_indent + columns(past),
+                        None => (columns(indent) + new_indent).saturating_sub(columns(old)),
+                    };
                     lines.push(format!("{}{code}", " ".repeat(width)));
                 }
             }
@@ -1173,6 +1174,19 @@ impl Formatter<'_> {
             }
         }
     }
+}
+
+/// The spaces and tabs that a line starts with.
+fn blanks(line: &str) -> &str {
+    &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
+}
+
+/// How many spaces stand for this indentation: a tab is one level of it.
+fn columns(blanks: &str) -> usize {
+    blanks
+        .chars()
+        .map(|c| if c == '\t' { INDENT.len() } else { 1 })
+        .sum()
 }
 
 fn aliases(names: &[Alias]) -> String {
