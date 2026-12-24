@@ -47,7 +47,8 @@ enum Commands {
         #[arg(long)]
         glyphs: bool,
     },
-    /// Show a picture or an OBJ model: keys 1-7 change the drawing mode, D the dithering, C the colors
+    /// Show a picture, a video, a sound or an OBJ model: keys 1-7 change the drawing mode, D the dithering,
+    /// C the colors
     View(view::ViewArgs),
     /// Browse the web: a light browser without JavaScript. Tab and Enter follow links, q quits
     Web(web::WebArgs),
@@ -122,7 +123,8 @@ fn doctor(repeat_glyphs: bool) -> io::Result<()> {
 
     let mut caps = caps::load_or_detect();
     let size = doctor::terminal_size();
-    let ffmpeg = doctor::ffmpeg_available();
+    // Both programs that video needs, looked for where the player looks.
+    let ffmpeg = te_media::Tools::find().is_some();
     let cache = caps::cache_path();
     let report = doctor::report(&caps, size, ffmpeg, cache.as_deref());
     println!("{report}");

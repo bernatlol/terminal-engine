@@ -11,6 +11,7 @@
 //! | `te.beep(freq, dur, wave, volume)` | [`Audio::beep`] |
 //! | `te.synth.Voice(wave, adsr)` | [`synth::Voice`] |
 //! | `te.audio.bus("sfx").volume` | [`Audio::bus`] and [`Bus`] |
+//! | the sound of `te.media.Video` | [`Audio::stream`], [`Stream`] and [`FileDecoder`] |
 //!
 //! Everything is mixed by this crate into stereo samples. [`Audio::open`] sends them to the sound
 //! card, from threads of its own: it returns at once, and a machine with no working audio device
@@ -24,11 +25,14 @@ mod music;
 mod output;
 mod sound;
 pub mod spatial;
+mod stream;
 pub mod synth;
 mod voice;
 
 pub use audio::{Audio, Bus, BusName, Music, Status};
+pub use music::FileDecoder;
 pub use sound::Sound;
+pub use stream::{Stream, StreamWriter};
 pub use synth::{Adsr, Wave};
 pub use voice::{MAX_VOLUME, PITCH_RANGE, PlayOptions, Voice};
 

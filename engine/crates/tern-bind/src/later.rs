@@ -1,5 +1,5 @@
-//! The names of `docs/API.md` whose parts are not built yet: networking, the web and video. Each
-//! says so with `NotImplementedError`.
+//! The names of `docs/API.md` whose parts are not built yet: networking and the web. Each says so
+//! with `NotImplementedError`.
 
 use tern_lang::{HostValue, ModuleSpec, Native, Vm};
 
@@ -25,8 +25,6 @@ static NET: [Native; 5] = [
 
 static WEB: [Native; 1] = [function!("open", "te.web.open")];
 
-static MEDIA: [Native; 1] = [function!("Video", "te.media.Video")];
-
 macro_rules! submodule {
     ($static:ident, $name:literal) => {
         static $static: ModuleSpec = ModuleSpec {
@@ -39,13 +37,11 @@ macro_rules! submodule {
 
 submodule!(NET_MODULE, "te.net");
 submodule!(WEB_MODULE, "te.web");
-submodule!(MEDIA_MODULE, "te.media");
 
 pub(crate) fn register(vm: &mut Vm, te: &HostValue) {
     for (name, spec, natives) in [
         ("net", &NET_MODULE, &NET[..]),
         ("web", &WEB_MODULE, &WEB[..]),
-        ("media", &MEDIA_MODULE, &MEDIA[..]),
     ] {
         let submodule = module(vm, spec);
         functions(vm, &submodule, natives);

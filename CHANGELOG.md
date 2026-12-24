@@ -13,9 +13,13 @@ one day to the next.
   score, the positions and the rest of the game stay. A mistake shows on screen until you save it right.
   3D models are loaded again when their files change.
 - **`tern new`** makes a project to start from: a 2D game, a 3D scene or a program with a list.
-- **Ten examples written in Tern**, each with its launcher in `play`: pong, snake, breakout, a ghost maze in
-  3D, a spinning cube, a picture viewer, a platformer, a first-person shooter, a game with an options menu and
-  a notes app that saves by itself.
+- **Eleven examples written in Tern**, each with its launcher in `play`: pong, snake, breakout, a ghost maze in
+  3D, a spinning cube, a picture viewer, a platformer, a first-person shooter, a game with an options menu, a
+  notes app that saves by itself and a music player.
+- **Video and music.** `tern view` plays videos and sound files, with pause, seek, speed and volume, and
+  keeps sound and picture together. Videos need `ffmpeg`; WAV, OGG, MP3 and FLAC do not. Tern has
+  `te.media.Video`, which says where it is and when it ends, and there is a music player written in Tern
+  (`play\Music player.bat`). `tern view` also moves animated PNGs.
 - **A light web browser.** `tern web` (or `play\Web browser.bat`) reads web pages in the terminal: links
   you choose by number, forms, pictures, tabs, history, bookmarks, find and a reader mode, with no
   JavaScript. Programs written in Rust can put it inside their menus.

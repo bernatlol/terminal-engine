@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use crate::mixer::Mixer;
 use crate::music::{self, Track};
 use crate::output::{Driver, Output, millis_since, never};
+use crate::stream::{self, Stream, StreamWriter};
 use crate::synth::{Note, Wave, note_options};
 use crate::voice::{VoiceState, volume_of};
 use crate::{AudioError, PlayOptions, Sound, Voice};
@@ -202,6 +203,17 @@ impl Audio {
         let state = note_options(volume);
         self.inner.shared.mixer().play_note(note, state.clone());
         Voice::new(state)
+    }
+
+    /// A sound that arrives while it plays, such as that of a video: `rate` frames per second, and
+    /// room for `capacity` of them. It is heard at the volume of the music and its bus.
+    pub fn stream(&self, rate: u32, capacity: usize) -> (Stream, StreamWriter) {
+        let (stream, writer, state) = stream::stream(rate, capacity);
+        self.inner
+            .shared
+            .mixer()
+            .play_stream(stream::Playing::new(state));
+        (stream, writer)
     }
 
     /// The music: one piece at a time.

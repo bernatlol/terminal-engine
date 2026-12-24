@@ -177,7 +177,17 @@ fn rmdir(vm: &mut Vm, mut args: Args) -> R {
     if vm.check_permission(&path, Access::Delete)? {
         return Ok(Value::None);
     }
-    if let Err(e) = fs::remove_dir(&path) {
+    let mut removed = fs::remove_dir(&path);
+    // On Windows, where the disk cannot delete as POSIX does, a file removed while open keeps its
+    // name until it is closed. CPython closes a file as soon as the script drops it; here it takes
+    // a collection.
+    if cfg!(windows)
+        && matches!(&removed, Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty)
+    {
+        vm.collect_garbage();
+        removed = fs::remove_dir(&path);
+    }
+    if let Err(e) = removed {
         return Err(vm.io_error(&e, &path));
     }
     Ok(Value::None)

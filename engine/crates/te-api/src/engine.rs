@@ -28,7 +28,7 @@ use crate::project::Project;
 use crate::session::RunHooks;
 use crate::{
     app, assets, audio, console, debug, draw, fs, image, input, ledger, mesh, node, node2d, node3d,
-    permissions, physics, render3d, screen, session, text, time, ui,
+    permissions, physics, render3d, screen, session, text, time, ui, video,
 };
 
 /// Opens the terminal when a window is first shown, and says what it supports.
@@ -129,6 +129,7 @@ pub(crate) struct Engine {
     pub ledger: ledger::State,
     pub physics: physics::State,
     pub ui: ui::State,
+    pub video: video::State,
 }
 
 /// What an area's `State::new` may need. Every area that is not built yet takes it, so that building
@@ -160,6 +161,7 @@ struct Program {
     ledger: ledger::State,
     physics: physics::State,
     ui: ui::State,
+    video: video::State,
 }
 
 impl Program {
@@ -182,6 +184,7 @@ impl Program {
             ledger: ledger::State::default(),
             physics: physics::State::new(setup),
             ui: ui::State::new(setup),
+            video: video::State::default(),
         }
     }
 }
@@ -220,6 +223,7 @@ impl Engine {
             ledger,
             physics,
             ui,
+            video,
         } = program;
         Engine {
             app,
@@ -244,6 +248,7 @@ impl Engine {
             ledger,
             physics,
             ui,
+            video,
             data_dir,
             project,
             options,
@@ -277,6 +282,7 @@ impl Engine {
             ledger: replace(&mut self.ledger, new.ledger),
             physics: replace(&mut self.physics, new.physics),
             ui: replace(&mut self.ui, new.ui),
+            video: replace(&mut self.video, new.video),
         }
     }
 }

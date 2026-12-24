@@ -2479,6 +2479,7 @@ dependencies = [
  "te-core",
  "te-gfx",
  "te-input",
+ "te-media",
  "te-physics",
  "te-scene",
  "te-term",
@@ -2561,6 +2562,14 @@ dependencies = [
 [[package]]
 name = "te-media"
 version = "0.0.1"
+dependencies = [
+ "libc",
+ "serde_json",
+ "te-audio",
+ "te-gfx",
+ "tracing",
+ "windows-sys 0.101.0",
+]
 
 [[package]]
 name = "te-net"
@@ -2673,8 +2682,10 @@ dependencies = [
  "rustyline",
  "te-3d",
  "te-api",
+ "te-audio",
  "te-core",
  "te-gfx",
+ "te-media",
  "te-term",
  "te-web",
  "tern-bind",

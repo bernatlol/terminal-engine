@@ -165,9 +165,11 @@ fn outside_the_project_a_listing_is_not_enough() {
     fs::write_text(&shared, "../other/c.txt", "c").unwrap();
     let asked = asked.borrow();
     assert_eq!(asked.len(), 1, "once covers the listed folder: {asked:?}");
+    // The question has the path as the system spells it, which on Windows is not how it was made.
+    let resolved = std::fs::canonicalize(&other).unwrap();
     assert_eq!(
         (asked[0].path.as_path(), asked[0].declared),
-        (other.as_path(), true)
+        (resolved.as_path(), true)
     );
     assert!(asked[0].text().contains("tern.toml lists it"));
 }

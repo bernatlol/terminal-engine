@@ -17,8 +17,8 @@ An engine that turns any terminal into a full platform:
   is meant to be usable from real Python.
 
 Today the engine draws pictures, 2D and 3D, plays sound and has widgets, all usable from Rust, and has the
-light browser (`tern web`); Tern runs as a language on its own. The API that joins the engine and Tern is being
-built in Rust (`te-api`, ADR 017), and Tern scripts use most of it as `import te`; the full browser mode, video,
+light browser (`tern web`) and plays video and sound files (`tern view`); Tern runs as a language on its own. The API that joins the engine and Tern is being
+built in Rust (`te-api`, ADR 017), and Tern scripts use most of it as `import te`; the full browser mode,
 networking and Python are not built.
 
 ### Beyond ASCII
@@ -86,7 +86,7 @@ engine/           Cargo workspace
     te-ui         widgets and layout
     te-net        networking (empty)
     te-web        light browser
-    te-media      video and audio with ffmpeg (empty)
+    te-media      video and audio with ffmpeg
     te-api        facade: the public API in neutral Rust types
     tern-lang     the Tern language: lexer, parser, compiler, VM, GC (no engine dependencies)
     tern-bind     exposes te-api to Tern, as the module te
@@ -188,7 +188,7 @@ Built.
 
 - An RGBA framebuffer with lines (also antialiased), rectangles, circles, ellipses, triangles, polygons,
   alpha blits, sprites and sprite sheets, nine-slice, bitmap text (a built-in font and loadable BDF fonts).
-- Images: PNG, JPEG, animated GIF, BMP and WebP.
+- Images: PNG (also animated), JPEG, GIF (also animated), BMP and WebP.
 - **Encoders**, one per mode of the table in §0. `mosaic` picks for each cell the glyph and the two colors
   with the least error. Colors are compared in OKLab, which is closer to what the eye sees.
 - Dithering: none, Bayer 4×4 and 8×8, and Floyd–Steinberg (only for still pictures, because it flickers in
@@ -285,8 +285,10 @@ temporary profile so that the user's own is not touched.
 
 ### 5.11 te-media: video and audio
 
-Planned. `ffmpeg` as an external program, if installed, decodes video to raw frames at the framebuffer size
-and audio to PCM for `te-audio`; the player follows the audio and drops late frames.
+Built ([ADR 020](decisions/020-multimedia.md)). `ffmpeg` as an external program, if installed, decodes video to
+raw frames at the size drawn and audio to PCM for `te-audio`; the player follows the audio and drops late
+frames. Without it, WAV, OGG Vorbis, MP3 and FLAC files still play through `te-audio`. `tern view` is the
+player, and scripts have `te.media.Video`.
 
 ### 5.12 te-net: networking
 
