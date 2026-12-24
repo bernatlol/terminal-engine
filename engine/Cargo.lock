@@ -2561,6 +2561,14 @@ dependencies = [
 [[package]]
 name = "te-media"
 version = "0.0.1"
+dependencies = [
+ "libc",
+ "serde_json",
+ "te-audio",
+ "te-gfx",
+ "tracing",
+ "windows-sys 0.101.0",
+]
 
 [[package]]
 name = "te-net"
