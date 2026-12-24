@@ -17,10 +17,10 @@ from typing import (
 from typing_extensions import Self
 
 from . import (
-    Bus,
+    _Bus,
     Image,
     Node,
-    Voice as _Voice,
+    _Voice,
     _color,
     color,
     mat4,
@@ -30,5 +30,32 @@ from . import (
 
 _N = TypeVar("_N", bound="Node")
 
-def Video(path: str) -> NoReturn:
-    """Not built yet: raises NotImplementedError."""
+@final
+class Video:
+    """A video or a sound file, paused at its beginning; draw its picture with te.image."""
+    def __init__(self, path: str) -> None: ...
+    def play(self) -> None:
+        """Plays from where it is, or from the start once it has ended."""
+    def pause(self) -> None:
+        """Stops where it is."""
+    def seek(self, s: float) -> None:
+        """Goes to s seconds from the start, held within the file."""
+    @property
+    def width(self) -> int:
+        """The width of the picture in square pixels, 0 for a sound file."""
+    @property
+    def height(self) -> int:
+        """The height of the picture in square pixels, 0 for a sound file."""
+    @property
+    def playing(self) -> bool:
+        """Whether it is playing: not paused and not at its end."""
+    @property
+    def position(self) -> float:
+        """Where it is, in seconds from the start."""
+    @property
+    def duration(self) -> float | None:
+        """Its length in seconds, or None if the file does not say."""
+    @property
+    def ended(self) -> bool:
+        """True once it got to its end, until it is played or sought again."""
+

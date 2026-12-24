@@ -8,6 +8,7 @@ with `python -m te run --headless`, or as `python game.py` with `headless=True`.
 """
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -210,6 +211,75 @@ class Lifetime(Case):
         self.assertEqual((code, out), (0, "from a thread\nend\n"), err)
         self.assertEqual(err, "its errors\nWARNING:root:its log\n")
 
+    def test_a_finalizer_that_runs_as_its_thread_ends(self):
+        out = self.passes(
+            """
+            import threading
+            import te
+
+            class Last:
+                def __call__(self):
+                    pass
+
+                def __del__(self):
+                    try:
+                        te.after(1, lambda: None)
+                    except RuntimeError:
+                        pass
+                    print("finalized", flush=True)
+
+            def work():
+                te.every(100, Last())
+
+            worker = threading.Thread(target=work)
+            worker.start()
+            worker.join()
+            print("end")
+            """,
+            plain=True,
+        )
+        self.assertIn("finalized\n", out)
+        self.assertIn("end\n", out)
+
+    def test_a_forked_child_is_told_that_it_cannot_use_te(self):
+        if not hasattr(os, "fork"):
+            self.skipTest("fork")
+        out = self.passes(
+            """
+            import multiprocessing, os, sys, warnings
+            import te
+
+            # CPython's own warning about fork and threads.
+            warnings.simplefilter("ignore", DeprecationWarning)
+
+            def use():
+                try:
+                    te.cls()
+                except RuntimeError as error:
+                    print("child:", error, flush=True)
+
+            te.cls()
+            child = multiprocessing.get_context("fork").Process(target=use)
+            child.start()
+            child.join(30)
+            print("parent", child.exitcode, flush=True)
+
+            def update(dt):
+                pid = os.fork()
+                if pid == 0:
+                    sys.exit(3)
+                print("forked", os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), flush=True)
+                te.quit()
+
+            te.run(update, headless=True)
+            print("end")
+            """,
+            plain=True,
+        )
+        lines = out.splitlines()
+        self.assertTrue(lines[0].startswith("child: te cannot be used in a process forked"), out)
+        self.assertEqual(lines[1:], ["parent 0", "forked 3", "end"])
+
     def test_the_engine_belongs_to_one_thread(self):
         out = self.passes(
             """
@@ -382,6 +452,78 @@ class Errors(Case):
         self.assertIn("script blocked", err)
         self.assertIn("in update", err)
 
+    def test_the_watchdog_ends_a_call_that_waits(self):
+        if os.name == "nt":
+            self.skipTest("signals of Unix")
+        for wait in ("time.sleep(60)", "threading.Event().wait()"):
+            code, out, err = self.program(
+                f"""
+                import threading, time
+                import te
+
+                def update(dt):
+                    {wait}
+
+                te.run(update)
+                """,
+                manifest="""
+                [debug]
+                watchdog_ms = 200
+                """,
+            )
+            self.assertEqual((code, out), (1, ""), err)
+            self.assertIn("script blocked", err)
+            self.assertIn("in update", err)
+            self.assertNotIn("KeyboardInterrupt:", err.splitlines()[-1])
+
+    def test_a_callback_that_catches_everything_is_stopped_all_the_same(self):
+        code, out, err = self.program(
+            """
+            import te
+
+            def update(dt):
+                while True:
+                    try:
+                        sum(range(100))
+                    except:
+                        pass
+
+            te.run(update)
+            print("returned")
+            """,
+            manifest="""
+            [debug]
+            watchdog_ms = 200
+            """,
+        )
+        self.assertEqual((code, out), (1, ""), err)
+        self.assertIn("script blocked", err)
+
+    def test_a_callback_that_cannot_be_stopped_ends_the_program(self):
+        if os.name == "nt":
+            self.skipTest("signals of Unix")
+        code, out, err = self.program(
+            """
+            import signal, time
+            import te
+
+            # Its own handler: the watchdog does not send it a signal.
+            signal.signal(signal.SIGINT, lambda *args: None)
+
+            def update(dt):
+                time.sleep(60)
+
+            te.run(update)
+            print("returned")
+            """,
+            manifest="""
+            [debug]
+            watchdog_ms = 200
+            """,
+        )
+        self.assertEqual((code, out), (1, ""), err)
+        self.assertIn("could not be stopped", err)
+
     def test_no_watchdog_when_the_project_says_so(self):
         out = self.passes(
             """
@@ -401,6 +543,57 @@ class Errors(Case):
             """,
         )
         self.assertEqual(out, "done\n")
+
+
+class Media(Case):
+    def test_a_video_and_its_errors(self):
+        songs = Path(__file__).resolve().parents[4] / "examples" / "tern" / "music" / "songs"
+        shutil.copy(songs / "2 lullaby.ogg", self.folder / "song.ogg")
+        out = self.passes(
+            """
+            import pickle
+            import te
+
+            def fails(call):
+                try:
+                    call()
+                except Exception as error:
+                    print(type(error).__name__, error)
+                else:
+                    print("nothing was raised")
+
+            song = te.media.Video("song.ogg")
+            print(song.width, song.height, song.playing, song.ended, song.position)
+            print(song.duration > 1, te.media.Video.__module__)
+            te.image(song, 0, 0)
+            song.play()
+            print(song.playing)
+            song.seek(1)
+            song.pause()
+            print(song.playing, song.position)
+            fails(lambda: te.media.Video("none.ogg"))
+            fails(lambda: te.media.Video(3))
+            fails(lambda: te.media.Video())
+            fails(lambda: song.seek("a"))
+            fails(lambda: setattr(song, "width", 1))
+            fails(lambda: pickle.dumps(song))
+            """
+        )
+        self.assertEqual(
+            out.splitlines(),
+            [
+                "0 0 False False 0.0",
+                "True te.media",
+                "True",
+                "False 1.0",
+                "FileNotFoundError te.media.Video: none.ogg: no such file",
+                "TypeError te.media.Video: path must be a str, not int",
+                "TypeError te.media.Video() missing 1 required positional argument: 'path'",
+                "TypeError Video.seek: s must be a number, not str",
+                "AttributeError property 'width' of 'Video' object has no setter",
+                "TypeError cannot pickle 'te.media.Video' object",
+            ],
+        )
 
 
 class Programs(Case):

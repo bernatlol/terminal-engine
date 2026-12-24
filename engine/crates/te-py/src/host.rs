@@ -5,6 +5,7 @@
 //! to say in Python is in `te._runtime`.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::Write;
 use std::rc::Rc;
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -12,7 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use pyo3::exceptions::{
-    PyException, PyKeyboardInterrupt, PyRuntimeError, PyStopIteration, PyTypeError,
+    PyException, PyKeyboardInterrupt, PyRuntimeError, PyStopIteration, PySystemExit, PyTypeError,
 };
 use pyo3::ffi;
 use pyo3::prelude::*;
@@ -97,6 +98,10 @@ static SINCE: AtomicU64 = AtomicU64::new(0);
 static BUDGET: AtomicU64 = AtomicU64::new(0);
 /// The interrupt of the watchdog has been sent to the thread of the engine.
 static FIRED: AtomicBool = AtomicBool::new(false);
+/// The watchdog has also sent it a SIGINT, to get it out of a call that waits.
+static SIGNAL_SENT: AtomicBool = AtomicBool::new(false);
+/// Counts the callbacks, to tell one from the next.
+static CALL: AtomicU64 = AtomicU64::new(0);
 /// A look at the keyboard has been asked of the thread of the engine and not made yet.
 static LOOKING: AtomicBool = AtomicBool::new(false);
 /// The thread of the engine, as `threading.get_ident()` names it.
@@ -104,6 +109,12 @@ static SCRIPT_THREAD: AtomicU64 = AtomicU64::new(0);
 
 /// How long a callback runs before the keyboard is looked at for Ctrl+C.
 const LOOK_AFTER: u64 = 100;
+/// How often the watchdog tries again on a callback that goes on.
+const AGAIN: u64 = 500;
+/// How long past its time a callback may go on before the program is ended.
+const GIVE_UP_AFTER: Duration = Duration::from_secs(5);
+/// How often that is looked at.
+const TICK: Duration = Duration::from_millis(100);
 
 fn now_ms() -> u64 {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
@@ -135,6 +146,7 @@ extern "C" fn look_for_ctrl_c(_: *mut std::ffi::c_void) -> std::ffi::c_int {
 
 /// The thread that watches the callback that runs.
 fn watcher() {
+    let mut sent_at = 0;
     loop {
         thread::sleep(Duration::from_millis(50));
         let since = SINCE.load(Ordering::SeqCst);
@@ -154,9 +166,11 @@ fn watcher() {
             }
         }
         let budget = BUDGET.load(Ordering::SeqCst);
-        if budget == 0 || ran < budget || FIRED.load(Ordering::SeqCst) {
+        let fired = FIRED.load(Ordering::SeqCst);
+        if budget == 0 || ran < budget || (fired && ran < sent_at + AGAIN) {
             continue;
         }
+        sent_at = ran;
         Python::attach(|py| {
             // It may have come back while the interpreter was waited for.
             if SINCE.load(Ordering::SeqCst) != since {
@@ -164,8 +178,13 @@ fn watcher() {
             }
             match blocked(py) {
                 Ok(class) => {
-                    FIRED.store(true, Ordering::SeqCst);
+                    let again = FIRED.swap(true, Ordering::SeqCst);
                     set_async_exc(py, Some(class));
+                    // The last one was caught by the program, or was not seen: it is seen
+                    // between two instructions, and the program may be waiting inside one.
+                    if again {
+                        interrupt(py);
+                    }
                 }
                 Err(error) => tracing::warn!("no watchdog: {error}"),
             }
@@ -173,7 +192,69 @@ fn watcher() {
     }
 }
 
-/// Sets how long a callback may run and starts the thread that watches it.
+/// Sends the thread of the engine a SIGINT, which ends a wait such as `time.sleep`, where that can
+/// be done (see `te._runtime.interrupt`).
+fn interrupt(py: Python<'_>) {
+    let thread = SCRIPT_THREAD.load(Ordering::SeqCst);
+    let sent = runtime(py)
+        .and_then(|runtime| runtime.call_method1("interrupt", (thread,)))
+        .and_then(|sent| sent.is_truthy());
+    match sent {
+        Ok(true) => SIGNAL_SENT.store(true, Ordering::SeqCst),
+        Ok(false) => {}
+        Err(error) => tracing::warn!("cannot interrupt: {error}"),
+    }
+}
+
+/// What a callback failed with. After the watchdog's own SIGINT whatever comes out is the watchdog:
+/// a `KeyboardInterrupt`, or what the interrupted code made of it (`threading.Event.wait` can raise
+/// a `RuntimeError` about its lock).
+fn stopped(py: Python<'_>, error: PyErr) -> PyErr {
+    if !SIGNAL_SENT.swap(false, Ordering::SeqCst) || error.is_instance_of::<PySystemExit>(py) {
+        return error;
+    }
+    match blocked(py).and_then(|class| class.call0()) {
+        Ok(value) => {
+            let blocked = PyErr::from_value(value);
+            blocked.set_traceback(py, error.traceback(py));
+            blocked
+        }
+        Err(e) => e,
+    }
+}
+
+/// The thread of last resort. It never takes the interpreter, so that nothing of the program can
+/// hold it up: a callback that the watchdog could not stop (it catches everything, or waits where
+/// nothing reaches it) ends the program, with the terminal given back.
+fn last_resort() {
+    let (mut call, mut over) = (0, 0);
+    loop {
+        thread::sleep(TICK);
+        let since = SINCE.load(Ordering::SeqCst);
+        let budget = BUDGET.load(Ordering::SeqCst);
+        // Not counting now.
+        if since == 0 {
+            continue;
+        }
+        let current = CALL.load(Ordering::SeqCst);
+        if current != call || budget == 0 || now_ms().saturating_sub(since) < budget {
+            (call, over) = (current, 0);
+            continue;
+        }
+        // Ticks seen, not time gone: a program that was stopped (Ctrl+Z) has had no chance.
+        over += 1;
+        if TICK * over >= GIVE_UP_AFTER {
+            te_term::terminal::give_back();
+            let message = "te: script blocked: a callback ran too long and could not be stopped \
+                           (watchdog_ms in tern.toml); the program was ended";
+            tracing::error!("{message}");
+            let _ = writeln!(std::io::stderr(), "{message}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// Sets how long a callback may run and starts the threads that watch it.
 pub(crate) fn watch(py: Python<'_>, budget: Option<Duration>) -> PyResult<()> {
     let budget = budget.map_or(0, |b| u64::try_from(b.as_millis()).unwrap_or(0));
     BUDGET.store(budget, Ordering::SeqCst);
@@ -182,13 +263,15 @@ pub(crate) fn watch(py: Python<'_>, budget: Option<Duration>) -> PyResult<()> {
         .call_method0("get_ident")?
         .extract()?;
     SCRIPT_THREAD.store(ident, Ordering::SeqCst);
-    static THREAD: Once = Once::new();
-    THREAD.call_once(|| {
-        let spawned = thread::Builder::new()
-            .name("te-watchdog".into())
-            .spawn(watcher);
-        if let Err(error) = spawned {
-            tracing::warn!("no watchdog: {error}");
+    static THREADS: Once = Once::new();
+    THREADS.call_once(|| {
+        for (name, watch) in [
+            ("te-watchdog", watcher as fn()),
+            ("te-last-resort", last_resort),
+        ] {
+            if let Err(error) = thread::Builder::new().name(name.into()).spawn(watch) {
+                tracing::warn!("no watchdog: {error}");
+            }
         }
     });
     Ok(())
@@ -209,6 +292,8 @@ impl Deadline {
         if SINCE.load(Ordering::SeqCst) != 0 {
             return Deadline { outer: false };
         }
+        CALL.fetch_add(1, Ordering::SeqCst);
+        SIGNAL_SENT.store(false, Ordering::SeqCst);
         SINCE.store(now_ms(), Ordering::SeqCst);
         Deadline { outer: true }
     }
@@ -227,6 +312,17 @@ impl Drop for Deadline {
     }
 }
 
+/// Runs what the engine waits for something else in, without counting it against the callback.
+pub(crate) fn not_counted<R>(f: impl FnOnce() -> R) -> R {
+    let was = SINCE.swap(0, Ordering::SeqCst);
+    let start = now_ms();
+    let result = f();
+    if was != 0 {
+        SINCE.store(was + (now_ms() - start), Ordering::SeqCst);
+    }
+    result
+}
+
 /// Stops the clock while the engine waits for an answer of the user.
 pub(crate) fn without_deadline<R>(f: impl FnOnce() -> R) -> R {
     let was = SINCE.swap(0, Ordering::SeqCst);
@@ -238,6 +334,13 @@ pub(crate) fn without_deadline<R>(f: impl FnOnce() -> R) -> R {
 }
 
 // ----- Errors -----
+
+fn leave_fork(py: Python<'_>, error: Option<&PyErr>) {
+    let error = error.map(|e| e.value(py).clone());
+    if let Err(e) = runtime(py).and_then(|r| r.call_method1("leave_fork", (error,))) {
+        tracing::error!("leave_fork: {e}");
+    }
+}
 
 /// An exception of a script as the engine keeps it, with the exception itself to raise it again.
 pub(crate) fn script_error(py: Python<'_>, error: PyErr) -> ScriptError {
@@ -378,8 +481,12 @@ impl PyHost {
         Python::attach(|py| {
             let result = {
                 let _deadline = Deadline::start();
-                f(py)
+                f(py).map_err(|e| stopped(py, e))
             };
+            // The callback forked, and this is the child.
+            if crate::engine::forked_child() {
+                leave_fork(py, result.as_ref().err());
+            }
             result.map_err(|e| script_error(py, e))
         })
     }

@@ -32,6 +32,8 @@ mod screen;
 mod time;
 #[cfg(feature = "python")]
 mod values;
+#[cfg(feature = "python")]
+mod video;
 
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
@@ -46,6 +48,7 @@ fn _core(module: &Bound<'_, PyModule>) -> PyResult<()> {
     input::register(module)?;
     time::register(module)?;
     media::register(module)?;
+    video::register(module)?;
     nodes::register(module)?;
     Ok(())
 }

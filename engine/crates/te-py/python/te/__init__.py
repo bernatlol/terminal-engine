@@ -298,7 +298,7 @@ net = _submodule(
     Client=_not_implemented("te.net.Client"),
 )
 web = _submodule("web", open=_not_implemented("te.web.open"))
-media = _submodule("media", Video=_not_implemented("te.media.Video"))
+media = _submodule("media", Video=_core.Video)
 
 from . import ui  # noqa: E402
 

@@ -71,7 +71,9 @@ impl<T> Pinned<T> {
     }
 
     pub fn get(&self) -> PyResult<&T> {
-        if thread::current().id() == self.owner {
+        if crate::engine::forked_child() {
+            Err(crate::engine::after_fork())
+        } else if thread::current().id() == self.owner {
             Ok(&self.value)
         } else {
             Err(wrong_thread())
@@ -83,7 +85,10 @@ impl<T> Drop for Pinned<T> {
     fn drop(&mut self) {
         // SAFETY: taken once, here.
         let value = unsafe { ManuallyDrop::take(&mut self.value) };
-        if thread::current().id() == self.owner {
+        if crate::engine::forked_child() {
+            // It is the parent's: a video would end the parent's decoders.
+            std::mem::forget(value);
+        } else if thread::current().id() == self.owner {
             drop(value);
         } else if let Ok(mut orphans) = ORPHANS.lock() {
             orphans.push(Orphan {

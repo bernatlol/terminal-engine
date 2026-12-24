@@ -20,8 +20,10 @@ use crate::convert::{
     optional_string, raise, read_only, rectangle, string, truth_or, type_error, value_error,
 };
 use crate::engine::shared;
+use crate::host;
 use crate::pinned::Pinned;
 use crate::values::PyColor;
+use crate::video::PyVideo;
 
 // ----- One object per picture, mesh and material -----
 
@@ -45,14 +47,19 @@ thread_local! {
 }
 
 fn find<'py>(py: Python<'py>, kind: Kind, id: u64) -> Option<Bound<'py, PyAny>> {
-    let weak = OBJECTS.with_borrow(|t| t.map.get(&(kind, id)).map(|w| w.clone_ref(py)))?;
+    let weak = OBJECTS
+        .try_with(|t| t.borrow().map.get(&(kind, id)).map(|w| w.clone_ref(py)))
+        .ok()??;
     weak.bind(py).upgrade()
 }
 
 fn remember(kind: Kind, id: u64, object: &Bound<'_, PyAny>) -> PyResult<()> {
     let weak = PyWeakrefReference::new(object)?.unbind();
     let py = object.py();
-    let old = OBJECTS.with_borrow_mut(|t| t.map.insert((kind, id), weak));
+    // A thread that is ending has no table any more; the object is then one more.
+    let Ok(old) = OBJECTS.try_with(|t| t.borrow_mut().map.insert((kind, id), weak)) else {
+        return Ok(());
+    };
     drop(old);
     let full = OBJECTS.with_borrow(|t| t.map.len() >= t.prune_at);
     if full {
@@ -276,11 +283,26 @@ fn options(values: &[convert::Bound_<'_>], function: &str) -> PyResult<ImageOpti
 #[pyo3(name = "image", signature = (*args, **kwargs))]
 fn te_image(args: &Bound<'_, PyTuple>, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<()> {
     let values = bind(args, kwargs, "te.image", &["img", "x", "y"], 3, &OPTIONS)?;
-    let image = image_of(given(&values[0])?, "te.image: img")?;
+    let img = given(&values[0])?;
+    // A video is drawn as the picture it shows now.
+    let video = match img.cast::<PyVideo>() {
+        Ok(video) => Some(video.get().video()?.clone()),
+        Err(_) => None,
+    };
+    let image = match video {
+        Some(_) => None,
+        None => Some(image_of(img, "te.image: img")?),
+    };
     let x = number(given(&values[1])?, "te.image: x")?;
     let y = number(given(&values[2])?, "te.image: y")?;
     let options = options(&values[3..], "te.image")?;
-    draw::image(&shared()?, &image, x, y, &options);
+    let shared = shared()?;
+    if let Some(video) = video {
+        // Without a window the picture is waited for, which does not count.
+        host::not_counted(|| te_api::video::draw(&shared, &video, x, y, &options));
+    } else if let Some(image) = image {
+        draw::image(&shared, &image, x, y, &options);
+    }
     Ok(())
 }
 

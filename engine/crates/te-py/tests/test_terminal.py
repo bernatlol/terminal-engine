@@ -275,6 +275,43 @@ class Terminal(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("script blocked", out)
 
+    def test_a_call_that_waits_is_stopped(self):
+        self.write(
+            """
+            import threading
+            import te
+
+            def update(dt):
+                threading.Event().wait()
+
+            te.run(update)
+            """
+        )
+        (self.folder / "tern.toml").write_text("[debug]\nwatchdog_ms = 300\n")
+        code, out = self.run_program([("Esc quit", b"\x1b")])
+        self.assertEqual(code, 1, out)
+        self.assertIn("script blocked", out)
+
+    def test_a_callback_that_cannot_be_stopped_gives_the_terminal_back(self):
+        self.write(
+            """
+            import signal, time
+            import te
+
+            # Its own handler: the watchdog does not send it a signal.
+            signal.signal(signal.SIGINT, lambda *args: None)
+
+            def update(dt):
+                time.sleep(60)
+
+            te.run(update)
+            """
+        )
+        (self.folder / "tern.toml").write_text("[debug]\nwatchdog_ms = 300\n")
+        # `run_program` asserts that the screen of the game was left.
+        code, out = self.run_program([])
+        self.assertEqual(code, 1, out)
+        self.assertIn("could not be stopped", out)
 
 if __name__ == "__main__":
     unittest.main()

@@ -23,7 +23,7 @@ from .synth import Voice as Synth
 _N = TypeVar("_N", bound="Node")
 
 @type_check_only
-class vector:
+class _Vector:
     x: float
     y: float
     def __add__(self, other: vec2 | vec3 | vec4 | float) -> Self: ...
@@ -105,7 +105,7 @@ class Gamepad:
 
 @type_check_only
 @final
-class Event:
+class _Event:
     """What the input method of a node receives."""
     @property
     def type(self) -> str:
@@ -142,14 +142,14 @@ class Event:
 
 @type_check_only
 @final
-class TimerHandle:
+class _TimerHandle:
     """What te.after and te.every return."""
     def cancel(self) -> None:
         """Stops the timer."""
 
 @type_check_only
 @final
-class Task:
+class _Task:
     """A running coroutine, from te.spawn."""
     def cancel(self) -> None:
         """Stops the coroutine."""
@@ -159,7 +159,7 @@ class Task:
 
 @type_check_only
 @final
-class Tween:
+class _Tween:
     """A change in progress, from te.tween."""
     def cancel(self) -> None:
         """Stops the change where it is."""
@@ -180,7 +180,7 @@ class Signal:
     def __await__(self) -> Generator[Any, Any, Any]: ...
 
 @final
-class vec2(vector):
+class vec2(_Vector):
     """A vector of two numbers: te.vec2(x, y), te.vec2(v), or te.vec2() for zero."""
     def __init__(self, x: float | vec2 = ..., y: float = ...) -> None: ...
     xy: vec2
@@ -205,7 +205,7 @@ class vec2(vector):
         """An independent copy."""
 
 @final
-class vec3(vector):
+class vec3(_Vector):
     """A vector of three numbers: te.vec3(x, y, z), te.vec3(v), or te.vec3() for zero."""
     def __init__(self, x: float | vec3 = ..., y: float = ..., z: float = ...) -> None: ...
     z: float
@@ -232,7 +232,7 @@ class vec3(vector):
         """An independent copy."""
 
 @final
-class vec4(vector):
+class vec4(_Vector):
     """A vector of four numbers: te.vec4(x, y, z, w), te.vec4(v), or te.vec4() for zero."""
     def __init__(self, x: float | vec4 = ..., y: float = ..., z: float = ..., w: float = ...) -> None: ...
     z: float
@@ -324,7 +324,7 @@ _color = color
 
 @type_check_only
 @final
-class RectValue:
+class _Rect:
     """A rectangle, made with te.rect(x, y, w, h)."""
     @property
     def x(self) -> float:
@@ -340,12 +340,12 @@ class RectValue:
         """Height."""
     def contains(self, p: vec2 | tuple[float, float] | list[float]) -> bool:
         """Whether a point is inside."""
-    def intersects(self, r: RectValue | tuple[float, float, float, float]) -> bool:
+    def intersects(self, r: _Rect | tuple[float, float, float, float]) -> bool:
         """Whether two rectangles overlap."""
 
 @type_check_only
 @final
-class Ray:
+class _Ray:
     """A line from a point, from Camera3D.screen_to_ray."""
     @property
     def origin(self) -> vec3:
@@ -396,7 +396,7 @@ class Node:
         """Define it to run code at a fixed rate."""
     def draw(self) -> None:
         """Define it to draw."""
-    def input(self, ev: Event) -> None:
+    def input(self, ev: _Event) -> None:
         """Define it to receive input events."""
     def exit(self) -> None:
         """Define it to run code when the node leaves the tree."""
@@ -446,12 +446,12 @@ class Sound:
     @staticmethod
     def load(path: str) -> Sound:
         """Reads a WAV, OGG, MP3 or FLAC file."""
-    def play(self, volume: float = 1, pitch: float = 1, loop=False, pan: float = 0) -> Voice:
+    def play(self, volume: float = 1, pitch: float = 1, loop=False, pan: float = 0) -> _Voice:
         """Plays it."""
 
 @type_check_only
 @final
-class Voice:
+class _Voice:
     """A sound that is playing."""
     def stop(self) -> None:
         """Stops it."""
@@ -462,7 +462,7 @@ class Voice:
 
 @type_check_only
 @final
-class Bus:
+class _Bus:
     """A group of sounds."""
     volume: float
     """Loudness of the group."""
@@ -664,7 +664,7 @@ class Camera3D(Node3D):
     """Without perspective."""
     size: float
     """Height of the orthographic view."""
-    def screen_to_ray(self, x: float, y: float) -> Ray:
+    def screen_to_ray(self, x: float, y: float) -> _Ray:
         """The ray that goes through a point of the screen."""
     renderer: str
     """"raster", "raycaster", "voxel" or "gpu"."""
@@ -931,7 +931,7 @@ def pget(x: float, y: float) -> color:
 def line(x0: float, y0: float, x1: float, y1: float, c: color, aa: bool = False) -> None:
     """Draws a line, smoothed when aa is true."""
 @overload
-def rect(x: float, y: float, w: float, h: float) -> RectValue:
+def rect(x: float, y: float, w: float, h: float) -> _Rect:
     """Draws the outline of a rectangle; without a color, makes a rectangle value."""
 @overload
 def rect(x: float, y: float, w: float, h: float, c: color) -> None:
@@ -950,9 +950,9 @@ def trifill(x0: float, y0: float, x1: float, y1: float, x2: float, y2: float, c:
     """Draws a filled triangle."""
 def poly(points: Iterable[vec2 | tuple[float, float] | list[float]], c: color, fill: bool = False) -> None:
     """Draws a polygon through a list of points."""
-def image(img: Image, x: float, y: float, *, w: float | None = None, h: float | None = None, rot: float = 0, flip_x: bool = False, flip_y: bool = False, alpha: float = 1.0, src: RectValue | tuple[float, float, float, float] | None = None) -> None:
+def image(img: Image | media.Video, x: float, y: float, *, w: float | None = None, h: float | None = None, rot: float = 0, flip_x: bool = False, flip_y: bool = False, alpha: float = 1.0, src: _Rect | tuple[float, float, float, float] | None = None) -> None:
     """Draws an image, optionally scaled, turned, mirrored or only a part of it."""
-def sprite(sheet: SpriteSheet, index: int, x: float, y: float, *, w: float | None = None, h: float | None = None, rot: float = 0, flip_x: bool = False, flip_y: bool = False, alpha: float = 1.0, src: RectValue | tuple[float, float, float, float] | None = None) -> None:
+def sprite(sheet: SpriteSheet, index: int, x: float, y: float, *, w: float | None = None, h: float | None = None, rot: float = 0, flip_x: bool = False, flip_y: bool = False, alpha: float = 1.0, src: _Rect | tuple[float, float, float, float] | None = None) -> None:
     """Draws one frame of a sprite sheet."""
 def pixel_text(x: float, y: float, s: str, c: color, font: str | None = None, scale: int = 1) -> None:
     """Writes text made of pixels, with the built-in font or a BDF file."""
@@ -996,19 +996,19 @@ frame: int
 """Number of the current frame."""
 fps: float
 """Frames per second being drawn."""
-def after(s: str, fn: Callable[[], object]) -> TimerHandle:
+def after(s: float, fn: Callable[[], object]) -> _TimerHandle:
     """Calls fn once after s seconds."""
-def every(s: str, fn: Callable[[], object]) -> TimerHandle:
+def every(s: float, fn: Callable[[], object]) -> _TimerHandle:
     """Calls fn every s seconds."""
-def spawn(coro: Coroutine[Any, Any, object]) -> Task:
+def spawn(coro: Coroutine[Any, Any, object]) -> _Task:
     """Runs a coroutine alongside the program."""
-def wait(s: str) -> Awaitable[None]:
+def wait(s: float) -> Awaitable[None]:
     """Awaitable: resumes after s seconds."""
 def next_frame() -> Awaitable[None]:
     """Awaitable: resumes at the next frame."""
 def until(fn: Callable[[], object]) -> Awaitable[None]:
     """Awaitable: resumes when fn() is true."""
-def tween(obj: object, prop: str, to: float | color | vec2 | vec3 | vec4, dur: float, ease: str = "quad_out") -> Tween:
+def tween(obj: object, prop: str, to: float | color | vec2 | vec3 | vec4, dur: float, ease: str = "quad_out") -> _Tween:
     """Changes a property smoothly; it can be awaited."""
 BLACK: color
 """Black."""
@@ -1038,7 +1038,7 @@ def lerp(a: float, b: float, t: float) -> float:
     """The number between a and b at t."""
 def clamp(x: float, low: float, high: float) -> float:
     """x limited to a range."""
-def remap(x: float, a: float, b: float, c: color, d: float) -> float:
+def remap(x: float, a: float, b: float, c: float, d: float) -> float:
     """Moves x from the range a..b to the range c..d."""
 def smoothstep(edge0: float, edge1: float, x: float) -> float:
     """A smooth step from 0 to 1 between the two edges."""

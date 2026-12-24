@@ -8,7 +8,9 @@ import inspect
 import io
 import logging
 import os
+import signal
 import sys
+import threading
 import traceback
 import weakref
 
@@ -323,6 +325,70 @@ def terminal_owned(owned):
             handler.setStream(stream)
         builtins.input, sys.stdin = saved
         streams.__exit__(None, None, None)
+
+
+# ----- The watchdog -----
+
+
+def interrupt(thread):
+    """Sends the thread of the engine a SIGINT, which ends a wait such as `time.sleep`. Only where
+    that gives a `KeyboardInterrupt` in it: on Unix, on the main thread, with Python's own handler.
+    Says whether it was sent."""
+    if (
+        not hasattr(signal, "pthread_kill")
+        or thread != threading.main_thread().ident
+        or signal.getsignal(signal.SIGINT) is not signal.default_int_handler
+    ):
+        return False
+    signal.pthread_kill(thread, signal.SIGINT)
+    return True
+
+
+# ----- Forks -----
+
+
+def forked():
+    """In the child of a fork: if `te` had been used, the streams go back to the real ones."""
+    if not _core.forked():
+        return
+    for handler, stream in [pair for owned in _owned for pair in owned[2]]:
+        handler.stream = stream
+    if _owned:
+        builtins.input, sys.stdin = _owned[0][1]
+    _owned.clear()
+    if isinstance(sys.stdout, _Stream) and _real[0] is not None:
+        sys.stdout = _real[0]
+    if isinstance(sys.stderr, _Stream) and _real[1] is not None:
+        sys.stderr = _real[1]
+
+
+def leave_fork(error):
+    """A fork made inside a callback cannot go back into the game: it ends here, with the status
+    that the program asked for."""
+    status, said = 0, None
+    if isinstance(error, SystemExit):
+        code = error.code
+        if isinstance(code, int):
+            status = code
+        elif code is not None:
+            status, said = 1, f"{code}\n"
+    elif error is not None:
+        status, said = 1, report(error)
+    try:
+        stream = sys.__stderr__
+        # On a terminal it would be written over the parent's game.
+        if said and stream is not None and not stream.isatty():
+            stream.write(said)
+            stream.flush()
+        for stream in (sys.stdout, sys.stderr):
+            if stream is not None:
+                stream.flush()
+    finally:
+        os._exit(status & 0x7F)
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=forked)
 
 
 # ----- The program -----

@@ -17,10 +17,10 @@ from typing import (
 from typing_extensions import Self
 
 from . import (
-    Bus,
+    _Bus,
     Image,
     Node,
-    Voice as _Voice,
+    _Voice,
     _color,
     color,
     mat4,

@@ -38,17 +38,38 @@ thread_local! {
     static SIGNALLED: RefCell<Option<PyErr>> = const { RefCell::new(None) };
 }
 
+/// This is a fork of a process that had used `te`.
+static FORKED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn forked_child() -> bool {
+    FORKED.load(Ordering::Acquire)
+}
+
+/// The error of using `te` in such a process: the engine's threads are not there, and what they
+/// held stays held.
+pub(crate) fn after_fork() -> PyErr {
+    PyRuntimeError::new_err(
+        "te cannot be used in a process forked after te was used; start it with multiprocessing's \
+         \"spawn\" method, or fork before using te",
+    )
+}
+
 fn owner() -> PyResult<()> {
+    if forked_child() {
+        return Err(after_fork());
+    }
     thread_local! {
         /// Whether this is the thread of the engine, once it has been asked.
         static MINE: std::cell::OnceCell<bool> = const { std::cell::OnceCell::new() };
     }
-    let mine = MINE.with(|mine| {
-        *mine.get_or_init(|| {
-            let here = thread::current().id();
-            *OWNER.get_or_init(|| here) == here
-        })
-    });
+    let ask = || {
+        let here = thread::current().id();
+        *OWNER.get_or_init(|| here) == here
+    };
+    // While a thread ends its values may be gone, and finalizers still run.
+    let mine = MINE
+        .try_with(|mine| *mine.get_or_init(ask))
+        .unwrap_or_else(|_| ask());
     if mine {
         Ok(())
     } else {
@@ -86,11 +107,24 @@ fn write_to_console(shared: &Shared, text: &str, error: bool) {
     }
 }
 
+/// The engine of this thread if it has one, or `None` if the thread is ending.
+fn current() -> Option<Option<Shared>> {
+    ENGINE.try_with(|engine| engine.borrow().clone()).ok()
+}
+
+/// The engine of this thread, if it has one.
+fn existing() -> Option<Shared> {
+    current().flatten()
+}
+
 /// The engine, made with the settings of a plain `python game.py` if nothing set others.
 pub(crate) fn shared() -> PyResult<Shared> {
     owner()?;
     pinned::adopt();
-    if let Some(shared) = ENGINE.with_borrow(Clone::clone) {
+    let Some(current) = current() else {
+        return Err(PyRuntimeError::new_err("te: this thread is ending"));
+    };
+    if let Some(shared) = current {
         written_elsewhere(&shared);
         return Ok(shared);
     }
@@ -202,10 +236,7 @@ fn create(py: Python<'_>, script: Option<&Path>, options: CliOptions) -> PyResul
 
 /// Whether Ctrl+C was typed, asked while a callback of the program runs.
 pub(crate) fn ctrl_c_typed() -> bool {
-    owner().is_ok()
-        && ENGINE
-            .with_borrow(Clone::clone)
-            .is_some_and(|shared| session::poll_ctrl_c(&shared))
+    owner().is_ok() && existing().is_some_and(|shared| session::poll_ctrl_c(&shared))
 }
 
 /// Runs a part of the loop with the interpreter released, so that the other threads of the program
@@ -232,7 +263,10 @@ fn budget(shared: &Shared) -> Option<Duration> {
 
 /// The exception of what `te.run` or `app.run` failed with.
 fn run_error(py: Python<'_>, result: te_api::Result<()>) -> PyResult<()> {
-    let signalled = SIGNALLED.with_borrow_mut(Option::take);
+    let signalled = SIGNALLED
+        .try_with(|raised| raised.borrow_mut().take())
+        .ok()
+        .flatten();
     match result {
         Ok(()) => signalled.map_or(Ok(()), Err),
         Err(Error::Api(error)) => Err(signalled.unwrap_or_else(|| raise(error))),
@@ -297,7 +331,7 @@ fn configure(py: Python<'_>, script: PathBuf, settings: &Bound<'_, PyDict>) -> P
         dev_keys: true,
         args,
     };
-    if ENGINE.with_borrow(|e| e.as_ref().is_some_and(session::window_open)) {
+    if existing().as_ref().is_some_and(session::window_open) {
         return Err(PyRuntimeError::new_err("te: a window is open"));
     }
     drop(ENGINE.take());
@@ -473,9 +507,11 @@ fn console_write(text: &str, error: bool) -> PyResult<()> {
 /// this one the engine's.
 #[pyfunction]
 fn on_engine_thread() -> bool {
-    OWNER
-        .get()
-        .is_none_or(|owner| *owner == thread::current().id())
+    // A fork that cannot use the engine has no console: what it writes goes to the real streams.
+    !forked_child()
+        && OWNER
+            .get()
+            .is_none_or(|owner| *owner == thread::current().id())
 }
 
 #[pyfunction]
@@ -487,7 +523,7 @@ fn console_flush() -> PyResult<()> {
 /// Whether the engine owns a terminal now.
 #[pyfunction]
 fn window_open() -> bool {
-    owner().is_ok() && ENGINE.with_borrow(|e| e.as_ref().is_some_and(session::window_open))
+    owner().is_ok() && existing().as_ref().is_some_and(session::window_open)
 }
 
 /// Ready to run the program again from the start (F5).
@@ -522,7 +558,7 @@ fn show_error(
 #[pyfunction]
 fn close() {
     if owner().is_ok()
-        && let Some(shared) = ENGINE.with_borrow(Clone::clone)
+        && let Some(shared) = existing()
     {
         session::close(&shared);
     }
@@ -538,6 +574,23 @@ fn shutdown() {
     CLOSED.set(true);
     drop(ENGINE.take());
     SIGNALLED.set(None);
+}
+
+/// Run in the child of a fork. If `te` had been used, the child cannot use it, and leaves alone
+/// what belongs to its parent: the engine is not dropped, which would wait for threads that are not
+/// there and end the decoders of the parent's videos. Says whether that is so.
+#[pyfunction]
+fn forked() -> bool {
+    if OWNER.get().is_none() {
+        return false;
+    }
+    FORKED.store(true, Ordering::Release);
+    let _ = ENGINE.try_with(|engine| {
+        if let Ok(mut engine) = engine.try_borrow_mut() {
+            std::mem::forget(engine.take());
+        }
+    });
+    true
 }
 
 /// Every name of `docs/API.md`, as the engine lists them.
@@ -589,6 +642,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         show_error,
         close,
         shutdown,
+        forked,
         api_names,
         check_keys
     );

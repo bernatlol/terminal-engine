@@ -17,10 +17,10 @@ from typing import (
 from typing_extensions import Self
 
 from . import (
-    Bus,
+    _Bus,
     Image,
     Node,
-    Voice as _Voice,
+    _Voice,
     _color,
     color,
     mat4,
@@ -30,5 +30,5 @@ from . import (
 
 _N = TypeVar("_N", bound="Node")
 
-def bus(name: str) -> Bus:
+def bus(name: str) -> _Bus:
     """The group "master", "music" or "sfx"."""

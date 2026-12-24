@@ -1,8 +1,11 @@
 """Every name of `docs/API.md`, as the engine lists them, is in the package, and the type stubs are
 up to date."""
 
+import importlib.util
+import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -20,6 +23,7 @@ CLASSES = {
     "rect": type(te.rect(0, 0, 1, 1)),
     "Hit": te.physics.Hit,
     "Gamepad": te.Gamepad,
+    "Video": te.media.Video,
 }
 # What a `Hit` is given when it is made.
 HIT = ("node", "point", "normal", "distance")
@@ -68,6 +72,21 @@ class Names(unittest.TestCase):
             check=False,
         )
         self.assertEqual(done.returncode, 0, done.stderr)
+
+    @unittest.skipUnless(importlib.util.find_spec("mypy"), "mypy is not installed")
+    def test_mypy_agrees_with_the_stubs(self):
+        crate = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(prefix="te-mypy-") as cache:
+            done = subprocess.run(
+                [sys.executable, "-B", "-m", "mypy", "--warn-unused-ignores", "--cache-dir", cache,
+                 str(crate / "tests" / "typing_sample.py")],
+                env=dict(os.environ, MYPYPATH=str(crate / "python")),
+                cwd=cache,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
 
 if __name__ == "__main__":
