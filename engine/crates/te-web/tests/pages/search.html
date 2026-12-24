@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>terminal at Sample Search</title>
+<style>
+body { margin: 0; font-family: sans-serif; background: #fff; color: #222 }
+header { display: flex; gap: 8px; padding: 8px; background: #eee }
+.results { max-width: 640px; margin: 0 auto }
+.result { margin: 16px 0 }
+.result h2 { font-size: 18px; margin: 0 }
+.url { color: #070; font-size: 13px }
+.snippet { margin: 0 }
+.ad { display: none }
+.visually-hidden { position: absolute; left: -10000px }
+</style>
+<header>
+  <a href="/">Sample Search</a>
+  <form action="/html/" method="post">
+    <label class="visually-hidden" for="q">Search</label>
+    <input id="q" name="q" size="30" value="terminal">
+    <input type="submit" value="Search">
+  </form>
+</header>
+<div class="results">
+  <div class="result">
+    <h2><a href="https://example.org/history">A short history of the terminal</a></h2>
+    <div class="url">example.org/history</div>
+    <p class="snippet">From teleprinters to <b>terminal</b> emulators: how a screen of characters
+    outlived the machines it was made for.</p>
+  </div>
+  <div class="ad">An advertisement that is not shown.</div>
+  <div class="result">
+    <h2><a href="https://example.net/colors">Colors in a <b>terminal</b></a></h2>
+    <div class="url">example.net/colors</div>
+    <p class="snippet">Sixteen, two hundred and fifty six, or all of them.</p>
+  </div>
+  <div class="result">
+    <h2><a href="https://example.com/games">Games that run in a <b>terminal</b></a></h2>
+    <div class="url">example.com/games</div>
+    <p class="snippet">Twelve small games and what they teach about drawing quickly.</p>
+  </div>
+  <form action="/html/" method="post">
+    <input type="hidden" name="q" value="terminal">
+    <input type="hidden" name="page" value="2">
+    <input type="submit" value="Next page">
+  </form>
+</div>

@@ -6,6 +6,7 @@
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use te_core::input::{Key, KeyEvent, KeyKind};
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 use crate::text::{cluster_width, text_width, wrap};
@@ -34,6 +35,23 @@ pub enum Motion {
     Start,
     /// To the end of the text.
     Finish,
+}
+
+/// What a key did to a field that used it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct KeyUse {
+    /// The text changed.
+    pub changed: bool,
+    /// Enter was pressed in a field of one line.
+    pub submit: bool,
+}
+
+/// The character the key writes, if it writes one.
+fn typed(event: &KeyEvent) -> Option<char> {
+    // AltGr may arrive as Ctrl and Alt together; one of them alone is a shortcut.
+    event
+        .text
+        .filter(|c| !c.is_control() && event.ctrl == event.alt)
 }
 
 /// An editable text.
@@ -352,6 +370,63 @@ impl Editor {
         let to = self.target(motion, width);
         self.anchor = select.then(|| self.anchor.unwrap_or(self.cursor));
         self.cursor = to;
+    }
+
+    /// Takes in a key press the way every text field of the engine does: writing, moving, selecting with
+    /// Shift, deleting, Ctrl+A, Ctrl+X and Ctrl+V. `width` is that of [`Editor::lines`], `page` the rows
+    /// PageUp and PageDown move, and a `secret` text is never put in the clipboard. `None` if the key is
+    /// not for a field.
+    pub fn key(
+        &mut self,
+        event: &KeyEvent,
+        width: usize,
+        page: usize,
+        secret: bool,
+        clipboard: &mut String,
+    ) -> Option<KeyUse> {
+        let multiline = self.multiline;
+        let page = page.max(1) as isize;
+        let (ctrl, shift) = (event.ctrl, event.shift);
+        let motion = match event.key {
+            Key::Left if ctrl => Some(Motion::WordLeft),
+            Key::Right if ctrl => Some(Motion::WordRight),
+            Key::Left => Some(Motion::Left),
+            Key::Right => Some(Motion::Right),
+            Key::Home if ctrl => Some(Motion::Start),
+            Key::End if ctrl => Some(Motion::Finish),
+            Key::Home => Some(Motion::Home),
+            Key::End => Some(Motion::End),
+            Key::Up if multiline => Some(Motion::Lines(-1)),
+            Key::Down if multiline => Some(Motion::Lines(1)),
+            Key::PageUp if multiline => Some(Motion::Lines(-page)),
+            Key::PageDown if multiline => Some(Motion::Lines(page)),
+            _ => None,
+        };
+        let mut used = KeyUse::default();
+        if let Some(c) = typed(event) {
+            used.changed = self.insert(c.encode_utf8(&mut [0; 4]));
+            return Some(used);
+        }
+        if let Some(motion) = motion.filter(|_| !event.alt) {
+            self.motion(motion, shift, width);
+            return Some(used);
+        }
+        match event.key {
+            Key::Backspace => used.changed = self.backspace(ctrl),
+            Key::Delete => used.changed = self.delete(ctrl),
+            Key::Enter if multiline && !ctrl && !event.alt => used.changed = self.insert("\n"),
+            Key::Enter if !ctrl && !event.alt => used.submit = event.kind == KeyKind::Press,
+            Key::Char('a') if ctrl && !event.alt => self.select_all(),
+            Key::Char('x') if ctrl && !event.alt => {
+                if !secret && self.selection().is_some() {
+                    *clipboard = self.selected_text().to_string();
+                    used.changed = self.delete_selection();
+                }
+            }
+            Key::Char('v') if ctrl && !event.alt => used.changed = self.insert(clipboard),
+            _ => return None,
+        }
+        Some(used)
     }
 
     /// Puts the cursor where the mouse points: a line and a column of the text. `select` extends.

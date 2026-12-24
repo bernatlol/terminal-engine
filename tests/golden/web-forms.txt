@@ -1,0 +1,24 @@
+  Newsletter
+  ───────────────────────────────────────────────────────────────────────────
+
+  One letter a month about terminals. Privacy
+
+  Your name
+  [Grace Hopper____________]
+
+  Password [••••••__________]
+
+  [x] Send it every week
+
+  Format: (•) plain text ( ) pictures too
+
+  Where you heard of it [Choose one     ▾]
+
+  Anything else?
+  [                                    ]
+  [                                    ]
+  [                                    ]
+
+  [ Subscribe ] [ Reset ]
+
+  You can leave whenever you like.

@@ -1,0 +1,18 @@
+:root { --accent: #3366cc; --rule: #a2a9b1 }
+body { background: #ffffff; color: #202122; max-width: 960px; margin: 0 auto }
+a:link { color: var(--accent); text-decoration: none }
+h1, h2 { border-bottom: 1px solid var(--rule) }
+.skip { position: absolute; left: -9999px }
+.brand { font-weight: bold }
+.note { color: #72777d; font-style: italic }
+.tabs { list-style: none; padding: 0; margin: 0 }
+.tabs li { display: inline; margin-right: 16px }
+.infobox { background: #eaecf0; border: 1px solid var(--rule); margin: 0 auto; width: 320px }
+.infobox th { text-align: left }
+.infobox caption { font-weight: bold }
+.picture { text-align: center }
+.data th { background: #eaecf0 }
+.data td, .data th { padding: 2px 6px }
+.hidden-for-sighted { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0) }
+@media (max-width: 500px) { .infobox { width: 100% } }
+@media print { body { display: none } }

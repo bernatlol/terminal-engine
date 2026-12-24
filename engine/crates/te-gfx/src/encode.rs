@@ -25,7 +25,7 @@ const RAMP: [char; 10] = [' ', '.', ':', '-', '=', '+', '*', '#', '%', '@'];
 const MAX_CELL: usize = 64;
 
 /// How pixels become characters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum Mode {
     /// 1 × 1: a character whose ink matches the brightness.
     Ascii,
@@ -104,7 +104,7 @@ impl Mode {
 }
 
 /// How many colors the terminal can show.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum ColorDepth {
     /// 24-bit color.
     #[default]

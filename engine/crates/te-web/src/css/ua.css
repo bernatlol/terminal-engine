@@ -1,0 +1,49 @@
+/* What a page looks like before its own style. Lengths are read in cells of 8 by 16 pixels. */
+[hidden], area, base, basefont, datalist, head, link, meta, noembed, noframes, param, script, source,
+style, template, title, track, dialog:not([open]), input[type=hidden i], svg, math, canvas, audio,
+video, object, embed, applet, map, frame, frameset, colgroup, col { display: none }
+
+address, article, aside, blockquote, body, center, dd, details, dialog, dir, div, dl, dt, fieldset,
+figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hgroup, hr, html, legend, main, menu,
+nav, ol, p, pre, search, section, summary, ul, xmp, listing, plaintext, optgroup { display: block }
+
+li { display: list-item }
+table { display: table; border-spacing: 0 }
+caption { display: table-caption; text-align: center }
+thead { display: table-header-group }
+tbody { display: table-row-group }
+tfoot { display: table-footer-group }
+tr { display: table-row }
+td, th { display: table-cell }
+th { font-weight: bold; text-align: center }
+
+body { margin: 0 8px }
+p, dl, pre, figure, blockquote, ul, ol, menu, dir, fieldset { margin-top: 16px; margin-bottom: 16px }
+ul ul, ul ol, ol ul, ol ol, li ul, li ol { margin-top: 0; margin-bottom: 0 }
+ul, ol, menu, dir { padding-left: 32px }
+ul { list-style-type: disc }
+ol { list-style-type: decimal }
+ul ul { list-style-type: circle }
+ul ul ul { list-style-type: square }
+dd { margin-left: 32px }
+blockquote { margin-left: 32px; margin-right: 16px }
+figure { margin-left: 16px; margin-right: 16px }
+h1, h2, h3, h4, h5, h6 { font-weight: bold; margin-top: 16px; margin-bottom: 16px }
+h1, h2 { text-transform: none }
+hr { border-top: 1px solid; margin-top: 16px; margin-bottom: 16px }
+pre, xmp, listing, plaintext, textarea { white-space: pre }
+textarea { white-space: pre-wrap }
+center { text-align: center }
+
+a:link { color: #0645ad; text-decoration: underline }
+b, strong { font-weight: bold }
+i, em, cite, var, dfn, address { font-style: italic }
+u, ins { text-decoration: underline }
+s, strike, del { text-decoration: line-through }
+mark { background-color: #ff0; color: #000 }
+code, kbd, samp, tt { color: #7a2e0e }
+pre code { color: inherit }
+nobr { white-space: nowrap }
+input, button, select, textarea { white-space: pre; font-weight: normal; font-style: normal }
+table { text-align: left }
+summary { font-weight: bold }

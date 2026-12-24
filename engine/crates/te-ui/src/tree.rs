@@ -382,14 +382,22 @@ impl Ui {
             Kind::Label { text, .. } => text,
             Kind::Button { label } | Kind::Checkbox { label, .. } => label,
             Kind::Input { editor, .. } | Kind::Area { editor, .. } => editor.text(),
-            Kind::Web { url } => url,
+            Kind::Web(web) => &web.url,
             Kind::Panel | Kind::Dialog { .. } => &node.props.title,
             _ => return None,
         })
     }
 
-    /// Changes what [`Ui::text`] reads. It emits no event.
+    /// Changes what [`Ui::text`] reads. It emits no event. A web view goes to that address.
     pub fn set_text(&mut self, id: WidgetId, value: &str) {
+        // Going to a page changes nothing in the layout.
+        if let Some(Kind::Web(web)) = self.kind_mut(id) {
+            // Without a browser the address is the contents, and may need more room.
+            let resized = !web.has_surface() && web.url != value;
+            web.open(value);
+            self.dirty |= resized;
+            return;
+        }
         // A program that writes the same text every frame neither lays out again nor moves a cursor.
         if self.text(id) == Some(value) {
             return;
@@ -398,10 +406,17 @@ impl Ui {
             Kind::Label { text, .. } => *text = value.to_string(),
             Kind::Button { label } | Kind::Checkbox { label, .. } => *label = value.to_string(),
             Kind::Input { editor, .. } | Kind::Area { editor, .. } => editor.set_text(value),
-            Kind::Web { url } => *url = value.to_string(),
             Kind::Panel | Kind::Dialog { .. } => node.props.title = value.to_string(),
             _ => {}
         });
+    }
+
+    /// Whether the page of a web view, or something it needs, is still on its way.
+    pub fn is_loading(&self, id: WidgetId) -> bool {
+        match self.kind(id) {
+            Some(Kind::Web(web)) => web.surface().is_some_and(|s| s.busy()),
+            _ => false,
+        }
     }
 
     /// Whether a check box is ticked.

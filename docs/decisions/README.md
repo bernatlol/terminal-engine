@@ -16,4 +16,5 @@ and its consequences. Number 012 is not used.
 - [011 · Real pictures: asking the terminal, the protocols, and text over them](011-real-pictures.md)
 - [013 · Node tree and physics](013-nodes-and-physics.md)
 - [014 · How the interface widgets work](014-ui-widgets.md)
+- [015 · The light browser](015-light-browser.md)
 - [017 · The engine's public API, in Rust](017-engine-api.md)

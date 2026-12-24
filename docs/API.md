@@ -248,7 +248,7 @@ Esc closes a dialog, which takes all input while it is visible (ADR 014).
   `te.net.Server(port)` / `te.net.Client(host, port)` for multiplayer, and nodes with
   `replicated = ["position", "health"]`.
 - `te.web.open(url, full=False)` opens the browser full screen; `ui.WebView(url)` embeds it
-  in an interface.
+  in an interface. How the light browser behaves, alone and embedded, is in ADR 015.
 - `te.media.Video(path)` → `.play()`, `.pause()`, `.seek(s)`, drawable with `te.image(video, ...)`.
 
 ## 12. Files and saving

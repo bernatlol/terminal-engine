@@ -182,7 +182,9 @@ fn natural(
                 (h * w_cells / w.max(1.0) / 2.0).ceil().min(LIMIT as f32),
             )
         }
-        Kind::Web { url } => (cells(text_width(url).max(20)), 3.0),
+        // A page takes what it is given; its address says nothing about its size.
+        Kind::Web(web) if web.has_surface() => (40.0, 10.0),
+        Kind::Web(web) => (cells(text_width(&web.url).max(20)), 3.0),
         _ => (0.0, 0.0),
     }
 }
@@ -209,6 +211,7 @@ fn floor(node: &Node, style: &Style, children: &[Floor]) -> Floor {
     let layout = &node.props.layout;
     // What is set on the widget, or else the sum of what it holds. What scrolls gives way even when it
     // was given a height, as it does outside a box.
+    let browses = matches!(&node.props.kind, Kind::Web(web) if web.has_surface());
     let scrolls = matches!(
         node.props.kind,
         Kind::Scroll { .. }
@@ -217,7 +220,7 @@ fn floor(node: &Node, style: &Style, children: &[Floor]) -> Floor {
             | Kind::Menu { .. }
             | Kind::Table { .. }
             | Kind::Image(_)
-    );
+    ) || browses;
     let set = match (layout.min_height, layout.height) {
         (Size::Cells(n), _) => Some(f32::from(n)),
         (_, Size::Cells(n)) if !scrolls => Some(f32::from(n)),
@@ -255,7 +258,8 @@ fn floor(node: &Node, style: &Style, children: &[Floor]) -> Floor {
         Kind::Table { .. } => (2.0, true),
         Kind::Image(_) => (1.0, true),
         Kind::Label { text, .. } => (cells(text.lines().count().max(1)), false),
-        Kind::Web { .. } => (3.0, false),
+        Kind::Web(_) if browses => (1.0, true),
+        Kind::Web(_) => (3.0, false),
         _ => (1.0, false),
     };
     let margins = f32::from(layout.margin.top) + f32::from(layout.margin.bottom);
@@ -381,6 +385,12 @@ impl Builder<'_> {
             | Kind::Table { .. }
             | Kind::Menu { .. }
             | Kind::Image(_) => {
+                style.overflow = Point {
+                    x: Overflow::Hidden,
+                    y: Overflow::Hidden,
+                };
+            }
+            Kind::Web(web) if web.has_surface() => {
                 style.overflow = Point {
                     x: Overflow::Hidden,
                     y: Overflow::Hidden,

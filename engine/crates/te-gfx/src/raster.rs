@@ -99,6 +99,74 @@ fn font_glyph(ch: char) -> Option<[u8; 8]> {
         .or_else(|| font8x8::BOX_FONTS.get(ch))
         .or_else(|| font8x8::GREEK_FONTS.get(ch))
         .or_else(|| font8x8::HIRAGANA_FONTS.get(ch))
+        .or_else(|| punctuation(ch))
+}
+
+/// Raised and lowered digits and signs: a small drawing of 3 x 5 pixels at the top or the bottom of
+/// the cell.
+fn script(ch: char) -> Option<[u8; 8]> {
+    // Five rows of three pixels, the lowest bit at the left.
+    const SMALL: [[u8; 5]; 15] = [
+        [7, 5, 5, 5, 7],
+        [2, 3, 2, 2, 7],
+        [7, 4, 7, 1, 7],
+        [7, 4, 6, 4, 7],
+        [5, 5, 7, 4, 4],
+        [7, 1, 7, 4, 7],
+        [7, 1, 7, 5, 7],
+        [7, 4, 4, 2, 2],
+        [7, 5, 7, 5, 7],
+        [7, 5, 7, 4, 7],
+        [0, 2, 7, 2, 0],
+        [0, 0, 7, 0, 0],
+        [0, 7, 0, 7, 0],
+        [4, 2, 2, 2, 4],
+        [1, 2, 2, 2, 1],
+    ];
+    let (rows, top) = match ch {
+        '\u{2070}' => (SMALL[0], 0),
+        '\u{b9}' => (SMALL[1], 0),
+        '\u{b2}' => (SMALL[2], 0),
+        '\u{b3}' => (SMALL[3], 0),
+        '\u{2074}'..='\u{2079}' => (SMALL[4 + (ch as usize - 0x2074)], 0),
+        '\u{207a}'..='\u{207e}' => (SMALL[10 + (ch as usize - 0x207a)], 0),
+        '\u{2071}' => ([2, 0, 2, 2, 2], 0),
+        '\u{207f}' => ([0, 3, 5, 5, 5], 0),
+        '\u{2080}'..='\u{208e}' => (SMALL[ch as usize - 0x2080], 3),
+        _ => return None,
+    };
+    let mut glyph = [0; 8];
+    for (row, bits) in glyph[top..].iter_mut().zip(rows) {
+        *row = bits << 2;
+    }
+    Some(glyph)
+}
+
+/// Punctuation and signs common in text that the font does not have, drawn the same way: one byte per
+/// row, the lowest bit at the left.
+fn punctuation(ch: char) -> Option<[u8; 8]> {
+    if let Some(script) = script(ch) {
+        return Some(script);
+    }
+    Some(match ch {
+        '\u{2013}' => [0, 0, 0, 0x3e, 0, 0, 0, 0],
+        '\u{2014}' => [0, 0, 0, 0xff, 0, 0, 0, 0],
+        '\u{2018}' => [0x0c, 0x06, 0x06, 0, 0, 0, 0, 0],
+        '\u{2019}' => [0x0c, 0x0c, 0x06, 0, 0, 0, 0, 0],
+        '\u{201c}' => [0x6c, 0x36, 0x36, 0, 0, 0, 0, 0],
+        '\u{201d}' => [0x36, 0x36, 0x1b, 0, 0, 0, 0, 0],
+        '\u{2022}' => [0, 0, 0x18, 0x3c, 0x3c, 0x18, 0, 0],
+        '\u{2026}' => [0, 0, 0, 0, 0, 0xdb, 0xdb, 0],
+        '\u{2039}' => [0, 0x18, 0x0c, 0x06, 0x0c, 0x18, 0, 0],
+        '\u{203a}' => [0, 0x06, 0x0c, 0x18, 0x0c, 0x06, 0, 0],
+        '\u{2190}' => [0, 0x08, 0x0c, 0xfe, 0x0c, 0x08, 0, 0],
+        '\u{2192}' => [0, 0x10, 0x30, 0x7f, 0x30, 0x10, 0, 0],
+        '\u{21bb}' => [0, 0x5c, 0x62, 0x72, 0x02, 0x42, 0x3c, 0],
+        '\u{25ab}' => [0, 0, 0x3c, 0x24, 0x24, 0x3c, 0, 0],
+        '\u{25b8}' => [0, 0x04, 0x0c, 0x1c, 0x0c, 0x04, 0, 0],
+        '\u{25be}' => [0, 0, 0, 0x3e, 0x1c, 0x08, 0, 0],
+        _ => return None,
+    })
 }
 
 /// The shape of a character `width` cells wide, one entry per row. Unknown characters are a hollow box.
@@ -241,6 +309,14 @@ mod tests {
         for ch in ['A', 'ñ', '┼', 'Ω', '\u{E000}'] {
             let ink = inked(&one(ch));
             assert!(ink > 0 && ink < 128, "{ch:?}: {ink}");
+        }
+    }
+
+    #[test]
+    fn raised_and_lowered_digits_are_drawn() {
+        for ch in "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎".chars()
+        {
+            assert!(font_glyph(ch).is_some(), "{ch}");
         }
     }
 

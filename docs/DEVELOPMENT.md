@@ -43,6 +43,10 @@ scripts run on every push to `main` and on every pull request (`.github/workflow
 
 Speed checks run in release with `scripts\bench.ps1`.
 
+No test needs the internet: the tests of the browser serve their own pages from a small server on this machine.
+The reference pictures and text grids in `tests/golden/` are written again with `TE_UPDATE_GOLDEN=1` in the
+environment; look at the pictures before committing them.
+
 ### Tests that compare Tern with CPython
 
 The scripts in `tests/lang/compat/` must print the same in `tern` and in CPython 3.14. Some things differ
@@ -67,6 +71,8 @@ hand on Linux, with PowerShell 7.
 - A new built-in or exception of the VM also goes into `BUILTINS` in `tern-lsp/src/names.rs` and into the
   grammar of the VS Code extension; a new name of [API.md](API.md) goes into `tern-lsp/src/complete.rs`.
 - A decoder that may panic on a damaged file runs inside `te_core::panic::contain` (ADR 009).
+- Everything a web page sends is untrusted: its size and time stay inside `te-web/src/limits.rs`, and its text
+  reaches the screen only through the cell grid (ADR 015).
 
 ## Commands
 
@@ -78,6 +84,8 @@ hand on Linux, with PowerShell 7.
 | `tern view FILE` | Shows a picture (PNG, JPEG, GIF, BMP, WebP) or an OBJ model. |
 | `tern view FILE --mode half --size 160x40 --snapshot out/shot.png` | Saves what would be shown as a PNG, without a terminal. `--text` and `--ansi` save the characters. |
 | `tern run SCRIPT.tern` | Runs a Tern script. |
+| `tern web [ADDRESS]` | The light web browser: an address, a host name, a file or words to search. |
+| `tern web ADDRESS --size 100x40 --snapshot out/page.png` | Loads a page and saves what would be shown, without a terminal. `--text` and `--ansi` save the characters, `--scroll N` skips rows. |
 | `tern check FILE.tern` | Finds syntax errors, undefined names and annotated type errors without running the file. |
 | `tern lsp` | The language server that editors use. |
 
@@ -85,6 +93,27 @@ hand on Linux, with PowerShell 7.
 
 `tern` is not on the PATH: it is `engine\target\release\tern.exe` after a release build, or run it with
 `cargo run --release -p tern-cli -- view FILE` from the `engine` folder.
+
+### Web browser
+
+`tern web` also takes `--reader` (only the main text), `--mode` (the characters pictures are drawn with, as
+below, but `pixel`), `--colors`, `--no-images` and `--private` (read and keep no history, bookmarks or cookies,
+which otherwise are in `~/.tern/web/`).
+
+| Keys | What they do |
+|---|---|
+| arrows, `j` `k`, PageUp, PageDown, Space, `g` `G`, wheel | Scroll |
+| `o` or Ctrl+L | Write an address or words to search |
+| `f` or a digit, `F` | Number the links and fields; `F` opens in a new tab |
+| Tab, Shift+Tab, Enter, click | Choose a link or field |
+| Backspace or `H`, `L`, Alt+arrows | Back and forward |
+| `r` or F5, Esc | Load again, stop |
+| `t`, `x`, `u`, `J` `K` | New tab, close, reopen, change |
+| `/`, `n`, `N` | Find in the page |
+| `R`, `m` | Reader mode, jump to the main text |
+| `d`, `b`, `v` | Bookmark the page, list bookmarks, history |
+| `i`, `c` | A picture on the whole screen, colors of the page or of the terminal |
+| `?`, `q` or Ctrl+C | All the keys, quit |
 
 Terminal capabilities are saved in `~/.tern/caps.toml`. The event log goes to `logs/tern.log`; the engine
 **never writes logs to the screen** while it draws.
@@ -120,8 +149,9 @@ crate. From the `engine` folder:
 cargo run --release -p te-examples --example walk
 ```
 
-The names are `walk`, `maze`, `cube`, `square`, `jukebox`, `notes`, `menu`, `platformer`, `arena` and `noise`. The top of each `main.rs` lists its
-keys and options; most take `--headless` and `--snapshot FILE.png`.
+The names are `walk`, `maze`, `cube`, `square`, `jukebox`, `notes`, `menu`, `platformer`, `arena`, `web` and
+`noise`. The top of each `main.rs` lists its keys and
+options; most take `--headless` and `--snapshot FILE.png`.
 
 ### Speed test without a frame limit
 
@@ -151,6 +181,7 @@ root, so what it saves goes to `out\` and `logs\` there.
 | `Music and sounds.bat` | Music, effects and a little keyboard to play | M music, 1-3, click on the picture, B beep, N noise, A-K notes, up and down (volume), left and right (music volume), P new picture, Q |
 | `Notes.bat` | A notes editor made of the widgets. The notes are saved in `out\notes\` | Tab, arrows, mouse, Ctrl+S, Ctrl+N, Ctrl+Q |
 | `Options menu.bat` | A small game with an options menu | W A S D or arrows, Esc (menu), Tab, Enter, Space, mouse |
+| `Web browser.bat` | The light web browser; drag an HTML file onto it to open it | o (address), f (links), ? (all keys), Q |
 | `Terminal Engine.bat` | What your terminal can show | |
 | `Check it all.bat` | A guided check of what only eyes can judge. It saves the answers to `out\screen-check.txt` | |
 | `Noise demo.bat` | 20 seconds of full-screen color at 60 frames per second. It saves the numbers to `out\` | |
