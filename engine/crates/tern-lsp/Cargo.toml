@@ -14,3 +14,5 @@ tern-lang = { version = "0.0.1", path = "../tern-lang" }
 
 [dev-dependencies]
 serde_json = "1"
+te-api = { version = "0.0.1", path = "../te-api" }
+tern-bind = { version = "0.0.1", path = "../tern-bind" }

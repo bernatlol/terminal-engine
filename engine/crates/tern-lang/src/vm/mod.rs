@@ -66,6 +66,11 @@ pub use native::{BindHook, ClassSpec, Construct, ModuleSpec, PropertySpec};
 pub use stdlib::{Access, EnvironmentHook, PermissionHook};
 pub use value::{Args, Native, NativeFn, ObjRef, Value};
 
+/// The names of the modules of the standard library, for tools that complete and check imports.
+pub fn stdlib_modules() -> impl Iterator<Item = &'static str> {
+    stdlib::names()
+}
+
 use class::Symbols;
 use code::Code;
 use dict::DictKind;

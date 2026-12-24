@@ -45,8 +45,9 @@ pub fn run_fmt(args: &FmtArgs) -> ExitCode {
     ExitCode::from(code)
 }
 
-/// The `.tern` files under a folder. Links to folders are not followed.
-fn search(folder: &Path, files: &mut Vec<PathBuf>) -> u8 {
+/// The `.tern` files under a folder, for `tern fmt` and `tern check`. Links to folders are not
+/// followed.
+pub(crate) fn search(folder: &Path, files: &mut Vec<PathBuf>) -> u8 {
     let entries = fs::read_dir(folder).and_then(|entries| entries.collect::<io::Result<Vec<_>>>());
     let mut entries = match entries {
         Ok(entries) => entries,

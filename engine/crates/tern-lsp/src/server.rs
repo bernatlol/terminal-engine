@@ -4,11 +4,13 @@
 use std::collections::HashMap;
 use std::io::{self, BufRead, Read, Write};
 use std::panic::{self, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::analyze::check;
-use crate::complete::{CompletionKind, complete};
+use crate::analyze::check_in;
+use crate::complete::{Completion, CompletionKind, complete_in};
+use crate::navigate;
 use crate::text::LineIndex;
 
 /// The largest message accepted.
@@ -134,6 +136,8 @@ fn handle(
             "capabilities": {
                 "textDocumentSync": {"openClose": true, "change": 1},
                 "completionProvider": {"triggerCharacters": ["."]},
+                "hoverProvider": true,
+                "definitionProvider": true,
                 "documentFormattingProvider": true,
             },
             "serverInfo": {"name": "tern-lsp", "version": env!("CARGO_PKG_VERSION")},
@@ -163,16 +167,50 @@ fn handle(
             Ok(Value::Null)
         }
         "textDocument/completion" => {
-            let line = params["position"]["line"].as_u64().unwrap_or(0) as usize;
-            let column = params["position"]["character"].as_u64().unwrap_or(0) as usize;
+            let (line, column) = place(params);
+            let folder = folder_of(uri);
             let items: Vec<Value> = documents
                 .get(uri)
-                .map(|text| complete(text, line, column))
+                .map(|text| complete_in(text, line, column, folder.as_deref()))
                 .unwrap_or_default()
                 .into_iter()
-                .map(|c| json!({"label": c.label, "kind": kind_number(c.kind)}))
+                .map(completion)
                 .collect();
             Ok(Value::Array(items))
+        }
+        "textDocument/hover" => {
+            let (line, column) = place(params);
+            let folder = folder_of(uri);
+            let found = documents.get(uri).and_then(|text| {
+                let hover = navigate::hover(text, line, column, folder.as_deref())?;
+                let index = LineIndex::new(text);
+                Some(json!({
+                    "contents": {"kind": "markdown", "value": hover.markdown},
+                    "range": {
+                        "start": position(&index, text, hover.start),
+                        "end": position(&index, text, hover.end),
+                    },
+                }))
+            });
+            Ok(found.unwrap_or(Value::Null))
+        }
+        "textDocument/definition" => {
+            let (line, column) = place(params);
+            let folder = folder_of(uri);
+            let found = documents.get(uri).and_then(|text| {
+                let found = navigate::definition(text, line, column, folder.as_deref())?;
+                let target = found.file.as_deref().map(uri_of);
+                let text = found.text.as_deref().unwrap_or(text);
+                let index = LineIndex::new(text);
+                Some(json!({
+                    "uri": target.as_deref().unwrap_or(uri),
+                    "range": {
+                        "start": position(&index, text, found.start),
+                        "end": position(&index, text, found.end),
+                    },
+                }))
+            });
+            Ok(found.unwrap_or(Value::Null))
         }
         "textDocument/formatting" => Ok(documents
             .get(uri)
@@ -182,8 +220,80 @@ fn handle(
     (answer, notifications)
 }
 
+fn place(params: &Value) -> (usize, usize) {
+    let number = |name: &str| params["position"][name].as_u64().unwrap_or(0) as usize;
+    (number("line"), number("character"))
+}
+
+fn completion(c: Completion) -> Value {
+    let mut item = json!({"label": c.label, "kind": kind_number(c.kind)});
+    if let Some(detail) = c.detail {
+        item["detail"] = Value::String(detail);
+    }
+    if let Some(documentation) = c.documentation {
+        item["documentation"] = Value::String(documentation);
+    }
+    item
+}
+
+/// The path of a `file:` address, as editors send them.
+fn path_of(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let bytes = rest.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let escaped = (bytes[at] == b'%')
+            .then(|| rest.get(at + 1..at + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match escaped {
+            Some(byte) => {
+                decoded.push(byte);
+                at += 3;
+            }
+            None => {
+                decoded.push(bytes[at]);
+                at += 1;
+            }
+        }
+    }
+    let path = String::from_utf8(decoded).ok()?;
+    // `/c:/x` is a path of Windows, and `server/share` one of its network.
+    let drive = path.len() > 2 && path.starts_with('/') && path.as_bytes()[2] == b':';
+    Some(PathBuf::from(if drive {
+        path[1..].to_string()
+    } else if path.starts_with('/') {
+        path
+    } else {
+        format!("//{path}")
+    }))
+}
+
+fn uri_of(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    let mut out = String::from("file://");
+    if !text.starts_with('/') {
+        out.push('/');
+    }
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-_.~:".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+/// The folder of a document, when it is a file.
+fn folder_of(uri: &str) -> Option<PathBuf> {
+    path_of(uri)?.parent().map(Path::to_path_buf)
+}
+
 fn kind_number(kind: CompletionKind) -> u8 {
     match kind {
+        CompletionKind::Method => 2,
         CompletionKind::Function => 3,
         CompletionKind::Variable => 6,
         CompletionKind::Class => 7,
@@ -209,7 +319,7 @@ fn position(index: &LineIndex, text: &str, offset: usize) -> Value {
 
 fn publish(uri: &str, text: &str) -> Value {
     let index = LineIndex::new(text);
-    let list = check(text, uri)
+    let list = check_in(text, uri, folder_of(uri).as_deref())
         .into_iter()
         .map(|problem| {
             let start = index.floor(text, problem.span.start as usize);
@@ -255,5 +365,24 @@ fn formatting(text: &str) -> Value {
                 "newText": formatted,
             }])
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses_of_files_become_paths_and_back() {
+        for (uri, path) in [
+            ("file:///home/a%20b/%C3%A9.tern", "/home/a b/é.tern"),
+            ("file:///c%3A/Users/x/a.tern", "c:/Users/x/a.tern"),
+            ("file://server/share/a.tern", "//server/share/a.tern"),
+        ] {
+            assert_eq!(path_of(uri), Some(PathBuf::from(path)), "{uri}");
+        }
+        assert_eq!(path_of("untitled:Untitled-1"), None);
+        let there = Path::new("/home/a b/é.tern");
+        assert_eq!(path_of(&uri_of(there)), Some(there.to_path_buf()));
     }
 }

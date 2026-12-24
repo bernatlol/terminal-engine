@@ -7,7 +7,7 @@ use std::process::ExitCode;
 /// Arguments of `tern check`.
 #[derive(clap::Args)]
 pub struct CheckArgs {
-    /// The files to check
+    /// Files, or folders whose `.tern` files are all checked
     #[arg(required = true)]
     files: Vec<PathBuf>,
 }
@@ -29,7 +29,7 @@ pub fn run_check(args: &CheckArgs) -> ExitCode {
     let worker = std::thread::Builder::new()
         .name("tern-check".into())
         .stack_size(STACK_SIZE)
-        .spawn(move || files.iter().map(|f| check_file(f)).max().unwrap_or(0));
+        .spawn(move || check_all(&files));
     match worker.map(|handle| handle.join()) {
         Ok(Ok(code)) => ExitCode::from(code),
         _ => {
@@ -37,6 +37,19 @@ pub fn run_check(args: &CheckArgs) -> ExitCode {
             ExitCode::from(70)
         }
     }
+}
+
+fn check_all(paths: &[PathBuf]) -> u8 {
+    let mut files = Vec::new();
+    let mut code = 0;
+    for path in paths {
+        if path.is_dir() {
+            code = code.max(crate::fmt::search(path, &mut files));
+        } else {
+            files.push(path.clone());
+        }
+    }
+    files.iter().map(|f| check_file(f)).fold(code, u8::max)
 }
 
 fn check_file(path: &Path) -> u8 {
@@ -54,7 +67,7 @@ fn check_file(path: &Path) -> u8 {
             return 2;
         }
     };
-    let problems = tern_lsp::check(&source, &name);
+    let problems = tern_lsp::check_in(&source, &name, path.parent());
     for problem in &problems {
         let _ = write!(errors, "{}", problem.render(&name, &source));
     }

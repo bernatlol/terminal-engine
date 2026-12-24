@@ -49,5 +49,5 @@ pub use vm::{
     Access, Args, BindHook, ClassSpec, Construct, EnvironmentHook, ErrorClass, ErrorFrame, ExcKind,
     Handle, HostValue, InputReader, InterruptHook, MemoryStats, ModuleId, ModuleSpec, Native,
     NativeFn, ObjRef, PermissionHook, PropertySpec, PyError, Resume, SCRIPT_STACK_SIZE,
-    ScriptError, SharedBuffer, TraceEntry, Value, Vm, VmResult, WeakHandle,
+    ScriptError, SharedBuffer, TraceEntry, Value, Vm, VmResult, WeakHandle, stdlib_modules,
 };
