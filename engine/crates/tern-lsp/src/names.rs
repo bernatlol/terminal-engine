@@ -298,7 +298,12 @@ impl<'a> Walker<'a> {
                 def.decorators.iter().for_each(|d| self.expression(d));
                 self.defaults(&def.params);
                 self.bind(&def.name);
+                let method = self.scopes[self.current].kind == ScopeKind::Class;
                 let parent = self.open(ScopeKind::Function);
+                // The class of a method, which it and what it holds can read.
+                if method {
+                    self.bind("__class__");
+                }
                 for param in def.params.iter() {
                     self.bind(&param.name);
                 }

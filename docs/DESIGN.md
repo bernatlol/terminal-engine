@@ -330,10 +330,10 @@ script, `tern run` and `tern repl` stop on Ctrl+C, and the memory of a script is
 
 ### 5.15 Tools
 
-- Built: `tern doctor`, `view`, `run` (also without a terminal, with snapshots), `new`, `repl`, `web`, `check` and
-  `lsp` (diagnostics, completion and formatting), and the VS Code extension with its grammar.
-- Planned: `fmt`, `test`, `build`, `serve`, `doc`, `add`, `remove` and `home`; hover and go to definition in the
-  language server.
+- Built: `tern doctor`, `view`, `run` (also without a terminal, with snapshots), `new`, `repl`, `web`, `check`,
+  `fmt`, `doc` and `lsp` (diagnostics, completion, hover, go to definition and formatting), and the VS Code
+  extension with its grammar.
+- Planned: `test`, `build`, `serve`, `add`, `remove` and `home`.
 - `--snapshot` (in `tern view`, `tern web` and the examples) saves the screen as a PNG, with block characters drawn by
   their shape and text in a built-in bitmap font (ADR 004).
 - The F3 overlay shows frame rate, time per stage and bytes per frame.

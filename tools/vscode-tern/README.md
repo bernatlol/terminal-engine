@@ -1,10 +1,17 @@
 # Tern for VS Code
 
-Colors for `.tern` files, live errors (syntax and undefined names), completion of `te.` and
-`Format Document`. It is plain JavaScript with no dependencies: there is nothing to `npm install`.
+For `.tern` files:
 
-The completion of `te.` follows the planned scripting API (`docs/API.md` in the repository). Scripts
-cannot use `te` yet: `tern run` finds no module of that name.
+- colors;
+- live errors: syntax, undefined names, modules that are not there, names that `te` does not have, and
+  literals that do not fit their annotation;
+- completion after a dot: everything in `te`, the members of the objects whose class the text tells
+  (`s = te.Sprite()`, then `s.`), those of your classes and of the modules of the project;
+- hover help for `te` and for your functions and classes, and go to definition in the project;
+- `Format Document`, which does what `tern fmt` does.
+
+It is plain JavaScript with no dependencies: there is nothing to `npm install`. What it knows of a name
+comes from reading the file, so it says nothing about what only running the program would tell.
 
 ## Install
 
