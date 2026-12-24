@@ -108,7 +108,10 @@ fn play(
                 std::fs::create_dir_all(&dir).expect("a folder");
                 let folder = Folder(dir.clone());
                 for (file, source) in files {
-                    folder.write(file, &source.replace("{dir}", &dir.display().to_string()));
+                    folder.write(
+                        file,
+                        &source.replace("{dir}", &dir.display().to_string().replace('\\', "/")),
+                    );
                 }
                 let output = Output::default();
                 let request = RunRequest {
@@ -451,7 +454,7 @@ te.run(update)
         Box::new(|frame, _, folder| match frame {
             1 => folder.save(
                 "main.tern",
-                &V2.replace("{dir}", &folder.0.display().to_string()),
+                &V2.replace("{dir}", &folder.0.display().to_string().replace('\\', "/")),
             ),
             _ => HookActions::default(),
         })
@@ -2442,7 +2445,7 @@ te.run(update)
             if frame != 2 {
                 return HookActions::default();
             }
-            let text = V1.replace("{dir}", &folder.0.display().to_string());
+            let text = V1.replace("{dir}", &folder.0.display().to_string().replace('\\', "/"));
             folder.save("main.tern", &text.replace("one.log", "two.log"))
         })
     }
@@ -2453,7 +2456,8 @@ te.run(update)
         hook,
         |_, folder| {
             let log = std::fs::read_to_string(folder.0.join("one.log")).expect("the log");
-            assert_eq!(log, "1\n2\n3\n4\n5\n6\n");
+            // A text file has the line ends of the system.
+            assert_eq!(log.replace("\r\n", "\n"), "1\n2\n3\n4\n5\n6\n");
             assert!(!folder.0.join("two.log").exists());
         },
     );
