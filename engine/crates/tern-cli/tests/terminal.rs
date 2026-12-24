@@ -535,12 +535,16 @@ fn ctrl_c_at_the_permission_question_stops_the_program() {
     std::fs::create_dir_all(dir.join("game")).expect("a folder");
     for (name, source) in [
         ("tern.toml", ""),
-        ("te.tern", by_te),
-        ("open.tern", by_open),
+        ("reads.tern", by_te),
+        ("opens.tern", by_open),
     ] {
         std::fs::write(dir.join("game").join(name), source).expect("a file");
     }
-    for (file, typed) in [("te.tern", true), ("te.tern", false), ("open.tern", true)] {
+    for (file, typed) in [
+        ("reads.tern", true),
+        ("reads.tern", false),
+        ("opens.tern", true),
+    ] {
         let mut terminal = Terminal::start(&dir.join("game"), &["run", file]);
         terminal.expect(b"Allow?");
         terminal.read(Duration::from_millis(200), None);
