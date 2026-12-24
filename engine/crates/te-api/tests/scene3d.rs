@@ -305,6 +305,44 @@ fn the_last_camera_made_current_is_the_one_that_sees() {
 }
 
 #[test]
+fn each_kind_of_light_changes_what_is_seen() {
+    let picture = |kind: Option<Kind3D>, color: Rgba| {
+        let mut world = World::new(1);
+        world.camera();
+        world.mesh(Mesh::plane(Some(4.0)).unwrap(), Rgba::WHITE);
+        world.mesh(Mesh::sphere(Some(0.6), None).unwrap(), Rgba::WHITE);
+        if let Some(kind) = kind {
+            let light = world.add(kind);
+            world.set(light, Property::Color, PropertyValue::Color(color));
+            // An ambient light as strong as white shows everything as with no light at all.
+            if kind == Kind3D::AmbientLight {
+                world.set(light, Property::Energy, NUMBER(0.3));
+            }
+            world.place(light, Field::Position, 0.5, 2.0, 0.5);
+            // Spot and directional lights point down.
+            if node3d::vector_field(&world.shared, light, "direction").is_some() {
+                let down = Vector::V3(DVec3::NEG_Y);
+                node::set_vector(&world.shared, light, Field::Direction, down).unwrap();
+            }
+        }
+        te_gfx::raster::render(&world.run())
+    };
+    let kinds = [
+        Kind3D::AmbientLight,
+        Kind3D::DirectionalLight,
+        Kind3D::PointLight,
+        Kind3D::SpotLight,
+    ];
+    // Without lights everything is at full brightness; each light changes that, in its color.
+    let unlit = picture(None, Rgba::WHITE);
+    for kind in kinds {
+        let lit = picture(Some(kind), Rgba::WHITE);
+        assert_ne!(lit, unlit, "{kind:?}");
+        assert_ne!(picture(Some(kind), BLUE), lit, "{kind:?}");
+    }
+}
+
+#[test]
 fn what_a_material_is_shows_in_every_mesh_that_has_it() {
     let material = Material::new(MaterialArgs {
         color: Some(ORANGE),
@@ -427,6 +465,26 @@ fn a_node_turns_and_tells_where_it_looks() {
     assert!(close(node3d::forward(&shared, id).unwrap(), DVec3::NEG_Z));
     let error = node3d::set_quaternion(&shared, id, DQuat::from_xyzw(f64::NAN, 0.0, 0.0, 1.0));
     assert_eq!(error.unwrap_err().kind, ErrorKind::Value);
+
+    // A child is placed in its parent's space; `global_position` is in the world's.
+    let child = node3d::create(&shared, Kind3D::Node3D, "Node3D", None);
+    let object = MockHost::object("child");
+    let parent_object = MockHost::object("parent");
+    node::add(
+        &shared,
+        &mut world.host,
+        (id, &parent_object),
+        (child.id(), &object),
+    )
+    .unwrap();
+    world.place(child.id(), Field::Position, 0.0, 1.0, 0.0);
+    let global = |id| match node::vector(&shared, id, Field::GlobalPosition).unwrap() {
+        Vector::V3(v) => v,
+        other => panic!("{other:?}"),
+    };
+    assert!(close(global(child.id()), DVec3::new(1.0, 3.0, 3.0)));
+    world.place(child.id(), Field::GlobalPosition, 0.0, 0.0, 0.0);
+    assert!(close(global(child.id()), DVec3::ZERO));
 
     for name in ["position", "rotation", "scale", "global_position"] {
         assert!(node3d::vector_field(&shared, id, name).is_some(), "{name}");
@@ -852,6 +910,21 @@ fn hostile_worlds_do_not_crash_the_renderers() {
             }
             let cube = world.mesh(Mesh::cube(Some(1e9)).unwrap(), ORANGE);
             ids.push(cube);
+            let wires = world.mesh(Mesh::sphere(Some(1.0), Some(8)).unwrap(), GREEN);
+            let material = node3d::material(&world.shared, wires).unwrap().unwrap();
+            material.set_wireframe(true);
+            material.set_double_sided(true);
+            material.set_shading("phong").unwrap();
+            ids.push(wires);
+            let shared = world.shared.clone();
+            MockHost::method(&world.root_object, Virtual::Update, move |_, _| {
+                for far in [1e9, 1e-9, 0.0] {
+                    let end = DVec3::splat(far);
+                    debug::draw_line3d(&shared, -end, end, GREEN).unwrap();
+                    debug::draw_line3d(&shared, DVec3::ZERO, end, GREEN).unwrap();
+                }
+                Ok(Arg::None)
+            });
             let environment = world.add(Kind3D::Environment);
             let fog = node3d::fog_from(&[
                 ("start", FogValue::Number(5.0)),
