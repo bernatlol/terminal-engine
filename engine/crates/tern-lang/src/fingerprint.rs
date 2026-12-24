@@ -23,6 +23,8 @@ pub struct Fingerprints {
     pub functions: BTreeMap<String, u64>,
     /// The `name.attribute = value` statements of the body of the module, by name and attribute.
     pub assignments: BTreeMap<(String, String), u64>,
+    /// All of the code: the same only when two texts differ in no more than comments and layout.
+    pub whole: u64,
 }
 
 impl Fingerprints {
@@ -52,6 +54,8 @@ pub fn fingerprints(module: &Module) -> Fingerprints {
         }
         .block(&module.body, 0);
         found.names = names;
+        let texts = module.body.iter().map(statement_text);
+        found.whole = texts.fold(0, |all, text| mix(all, &text));
         found
     })
 }

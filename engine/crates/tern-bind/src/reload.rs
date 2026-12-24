@@ -815,6 +815,15 @@ impl Builder {
                 .into_iter()
                 .map(|(name, v)| (Part::Attribute(name), v))
                 .collect(),
+            // The order of a set is not the same from one run to another: its objects are found
+            // by what they are made of.
+            Kind::Set => vm
+                .items(value)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|item| matches!(item, HostValue::Object(_)))
+                .map(|item| (Part::Entry(slot(vm, item.clone()).key), item))
+                .collect(),
             _ => Vec::new(),
         };
         if parts.len() > MOST_PARTS {
@@ -1367,6 +1376,26 @@ fn reload_module(vm: &mut Vm, id: ModuleId) -> Result<Option<Reloaded>, Failed> 
         return Err((static_error(report, &shown, None), false));
     }
     let mut merge = Merge::new(old_objects);
+    // Only comments or layout changed: nothing that the body makes was edited, so the program keeps
+    // all it has and only takes the code, for the lines of its errors to be those of the file.
+    let same = state(&ctx)
+        .modules
+        .iter()
+        .any(|m| m.id == id && m.prints.whole == prints.whole);
+    if same {
+        merge.code_only = true;
+        merge.globals(vm, id, &globals, &prints);
+        merge.apply(vm, &ctx);
+        discard(vm, &recording);
+        let applied = merge.finish(vm);
+        if let Some(module) = state(&ctx).modules.iter_mut().find(|m| m.id == id) {
+            module.source = source;
+        }
+        return match applied {
+            Ok(()) => Ok(Some(Reloaded::default())),
+            Err(error) => Err((error, false)),
+        };
+    }
     // A body that no longer reaches its window did not make its world again: nothing can be said
     // of what was edited, so only the code is taken.
     if main && captured.is_none() && target != u32::MAX {
@@ -1687,6 +1716,18 @@ impl Merge {
                 {
                     self.reconcile(vm, &receiver, part);
                 }
+                // What a body makes and no other object stands for is gone with that run, and
+                // the next reload would not know the old one.
+                // Only when their code is that of one function: that of a class that was patched.
+                let code = |vm: &mut Vm, method| {
+                    let function = vm.function_of(method)?;
+                    vm.object_id(&function)
+                };
+                if let (Some(a), Some(b)) = (code(vm, new), code(vm, &target))
+                    && (a == b || self.paired.get(&a) == Some(&b))
+                {
+                    self.pair(vm, new, &target);
+                }
             }
             Kind::Signal | Kind::App => self.pair(vm, new, &target),
             Kind::Node => {
@@ -1745,7 +1786,12 @@ impl Merge {
                     }
                 }
                 // A tuple cannot be changed: it follows as a whole.
-                return follows && kind == Kind::Tuple;
+                if kind == Kind::Tuple {
+                    if !follows && key_of(vm, new) == old.key {
+                        self.pair(vm, new, &target);
+                    }
+                    return follows;
+                }
             }
             Kind::Dict => {
                 self.pair(vm, new, &target);
@@ -1769,7 +1815,15 @@ impl Merge {
                     }
                 }
             }
-            Kind::Set => self.pair(vm, new, &target),
+            Kind::Set => {
+                self.pair(vm, new, &target);
+                for item in vm.items(new).unwrap_or_default() {
+                    let made = Part::Entry(slot(vm, item.clone()).key);
+                    if let Some(part) = old.part(&made) {
+                        self.reconcile(vm, &item, part);
+                    }
+                }
+            }
             Kind::Resource => {
                 if key_of(vm, new) == old.key {
                     self.pair(vm, new, &target);
@@ -1832,6 +1886,9 @@ impl Merge {
                 continue;
             }
             self.pair(vm, &cell, kept);
+            if self.code_only {
+                continue;
+            }
             let Some(content) = content else {
                 continue;
             };

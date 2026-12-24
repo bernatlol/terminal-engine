@@ -16,7 +16,8 @@ The embedding interface (`vm/reload.rs`, `fingerprint.rs`) gives primitives, not
   their places, so old code goes on reading them; `run_body` runs it there. Globals can be listed, kept
   (`snapshot_globals`) and put back one by one or all at once, which also undoes a body that failed.
 - **What was edited.** `fingerprints` hashes the syntax tree, without positions or comments, per top-level
-  name, class attribute and function, and keeps the top-level `name.attribute = value` statements apart.
+  name, class attribute and function, keeps the top-level `name.attribute = value` statements apart, and has
+  one for the whole module, which tells a save that changes only comments or layout.
   The usual rule: keep the live value of data whose statements did not change, take the new one if they did.
 - **Functions** keep their object and get the new code (`replace_code`). The variables they closed over stay,
   so the state of a function made inside another survives. That is only possible when the new code uses no

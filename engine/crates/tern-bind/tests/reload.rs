@@ -2630,3 +2630,57 @@ te.run(update)
         },
     );
 }
+
+#[test]
+fn saves_one_after_another_change_nothing_that_was_not_edited() {
+    const V1: &str = "\
+import te
+class Item:
+    def __init__(self, name):
+        self.name = name
+        self.uses = 0
+    def use(self):
+        self.uses += 1
+a = Item('a')
+b = Item('b')
+group = {Item('s1'), Item('s2'), Item('s3')}
+for member in group:
+    te.every(1 / 60, member.use)
+pair = (Item('t1'), [Item('t2')])
+te.every(1 / 60, pair[1][0].use)
+act = a.use
+n = 0
+def update(dt):
+    global n, a, b
+    n += 1
+    if n == 2:
+        a, b = b, a
+    act()
+    print(n, a.name, a.uses, b.name, b.uses, sorted(f'{i.name}{i.uses}' for i in group),
+          pair[0].name, pair[1][0].uses, member.name in ('s1', 's2', 's3'))
+te.run(update)
+";
+    fn hook() -> Hook {
+        Box::new(|frame, _, folder| match frame {
+            2 => folder.save("main.tern", &format!("{V1}# a comment\n")),
+            4 => folder.save("main.tern", &format!("{V1}ONE = 1\n")),
+            6 => folder.save("main.tern", &format!("{V1}ONE = 1\nTWO = 2\n")),
+            8 => folder.save("main.tern", &format!("{V1}THREE = 3\n")),
+            _ => HookActions::default(),
+        })
+    }
+    play(
+        "saves",
+        &[("main.tern", V1)],
+        headless(11),
+        hook,
+        |printed, _| {
+            let printed = lines(printed);
+            assert_eq!(printed.len(), 11, "{printed:#?}");
+            assert_eq!(
+                printed[10], "11 b 0 a 11 ['s111', 's211', 's311'] t1 11 True",
+                "{printed:#?}"
+            );
+        },
+    );
+}

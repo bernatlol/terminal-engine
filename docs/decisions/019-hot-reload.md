@@ -34,7 +34,8 @@ left as the game has it.**
   or the fields of a named tuple changed), nothing is applied. The screen says so: F5 starts the program
   again with the change, or taking the change back and saving goes on.
 
-When it is not sure what a thing is, a reload keeps what the game has.
+When it is not sure what a thing is, a reload keeps what the game has. A save that changes only comments or
+layout takes nothing from the run but the code, so that errors name the lines the file has now.
 
 ### What happens to each thing
 
@@ -59,7 +60,8 @@ When it is not sure what a thing is, a reload keeps what the game has.
 | Settings of `te.run` and `te.App` | Applied if they changed (`fps` only on a restart). |
 
 Nodes are paired with those of the last run by the variables that hold them, then by class, name and
-properties, then by class and name.
+properties, then by class and name. The objects of a set, which has no order to go by, are paired by what
+they are made of.
 
 ### Modules, models and errors
 
