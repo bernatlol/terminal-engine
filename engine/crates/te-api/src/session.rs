@@ -714,6 +714,7 @@ fn run_window(
         .with(|e| e.app.apps.get(&app).map(|a| (a.root, args.or(&a.args))))
         .ok_or_else(|| ApiError::runtime("this app does not exist"))?;
     let config = shared.with(|e| RunConfig::resolve(&args, &e.options, &e.project.manifest));
+    config.check()?;
     shared.with(|e| {
         e.app.running = Some(app);
         e.app.quit = false;

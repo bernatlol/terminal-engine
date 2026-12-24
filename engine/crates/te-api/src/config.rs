@@ -212,6 +212,16 @@ pub struct RunConfig {
 }
 
 impl RunConfig {
+    /// Refuses values out of range, whoever gave them.
+    pub fn check(&self) -> ApiResult<()> {
+        check_fps(i64::from(self.fps))?;
+        check_fixed_hz(i64::from(self.fixed_hz))?;
+        if let Some((cols, rows)) = self.size {
+            check_size(i64::from(cols), i64::from(rows))?;
+        }
+        Ok(())
+    }
+
     /// Puts the four sources together: for `mode`, `colors` and `size`, the command line, then the
     /// call, then `tern.toml`; for the rest, the call, then `tern.toml`; then the defaults.
     pub fn resolve(args: &RunArgs, cli: &CliOptions, manifest: &Manifest) -> RunConfig {

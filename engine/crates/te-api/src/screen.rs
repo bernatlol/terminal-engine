@@ -10,7 +10,7 @@ use te_scene::{Composer, Screen};
 use te_term::caps::{Caps, Glyphs};
 use te_term::{CellGrid, Graphics, Picture};
 
-use crate::config::{CliOptions, ColorChoice, HEADLESS_SIZE, ModeChoice, RunConfig};
+use crate::config::{CliOptions, ColorChoice, HEADLESS_SIZE, ModeChoice, RunConfig, check_size};
 use crate::engine::Shared;
 use crate::error::{ApiError, ApiResult};
 use crate::project::Project;
@@ -115,7 +115,11 @@ impl State {
     /// read it.
     pub(crate) fn new(project: &Project, options: &CliOptions) -> Self {
         let headless = options.headless;
-        let size = options.size.or(project.manifest.size);
+        // A size out of range is refused when a window opens; no screen is made of it before.
+        let size = options
+            .size
+            .or(project.manifest.size)
+            .filter(|&(cols, rows)| check_size(i64::from(cols), i64::from(rows)).is_ok());
         let terminal = size
             .or_else(|| (!headless).then(te_term::doctor::terminal_size).flatten())
             .unwrap_or(if headless { HEADLESS_SIZE } else { (80, 24) });
