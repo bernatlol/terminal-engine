@@ -191,3 +191,60 @@ print("done")
     assert!(printed.contains("winget install ffmpeg"), "{printed}");
     assert!(printed.ends_with("0 0\ndone\n"), "{printed}");
 }
+
+/// Looking at a file is the engine's time, not the script's: a slow disk or program does not have
+/// the script taken for one that loops.
+#[cfg(unix)]
+#[test]
+fn a_slow_ffprobe_does_not_count_against_the_script() {
+    use std::os::unix::fs::PermissionsExt;
+
+    if !ffmpeg("a_slow_ffprobe_does_not_count_against_the_script") {
+        return;
+    }
+    let work = scratch("slow");
+    clip(&work);
+    let bin = work.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let real = |name: &str| {
+        let path = std::env::var_os("PATH").expect("a PATH");
+        std::env::split_paths(&path)
+            .map(|folder| folder.join(name))
+            .find(|file| file.is_file())
+            .expect("the program")
+    };
+    for (name, text) in [
+        (
+            "ffprobe",
+            format!(
+                "#!/bin/sh\n/bin/sleep 3\nexec '{}' \"$@\"\n",
+                real("ffprobe").display()
+            ),
+        ),
+        (
+            "ffmpeg",
+            format!("#!/bin/sh\nexec '{}' \"$@\"\n", real("ffmpeg").display()),
+        ),
+    ] {
+        let file = bin.join(name);
+        std::fs::write(&file, text).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let script = r#"
+import te
+
+video = None
+
+def update(dt):
+    global video
+    if video is None:
+        video = te.media.Video("clip.mp4")
+        print(video.width, sum(range(100000)) > 0)
+    if te.frame == 3:
+        te.quit()
+
+te.run(update, fps=30)
+"#;
+    let bin = bin.display().to_string();
+    assert_eq!(printed(&run(&work, script, Some(&bin))), "64 True\n");
+}

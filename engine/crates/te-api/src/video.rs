@@ -89,7 +89,9 @@ impl Video {
         let file = permissions::check(shared, function, path, Access::Asset)?;
         let headless = headless(shared);
         let audio = crate::audio::output(shared);
-        // Looking at the file takes a moment: not while the engine is borrowed.
+        // Looking at the file takes a moment: not while the engine is borrowed, and not against the
+        // script's time.
+        let _not_counted = crate::watchdog::watchdog(shared).pause();
         let player = Player::open(&file, &audio, Tools::find(), headless).map_err(|error| {
             let text = format!("{function}: {error}");
             match error {
@@ -222,6 +224,7 @@ pub fn draw(shared: &Shared, video: &Video, x: f64, y: f64, options: &ImageOptio
         data.player.set_size(size.0, size.1);
         // A stepped player waits for the picture, which is then drawn in this very frame.
         if headless {
+            let _not_counted = crate::watchdog::watchdog(shared).pause();
             data.player.update(clock);
         }
         data.player.frame().cloned()
