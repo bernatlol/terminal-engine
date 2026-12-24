@@ -3,9 +3,10 @@
 mod cache;
 mod charset;
 mod cookies;
+mod peer;
+mod proxy;
 mod resolver;
 
-use std::collections::HashMap;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -14,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime};
 use ureq::Agent;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::unversioned::resolver::DefaultResolver;
-use ureq::unversioned::transport::DefaultConnector;
+use ureq::unversioned::transport::{Connector, DefaultConnector};
 use url::Url;
 
 use crate::address::{self, How, Refused};
@@ -23,8 +24,10 @@ use crate::limits::Limits;
 use cache::Cache;
 pub(crate) use charset::decode;
 use cookies::{Context, Jar, site};
-pub use resolver::{Classifier, Space, classify};
-use resolver::{Guard, LocalAddress, Seen, host_port};
+use peer::Mark;
+pub use proxy::Proxies;
+pub use resolver::{Classifier, Lookup, Space, classify};
+use resolver::{Guard, LocalAddress};
 
 const USER_AGENT: &str = concat!(
     "Mozilla/5.0 (compatible; TerminalEngine/",
@@ -226,37 +229,48 @@ pub(crate) fn provider() -> rustls::crypto::CryptoProvider {
     rustls::crypto::ring::default_provider()
 }
 
+/// What a browser is told about the network it is on.
+#[derive(Clone, Default)]
+pub(crate) struct Network {
+    /// Says which addresses are local; `None` goes by [`classify`].
+    pub(crate) classifier: Option<Classifier>,
+    /// Looks names up in place of the system.
+    pub(crate) lookup: Option<Lookup>,
+    pub(crate) proxies: Proxies,
+}
+
 /// What one browser shares between its requests: connections, cookies and cache.
 pub(crate) struct Client {
-    /// Connects anywhere.
+    /// Connects directly, anywhere.
     open: Agent,
-    /// Only reaches public addresses. Its connections are its own, so none it reuses was made without
-    /// the check.
+    /// Only reaches public addresses, directly. Its connections are its own, so none it reuses was made
+    /// without the check.
     public: Agent,
+    /// Connects through the proxy, if there is one to use.
+    proxied: Option<Agent>,
+    proxies: Proxies,
     jar: Mutex<Jar>,
     cache: Mutex<Cache>,
-    seen: Seen,
     classify: Classifier,
-    /// With a proxy the names are resolved elsewhere: only the address as written can be checked.
-    proxy: bool,
     pub(crate) limits: Limits,
     /// Whether `file:` addresses may be opened at all.
     pub(crate) files: bool,
 }
 
 impl Client {
-    pub(crate) fn new(limits: Limits, files: bool, classifier: Option<Classifier>) -> Self {
-        let classify: Classifier = classifier.unwrap_or_else(|| Arc::new(classify));
-        let seen: Seen = Arc::new(Mutex::new(HashMap::new()));
-        let proxy = ureq::Proxy::try_from_env().is_some();
+    pub(crate) fn new(limits: Limits, files: bool, network: Network) -> Self {
+        let classify: Classifier = network.classifier.unwrap_or_else(|| Arc::new(classify));
+        let lookup = network.lookup;
         let tls = TlsConfig::builder()
             .provider(TlsProvider::Rustls)
             // The certificates the operating system trusts.
             .root_certs(RootCerts::PlatformVerifier)
             .unversioned_rustls_crypto_provider(Arc::new(provider()))
             .build();
-        let agent = |public_only: bool| {
+        let agent = |public_only: bool, proxy: Option<ureq::Proxy>| {
             let config = Agent::config_builder()
+                // Always said: left unsaid, the environment would be read for it.
+                .proxy(proxy)
                 .tls_config(tls.clone())
                 .http_status_as_error(false)
                 // Followed here, so that every hop passes the same rules.
@@ -271,20 +285,24 @@ impl Client {
                 .build();
             let guard = Guard {
                 inner: DefaultResolver::default(),
+                lookup: lookup.clone(),
                 public_only,
                 classify: classify.clone(),
-                seen: seen.clone(),
             };
-            Agent::with_parts(config, DefaultConnector::default(), guard)
+            let connector = DefaultConnector::default().chain(Mark(classify.clone()));
+            Agent::with_parts(config, connector, guard)
         };
         Client {
-            open: agent(false),
-            public: agent(true),
+            open: agent(false, None),
+            public: agent(true, None),
+            proxied: network
+                .proxies
+                .proxy()
+                .map(|proxy| agent(false, Some(proxy.clone()))),
+            proxies: network.proxies,
             jar: Mutex::new(Jar::default()),
             cache: Mutex::new(Cache::default()),
-            seen,
             classify,
-            proxy,
             limits,
             files,
         }
@@ -319,14 +337,6 @@ impl Client {
             _ if address::is_loopback_host(url) => Space::Loopback,
             _ => Space::Public,
         }
-    }
-
-    fn space_of(&self, url: &Url) -> Space {
-        let resolved = url.host_str().and_then(|host| {
-            let port = url.port_or_known_default()?;
-            lock(&self.seen).get(&host_port(host, port)).copied()
-        });
-        resolved.unwrap_or_else(|| self.literal_space(url))
     }
 
     /// Loads what `request` asks for, following redirects.
@@ -424,7 +434,14 @@ impl Client {
         if cancel.load(Ordering::Relaxed) {
             return Err(NetError::Cancelled);
         }
-        if restricted && self.literal_space(url) != Space::Public && self.proxy {
+        // Decided once: what is checked and what connects go the same way.
+        let proxied = self
+            .proxies
+            .route(url.host_str().unwrap_or(""))
+            .map_err(|why| NetError::Other(why.to_string()))?
+            .and(self.proxied.as_ref());
+        // Through a proxy names are looked up elsewhere: only the address as written can be checked.
+        if restricted && proxied.is_some() && self.literal_space(url) != Space::Public {
             return Err(NetError::Local);
         }
         let from = request.from.as_ref();
@@ -450,7 +467,7 @@ impl Client {
         if left.is_zero() {
             return Err(NetError::Timeout);
         }
-        let agent = if restricted { &self.public } else { &self.open };
+        let agent = proxied.unwrap_or(if restricted { &self.public } else { &self.open });
         let accept = match request.kind {
             Kind::Page => {
                 "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5"
@@ -476,6 +493,7 @@ impl Client {
             }
         }
         tracing::debug!(url = ?loggable(url), restricted, post = post.is_some(), "request");
+        peer::forget();
         let sent = match post {
             None => with_headers(agent.get(url.as_str()), &headers)
                 .config()
@@ -538,11 +556,13 @@ impl Client {
         let fresh = cache::freshness(all("cache-control"), all("vary"));
         let refresh = address("refresh");
         let sets_cookie = headers.contains_key("set-cookie");
-        // What was reached as a public address is one, whatever its name says by now.
+        // By the connection that answered, not by what the name means by now.
         let space = if restricted {
             Space::Public
+        } else if proxied.is_some() {
+            self.literal_space(url)
         } else {
-            self.space_of(url)
+            peer::reached()
         };
 
         let mut result = Response {
@@ -738,7 +758,46 @@ fn loggable(url: &Url) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+
     use super::*;
+
+    #[test]
+    fn with_a_proxy_what_goes_direct_is_still_checked() {
+        let proxies = Proxies::from_variables(|name| match name {
+            "HTTP_PROXY" => Some(OsString::from("http://127.0.0.1:3128")),
+            "NO_PROXY" => Some(OsString::from("127.0.0.1,proxy.test")),
+            _ => None,
+        });
+        // A name of this machine that does not go through the proxy, on the port of the proxy.
+        let lookup: Lookup = Arc::new(|name, port| {
+            (name == "proxy.test").then(|| vec![([127, 0, 0, 1], port).into()])
+        });
+        let client = Client::new(
+            Limits::default(),
+            false,
+            Network {
+                proxies,
+                lookup: Some(lookup),
+                classifier: None,
+            },
+        );
+        for address in ["http://127.0.0.1:8080/", "http://proxy.test:3128/"] {
+            let request = Request {
+                url: Url::parse(address).unwrap(),
+                how: How::Redirect,
+                kind: Kind::Page,
+                from: None,
+                reload: false,
+                post: None,
+                restricted: true,
+                cross_site: false,
+            };
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let got = client.fetch(&request, &AtomicBool::new(false), deadline);
+            assert_eq!(got.err(), Some(NetError::Local), "{address}");
+        }
+    }
 
     #[test]
     fn referer_rules() {

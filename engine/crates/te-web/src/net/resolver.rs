@@ -1,10 +1,9 @@
 //! Name resolution that knows where an address is, so that a public page cannot make the browser talk to
 //! the machine it runs on or to the local network.
 
-use std::collections::HashMap;
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
+use std::sync::Arc;
 
 use ureq::config::Config;
 use ureq::http::Uri;
@@ -25,6 +24,9 @@ pub enum Space {
 /// Says where an address is.
 pub type Classifier = Arc<dyn Fn(SocketAddr) -> Space + Send + Sync>;
 
+/// Says which addresses a name and a port have; `None` for those the system is to be asked about.
+pub type Lookup = Arc<dyn Fn(&str, u16) -> Option<Vec<SocketAddr>> + Send + Sync>;
+
 fn classify_v4(ip: Ipv4Addr) -> Space {
     let [a, b, c, _] = ip.octets();
     if ip.is_loopback() || a == 0 {
@@ -44,9 +46,46 @@ fn classify_v4(ip: Ipv4Addr) -> Space {
     }
 }
 
-/// Where an address is, by the ranges set aside for special uses.
+/// Where an address is: by the ranges set aside for special uses, and for the others by whether it is an
+/// address of this computer or on its link, which a public one may be.
 pub fn classify(address: SocketAddr) -> Space {
-    match address.ip() {
+    match by_range(address.ip()) {
+        Space::Public => near(address),
+        space => space,
+    }
+}
+
+/// What `address`, of no special range, is to this computer.
+fn near(address: SocketAddr) -> Space {
+    let to = address.ip().to_canonical();
+    let any: IpAddr = if to.is_ipv4() {
+        Ipv4Addr::UNSPECIFIED.into()
+    } else {
+        Ipv6Addr::UNSPECIFIED.into()
+    };
+    // Connecting a UDP socket sends nothing: the system only chooses the address it would send from.
+    let from = UdpSocket::bind((any, 0)).and_then(|socket| {
+        socket.connect((to, address.port().max(1)))?;
+        socket.local_addr()
+    });
+    // With no way to the address there is nothing to reach.
+    from.map_or(Space::Public, |from| beside(to, from.ip()))
+}
+
+/// What `to` is, when this computer sends to it from `from`.
+fn beside(to: IpAddr, from: IpAddr) -> Space {
+    match (to, from) {
+        _ if to == from => Space::Loopback,
+        // The first half of an IPv6 address names the link: who shares it is on the local network.
+        (IpAddr::V6(to), IpAddr::V6(from)) if to.segments()[..4] == from.segments()[..4] => {
+            Space::Private
+        }
+        _ => Space::Public,
+    }
+}
+
+fn by_range(ip: IpAddr) -> Space {
+    match ip {
         IpAddr::V4(ip) => classify_v4(ip),
         IpAddr::V6(ip) => {
             let s = ip.segments();
@@ -54,8 +93,11 @@ pub fn classify(address: SocketAddr) -> Space {
                 Space::Loopback
             } else if let Some(v4) = ip.to_ipv4_mapped() {
                 classify_v4(v4)
-            } else if s[0] == 0x64 && s[1] == 0xff9b {
-                // NAT64: the IPv4 address is at the end.
+            } else if s[0] == 0x64 && s[1] == 0xff9b && s[2] == 1 {
+                // NAT64 for the use of one network.
+                Space::Private
+            } else if s[0] == 0x64 && s[1] == 0xff9b || s[..6] == [0, 0, 0, 0, 0xffff, 0] {
+                // NAT64 and translated addresses: the IPv4 address is at the end.
                 let [a, b] = s[6].to_be_bytes();
                 let [c, d] = s[7].to_be_bytes();
                 classify_v4(Ipv4Addr::new(a, b, c, d))
@@ -64,7 +106,10 @@ pub fn classify(address: SocketAddr) -> Space {
                 let [a, b] = s[1].to_be_bytes();
                 let [c, d] = s[2].to_be_bytes();
                 classify_v4(Ipv4Addr::new(a, b, c, d))
-            } else if (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80 || (s[0] & 0xff00) == 0xff00
+            } else if (s[0] & 0xfe00) == 0xfc00
+                // Link local, the old site local, and multicast.
+                || (s[0] & 0xff80) == 0xfe80
+                || (s[0] & 0xff00) == 0xff00
                 // IPv4-compatible and other addresses in ::/96.
                 || s[..6] == [0, 0, 0, 0, 0, 0]
             {
@@ -88,14 +133,11 @@ impl std::fmt::Display for LocalAddress {
 
 impl std::error::Error for LocalAddress {}
 
-/// Where each host that was resolved turned out to be, by `host:port`.
-pub(crate) type Seen = Arc<Mutex<HashMap<String, Space>>>;
-
 pub(crate) struct Guard {
     pub(crate) inner: DefaultResolver,
+    pub(crate) lookup: Option<Lookup>,
     pub(crate) public_only: bool,
     pub(crate) classify: Classifier,
-    pub(crate) seen: Seen,
 }
 
 impl std::fmt::Debug for Guard {
@@ -104,11 +146,6 @@ impl std::fmt::Debug for Guard {
             .field("public_only", &self.public_only)
             .finish()
     }
-}
-
-/// The key of [`Seen`] for an address.
-pub(crate) fn host_port(host: &str, port: u16) -> String {
-    format!("{}:{port}", host.to_ascii_lowercase())
 }
 
 impl Resolver for Guard {
@@ -123,38 +160,48 @@ impl Resolver for Guard {
         let direct = config
             .proxy()
             .is_none_or(|p| p.is_no_proxy(uri) && uri.authority() != p.uri().authority());
-        let addresses = self
-            .inner
-            .resolve(uri, config, timeout)
-            .map_err(|e| match e {
-                ureq::Error::Io(_) if direct => ureq::Error::HostNotFound,
-                e => e,
-            })?;
-        let space = addresses
-            .iter()
-            .map(|&a| (self.classify)(a))
-            .max()
-            .unwrap_or(Space::Public);
+        let port = uri
+            .port_u16()
+            .unwrap_or(if uri.scheme_str() == Some("https") {
+                443
+            } else {
+                80
+            });
+        let named = self
+            .lookup
+            .as_ref()
+            .zip(uri.host())
+            .and_then(|(lookup, host)| lookup(host, port));
+        let addresses = match named {
+            Some(named) => {
+                let mut addresses = self.empty();
+                for address in named.into_iter().take(16) {
+                    addresses.push(address);
+                }
+                if addresses.is_empty() {
+                    return Err(ureq::Error::HostNotFound);
+                }
+                addresses
+            }
+            None => self
+                .inner
+                .resolve(uri, config, timeout)
+                .map_err(|e| match e {
+                    ureq::Error::Io(_) if direct => ureq::Error::HostNotFound,
+                    e => e,
+                })?,
+        };
         // One private address among public ones is enough: the connection could use it.
-        if self.public_only && direct && space != Space::Public {
+        if self.public_only
+            && direct
+            && addresses
+                .iter()
+                .any(|&a| (self.classify)(a) != Space::Public)
+        {
             return Err(ureq::Error::Io(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 LocalAddress,
             )));
-        }
-        if let Some(host) = uri.host() {
-            let port = uri
-                .port_u16()
-                .unwrap_or(if uri.scheme_str() == Some("https") {
-                    443
-                } else {
-                    80
-                });
-            let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
-            if seen.len() > 4096 {
-                seen.clear();
-            }
-            seen.insert(host_port(host, port), space);
         }
         Ok(addresses)
     }
@@ -163,38 +210,6 @@ impl Resolver for Guard {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn with_a_proxy_what_goes_direct_is_still_checked() {
-        use ureq::unversioned::transport::time::Duration;
-
-        let proxy = ureq::Proxy::builder(ureq::ProxyProtocol::Http)
-            .host("127.0.0.1")
-            .port(3128)
-            .no_proxy("127.0.0.1")
-            .build()
-            .unwrap();
-        let config = ureq::Agent::config_builder().proxy(Some(proxy)).build();
-        let guard = Guard {
-            inner: DefaultResolver::default(),
-            public_only: true,
-            classify: Arc::new(classify),
-            seen: Seen::default(),
-        };
-        let resolve = |uri: &str| {
-            let timeout = NextTimeout {
-                after: Duration::from_secs(5),
-                reason: ureq::Timeout::Resolve,
-                per_read: None,
-                per_write: None,
-            };
-            guard.resolve(&uri.parse().unwrap(), &config, timeout)
-        };
-        // The proxy is where it is.
-        assert!(resolve("http://127.0.0.1:3128/").is_ok());
-        // A host that does not go through it is one the browser connects to itself.
-        assert!(resolve("http://127.0.0.1:8080/").is_err());
-    }
 
     #[test]
     fn address_classes() {
@@ -223,6 +238,9 @@ mod tests {
             "ff02::1",
             "::ffff:192.168.0.1",
             "64:ff9b::a00:1",
+            "64:ff9b:1::101:101",
+            "::ffff:0:a00:1",
+            "fec0::1",
             "2002:c0a8:1::1",
         ] {
             assert_eq!(of(a), Space::Private, "{a}");
@@ -236,5 +254,15 @@ mod tests {
         ] {
             assert_eq!(of(a), Space::Public, "{a}");
         }
+    }
+
+    #[test]
+    fn what_shares_an_address_or_a_link_with_this_computer() {
+        let of = |to: &str, from: &str| beside(to.parse().unwrap(), from.parse().unwrap());
+        assert_eq!(of("203.0.114.7", "203.0.114.7"), Space::Loopback);
+        assert_eq!(of("203.0.114.8", "203.0.114.7"), Space::Public);
+        assert_eq!(of("2a00:1:2:3::7", "2a00:1:2:3::7"), Space::Loopback);
+        assert_eq!(of("2a00:1:2:3::1", "2a00:1:2:3:aaaa::7"), Space::Private);
+        assert_eq!(of("2a00:1:2:4::1", "2a00:1:2:3::7"), Space::Public);
     }
 }

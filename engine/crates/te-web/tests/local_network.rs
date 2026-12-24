@@ -1,0 +1,106 @@
+//! A public page does not reach this computer or the local network, however its name is looked up: what
+//! counts is where the connection that brought it goes.
+
+mod common;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use common::{Reply, Screen, Server};
+use te_core::input::Key;
+use te_web::{Config, Lookup, Proxies, Space};
+
+/// The server on `public` plays one on the internet; every other address is this machine.
+fn config(public: SocketAddr, lookup: Lookup) -> Config {
+    Config {
+        classifier: Some(Arc::new(move |address: SocketAddr| {
+            if address == public {
+                Space::Public
+            } else {
+                Space::Loopback
+            }
+        })),
+        lookup: Some(lookup),
+        // The names are made up: no proxy would know them.
+        proxies: Proxies::none(),
+        ..Config::default()
+    }
+}
+
+/// A page that tries, by itself, to reach `inner` in every way it has.
+fn attack(inner: &str, path: &str) -> Reply {
+    match path {
+        "/refresh" => Reply::html(format!(
+            "<meta http-equiv=refresh content='0;url={inner}/refreshed'><p>attacker page"
+        )),
+        "/header" => {
+            Reply::html("<p>attacker page").with("Refresh", &format!("0;url={inner}/header"))
+        }
+        "/redirect" => Reply::redirect(&format!("{inner}/redirected")),
+        _ => Reply::html(format!(
+            "<link rel=stylesheet href='{inner}/sheet.css'><p>attacker page\
+             <img src='{inner}/picture.png'>"
+        )),
+    }
+}
+
+const WAYS: [&str; 4] = ["/refresh", "/header", "/redirect", "/parts"];
+
+#[test]
+fn a_name_with_a_public_and_a_local_address_counts_as_public() {
+    let inner = Server::start(|_| Reply::html("<p>local admin reached"));
+    let base = inner.url("");
+    let outer = Server::start(move |request| attack(&base, &request.path));
+    // The name has both addresses, and the connection goes to the first, which is public.
+    let (public, local) = (outer.address, inner.address);
+    let lookup: Lookup = Arc::new(move |name, _| (name == "two.test").then(|| vec![public, local]));
+    for path in WAYS {
+        let mut screen = Screen::new(config(public, lookup.clone()));
+        screen.open(&format!("http://two.test:{}{path}", public.port()));
+        assert!(
+            inner.paths().is_empty(),
+            "{path} reached {:?}",
+            inner.paths()
+        );
+    }
+}
+
+#[test]
+fn a_connection_kept_open_stays_where_it_went_when_the_name_moves() {
+    let inner = Server::start(|_| Reply::html("<p>local admin reached"));
+    let base = inner.url("");
+    let visits = std::sync::atomic::AtomicUsize::new(0);
+    let outer = Server::keeping(move |request| {
+        if request.path == "/first" || visits.fetch_add(1, Ordering::Relaxed) == 0 {
+            return Reply::html("<p>first visit <a href=/parts>next</a>");
+        }
+        attack(&base, &request.path)
+    });
+    let (public, local) = (outer.address, inner.address);
+    let moved = Arc::new(AtomicBool::new(false));
+    let flag = moved.clone();
+    let lookup: Lookup = Arc::new(move |name, _| {
+        let now = if flag.load(Ordering::Relaxed) {
+            local
+        } else {
+            public
+        };
+        (name == "moving.test").then(|| vec![now])
+    });
+    let mut screen = Screen::new(config(public, lookup));
+    let url = |path: &str| format!("http://moving.test:{}{path}", public.port());
+    let text = screen.open(&url("/refresh"));
+    assert!(text.contains("first visit"), "{text}");
+    // The name is now that of this machine, but the connection to the server is still there.
+    moved.store(true, Ordering::Relaxed);
+    screen.press(Key::Char('r'));
+    screen.press(Key::Tab);
+    assert!(inner.paths().is_empty(), "reload: {:?}", inner.paths());
+    // And so for a link of the site, which the user follows.
+    screen.open(&url("/first"));
+    screen.press(Key::Tab);
+    screen.press(Key::Enter);
+    assert!(inner.paths().is_empty(), "link: {:?}", inner.paths());
+    assert_eq!(outer.connections(), 1, "the connection was not used again");
+}

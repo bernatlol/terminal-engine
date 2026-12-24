@@ -21,7 +21,7 @@ use crate::images::{Drawing, Images};
 use crate::job::Job;
 use crate::layout::{Layout, READER_WIDTH, Target, page_width};
 use crate::limits::Limits;
-use crate::net::{Classifier, Client, Kind, Origin, Post, Request};
+use crate::net::{Classifier, Client, Kind, Lookup, Network, Origin, Post, Proxies, Request};
 use crate::page::{self, Page, View};
 use crate::pages;
 use crate::paint::Colors;
@@ -54,6 +54,10 @@ pub struct Config {
     pub limits: Limits,
     /// Says which addresses are local; `None` goes by the usual ranges. For tests.
     pub classifier: Option<Classifier>,
+    /// Says which addresses names have, in place of the system for those it answers. For tests.
+    pub lookup: Option<Lookup>,
+    /// The proxy requests go through: that of the environment unless said otherwise.
+    pub proxies: Proxies,
     /// Shown inside another program: a status line but no tabs or address bar, and the keys it has no use
     /// for are left to the program.
     pub embedded: bool,
@@ -72,6 +76,8 @@ impl Default for Config {
             data_dir: None,
             limits: Limits::default(),
             classifier: None,
+            lookup: None,
+            proxies: Proxies::from_env(),
             embedded: false,
         }
     }
@@ -341,7 +347,12 @@ impl Browser {
     pub fn new(config: Config) -> Self {
         let history = config.limits.history;
         let store = Store::open(config.data_dir, history);
-        let client = Arc::new(Client::new(config.limits, config.files, config.classifier));
+        let network = Network {
+            classifier: config.classifier,
+            lookup: config.lookup,
+            proxies: config.proxies,
+        };
+        let client = Arc::new(Client::new(config.limits, config.files, network));
         if let Some(path) = store.path(store::COOKIES) {
             client.read_cookies(&path);
         }

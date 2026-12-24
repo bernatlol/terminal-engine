@@ -3,9 +3,9 @@
 // Each test program uses the part it needs.
 #![allow(dead_code)]
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -71,6 +71,7 @@ pub struct Server {
     pub address: SocketAddr,
     seen: Arc<Mutex<Vec<Seen>>>,
     stop: Arc<AtomicBool>,
+    connections: Arc<AtomicUsize>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -79,12 +80,42 @@ fn serve(
     handler: &Handler,
     seen: &Mutex<Vec<Seen>>,
     stop: &AtomicBool,
+    keep: bool,
 ) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     let mut reader = BufReader::new(stream.try_clone()?);
+    let mut stream = stream;
+    while answer(&mut reader, &mut stream, handler, seen, stop, keep)? && keep {
+        // While nothing is asked, look now and then whether the test is over.
+        stream.set_read_timeout(Some(Duration::from_millis(20)))?;
+        while let Err(error) = reader.fill_buf().map(|_| ()) {
+            let waiting = matches!(
+                error.kind(),
+                ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+            );
+            if !waiting || stop.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+        }
+        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    }
+    Ok(())
+}
+
+/// Reads one request and answers it. `false` if the connection was closed instead.
+fn answer(
+    reader: &mut BufReader<TcpStream>,
+    stream: &mut TcpStream,
+    handler: &Handler,
+    seen: &Mutex<Vec<Seen>>,
+    stop: &AtomicBool,
+    keep: bool,
+) -> std::io::Result<bool> {
     let mut line = String::new();
-    reader.read_line(&mut line)?;
+    if reader.read_line(&mut line)? == 0 {
+        return Ok(false);
+    }
     let mut first = line.split(' ');
     let method = first.next().unwrap_or("").to_string();
     let path = first.next().unwrap_or("/").to_string();
@@ -115,8 +146,11 @@ fn serve(
         .unwrap_or_else(PoisonError::into_inner)
         .push(request.clone());
     let reply = handler(&request);
-    let mut stream = stream;
-    let mut head = format!("HTTP/1.1 {} Status\r\nConnection: close\r\n", reply.status);
+    let connection = if keep { "keep-alive" } else { "close" };
+    let mut head = format!(
+        "HTTP/1.1 {} Status\r\nConnection: {connection}\r\n",
+        reply.status
+    );
     for (name, value) in &reply.headers {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
@@ -134,29 +168,47 @@ fn serve(
             }
         }
     }
-    stream.flush()
+    stream.flush()?;
+    Ok(true)
 }
 
 impl Server {
+    /// A server that closes each connection after its answer.
     pub fn start(handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static) -> Server {
+        Server::serving(handler, false)
+    }
+
+    /// A server that leaves connections open for more requests.
+    pub fn keeping(handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static) -> Server {
+        Server::serving(handler, true)
+    }
+
+    /// How many connections were made to it.
+    pub fn connections(&self) -> usize {
+        self.connections.load(Ordering::Relaxed)
+    }
+
+    fn serving(handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static, keep: bool) -> Server {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let handler: Arc<Handler> = Arc::new(handler);
-        let (log, flag) = (seen.clone(), stop.clone());
+        let count = Arc::new(AtomicUsize::new(0));
+        let (log, flag, counted) = (seen.clone(), stop.clone(), count.clone());
         let thread = std::thread::spawn(move || {
             let mut connections = Vec::new();
             while !flag.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((stream, _)) => {
+                        counted.fetch_add(1, Ordering::Relaxed);
                         let (handler, log, flag) = (handler.clone(), log.clone(), flag.clone());
                         connections.push(std::thread::spawn(move || {
                             // A browser that hangs up is not a failure of the server.
                             let _ = stream
                                 .set_nonblocking(false)
-                                .and_then(|()| serve(stream, &*handler, &log, &flag));
+                                .and_then(|()| serve(stream, &*handler, &log, &flag, keep));
                         }));
                     }
                     Err(_) => std::thread::sleep(Duration::from_millis(2)),
@@ -170,6 +222,7 @@ impl Server {
             address,
             seen,
             stop,
+            connections: count,
             thread: Some(thread),
         }
     }

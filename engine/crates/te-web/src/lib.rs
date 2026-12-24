@@ -26,5 +26,5 @@ mod style;
 pub use browser::{Browser, Config, Outcome, PictureView};
 pub use embed::{widget, widget_with};
 pub use limits::Limits;
-pub use net::{Classifier, Space, classify};
+pub use net::{Classifier, Lookup, Proxies, Space, classify};
 pub use paint::Colors;
