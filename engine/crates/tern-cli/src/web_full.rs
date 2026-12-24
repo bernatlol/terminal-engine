@@ -11,10 +11,10 @@ use te_gfx::Framebuffer;
 use te_gfx::dither::Dither;
 use te_gfx::encode::Mode;
 use te_gfx::raster;
-use te_term::cell::CellGrid;
+use te_term::cell::{CellGrid, Style};
 use te_term::{
-    App, Control, CrosstermBackend, Event, FrameInfo, Graphics, Picture, Protocol, RunOptions,
-    caps, probe, run,
+    App, Backend, Control, CrosstermBackend, Event, FrameInfo, Graphics, Picture, Protocol,
+    RunOptions, caps, diff, probe, run,
 };
 
 use crate::output::{Outputs, default_colors};
@@ -182,7 +182,10 @@ pub(crate) fn show(args: &WebArgs) -> io::Result<ExitCode> {
         if !loaded {
             report("the page took too long");
         }
-        let failed = browser.message().map(str::to_string);
+        let failed = browser
+            .is_crashed()
+            .then(|| "the page crashed".to_string())
+            .or_else(|| browser.message().map(str::to_string));
         let mut app = Full::new(browser, false);
         outputs.save(real, |graphics, grid| {
             app.paint(graphics, grid);
@@ -199,8 +202,17 @@ pub(crate) fn show(args: &WebArgs) -> io::Result<ExitCode> {
     }
 
     let mut backend = CrosstermBackend::enter()?;
-    let size = te_term::Backend::size(&backend);
+    let size = backend.size();
+    // Starting a browser takes a moment.
+    let mut starting = CellGrid::new(size.0, size.1);
+    starting.put_text(1, 0, "Starting the browser…", Style::default());
+    let mut bytes = Vec::new();
+    diff::encode(None, &starting, &mut bytes);
+    backend.present(bytes)?;
+    // Asked before the first page, so that its size does not change while it loads.
+    let graphics = pictures.then(|| backend.graphics()).flatten();
     let mut browser = FullBrowser::launch(options, size.0, size.1)?;
+    browser.set_pictures(graphics.map(|g| g.cell));
     match &address {
         Some(address) => browser.open(address),
         None => browser.edit_address(),

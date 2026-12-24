@@ -359,6 +359,28 @@ fn a_video_plays_and_the_size_of_the_screen_is_followed() {
 }
 
 #[test]
+fn a_page_that_crashes_is_said_and_the_browser_goes_on() {
+    let temp = folder("crash");
+    let Some(mut browser) = browser(&temp) else {
+        return;
+    };
+    let site = server();
+    browser.open(&format!("{site}/"));
+    until(&mut browser, "the page", |b| b.title() == "Form");
+    // A page of the engine that ends its own process.
+    browser.open("chrome://crash");
+    let start = Instant::now();
+    while !screen(&mut browser).contains("The page crashed") {
+        assert!(start.elapsed() < PATIENCE, "{}", screen(&mut browser));
+        thread::sleep(Duration::from_millis(50));
+    }
+    browser.open(&format!("{site}/other"));
+    until(&mut browser, "another page", |b| {
+        b.title() == "Other" && b.frame().is_some()
+    });
+}
+
+#[test]
 fn closing_ends_the_browser_and_deletes_its_profile() {
     let temp = folder("close");
     let Some(mut browser) = browser(&temp) else {

@@ -126,6 +126,8 @@ pub(crate) struct Tab {
     pub(crate) url: String,
     pub(crate) loading: bool,
     pub(crate) crashed: bool,
+    /// The page has been loaded again after a crash: a second one is left as it is.
+    retried: bool,
     pub(crate) dialog: Option<Dialog>,
     /// An address to open as soon as the tab is ready.
     wanted: Option<String>,
@@ -644,6 +646,8 @@ impl FullBrowser {
                     && (failed.is_some() || result["loaderId"].is_null())
                 {
                     tab.loading = false;
+                    // Loading again after a crash failed.
+                    tab.crashed |= failed.is_some() && tab.retried && tab.frame.is_none();
                 }
             }
             (Waiting::Navigate(target), Err(why)) => {
@@ -717,17 +721,7 @@ impl FullBrowser {
             }
             "Target.targetInfoChanged" => self.note(info),
             "Target.targetDestroyed" => self.forget(&target),
-            "Target.targetCrashed" => {
-                tracing::warn!(
-                    "a page crashed: {} {params}\n{}",
-                    target,
-                    self.process.complaints()
-                );
-                if let Some(tab) = self.tab_of_mut(&target) {
-                    tab.crashed = true;
-                    tab.loading = false;
-                }
-            }
+            "Target.targetCrashed" => self.crashed(&target),
             "Browser.downloadWillBegin" => {
                 let name = clean(params["suggestedFilename"].as_str().unwrap_or_default());
                 self.message = Some(format!("Download refused: {name}"));
@@ -752,6 +746,20 @@ impl FullBrowser {
                 .insert(id, Waiting::Nothing("Page.screencastFrameAck"));
             self.frames += 1;
             self.texts_due = true;
+        }
+        // A new process of the engine has taken over after a crash: it is told the size again.
+        if method == "Inspector.targetReloadedAfterCrash" {
+            let found = self
+                .tabs
+                .iter()
+                .position(|t| t.session.as_deref() == Some(session));
+            if let Some(index) = found {
+                self.reshape(index);
+                if index == self.active {
+                    self.watch(index);
+                }
+            }
+            return;
         }
         let Some(tab) = self.tab_with(session) else {
             return;
@@ -786,12 +794,28 @@ impl FullBrowser {
                 });
             }
             "Page.javascriptDialogClosed" => tab.dialog = None,
-            "Inspector.targetCrashed" => {
-                tab.crashed = true;
-                tab.loading = false;
-            }
             _ => {}
         }
+    }
+
+    /// The page of a tab has crashed. It is loaded again once; engines do crash now and then.
+    fn crashed(&mut self, target: &str) {
+        let Some(index) = self.tab_at(target) else {
+            return;
+        };
+        tracing::warn!("a page crashed\n{}", self.process.complaints());
+        let tab = &mut self.tabs[index];
+        tab.loading = false;
+        tab.frame = None;
+        tab.texts.clear();
+        tab.dialog = None;
+        if tab.retried || tab.url.is_empty() {
+            tab.crashed = true;
+            return;
+        }
+        tab.retried = true;
+        let url = tab.url.clone();
+        self.navigate(index, url);
     }
 
     /// A tab is gone. There is always one left.
@@ -848,9 +872,17 @@ impl FullBrowser {
     /// search.
     pub fn open(&mut self, text: &str) {
         self.message = None;
+        self.may_retry();
         match (self.options.resolve)(text) {
             Ok(url) => self.navigate(self.active, url),
             Err(why) => self.message = Some(clean(&why)),
+        }
+    }
+
+    /// The user asks for a page: if it crashes, it is tried once more again.
+    fn may_retry(&mut self) {
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.retried = false;
         }
     }
 
@@ -873,6 +905,7 @@ impl FullBrowser {
     }
 
     fn history(&mut self, delta: i64) {
+        self.may_retry();
         let Some(tab) = self.tabs.get(self.active) else {
             return;
         };
@@ -887,6 +920,7 @@ impl FullBrowser {
     }
 
     fn reload(&mut self) {
+        self.may_retry();
         // After a crash there may be nothing to reload but what was asked for.
         match self.tabs.get(self.active) {
             Some(tab) if tab.crashed && !tab.url.is_empty() => {
@@ -1197,6 +1231,11 @@ impl FullBrowser {
         self.frames
     }
 
+    /// The page of the current tab has crashed, also when loaded again.
+    pub fn is_crashed(&self) -> bool {
+        self.tab().is_some_and(|t| t.crashed)
+    }
+
     /// The browser is gone: nothing more can happen.
     pub fn is_closed(&self) -> bool {
         self.lost
@@ -1212,8 +1251,8 @@ impl FullBrowser {
         self.process.id()
     }
 
-    /// Waits until the current page has loaded and its picture has settled, or `deadline` passes.
-    /// `false` if it did not load in time.
+    /// Waits until the current page has loaded and its picture has settled, or has crashed, or
+    /// `deadline` passes. `false` in the last case.
     pub fn settle(&mut self, deadline: Duration) -> bool {
         let start = Instant::now();
         let mut loaded = None;
@@ -1223,6 +1262,9 @@ impl FullBrowser {
             self.update();
             if self.frames != pictured.0 {
                 pictured = (self.frames, Instant::now());
+            }
+            if self.is_crashed() {
+                return true;
             }
             if self.is_loading() && self.question().is_none() {
                 loaded = None;
