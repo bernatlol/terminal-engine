@@ -149,11 +149,6 @@ impl<C: Clone, T, V: Clone> Scheduler<C, T, V> {
         TaskId(self.id())
     }
 
-    /// Whether a timer is still to be called.
-    pub fn has_timer(&self, id: TimerId) -> bool {
-        self.timers.contains_key(&id.0) || self.fired.contains(&id.0)
-    }
-
     /// Calls `callee` once after `seconds`.
     pub fn after(&mut self, seconds: f64, callee: C) -> TimerId {
         let id = self.reserve_timer();

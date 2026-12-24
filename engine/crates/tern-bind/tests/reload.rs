@@ -1747,3 +1747,63 @@ te.run(update)
         |printed, _| assert_eq!(lines(printed), ["menu", "1", "2", "game 3"]),
     );
 }
+
+#[test]
+fn what_the_program_cancelled_stays_cancelled_and_what_failed_runs_again() {
+    const V1: &str = "\
+import te
+def tick():
+    print('tick')
+def other():
+    print('other')
+timer = te.every(2 / 60, tick)
+task = None
+async def loop():
+    while True:
+        print('loop')
+        await te.wait(2 / 60)
+job = te.spawn(loop())
+te.every(2 / 60, other)
+def update(dt):
+    if te.frame == 2:
+        timer.cancel()
+        job.cancel()
+    print(te.frame)
+te.run(update)
+";
+    const V2: &str = "\
+import te
+def tick():
+    print('tick')
+def other():
+    print('other')
+timer = te.every(2 / 60, tick)
+task = None
+async def loop():
+    while True:
+        print('loop')
+        await te.wait(2 / 60)
+job = te.spawn(loop())
+te.every(2 / 60, other)
+# Saved again.
+def update(dt):
+    if te.frame == 2:
+        timer.cancel()
+        job.cancel()
+    print(te.frame)
+te.run(update)
+";
+    play(
+        "cancelled",
+        &[("main.tern", V1)],
+        headless(8),
+        edits!((4, "main.tern", V2)),
+        |printed, _| {
+            let printed = lines(printed);
+            let times = |what| printed.iter().filter(|&&l| l == what).count();
+            // The task had its second turn before it was cancelled.
+            assert_eq!((times("tick"), times("loop")), (1, 2), "{printed:?}");
+            assert_eq!(times("other"), 4, "{printed:?}");
+        },
+    );
+}

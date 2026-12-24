@@ -267,11 +267,6 @@ pub fn install_timer(shared: &Shared, id: TimerId, seconds: f64, repeats: bool, 
     });
 }
 
-/// Whether a timer is still to call.
-pub fn timer_alive(shared: &Shared, timer: TimerId) -> bool {
-    shared.with(|e| e.time.sched.has_timer(timer))
-}
-
 /// Whether a timer ended because what it called raised.
 pub fn timer_failed(shared: &Shared, timer: TimerId) -> bool {
     shared.with(|e| e.time.failed_timers.contains(&timer))

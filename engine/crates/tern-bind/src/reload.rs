@@ -2167,11 +2167,10 @@ impl Merge {
                 continue;
             };
             let old = found.and_then(|at| old_timers[at].take());
+            // One that the program cancelled, or that has had its turn, is left as it is: only one
+            // that ended with an error is made again.
             let goes_on = old.as_ref().is_some_and(|old| {
-                let id = old.id.get();
-                old.seconds == timer.seconds
-                    && (time::timer_alive(shared, id)
-                        || (!old.repeats && !time::timer_failed(shared, id)))
+                old.seconds == timer.seconds && !time::timer_failed(shared, old.id.get())
             });
             match &old {
                 Some(old) if goes_on => {
