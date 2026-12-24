@@ -8,7 +8,6 @@ use std::sync::OnceLock;
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
-use pyo3::create_exception;
 use pyo3::exceptions::{PyBaseException, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
@@ -26,13 +25,6 @@ use crate::convert::{self, raise, type_error};
 use crate::host::{self, PyHost};
 use crate::nodes::NodeRef;
 use crate::pinned;
-
-create_exception!(
-    te._core,
-    Blocked,
-    PyBaseException,
-    "The watchdog stopped a callback that ran too long (watchdog_ms in tern.toml)."
-);
 
 /// The engine of the process.
 static OWNER: OnceLock<ThreadId> = OnceLock::new();
@@ -510,7 +502,6 @@ fn check_keys(spec: &str) -> PyResult<()> {
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("Blocked", m.py().get_type::<Blocked>())?;
     m.add_class::<AppRef>()?;
     macro_rules! add {
         ($($f:ident),*) => {

@@ -114,10 +114,6 @@ def _attempt(path):
         if after == "interrupted":
             status = 130
     _core.close()
-    if isinstance(error, _core.Blocked):
-        sys.stderr.write(
-            "script blocked: it ran too long without coming back (watchdog_ms in tern.toml)\n"
-        )
     sys.stderr.write(_runtime.report(error))
     if status == 130:
         sys.stderr.write("KeyboardInterrupt\n")

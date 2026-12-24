@@ -22,7 +22,6 @@ use te_api::{
 };
 
 use crate::convert;
-use crate::engine::Blocked;
 use crate::values::{PyColor, PyVec};
 
 /// A reference to a Python object that the engine holds. It is released at once when the engine
@@ -124,9 +123,13 @@ pub(crate) fn watch(py: Python<'_>, budget: Option<Duration>) -> PyResult<()> {
                     if DEADLINE.load(Ordering::SeqCst) != deadline {
                         return;
                     }
-                    let class = py.get_type::<Blocked>().into_any();
-                    FIRED.store(true, Ordering::SeqCst);
-                    set_async_exc(py, Some(class));
+                    match blocked(py) {
+                        Ok(class) => {
+                            FIRED.store(true, Ordering::SeqCst);
+                            set_async_exc(py, Some(class));
+                        }
+                        Err(error) => tracing::warn!("no watchdog: {error}"),
+                    }
                 });
             }
         });
@@ -135,6 +138,11 @@ pub(crate) fn watch(py: Python<'_>, budget: Option<Duration>) -> PyResult<()> {
         }
     });
     Ok(())
+}
+
+/// The exception that stops a callback which ran too long.
+fn blocked(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+    runtime(py)?.getattr("ScriptBlocked")
 }
 
 /// The deadline of one call into a script. Only the outermost call has one.
@@ -223,7 +231,12 @@ pub(crate) fn raise_script(py: Python<'_>, error: &ScriptError) -> PyErr {
     }
     match error.class {
         ErrorClass::Interrupted(Interrupt::Restart) => restart_error(py),
-        ErrorClass::Interrupted(Interrupt::Blocked) => Blocked::new_err(error.message.clone()),
+        ErrorClass::Interrupted(Interrupt::Blocked) => {
+            match blocked(py).and_then(|class| class.call0()) {
+                Ok(value) => PyErr::from_value(value),
+                Err(e) => e,
+            }
+        }
         ErrorClass::Interrupted(_) => {
             convert::exception(te_api::ErrorKind::KeyboardInterrupt, error.message.clone())
         }

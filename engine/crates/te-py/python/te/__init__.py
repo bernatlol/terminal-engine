@@ -110,7 +110,8 @@ ease = _core.ease
 def run(*args, **kwargs):
     """`te.run(update=None, draw=None, *, title="", mode="auto", fps=60, colors="auto",
     size=None, fixed_hz=60, headless=False)`."""
-    _runtime.window(lambda: _core.run(*args, **kwargs))
+    with _runtime.Window():
+        _core.run(*args, **kwargs)
 
 
 class App:
@@ -135,7 +136,8 @@ class App:
     def run(self, /, *args, **kwargs):
         _bind_arguments(args, kwargs, "App.run", ())
         app = self._app()
-        _runtime.window(lambda: _core.app_run(app, self._te_root))
+        with _runtime.Window():
+            _core.app_run(app, self._te_root)
 
     def quit(self, /, *args, **kwargs):
         _bind_arguments(args, kwargs, "App.quit", ())

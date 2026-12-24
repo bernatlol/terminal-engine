@@ -22,6 +22,15 @@ class Restart(BaseException):
     """F5 on the error screen: the program is to run again from the start."""
 
 
+class ScriptBlocked(BaseException):
+    """The watchdog stopped a callback that ran too long (`watchdog_ms` in tern.toml)."""
+
+    def __str__(self):
+        return (
+            "script blocked: it ran too long without coming back (watchdog_ms in tern.toml)"
+        )
+
+
 class Wait:
     """What an `await` of something of the engine gives to the scheduler."""
 
@@ -72,7 +81,7 @@ def describe_error(exc):
         status &= 0x7FFFFFFF
     elif isinstance(exc, KeyboardInterrupt):
         kind = "interrupt"
-    elif isinstance(exc, _core.Blocked):
+    elif isinstance(exc, ScriptBlocked):
         kind = "blocked"
     elif isinstance(exc, Restart):
         kind = "restart"
@@ -312,23 +321,26 @@ def main_script():
 runner_active = [False]
 
 
-def window(call):
-    """Runs the loop of a window (`te.run`, `app.run`)."""
-    with Streams():
-        try:
-            call()
-        except Restart:
-            if runner_active[0]:
-                raise
-        else:
-            return
-    # F5 in a program run as `python game.py`: start it again with the runner, then end.
-    from . import __main__ as runner
+class Window:
+    """Around the loop of a window (`te.run`, `app.run`): the engine's streams while it runs, and
+    what F5 does afterwards."""
 
-    script = main_script()
-    if script is None:
-        raise RuntimeError("te: only a program in a file can start again")
-    raise SystemExit(runner.again(script))
+    def __enter__(self):
+        self.streams = Streams().__enter__()
+        return self
+
+    def __exit__(self, kind, value, trace):
+        self.streams.__exit__(kind, value, trace)
+        # Under `python -m te` it is the runner that starts the program again.
+        if kind is None or not issubclass(kind, Restart) or runner_active[0]:
+            return False
+        # F5 in a program run as `python game.py`: start it again with the runner, then end.
+        from . import __main__ as runner
+
+        script = main_script()
+        if script is None:
+            raise RuntimeError("te: only a program in a file can start again") from None
+        raise SystemExit(runner.again(script)) from None
 
 
 def _exit():
