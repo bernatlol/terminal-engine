@@ -175,9 +175,9 @@ the `engine` folder:
 cargo run --release -p tern-cli -- run ../examples/tern/pong
 ```
 
-The names are `pong`, `snake`, `breakout`, `cube`, `maze` and `viewer`. All quit with Q or Esc, save their best
-score with `te.save` and run without a sound device. `cargo test` runs each one without a terminal. The
-pictures of the viewer are computed by `scripts/make-example-pictures.py`.
+The names are `pong`, `snake`, `breakout`, `cube`, `maze` and `viewer`. All quit with Q or Esc and run without
+a sound device; `snake`, `breakout` and `maze` keep a best score with `te.save`. `cargo test` runs each one
+without a terminal. The pictures of the viewer are computed by `scripts/make-example-pictures.py`.
 
 The templates of `tern new` are in `engine/crates/tern-cli/templates/`.
 
