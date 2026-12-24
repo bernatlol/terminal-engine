@@ -34,6 +34,9 @@ tables of `docs/API.md` also leave many details open.
   octants, so their pictures do not depend on the machine.
 - A script error on a terminal stops the game and shows the traceback over the last picture, until the file
   is saved, F5 restarts or Esc quits; `te.run` then raises it. Headless, `te.run` raises it at once.
+- For F5, `te.run` raises an interruption that the program cannot catch, keeping the terminal open; whoever
+  runs the script then resets the engine (`Shared::restart`) and runs it again with a new machine. The
+  console, the permissions given and the command line stay.
 - The engine owns the terminal only while a window is open. The language is told, so that `input()` can
   refuse to read, and what is printed meanwhile goes to the log and the console.
 

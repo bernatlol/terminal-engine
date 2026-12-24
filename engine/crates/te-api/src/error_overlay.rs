@@ -2,6 +2,7 @@
 
 use te_term::{Attrs, Cell, CellGrid, Color, Style};
 
+use crate::engine::Shared;
 use crate::host::{ErrorClass, Interrupt, ScriptError};
 
 /// `color` at a third of its light.
@@ -14,8 +15,15 @@ fn dim(color: Color) -> Color {
 }
 
 /// Draws `error` over `behind`, which has the size of `grid`. `scroll` is the first line of the
-/// traceback to show, counted from where the end of it fits.
-pub(crate) fn draw(grid: &mut CellGrid, behind: &CellGrid, error: &ScriptError, scroll: usize) {
+/// traceback to show, counted from where the end of it fits. The engine is there to find the source
+/// files, which is not done yet.
+pub(crate) fn draw(
+    _shared: &Shared,
+    grid: &mut CellGrid,
+    behind: &CellGrid,
+    error: &ScriptError,
+    scroll: usize,
+) {
     for row in 0..grid.rows() {
         for col in 0..grid.cols() {
             let cell = behind.get(col, row).copied().unwrap_or_default();
@@ -105,19 +113,22 @@ pub(crate) fn draw(grid: &mut CellGrid, behind: &CellGrid, error: &ScriptError, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::Launch;
     use crate::error::ApiError;
     use crate::host::ScriptError;
+    use crate::project::Project;
 
     #[test]
     fn the_end_of_a_long_traceback_is_shown_and_any_size_is_safe() {
         let traceback: String = (0..50).map(|i| format!("line {i}\n")).collect();
         let mut error = ScriptError::from(ApiError::value("boom"));
         error.traceback = traceback + &"x".repeat(500);
+        let shared = Shared::new(Launch::headless(Project::bare(".")));
         for (cols, rows) in [(0, 0), (1, 1), (8, 4), (20, 10), (80, 24)] {
             let mut grid = CellGrid::new(cols, rows);
             let behind = grid.clone();
-            draw(&mut grid, &behind, &error, 0);
-            draw(&mut grid, &behind, &error, 1000);
+            draw(&shared, &mut grid, &behind, &error, 0);
+            draw(&shared, &mut grid, &behind, &error, 1000);
         }
         let mut grid = CellGrid::new(80, 24);
         let mut behind = grid.clone();
@@ -130,7 +141,7 @@ mod tests {
                 ..Style::default()
             },
         );
-        draw(&mut grid, &behind, &error, 0);
+        draw(&shared, &mut grid, &behind, &error, 0);
         let text = te_gfx::raster::to_text(&grid);
         assert!(
             text.contains("Script error") && text.contains("line 49"),

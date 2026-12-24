@@ -16,7 +16,7 @@
 
 use std::cell::RefCell;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use te_term::caps::{self, Caps};
@@ -102,6 +102,7 @@ pub struct Drops {
 pub(crate) struct Engine {
     pub project: Project,
     pub options: CliOptions,
+    data_dir: Option<PathBuf>,
 
     pub app: app::State,
     pub session: session::State,
@@ -131,6 +132,61 @@ pub(crate) struct Engine {
     pub ui: ui::State,
 }
 
+/// What an area's `State::new` may need. Every area that is not built yet takes it, so that building
+/// one does not change this file.
+pub(crate) struct Setup<'a> {
+    pub project: &'a Project,
+    pub options: &'a CliOptions,
+    /// For an area that keeps something of the user's.
+    #[allow(dead_code)]
+    pub data_dir: Option<&'a Path>,
+}
+
+/// The parts of the engine that belong to one run of the program: a restart makes them again.
+struct Program {
+    app: app::State,
+    screen: screen::State,
+    draw: draw::State,
+    image: image::State,
+    text: text::State,
+    input: input::State,
+    time: time::State,
+    node: node::State,
+    node2d: node2d::State,
+    node3d: node3d::State,
+    mesh: mesh::State,
+    render3d: render3d::State,
+    audio: audio::State,
+    assets: assets::State,
+    ledger: ledger::State,
+    physics: physics::State,
+    ui: ui::State,
+}
+
+impl Program {
+    fn new(setup: &Setup<'_>) -> Self {
+        Program {
+            app: app::State::default(),
+            screen: screen::State::new(setup.project, setup.options),
+            draw: draw::State::default(),
+            image: image::State::default(),
+            text: text::State::default(),
+            input: input::State::default(),
+            time: time::State::new(setup.options),
+            node: node::State::default(),
+            node2d: node2d::State::new(setup),
+            node3d: node3d::State::new(setup),
+            mesh: mesh::State::new(setup),
+            render3d: render3d::State::new(setup),
+            audio: audio::State::new(setup.options),
+            assets: assets::State::new(setup.project),
+            ledger: ledger::State::default(),
+            physics: physics::State::new(setup),
+            ui: ui::State::new(setup),
+        }
+    }
+}
+
 impl Engine {
     fn new(launch: Launch) -> Self {
         let Launch {
@@ -142,31 +198,86 @@ impl Engine {
             asker,
             hooks,
         } = launch;
+        let program = Program::new(&Setup {
+            project: &project,
+            options: &options,
+            data_dir: data_dir.as_deref(),
+        });
+        let Program {
+            app,
+            screen,
+            draw,
+            image,
+            text,
+            input,
+            time,
+            node,
+            node2d,
+            node3d,
+            mesh,
+            render3d,
+            audio,
+            assets,
+            ledger,
+            physics,
+            ui,
+        } = program;
         Engine {
-            app: app::State::default(),
+            app,
             session: session::State::new(open_terminal, hooks),
-            screen: screen::State::new(&project, &options),
-            draw: draw::State::default(),
-            image: image::State::default(),
-            text: text::State::default(),
-            input: input::State::default(),
-            time: time::State::new(&options),
-            node: node::State::default(),
-            node2d: node2d::State::default(),
-            node3d: node3d::State::default(),
-            mesh: mesh::State::default(),
-            render3d: render3d::State::default(),
-            audio: audio::State::new(&options),
-            assets: assets::State::new(&project),
+            screen,
+            draw,
+            image,
+            text,
+            input,
+            time,
+            node,
+            node2d,
+            node3d,
+            mesh,
+            render3d,
+            audio,
+            assets,
             fs: fs::State::new(&project, data_dir.as_deref()),
             permissions: permissions::State::new(&project, &options, data_dir.as_deref(), asker),
             console: console::State::new(stdout),
             debug: debug::State::default(),
-            ledger: ledger::State::default(),
-            physics: physics::State::default(),
-            ui: ui::State::default(),
+            ledger,
+            physics,
+            ui,
+            data_dir,
             project,
             options,
+        }
+    }
+
+    /// Replaces the parts of the program by new ones and gives the old ones, to be dropped outside the
+    /// borrow. The terminal, the console, the permissions, the saves and the debug settings stay.
+    fn restart(&mut self) -> Program {
+        let new = Program::new(&Setup {
+            project: &self.project,
+            options: &self.options,
+            data_dir: self.data_dir.as_deref(),
+        });
+        use std::mem::replace;
+        Program {
+            app: replace(&mut self.app, new.app),
+            screen: replace(&mut self.screen, new.screen),
+            draw: replace(&mut self.draw, new.draw),
+            image: replace(&mut self.image, new.image),
+            text: replace(&mut self.text, new.text),
+            input: replace(&mut self.input, new.input),
+            time: replace(&mut self.time, new.time),
+            node: replace(&mut self.node, new.node),
+            node2d: replace(&mut self.node2d, new.node2d),
+            node3d: replace(&mut self.node3d, new.node3d),
+            mesh: replace(&mut self.mesh, new.mesh),
+            render3d: replace(&mut self.render3d, new.render3d),
+            audio: replace(&mut self.audio, new.audio),
+            assets: replace(&mut self.assets, new.assets),
+            ledger: replace(&mut self.ledger, new.ledger),
+            physics: replace(&mut self.physics, new.physics),
+            ui: replace(&mut self.ui, new.ui),
         }
     }
 }
@@ -176,16 +287,16 @@ impl Engine {
 #[derive(Clone)]
 pub struct Shared {
     engine: Rc<RefCell<Engine>>,
-    drops: Rc<Drops>,
+    /// The queues of the program that runs now.
+    drops: Rc<RefCell<Rc<Drops>>>,
 }
 
 impl Shared {
     /// An engine for one program.
     pub fn new(launch: Launch) -> Self {
-        let drops = Rc::new(Drops::default());
         Self {
             engine: Rc::new(RefCell::new(Engine::new(launch))),
-            drops,
+            drops: Rc::default(),
         }
     }
 
@@ -197,7 +308,20 @@ impl Shared {
 
     /// The queues of dropped values, which destructors can reach at any time.
     pub(crate) fn drops(&self) -> Rc<Drops> {
-        self.drops.clone()
+        self.drops.borrow().clone()
+    }
+
+    /// Makes the engine ready to run the program again from the start (F5), with a new machine of the
+    /// language: every node, timer, app, asset and setting of the program goes. The terminal (if it
+    /// was left open), the console, the permissions that were given and the command line stay.
+    ///
+    /// Drop the old machine before or after: what it still releases goes nowhere.
+    pub fn restart(&self) {
+        // New queues: the identifiers of the old program mean nothing in the new one.
+        let old_drops = self.drops.replace(Rc::default());
+        let old = self.with(Engine::restart);
+        drop(old);
+        drop(old_drops);
     }
 
     /// The project of the running program.

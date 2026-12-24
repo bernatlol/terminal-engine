@@ -178,6 +178,61 @@ fn f5_asks_for_a_restart_and_keeps_the_terminal() {
 }
 
 #[test]
+fn f5_restarts_from_the_console_and_a_restart_keeps_the_terminal() {
+    let opened = Rc::new(Cell::new(0));
+    let count = opened.clone();
+    let mut runs = 0;
+    let mut launch = on_terminal(move |frame, _| {
+        let mut actions = HookActions::default();
+        if frame == 2 {
+            runs += 1;
+            // The console stays open over the restart.
+            if runs == 1 {
+                actions.events.push(press(Key::F(2)));
+            }
+            actions.events.push(press(Key::F(5)));
+        }
+        actions.quit = frame > 2000;
+        actions
+    });
+    launch.open_terminal = Box::new(move || {
+        count.set(count.get() + 1);
+        let backend: Box<dyn Backend> = Box::new(HeadlessBackend::new(60, 16));
+        Ok((backend, te_api::screen::headless_caps()))
+    });
+    let shared = Shared::new(launch);
+    let mut host = MockHost::new();
+    te_api::console::write(&shared, "before the window\n");
+
+    // A node of the first program, which lives on after the restart.
+    let old = te_api::node::create(&shared, "Node", None, te_scene::Plain);
+    let result = session::run(&shared, &mut host, Callbacks::default(), quick());
+    assert_eq!(
+        script_error(result).class,
+        ErrorClass::Interrupted(Interrupt::Restart)
+    );
+
+    shared.restart();
+    assert!(session::window_open(&shared));
+    assert_eq!(te_api::console::lines(&shared), ["before the window"]);
+    assert_eq!(te_api::node::count(&shared), 1);
+    let new = te_api::node::create(&shared, "Node", Some("new"), te_scene::Plain);
+    assert_eq!(new.id(), old.id(), "the same number in another program");
+    // Letting go of the old one must not free the new one.
+    drop(old);
+    te_api::node::collect(&shared);
+    assert_eq!(te_api::node::name(&shared, new.id()), "new");
+
+    let result = session::run(&shared, &mut host, Callbacks::default(), quick());
+    assert_eq!(
+        script_error(result).class,
+        ErrorClass::Interrupted(Interrupt::Restart)
+    );
+    assert_eq!(opened.get(), 1);
+    session::close(&shared);
+}
+
+#[test]
 fn a_reload_clears_the_error_and_the_game_goes_on() {
     let calls = Rc::new(Cell::new(0));
     let broken = Rc::new(Cell::new(true));

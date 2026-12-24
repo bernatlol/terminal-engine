@@ -7,7 +7,7 @@
 use std::collections::VecDeque;
 use std::io::{self, Write};
 
-use te_term::CellGrid;
+use te_term::{CellGrid, Event};
 
 use crate::engine::Shared;
 
@@ -95,6 +95,16 @@ fn with_stdout(shared: &Shared, f: impl FnOnce(&mut dyn Write)) {
 /// The last lines written, the oldest first (not the one still being written).
 pub fn lines(shared: &Shared) -> Vec<String> {
     shared.with(|e| e.console.lines.iter().cloned().collect())
+}
+
+/// Whether F2 is on.
+pub(crate) fn visible(shared: &Shared) -> bool {
+    shared.with(|e| e.console.visible)
+}
+
+/// Gives an event to the console while it is open (to scroll it); true if it used it. Not built yet.
+pub(crate) fn handle(_shared: &Shared, _event: &Event) -> bool {
+    false
 }
 
 /// F2.

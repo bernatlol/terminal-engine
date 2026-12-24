@@ -2,12 +2,19 @@
 
 use te_scene::{draw_2d, scene_of};
 
-use crate::engine::Shared;
+use crate::engine::{Setup, Shared};
 
 /// The renderer of a run.
-#[derive(Default)]
 pub(crate) struct State {
     renderer: te_3d::Renderer,
+}
+
+impl State {
+    pub(crate) fn new(_setup: &Setup<'_>) -> Self {
+        State {
+            renderer: te_3d::Renderer::new(),
+        }
+    }
 }
 
 /// Draws the 3D world if there is a current camera. Without one, a tree with nodes starts each frame

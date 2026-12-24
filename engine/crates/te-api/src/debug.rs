@@ -4,6 +4,7 @@ use te_term::CellGrid;
 
 use crate::engine::Shared;
 use crate::error::{ApiError, ApiResult};
+use crate::host::MemoryStats;
 
 use crate::names::{Group, Name};
 
@@ -32,8 +33,8 @@ pub(crate) fn toggle(shared: &Shared) {
     shared.with(|e| e.debug.overlay = !e.debug.overlay);
 }
 
-/// The F3 panel: frames per second, frame number and steps.
-pub(crate) fn overlay(shared: &Shared, grid: &mut CellGrid, steps: u32) {
+/// The F3 panel: frames per second, frame number, steps, nodes and the script's objects.
+pub(crate) fn overlay(shared: &Shared, grid: &mut CellGrid, steps: u32, memory: MemoryStats) {
     let lines = shared.with(|e| {
         e.debug.overlay.then(|| {
             vec![
@@ -41,6 +42,7 @@ pub(crate) fn overlay(shared: &Shared, grid: &mut CellGrid, steps: u32) {
                 format!(" frame  {:8} ", e.time.frame),
                 format!(" steps  {steps:8} "),
                 format!(" nodes  {:8} ", e.node.tree.len()),
+                format!(" objects{:8} ", memory.live_objects),
             ]
         })
     });

@@ -132,6 +132,13 @@ pub fn window_open(shared: &Shared) -> bool {
     shared.with(|e| e.session.window_open())
 }
 
+/// The open terminal, for what has to draw outside the loop while a callback runs (the permission
+/// question, when it exists): it then calls [`request_redraw`].
+#[allow(dead_code)]
+pub(crate) fn backend(shared: &Shared) -> Option<SharedBackend> {
+    shared.with(|e| e.session.backend.clone())
+}
+
 /// Asks for the whole next frame to be sent, after writing to the terminal outside the loop: the
 /// permission question asked over the window needs it, when it exists.
 #[allow(dead_code)]
@@ -291,6 +298,20 @@ impl<'a> Session<'a> {
             }
             return;
         }
+        // F5 restarts from the error screen and from the console.
+        if let Event::Key(k) = event
+            && dev
+            && k.key == Key::F(5)
+            && k.kind == KeyKind::Press
+            && (self.errored.is_some() || console::visible(&self.shared))
+        {
+            self.outcome = Some(Box::new(ScriptError::interrupted(Interrupt::Restart)));
+            self.quit();
+            return;
+        }
+        if console::visible(&self.shared) && console::handle(&self.shared, event) {
+            return;
+        }
         if let Some(error) = &self.errored {
             let Event::Key(k) = event else {
                 return;
@@ -301,10 +322,6 @@ impl<'a> Session<'a> {
             match k.key {
                 Key::Esc => {
                     self.outcome = Some(error.clone());
-                    self.quit();
-                }
-                Key::F(5) => {
-                    self.outcome = Some(Box::new(ScriptError::interrupted(Interrupt::Restart)));
                     self.quit();
                 }
                 Key::PageUp => self.scroll = self.scroll.saturating_sub(5),
@@ -444,7 +461,7 @@ impl<'a> Session<'a> {
         });
         ui::draw(&self.shared, grid);
         console::overlay(&self.shared, grid);
-        debug::overlay(&self.shared, grid, self.steps_last);
+        debug::overlay(&self.shared, grid, self.steps_last, self.host.memory());
     }
 
     /// Applies the files that changed.
@@ -476,6 +493,7 @@ impl<'a> Session<'a> {
         };
         self.shared.with(|e| e.time.fps = fps);
         audio::frame(&self.shared, dt);
+        input::frame(&self.shared);
         if self.errored.is_none() {
             let (cols, rows) = (grid.cols(), grid.rows());
             let played = self.play(timing, cols, rows, graphics);
@@ -491,7 +509,7 @@ impl<'a> Session<'a> {
             if (self.frozen.cols(), self.frozen.rows()) != (grid.cols(), grid.rows()) {
                 self.frozen.resize(grid.cols(), grid.rows());
             }
-            error_overlay::draw(grid, &self.frozen, error, self.scroll);
+            error_overlay::draw(&self.shared, grid, &self.frozen, error, self.scroll);
             console::overlay(&self.shared, grid);
         }
         time::end_frame(&self.shared);
@@ -516,7 +534,7 @@ impl<'a> Session<'a> {
         );
         if shown {
             let behind = grid.clone();
-            error_overlay::draw(grid, &behind, error, 0);
+            error_overlay::draw(&self.shared, grid, &behind, error, 0);
         }
         shown
     }

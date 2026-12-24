@@ -1,6 +1,6 @@
 //! `Mesh`, `Material` and `GridMap` (`docs/API.md` §8). Not built yet.
 
-use crate::engine::Shared;
+use crate::engine::{Setup, Shared};
 use crate::error::{ApiError, ApiResult};
 
 use crate::names::{Group, Name};
@@ -19,8 +19,13 @@ pub const NAMES: &[Name] = &[
 ];
 
 /// The meshes of a run.
-#[derive(Default)]
 pub(crate) struct State {}
+
+impl State {
+    pub(crate) fn new(_setup: &Setup<'_>) -> Self {
+        State {}
+    }
+}
 
 /// `Mesh.load(path)`. Not built yet.
 pub fn load(_shared: &Shared, _path: &str) -> ApiResult<()> {

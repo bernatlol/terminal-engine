@@ -3,7 +3,7 @@
 
 use te_scene::Space;
 
-use crate::engine::Shared;
+use crate::engine::{Setup, Shared};
 use crate::error::{ApiError, ApiResult};
 
 use crate::names::{Group, Name};
@@ -24,9 +24,16 @@ pub const NAMES: &[Name] = &[
 ];
 
 /// The physics of a run.
-#[derive(Default)]
 pub(crate) struct State {
     space: Space,
+}
+
+impl State {
+    pub(crate) fn new(_setup: &Setup<'_>) -> Self {
+        State {
+            space: Space::default(),
+        }
+    }
 }
 
 /// One step: the signals it causes are delivered by the caller.

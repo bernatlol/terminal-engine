@@ -4,7 +4,7 @@
 use te_term::{CellGrid, Event};
 use te_ui::Ui;
 
-use crate::engine::Shared;
+use crate::engine::{Setup, Shared};
 use crate::error::{ApiError, ApiResult};
 use crate::host::{ScriptError, ScriptHost};
 
@@ -36,9 +36,14 @@ pub const NAMES: &[Name] = &[
 ];
 
 /// The interface of a run, if the program made one.
-#[derive(Default)]
 pub(crate) struct State {
     ui: Option<Ui>,
+}
+
+impl State {
+    pub(crate) fn new(_setup: &Setup<'_>) -> Self {
+        State { ui: None }
+    }
 }
 
 /// Gives an event to the interface; true if it used it, and then the game does not see it.

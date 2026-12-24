@@ -217,6 +217,9 @@ pub(crate) fn handle(shared: &Shared, event: &Event, now: Instant) {
     });
 }
 
+/// Once per frame, before the steps: where gamepads will be polled.
+pub(crate) fn frame(_shared: &Shared) {}
+
 /// The events not yet given to nodes.
 pub(crate) fn take_events(shared: &Shared) -> Vec<Rc<InputEvent>> {
     shared.with(|e| std::mem::take(&mut e.input.events))
