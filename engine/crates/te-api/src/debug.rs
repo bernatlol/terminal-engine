@@ -86,18 +86,41 @@ pub(crate) fn overlay(shared: &Shared, grid: &mut CellGrid, steps: u32, memory: 
     if let Some(lines) = lines {
         te_scene::draw_panel(grid, &lines);
     }
-    for (file, format) in shared.with(|e| std::mem::take(&mut e.debug.snapshots)) {
+    let asked = shared.with(|e| std::mem::take(&mut e.debug.snapshots));
+    write_all(shared, asked, grid);
+}
+
+/// Writes what was asked for after the last frame, in `exit` for instance.
+pub(crate) fn window_closed(shared: &Shared) {
+    let asked = shared.with(|e| std::mem::take(&mut e.debug.snapshots));
+    if asked.is_empty() {
+        return;
+    }
+    let grid = screen_now(shared);
+    write_all(shared, asked, &grid);
+}
+
+/// The screen as it is, with the text written so far, for when no frame is being made.
+fn screen_now(shared: &Shared) -> CellGrid {
+    shared.with(|e| {
+        let depth = e.screen.depth();
+        e.text.clone().flush(&mut e.screen.screen, depth);
+        let screen = &e.screen.screen;
+        let mut grid = CellGrid::new(screen.cols(), screen.rows());
+        e.screen.compose(&mut grid);
+        grid
+    })
+}
+
+/// Writes snapshots of a window; a failure can only be told.
+fn write_all(shared: &Shared, asked: Vec<(PathBuf, Format)>, grid: &CellGrid) {
+    for (file, format) in asked {
         if let Err(error) = write(&file, format, grid) {
             let message = format!("te.debug.snapshot: {}: {error}\n", file.display());
             tracing::warn!("{message}");
             crate::console::write_error(shared, &message);
         }
     }
-}
-
-/// Forgets what waits for a frame that will not come.
-pub(crate) fn window_closed(shared: &Shared) {
-    shared.with(|e| e.debug.snapshots.clear());
 }
 
 fn write(file: &Path, format: Format, grid: &CellGrid) -> std::io::Result<()> {
@@ -194,14 +217,6 @@ pub fn snapshot(shared: &Shared, path: &str) -> ApiResult<()> {
         });
         return Ok(());
     }
-    // No window: the screen as it is, with the text written so far.
-    let grid = shared.with(|e| {
-        let depth = e.screen.depth();
-        e.text.clone().flush(&mut e.screen.screen, depth);
-        let screen = &e.screen.screen;
-        let mut grid = CellGrid::new(screen.cols(), screen.rows());
-        e.screen.compose(&mut grid);
-        grid
-    });
-    write(&file, format, &grid).map_err(|e| ApiError::os(format!("{function}: {path}: {e}")))
+    write(&file, format, &screen_now(shared))
+        .map_err(|e| ApiError::os(format!("{function}: {path}: {e}")))
 }

@@ -226,6 +226,25 @@ fn what_the_console_and_the_error_screen_look_like() {
     }
 }
 
+#[test]
+fn a_snapshot_asked_for_after_the_last_frame_is_still_written() {
+    let folder = Folder::new("snapshot-exit");
+    let shared = Shared::new(launch(&folder, 1));
+    let mut host = MockHost::new();
+    let root_object = MockHost::object("root");
+    let root = host.node(&shared, &root_object, te_scene::Plain);
+    let app = app::new_app(&shared, root.id(), RunArgs::default());
+    let engine = shared.clone();
+    MockHost::method(&root_object, te_api::Virtual::Exit, move |_, _| {
+        text::text(&engine, 0.0, 0.0, "goodbye", text::TextStyle::default());
+        debug::snapshot(&engine, "out/exit.txt").unwrap();
+        Ok(Arg::None)
+    });
+    session::run_app(&shared, &mut host, app, root_object).unwrap();
+    let written = std::fs::read_to_string(folder.path().join("out/exit.txt")).unwrap();
+    assert!(written.contains("goodbye"), "{written}");
+}
+
 /// A script error at `line` of `file`, as a language reports it.
 fn error_at(file: &str, line: u32) -> ScriptError {
     let mut error = ScriptError::from(ApiError::value("boom"));

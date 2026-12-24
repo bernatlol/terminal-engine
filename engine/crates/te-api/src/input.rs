@@ -224,6 +224,10 @@ pub(crate) fn handle(shared: &Shared, event: &Event, now: Instant) {
 /// Once per frame, before the steps: what happened on the gamepads.
 pub(crate) fn frame(shared: &Shared) {
     shared.with(|e| {
+        // A headless window after pads were opened does not hear them.
+        if e.session.headless {
+            return;
+        }
         let state = &mut e.input;
         if let Some(pads) = &mut state.pads {
             pads.poll(&mut state.input);

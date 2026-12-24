@@ -39,7 +39,8 @@ impl Source {
     /// traceback names elsewhere is not read.
     fn of(shared: &Shared, error: &ScriptError) -> Option<Source> {
         let root = shared.with(|e| e.permissions.root.clone());
-        error.frames.iter().rev().find_map(|frame| {
+        // The innermost few: this is done for every frame shown.
+        error.frames.iter().rev().take(32).find_map(|frame| {
             let file = permissions::resolve(&root.join(&frame.file)).ok()?;
             let name = file.strip_prefix(&root).ok()?;
             let metadata = std::fs::metadata(&file).ok()?;
