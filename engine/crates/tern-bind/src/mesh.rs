@@ -14,6 +14,7 @@ use crate::convert::{
 };
 use crate::image::{image_of, new_image, optional_image};
 use crate::math::{new_color, new_vector};
+use crate::memory::{self, Kind};
 
 pub(crate) fn mesh_of(vm: &mut Vm, value: Value, what: &str) -> VmResult<Option<Mesh>> {
     if absent(value) {
@@ -35,8 +36,17 @@ pub(crate) fn material_of(vm: &mut Vm, value: Value, what: &str) -> VmResult<Opt
     }
 }
 
+/// The object of a mesh: the one it has, or a new one with its arrays counted.
 pub(crate) fn new_mesh(vm: &mut Vm, mesh: Mesh) -> Value {
-    object(vm, "Mesh", mesh)
+    let id = mesh.id();
+    if let Some(found) = memory::find(vm, Kind::Mesh, id) {
+        return found;
+    }
+    let bytes = mesh.bytes();
+    let new = object(vm, "Mesh", mesh);
+    memory::count(vm, new, bytes, None);
+    memory::remember(vm, Kind::Mesh, id, new);
+    new
 }
 
 fn optional_number(vm: &mut Vm, value: Value, what: &str) -> VmResult<Option<f64>> {
@@ -190,7 +200,14 @@ fn material_init(vm: &mut Vm, args: Args) -> VmResult<Value> {
         wireframe: truth_or(vm, values[5], false)?,
     })
     .map_err(raise)?;
-    vm.receiver::<Held>(args.positional[0], "__init__")?.0 = Some(material);
+    let id = material.id();
+    let textured = material.texture().is_some();
+    let held = vm.receiver::<Held>(args.positional[0], "__init__")?;
+    let old = held.0.replace(material);
+    let old = old.and_then(|old| old.texture().map(|image| image.id()));
+    let texture = textured.then_some(values[1]);
+    memory::replace(vm, args.positional[0], Kind::Image, old, texture)?;
+    memory::remember(vm, Kind::Material, id, args.positional[0]);
     Ok(Value::None)
 }
 
@@ -226,7 +243,10 @@ fn texture(vm: &mut Vm, args: Args) -> VmResult<Value> {
 fn set_texture(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let material = material_this(vm, &args)?;
     let texture = optional_image(vm, args.positional[1], "Material.texture")?;
+    let old = material.texture().map(|image| image.id());
+    let new = texture.is_some().then_some(args.positional[1]);
     material.set_texture(texture);
+    memory::replace(vm, args.positional[0], Kind::Image, old, new)?;
     Ok(Value::None)
 }
 
@@ -294,9 +314,15 @@ static MATERIAL: ClassSpec = ClassSpec {
     ..ClassSpec::new("Material")
 };
 
-/// An object for a material that a node has.
+/// The object of a material that a node has: the one it was made as, or a new one.
 pub(crate) fn new_material(vm: &mut Vm, material: Material) -> Value {
-    object(vm, "Material", Held(Some(material)))
+    let id = material.id();
+    if let Some(found) = memory::find(vm, Kind::Material, id) {
+        return found;
+    }
+    let new = object(vm, "Material", Held(Some(material)));
+    memory::remember(vm, Kind::Material, id, new);
+    new
 }
 
 // ----- GridMap -----
@@ -364,8 +390,22 @@ fn grid_init(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let class = vm.class_name(&object);
     let name = name.unwrap_or_else(|| class.clone());
     let node = grid_node(vm, &values[..4], &class, Some(&name))?;
+    let bytes = mesh::grid_memory(&ctx(vm).shared, node.id()).map_err(raise)?;
     // The node made with the object gives way to the one with the map.
     *vm.receiver::<Rc<NodeHandle>>(args.positional[0], "__init__")? = node;
+    vm.grow_payload(args.positional[0], bytes);
+    // The pictures of the map stay, and are counted, while it uses them.
+    let mut surfaces = vec![values[2], values[3]];
+    if !absent(values[1]) {
+        for wall in items(vm, values[1])? {
+            surfaces.push(vm.to_value(&wall));
+        }
+    }
+    for surface in surfaces {
+        if vm.payload::<te_api::image::Image>(surface).is_some() {
+            memory::replace(vm, args.positional[0], Kind::Image, None, Some(surface))?;
+        }
+    }
     Ok(Value::None)
 }
 

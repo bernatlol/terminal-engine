@@ -94,6 +94,11 @@ impl Sound {
         })
     }
 
+    /// The bytes that the decoded samples take.
+    pub fn bytes(&self) -> usize {
+        size_of_val(&self.samples.frames[..])
+    }
+
     /// Length in seconds at pitch 1.
     pub fn duration(&self) -> f32 {
         (self.samples.frames.len() as f64 / f64::from(self.samples.rate)) as f32

@@ -94,6 +94,16 @@ impl Mesh {
         self.0.clone()
     }
 
+    /// Tells meshes apart: clones are the same mesh.
+    pub fn id(&self) -> u64 {
+        Arc::as_ptr(&self.0) as u64
+    }
+
+    /// The bytes that its vertices, triangles and textures take.
+    pub fn bytes(&self) -> usize {
+        self.0.bytes()
+    }
+
     /// The number of triangles.
     pub fn triangles(&self) -> usize {
         self.0.triangles()
@@ -264,6 +274,11 @@ impl Material {
             double_sided: args.double_sided,
             wireframe: args.wireframe,
         }))))
+    }
+
+    /// Tells materials apart: clones are the same material.
+    pub fn id(&self) -> u64 {
+        Rc::as_ptr(&self.0) as u64
     }
 
     /// `.color`.
@@ -481,6 +496,15 @@ fn with_grid<R>(
 /// A cell coordinate: far outside is as outside as just outside.
 fn cell(v: i64) -> i32 {
     v.clamp(-1, MOST_CELLS as i64 + 1) as i32
+}
+
+/// The bytes of the cells of a `GridMap`.
+pub fn grid_memory(shared: &Shared, node: NodeId) -> ApiResult<usize> {
+    shared.with(|e| {
+        with_grid(&mut e.node.tree, node, "cells", |map| {
+            map.width() as usize * map.depth() as usize
+        })
+    })
 }
 
 /// `GridMap.get(x, z)`: the wall of a cell, 0 if it is empty and 1 outside the map.

@@ -21,6 +21,8 @@ _setattr = object.__setattr__
 pub(crate) struct Ctx {
     pub shared: Shared,
     pub watchdog: Watchdog,
+    /// Which objects stand for what the engine holds, and are counted for it.
+    pub memory: crate::memory::Registry,
     classes: RefCell<HashMap<&'static str, HostValue>>,
     /// The builtin `callable`.
     callable: RefCell<HostValue>,
@@ -34,6 +36,7 @@ impl Ctx {
         Rc::new(Ctx {
             shared,
             watchdog,
+            memory: Default::default(),
             classes: RefCell::default(),
             callable: RefCell::new(HostValue::None),
             setattr: RefCell::new(HostValue::None),

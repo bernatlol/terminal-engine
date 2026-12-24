@@ -147,6 +147,19 @@ impl Image {
         }
     }
 
+    /// The bytes of the pixels that this image keeps in memory and, for the pixels of a file, what
+    /// tells one copy of them from another: images loaded from one file share one.
+    pub fn memory(&self) -> (usize, Option<usize>) {
+        let size = |pixels: &Framebuffer| size_of_val(pixels.pixels());
+        match &self.data.borrow().pixels {
+            Pixels::Own(pixels) => (size(pixels), None),
+            Pixels::Loaded(loaded) => {
+                let pixels = loaded.get();
+                (size(&pixels), Some(Arc::as_ptr(&pixels) as usize))
+            }
+        }
+    }
+
     /// Tells images apart, for caches of what was made from one.
     pub fn id(&self) -> u64 {
         self.id
