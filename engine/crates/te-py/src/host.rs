@@ -143,9 +143,12 @@ fn watcher() {
         }
         let ran = now_ms().saturating_sub(since);
         if ran >= LOOK_AFTER && !LOOKING.swap(true, Ordering::SeqCst) {
-            // SAFETY: allowed from any thread; the function takes no argument.
-            let asked =
-                unsafe { ffi::Py_AddPendingCall(Some(look_for_ctrl_c), std::ptr::null_mut()) };
+            // Asked with the interpreter held: before CPython 3.13 the main thread does not
+            // notice a call added by a thread that does not hold it.
+            let asked = Python::attach(|_| {
+                // SAFETY: the function takes no argument and follows the rules of the call.
+                unsafe { ffi::Py_AddPendingCall(Some(look_for_ctrl_c), std::ptr::null_mut()) }
+            });
             if asked != 0 {
                 LOOKING.store(false, Ordering::SeqCst);
             }

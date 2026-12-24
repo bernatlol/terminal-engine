@@ -128,7 +128,7 @@ class App:
             raise TypeError("this App was not initialized")
         return app
 
-    @property
+    @_runtime.ReadOnly
     def root(self):
         self._app()
         return self._te_root
@@ -156,7 +156,7 @@ class App:
 
 
 def _of(get, name):
-    return property(lambda self: get(name))
+    return _runtime.ReadOnly(lambda self: get(name))
 
 
 # These classes are named as Tern names them, for the messages; `__all__` leaves them out.

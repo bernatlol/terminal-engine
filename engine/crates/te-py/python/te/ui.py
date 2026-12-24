@@ -7,7 +7,7 @@ import types
 from . import _core
 from ._bind import bind
 from ._nodes import NODE, Node, handle, init, name_unnamed
-from ._runtime import overrides
+from ._runtime import ReadOnly, overrides
 
 __all__ = [
     "Button",
@@ -58,10 +58,12 @@ _CALLBACKS = ("on_click", "on_change", "on_submit", "on_select", "on_activate", 
 
 
 def _value(name, settable=True):
-    return property(
-        lambda self: _core.ui_get(self._te_node, name),
-        (lambda self, value: _core.ui_set(self._te_node, name, value)) if settable else None,
-    )
+    def get(self):
+        return _core.ui_get(self._te_node, name)
+
+    if not settable:
+        return ReadOnly(get)
+    return property(get, lambda self, value: _core.ui_set(self._te_node, name, value))
 
 
 def _nothing(*args, **kwargs):

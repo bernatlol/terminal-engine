@@ -43,6 +43,17 @@ class Wait:
         return (yield self)
 
 
+class ReadOnly(property):
+    """A property that can only be read, with the same message in every version of CPython."""
+
+    def __set_name__(self, owner, name):
+        self.name = name
+
+    def __set__(self, obj, value):
+        kind = type(obj).__name__
+        raise AttributeError(f"property '{self.name}' of '{kind}' object has no setter")
+
+
 # ----- Errors -----
 
 

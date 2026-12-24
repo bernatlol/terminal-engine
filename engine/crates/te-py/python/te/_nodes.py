@@ -6,6 +6,7 @@ import builtins
 
 from . import _core
 from ._bind import bind
+from ._runtime import ReadOnly
 from ._time import Signal
 
 VIRTUALS = ("ready", "update", "fixed_update", "draw", "input", "exit")
@@ -74,10 +75,12 @@ def _value3(name):
 
 
 def _flag(name, settable=True):
-    return property(
-        lambda self: _core.node_flag(self._te_node, name),
-        (lambda self, value: _core.node_set_flag(self._te_node, name, value)) if settable else None,
-    )
+    def get(self):
+        return _core.node_flag(self._te_node, name)
+
+    if not settable:
+        return ReadOnly(get)
+    return property(get, lambda self, value: _core.node_set_flag(self._te_node, name, value))
 
 
 def _made(name, get, put):
@@ -180,11 +183,11 @@ class Node:
     def name(self, value):
         _core.node_set_name(self._te_node, value)
 
-    @property
+    @ReadOnly
     def parent(self):
         return _core.node_parent(self._te_node)
 
-    @property
+    @ReadOnly
     def children(self):
         return _core.node_children(self._te_node)
 
@@ -647,10 +650,12 @@ def _shape_property():
 
 
 def _body(name, settable=True):
-    return property(
-        lambda self: _core.body_get(self._te_node, name),
-        (lambda self, value: _core.body_set(self._te_node, name, value)) if settable else None,
-    )
+    def get(self):
+        return _core.body_get(self._te_node, name)
+
+    if not settable:
+        return ReadOnly(get)
+    return property(get, lambda self, value: _core.body_set(self._te_node, name, value))
 
 
 _AREA = ("shape", "layer", "mask")

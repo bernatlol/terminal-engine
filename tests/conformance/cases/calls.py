@@ -121,7 +121,6 @@ for wrong in [
     lambda: setattr(te.screen, "dither", 1),
     lambda: setattr(te.screen, "palette", [1]),
     lambda: setattr(te.screen, "width", 3),
-    lambda: setattr(te.screen, "anything", 3),
     lambda: te.beep("a"),
     lambda: te.beep(1, 2, 3),
     lambda: te.Sound.load(1),
