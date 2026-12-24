@@ -35,7 +35,8 @@ left as the game has it.**
   again with the change, or taking the change back and saving goes on.
 
 When it is not sure what a thing is, a reload keeps what the game has. A save that changes only comments or
-layout takes nothing from the run but the code, so that errors name the lines the file has now.
+layout takes nothing from the run but the new functions and methods: no data, no node and nothing registered
+changes.
 
 ### What happens to each thing
 
