@@ -441,6 +441,8 @@ pub fn check(shared: &Shared, function: &str, path: &str, access: Access) -> Api
     let answer = if window_open {
         ask_modal(shared, &question)
     } else {
+        // The time the user takes to answer is not the script's.
+        let _not_counted = crate::watchdog::watchdog(shared).pause();
         // Out of the engine while it waits for the user.
         let mut asker = shared.with(|e| e.permissions.asker.take());
         let answer = asker.as_mut().and_then(|asker| asker.ask(&question));

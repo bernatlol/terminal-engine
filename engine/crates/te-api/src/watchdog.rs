@@ -42,9 +42,10 @@ pub struct Pause {
 
 impl Drop for Pause {
     fn drop(&mut self) {
+        // A deadline too far to be told is none.
         self.state
             .deadline
-            .set(self.left.map(|left| Instant::now() + left));
+            .set(self.left.and_then(|left| Instant::now().checked_add(left)));
     }
 }
 
