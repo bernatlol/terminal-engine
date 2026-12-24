@@ -417,3 +417,157 @@ fn the_examples_and_templates_have_no_errors() {
         assert_eq!(found, [""; 0], "{}", file.display());
     }
 }
+
+const PACKAGE: &[(&str, &str)] = &[
+    ("tern.toml", ""),
+    ("pkg/__init__.tern", ""),
+    (
+        "pkg/base.tern",
+        "class Base:\n    def rest(self):\n        \"\"\"Sits down.\"\"\"\n",
+    ),
+    (
+        "pkg/util.tern",
+        "import te\nfrom .base import Base\n\nclass Thing(Base):\n    def ready(self):\n        \
+         self.size = 1\n\n    def go(self):\n        \"\"\"Goes.\"\"\"\n\n\
+         class Ship(te.Node2D):\n    pass\n\ndef helper():\n    \"\"\"Helps.\"\"\"\n",
+    ),
+];
+
+/// What an editor asks in a file of the package, at the `|`.
+fn in_package<T>(
+    project: &Project,
+    source: &str,
+    ask: impl FnOnce(&str, usize, usize, Option<&std::path::Path>) -> T,
+) -> T {
+    let (source, line, column) = cursor(source);
+    ask(&source, line, column, Some(&project.0.join("pkg")))
+}
+
+#[test]
+fn relative_imports_are_followed() {
+    let project = Project::new("relative", PACKAGE);
+    let util = project.0.join("pkg/util.tern");
+    for source in [
+        "from .util import helper\nhel|per()\n",
+        "from . import util\nutil.hel|per()\n",
+        "from ..pkg.util import helper\nhel|per()\n",
+    ] {
+        let shown = in_package(&project, source, hover).expect(source);
+        assert!(shown.markdown.contains("Helps."), "{}", shown.markdown);
+        let target = in_package(&project, source, definition).expect(source);
+        assert_eq!(target.file.as_deref(), Some(util.as_path()), "{source}");
+        let text = target.text.as_deref().expect("its text");
+        assert_eq!(&text[target.start..target.end], "helper");
+    }
+    let names = |source: &str| -> Vec<String> {
+        let found = in_package(&project, source, complete_in);
+        found.into_iter().map(|c| c.label).collect()
+    };
+    assert!(names("from .util import |").contains(&"Thing".to_string()));
+    assert!(names("from . import util\nutil.|").contains(&"helper".to_string()));
+}
+
+#[test]
+fn objects_of_an_imported_class_have_its_members() {
+    let project = Project::new("foreign", PACKAGE);
+    let names = |source: &str| -> Vec<String> {
+        let found = in_package(&project, source, complete_in);
+        found.into_iter().map(|c| c.label).collect()
+    };
+    for source in [
+        "from .util import Thing\nt = Thing()\nt.|",
+        "from pkg.util import Thing as T\nt = T()\nt.|",
+        "from . import util\nt = util.Thing()\nt.|",
+        "from .util import Thing\nclass Mine(Thing):\n    def f(self):\n        self.|\n",
+        "from .util import Thing\nclass Mine(Thing):\n    def go(self):\n        super().|\n",
+    ] {
+        let found = names(source);
+        for name in ["go", "size", "rest"] {
+            assert!(found.iter().any(|f| f == name), "{source}: {found:?}");
+        }
+    }
+    // A class of another file that derives from one of te.
+    let found = names("from .util import Ship\nShip().|");
+    assert!(found.contains(&"position".to_string()), "{found:?}");
+
+    let source = "from .util import Thing\nt = Thing()\nt.g|o()\n";
+    let shown = in_package(&project, source, hover).expect("explained");
+    assert!(shown.markdown.contains("Goes."), "{}", shown.markdown);
+    let target = in_package(&project, source, definition).expect("found");
+    assert_eq!(target.file, Some(project.0.join("pkg/util.tern")));
+    // And through the base of that class, in a third file.
+    let source = "from .util import Thing\nThing().re|st()\n";
+    let target = in_package(&project, source, definition).expect("found");
+    assert_eq!(target.file, Some(project.0.join("pkg/base.tern")));
+    let shown = in_package(&project, source, hover).expect("explained");
+    assert!(shown.markdown.contains("Sits down."), "{}", shown.markdown);
+}
+
+#[test]
+fn two_files_that_import_from_each_other_do_not_hang_the_editor() {
+    let project = Project::new(
+        "cycle",
+        &[
+            ("a.tern", "from b import X, Y\nclass Z(Y):\n    pass\n"),
+            ("b.tern", "from a import X, Z\nclass Y(Z):\n    pass\n"),
+        ],
+    );
+    let root = Some(project.0.as_path());
+    for source in ["from a import X\nX.|", "from a import Z\nZ().|"] {
+        let (source, line, column) = cursor(source);
+        complete_in(&source, line, column, root);
+        hover(&source, line, column.saturating_sub(1), root);
+        definition(&source, line, column.saturating_sub(1), root);
+    }
+}
+
+#[test]
+fn more_of_what_is_before_a_dot_is_known() {
+    offers(
+        "import te\nclass P(te.Node2D):\n    def ready(self):\n        \
+         self.s = self.add(te.Sprite())\n    def update(self, dt):\n        self.s.|\n",
+        &["frame", "flip_x"],
+        &[],
+    );
+    offers(
+        "import te\napp = te.App()\ns = app.root.add(te.Label(\"a\"))\ns.|",
+        &["text", "align"],
+        &[],
+    );
+    offers(
+        "import te\nclass P(te.Node2D):\n    def ready(self):\n        super().|\n",
+        &["add", "position"],
+        &[],
+    );
+    offers(
+        "class A:\n    def go(self):\n        pass\nclass B(A):\n    def run(self):\n        \
+         super().|\n",
+        &["go"],
+        &["run"],
+    );
+    offers("import math\nmath.|", &["sqrt", "pi"], &["upper"]);
+    offers("import os\nos.path.|", &["join", "exists"], &[]);
+    offers("from os import path as p\np.|", &["join"], &[]);
+    for source in [
+        "s = \"abc\"\ns.|",
+        "s = f'{1}'\ns.|",
+        "\"abc\".|",
+        "def f(s: str):\n    s.|",
+        "str.|",
+    ] {
+        offers(source, &["upper", "split", "join"], &["append"]);
+    }
+    for source in [
+        "l = []\nl.|",
+        "l = [1,\n     2]\nl.|",
+        "l = list(range(3))\nl.|",
+        "def f(l: list[int]):\n    l.|",
+    ] {
+        offers(source, &["append", "sort"], &["upper"]);
+    }
+    offers("d = {}\nd.|", &["items", "get"], &["append"]);
+    offers("d = {\"a\": 1}\nd.|", &["items"], &["add"]);
+    offers("d = {1, 2}\nd.|", &["add"], &["items"]);
+    offers("x = \"a\" in \"b\"\nx.|", &[], &["upper"]);
+    offers("x = [1][0]\nx.|", &[], &["append"]);
+}

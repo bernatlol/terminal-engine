@@ -3,9 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::api::{Entry, api};
-use crate::project;
 use crate::scan::{Segment, blank, chain_before, is_word};
-use crate::symbols::{Binding, Class, Symbols, Type, Value};
+use crate::symbols::{Binding, Class, Symbols, Type, Value, submodule_of};
 use crate::text::LineIndex;
 
 /// What a name is, in Markdown, and the bytes of the name.
@@ -126,11 +125,11 @@ fn top_level<'a>(symbols: &'a Symbols, name: &str) -> Option<&'a Binding> {
 }
 
 /// What a name that was imported from a module of the project is there.
-fn describe_imported(binding: &Binding, folder: Option<&Path>) -> Option<String> {
+fn describe_imported(symbols: &Symbols, binding: &Binding) -> Option<String> {
     let Value::Imported { module, name } = &binding.value else {
         return None;
     };
-    let found = project::find(&project::roots(folder?), module)?;
+    let found = symbols.find_module(module)?;
     let text = std::fs::read_to_string(&found.file).ok()?;
     let other = Symbols::new(&text, found.file.parent());
     describe_binding(&text, &other, top_level(&other, name)?)
@@ -144,34 +143,37 @@ pub fn hover(source: &str, line: usize, column: usize, folder: Option<&Path>) ->
     let (last, before) = at.chain.split_last()?;
     let markdown = if before.is_empty() {
         match binding_at(&symbols, &at, last.name) {
-            Some(binding) => describe_imported(binding, folder)
+            Some(binding) => describe_imported(&symbols, binding)
                 .or_else(|| describe_binding(source, &symbols, binding))?,
             None if last.name == "te" => describe_entry(api().owner("te")?),
             None => return None,
         }
     } else {
         let scope = symbols.scope_at(at.start, None);
-        let class_member = |class: usize| {
-            if let Some(binding) = symbols.class_member(class, last.name, 0) {
-                return describe_binding(source, &symbols, binding);
+        let class_member = |class: &Class| {
+            match symbols.class_member(class, last.name, 0) {
+                Some((None, binding)) => describe_binding(source, &symbols, &binding),
+                Some((Some(file), binding)) => {
+                    describe_binding(&file.source, &file.symbols, &binding)
+                }
+                None => {
+                    let base = symbols.api_base(class)?;
+                    api().member(&base, last.name).map(describe_entry)
+                }
             }
-            let base = symbols.api_base(&Class::User(class))?;
-            api().member(&base, last.name).map(describe_entry)
         };
         match symbols.resolve(before, &scope, at.start)? {
             Type::Module(owner) => describe_entry(api().member(&owner, last.name)?),
             Type::Class(Class::Api(class)) | Type::Instance(Class::Api(class)) => {
                 describe_entry(api().member(&class, last.name)?)
             }
-            Type::Class(Class::User(class)) | Type::Instance(Class::User(class)) => {
-                class_member(class)?
-            }
+            Type::Class(class) | Type::Instance(class) => class_member(&class)?,
             Type::File(path) => {
                 let text = std::fs::read_to_string(&path).ok()?;
                 let other = Symbols::new(&text, path.parent());
                 describe_binding(&text, &other, top_level(&other, last.name)?)?
             }
-            Type::Function(_) | Type::Def => return None,
+            Type::Function(_) | Type::Def | Type::Std(_) | Type::Builtin(_) => return None,
         }
     };
     Some(Hover {
@@ -219,19 +221,23 @@ pub fn definition(
     let (last, before) = at.chain.split_last()?;
     if before.is_empty() {
         let binding = binding_at(&symbols, &at, last.name)?;
-        let roots = folder.map(project::roots).unwrap_or_default();
         return match &binding.value {
-            Value::Module(module) => match project::find(&roots, module) {
+            Value::Module(module) => match symbols.find_module(module) {
                 Some(found) => elsewhere(found.file, None),
                 None => Some(here(binding)),
             },
             Value::Imported { module, name } => {
-                if let Some(found) = project::find(&roots, &format!("{module}.{name}")) {
+                // What the module binds, and else the module of the package with that name.
+                let whole = symbols.find_module(module);
+                let bound = whole
+                    .as_ref()
+                    .and_then(|found| elsewhere(found.file.clone(), Some(name)));
+                if let Some(found) = bound.as_ref().filter(|d| d.end > d.start) {
+                    Some(found.clone())
+                } else if let Some(found) = symbols.find_module(&submodule_of(module, name)) {
                     elsewhere(found.file, None)
-                } else if let Some(found) = project::find(&roots, module) {
-                    elsewhere(found.file, Some(name))
                 } else {
-                    Some(here(binding))
+                    bound.or_else(|| Some(here(binding)))
                 }
             }
             _ => Some(here(binding)),
@@ -239,8 +245,16 @@ pub fn definition(
     }
     let scope = symbols.scope_at(at.start, None);
     match symbols.resolve(before, &scope, at.start)? {
-        Type::Class(Class::User(class)) | Type::Instance(Class::User(class)) => {
-            symbols.class_member(class, last.name, 0).map(here)
+        Type::Class(class) | Type::Instance(class) => {
+            let (file, binding) = symbols.class_member(&class, last.name, 0)?;
+            Some(match file {
+                None => here(&binding),
+                Some(file) => Definition {
+                    file: Some(file.path.clone()),
+                    text: Some(file.source.clone()),
+                    ..here(&binding)
+                },
+            })
         }
         Type::File(path) => elsewhere(path, Some(last.name)),
         _ => None,

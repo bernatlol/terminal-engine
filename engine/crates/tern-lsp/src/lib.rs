@@ -9,6 +9,7 @@ mod imports;
 mod names;
 mod navigate;
 mod project;
+mod runtime;
 mod scan;
 mod server;
 mod symbols;

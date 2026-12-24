@@ -3,13 +3,17 @@
 //! project. It does not follow what only running the program would tell.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crate::api::{Entry, EntryKind, api};
-use crate::project;
+use crate::project::{self, Found};
 use crate::scan::{Logical, Segment, blank, logical_lines, top_level, whole_chain};
 
 /// How far a name is followed through other names.
 const DEPTH: u8 = 8;
+
+/// The built-in types whose methods are offered.
+const BUILT_IN_TYPES: &[&str] = &["str", "list", "dict", "set", "tuple"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Value {
@@ -33,7 +37,7 @@ pub(crate) enum Value {
     Unknown,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Binding {
     /// `name`, or `self.name`.
     pub target: String,
@@ -44,12 +48,47 @@ pub(crate) struct Binding {
     pub scope: Vec<usize>,
 }
 
-/// A class of `te` or of the file.
-#[derive(Clone, Debug, PartialEq)]
+/// A class of `te`, of the file or of another file of the project.
+#[derive(Clone, Debug)]
 pub(crate) enum Class {
     Api(String),
     /// The position of its `class` line.
     User(usize),
+    /// The same in a module of the project.
+    Other(Rc<Loaded>, usize),
+}
+
+/// A module of the project that was read to follow a name into it.
+#[derive(Debug)]
+pub(crate) struct Loaded {
+    pub path: PathBuf,
+    pub source: String,
+    pub symbols: Symbols,
+}
+
+impl Loaded {
+    fn read(path: &Path) -> Option<Rc<Loaded>> {
+        let source = std::fs::read_to_string(path).ok()?;
+        let symbols = Symbols::new(&source, path.parent());
+        Some(Rc::new(Loaded {
+            path: path.to_path_buf(),
+            source,
+            symbols,
+        }))
+    }
+
+    /// What was found in this file, as seen from another one.
+    fn carried(self: &Rc<Loaded>, found: Type) -> Type {
+        let class = |class| match class {
+            Class::User(line) => Class::Other(self.clone(), line),
+            class => class,
+        };
+        match found {
+            Type::Class(found) => Type::Class(class(found)),
+            Type::Instance(found) => Type::Instance(class(found)),
+            found => found,
+        }
+    }
 }
 
 /// What a chain of names stands for.
@@ -63,8 +102,13 @@ pub(crate) enum Type {
     Def,
     /// A module of the project.
     File(PathBuf),
+    /// A module of the standard library.
+    Std(String),
+    /// A built-in type or a value of it.
+    Builtin(&'static str),
 }
 
+#[derive(Debug)]
 pub(crate) struct Symbols {
     pub lines: Vec<Logical>,
     pub bindings: Vec<Binding>,
@@ -72,6 +116,8 @@ pub(crate) struct Symbols {
     scopes: Vec<Vec<usize>>,
     /// Where the modules of the project are looked for.
     roots: Vec<PathBuf>,
+    /// The folder of the file, where `from .x import y` starts.
+    folder: Option<PathBuf>,
 }
 
 /// A name and where it starts in a text.
@@ -108,6 +154,71 @@ fn assignments(text: &str) -> Vec<usize> {
         .collect()
 }
 
+/// The built-in type of a value written as a literal, strings being blanked inside.
+fn literal(text: &str) -> Option<&'static str> {
+    let text = text.trim();
+    let quoted = text.trim_start_matches(['f', 'F', 'r', 'R']);
+    if let Some(quote @ ('"' | '\'')) = quoted.chars().next() {
+        let inside = quoted.trim_matches(quote);
+        // `"a" in "b"` starts and ends with quotes too.
+        return (quoted.len() > 1 && quoted.ends_with(quote) && !inside.contains(quote))
+            .then_some("str");
+    }
+    let open = text.chars().next()?;
+    if !matches!(open, '[' | '{') {
+        return None;
+    }
+    let mut depth = 0usize;
+    let close = text.char_indices().find(|&(_, c)| {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0
+    })?;
+    if close.0 + 1 != text.len() {
+        return None;
+    }
+    let inside = &text[1..close.0];
+    Some(match open {
+        '[' => "list",
+        _ if inside.trim().is_empty() || top_level(inside, |c| c == ':').next().is_some() => "dict",
+        _ => "set",
+    })
+}
+
+/// The argument of the call that a text ends with, when it has one only.
+fn argument(text: &str) -> Option<&str> {
+    let inside = text.trim_end().strip_suffix(')')?;
+    let mut depth = 0usize;
+    let (open, _) = inside.char_indices().rev().find(|&(_, c)| match c {
+        ')' => {
+            depth += 1;
+            false
+        }
+        '(' if depth == 0 => true,
+        '(' => {
+            depth -= 1;
+            false
+        }
+        _ => false,
+    })?;
+    let argument = &inside[open + 1..];
+    top_level(argument, |c| c == ',')
+        .next()
+        .is_none()
+        .then_some(argument.trim())
+}
+
+/// `from module import name`: what `name` would be as a module of its own.
+pub(crate) fn submodule_of(module: &str, name: &str) -> String {
+    match module.ends_with('.') {
+        true => format!("{module}{name}"),
+        false => format!("{module}.{name}"),
+    }
+}
+
 /// What follows the keyword, if the line starts with it.
 fn after<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
     text.strip_prefix(keyword)?.strip_prefix(' ')
@@ -120,6 +231,7 @@ impl Symbols {
             bindings: Vec::new(),
             scopes: Vec::with_capacity(lines.len()),
             roots: folder.map(project::roots).unwrap_or_default(),
+            folder: folder.map(Path::to_path_buf),
             lines,
         };
         // The open functions and classes: the indentation and the line of each.
@@ -398,19 +510,26 @@ impl Symbols {
         if depth > DEPTH {
             return None;
         }
+        let mut called = first.called;
         let mut found = if first.name == "self"
             && let Some(class) = self.class_around(scope)
         {
             Type::Instance(Class::User(class))
+        } else if first.name == "super"
+            && called
+            && let Some(class) = self.class_around(scope)
+        {
+            called = false;
+            Type::Instance(self.base_of(class, depth)?)
         } else if let Some(binding) = self.lookup(first.name, scope, offset) {
             self.value_of(binding, depth)?
         } else if first.name == "te" {
             // Also before the import is written.
             Type::Module("te".to_string())
         } else {
-            return None;
+            Type::Builtin(BUILT_IN_TYPES.iter().find(|t| **t == first.name)?)
         };
-        if first.called {
+        if called {
             found = call(&found)?;
         }
         for segment in rest {
@@ -424,18 +543,42 @@ impl Symbols {
 
     /// A chain written in a binding, read where that binding is.
     fn written(&self, text: &str, binding: &Binding, depth: u8) -> Option<Type> {
+        if depth > DEPTH {
+            return None;
+        }
+        if let Some(name) = literal(text) {
+            return Some(Type::Builtin(name));
+        }
         let chain = whole_chain(text)?;
         // `x = x.next` looks for an earlier `x`.
-        self.follow(&chain, &binding.scope, binding.offset, depth + 1)
+        let found = self.follow(&chain, &binding.scope, binding.offset, depth + 1)?;
+        // `add` gives back the node it is given.
+        if chain.last().is_some_and(|s| s.called && s.name == "add")
+            && matches!(&found, Type::Instance(Class::Api(class)) if class == "te.Node")
+            && let Some(given) = argument(text)
+            && let Some(node @ Type::Instance(_)) = self.written(given, binding, depth + 1)
+        {
+            return Some(node);
+        }
+        Some(found)
     }
 
     pub fn value_of(&self, binding: &Binding, depth: u8) -> Option<Type> {
+        // Two files that import a name from each other.
+        if depth > DEPTH {
+            return None;
+        }
         match &binding.value {
             Value::Assigned(text) => self.written(text, binding, depth),
-            Value::Annotated(text) => match self.written(text, binding, depth)? {
-                Type::Class(class) => Some(Type::Instance(class)),
-                _ => None,
-            },
+            Value::Annotated(text) => {
+                // `list[int]` is a list. A quoted annotation cannot be read here.
+                let plain = text.split('[').next().unwrap_or(text).trim();
+                match whole_chain(plain).and_then(|_| self.written(plain, binding, depth))? {
+                    Type::Class(class) => Some(Type::Instance(class)),
+                    Type::Builtin(name) => Some(Type::Builtin(name)),
+                    _ => None,
+                }
+            }
             Value::Module(module) => self.module(module),
             Value::Imported { module, name } => {
                 if let Some(whole) = self.module(module)
@@ -443,7 +586,7 @@ impl Symbols {
                 {
                     return Some(found);
                 }
-                self.module(&format!("{module}.{name}"))
+                self.module(&submodule_of(module, name))
             }
             Value::Def(_) => Some(Type::Def),
             Value::Class(_) => {
@@ -458,11 +601,55 @@ impl Symbols {
         }
     }
 
+    /// The module or package of the project that an import names, with its dots if it is relative.
+    pub fn find_module(&self, name: &str) -> Option<Found> {
+        let rest = name.trim_start_matches('.');
+        let level = name.len() - rest.len();
+        if level == 0 {
+            return project::find(&self.roots, name);
+        }
+        let folder = std::path::absolute(self.folder.as_ref()?).ok()?;
+        let base = folder.ancestors().nth(level - 1)?;
+        if rest.is_empty() {
+            return Some(Found {
+                file: base.join("__init__.tern"),
+                package: Some(base.to_path_buf()),
+            });
+        }
+        project::find(&[base.to_path_buf()], rest)
+    }
+
     pub fn module(&self, name: &str) -> Option<Type> {
         if name == "te" || name.starts_with("te.") {
             return api().owner(name).map(|_| Type::Module(name.to_string()));
         }
-        project::find(&self.roots, name).map(|found| Type::File(found.file))
+        if let Some(found) = self.find_module(name) {
+            return Some(Type::File(found.file));
+        }
+        let first = name.split('.').next().unwrap_or(name);
+        tern_lang::stdlib_modules()
+            .any(|m| m == first)
+            .then(|| Type::Std(name.to_string()))
+    }
+
+    /// A name of a module of the project: one that it binds, or a module of the package it is.
+    fn file_member(&self, path: &Path, name: &str, depth: u8) -> Option<Type> {
+        let loaded = Loaded::read(path);
+        if let Some(loaded) = &loaded
+            && let Some(binding) = loaded
+                .symbols
+                .bindings
+                .iter()
+                .find(|b| b.scope.is_empty() && b.target == name)
+        {
+            let found = loaded.symbols.value_of(binding, depth + 1)?;
+            return Some(loaded.carried(found));
+        }
+        if !path.ends_with("__init__.tern") {
+            return None;
+        }
+        let package = path.parent()?.to_path_buf();
+        project::find(&[package], name).map(|found| Type::File(found.file))
     }
 
     /// The base of a class of the file.
@@ -493,30 +680,54 @@ impl Symbols {
         })
     }
 
-    /// The binding of an attribute in a class of the file or in those of the file it derives from.
-    pub fn class_member(&self, class: usize, name: &str, depth: u8) -> Option<&Binding> {
-        let own = self
-            .class_bindings(class)
-            .find(|b| b.target.strip_prefix("self.").unwrap_or(&b.target) == name);
-        match own {
-            Some(found) => Some(found),
-            None => match self.base_of(class, depth)? {
-                Class::User(base) if depth < DEPTH => self.class_member(base, name, depth + 1),
-                _ => None,
-            },
+    /// The binding of an attribute in a class of the project or in those it derives from, and the
+    /// file it is in when that is not this one.
+    pub fn class_member(
+        &self,
+        class: &Class,
+        name: &str,
+        depth: u8,
+    ) -> Option<(Option<Rc<Loaded>>, Binding)> {
+        if depth > DEPTH {
+            return None;
+        }
+        match class {
+            Class::Api(_) => None,
+            Class::User(line) => {
+                let own = self
+                    .class_bindings(*line)
+                    .find(|b| b.target.strip_prefix("self.").unwrap_or(&b.target) == name);
+                match own {
+                    Some(found) => Some((None, found.clone())),
+                    None => self.class_member(&self.base_of(*line, depth)?, name, depth + 1),
+                }
+            }
+            Class::Other(loaded, line) => {
+                let (file, binding) =
+                    loaded
+                        .symbols
+                        .class_member(&Class::User(*line), name, depth + 1)?;
+                Some((file.or_else(|| Some(loaded.clone())), binding))
+            }
         }
     }
 
     /// The class of `te` that a class is or derives from.
     pub fn api_base(&self, class: &Class) -> Option<String> {
-        let mut class = class.clone();
-        for depth in 0..DEPTH {
-            match class {
-                Class::Api(name) => return Some(name),
-                Class::User(line) => class = self.base_of(line, depth)?,
-            }
+        self.api_base_within(class, 0)
+    }
+
+    fn api_base_within(&self, class: &Class, depth: u8) -> Option<String> {
+        if depth > DEPTH {
+            return None;
         }
-        None
+        match class {
+            Class::Api(name) => Some(name.clone()),
+            Class::User(line) => self.api_base_within(&self.base_of(*line, depth)?, depth + 1),
+            Class::Other(loaded, line) => loaded
+                .symbols
+                .api_base_within(&Class::User(*line), depth + 1),
+        }
     }
 
     pub fn member(&self, of: &Type, name: &str, depth: u8) -> Option<Type> {
@@ -525,14 +736,24 @@ impl Symbols {
             Type::Class(Class::Api(class)) | Type::Instance(Class::Api(class)) => {
                 entry_type(api().member(class, name)?)
             }
-            Type::Class(Class::User(line)) | Type::Instance(Class::User(line)) => {
-                if let Some(binding) = self.class_member(*line, name, depth) {
-                    return self.value_of(binding, depth + 1);
+            Type::Class(class) | Type::Instance(class) => {
+                if let Some((file, binding)) = self.class_member(class, name, depth) {
+                    return match file {
+                        None => self.value_of(&binding, depth + 1),
+                        Some(file) => {
+                            let found = file.symbols.value_of(&binding, depth + 1)?;
+                            Some(file.carried(found))
+                        }
+                    };
                 }
-                let base = self.api_base(&Class::User(*line))?;
+                let base = self.api_base(class)?;
                 entry_type(api().member(&base, name)?)
             }
-            Type::File(_) | Type::Function(_) | Type::Def => None,
+            Type::File(path) => self.file_member(path, name, depth),
+            Type::Std(module) => {
+                (module == "os" && name == "path").then(|| Type::Std("os.path".to_string()))
+            }
+            Type::Function(_) | Type::Def | Type::Builtin(_) => None,
         }
     }
 }
@@ -556,6 +777,8 @@ fn call(of: &Type) -> Option<Type> {
             Some(Type::Instance(Class::Api(class)))
         }
         Type::Class(class) => Some(Type::Instance(class.clone())),
+        // `list(x)` gives a list.
+        Type::Builtin(name) => Some(Type::Builtin(name)),
         _ => None,
     }
 }

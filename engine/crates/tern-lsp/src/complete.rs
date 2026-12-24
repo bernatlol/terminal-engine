@@ -10,6 +10,7 @@ use std::path::Path;
 use crate::api::{Entry, EntryKind, api};
 use crate::names::BUILTINS;
 use crate::project;
+use crate::runtime;
 use crate::scan::{blank, chain_before, is_word};
 use crate::symbols::{Class, Symbols, Type, Value};
 use crate::text::LineIndex;
@@ -207,40 +208,59 @@ fn members_of(symbols: &Symbols, of: &Type) -> Vec<Completion> {
         Type::Module(owner) => te_members(owner, None),
         Type::Class(Class::Api(class)) => te_members(class, Some(true)),
         Type::Instance(Class::Api(class)) => te_members(class, Some(false)),
-        Type::Class(class @ Class::User(_)) | Type::Instance(class @ Class::User(_)) => {
-            let mut found: Vec<Completion> = Vec::new();
-            let mut next = Some(class.clone());
-            let mut depth = 0;
-            while let Some(Class::User(line)) = next
-                && depth < 8
-            {
-                for binding in symbols.class_bindings(line) {
-                    let name = binding
-                        .target
-                        .strip_prefix("self.")
-                        .unwrap_or(&binding.target);
-                    if !found.iter().any(|c| c.label == name) {
-                        let kind = match binding.value {
-                            Value::Def(_) => CompletionKind::Method,
-                            _ => CompletionKind::Property,
-                        };
-                        found.push(Completion::new(name, kind));
-                    }
-                }
-                next = symbols.base_of(line, 0);
-                depth += 1;
-            }
-            if let Some(base) = symbols.api_base(class) {
-                for member in te_members(&base, Some(false)) {
-                    if !found.iter().any(|c| c.label == member.label) {
-                        found.push(member);
-                    }
-                }
-            }
+        Type::Class(class) | Type::Instance(class) => {
+            let mut found = Vec::new();
+            class_members(symbols, class, &mut found, 0);
             found
         }
         Type::File(path) => file_members(path),
+        Type::Std(module) => runtime::members(module)
+            .iter()
+            .map(|name| Completion::new(name, CompletionKind::Property))
+            .collect(),
+        Type::Builtin(name) => methods(name),
         Type::Function(_) | Type::Def => Vec::new(),
+    }
+}
+
+fn methods(of: &str) -> Vec<Completion> {
+    runtime::members(of)
+        .iter()
+        .map(|name| Completion::new(name, CompletionKind::Method))
+        .collect()
+}
+
+/// What an object of a class of the project has: what the class and those it derives from give it.
+fn class_members(symbols: &Symbols, class: &Class, found: &mut Vec<Completion>, depth: u8) {
+    if depth > 8 {
+        return;
+    }
+    let mut add = |new: Completion| {
+        if !found.iter().any(|c| c.label == new.label) {
+            found.push(new);
+        }
+    };
+    match class {
+        Class::Api(name) => te_members(name, Some(false)).into_iter().for_each(add),
+        Class::User(line) => {
+            for binding in symbols.class_bindings(*line) {
+                let name = binding
+                    .target
+                    .strip_prefix("self.")
+                    .unwrap_or(&binding.target);
+                let kind = match binding.value {
+                    Value::Def(_) => CompletionKind::Method,
+                    _ => CompletionKind::Property,
+                };
+                add(Completion::new(name, kind));
+            }
+            if let Some(base) = symbols.base_of(*line, 0) {
+                class_members(symbols, &base, found, depth + 1);
+            }
+        }
+        Class::Other(file, line) => {
+            class_members(&file.symbols, &Class::User(*line), found, depth + 1);
+        }
     }
 }
 
@@ -330,7 +350,12 @@ pub fn complete_in(
     let typed = &before[partial.len()..];
     if partial.trim_end().ends_with('.') {
         let blanked = blank(&source[..start + partial.trim_end().len()]);
-        let Some((chain, _)) = chain_before(&blanked[..blanked.len() - 1]) else {
+        let before_dot = blanked[..blanked.len() - 1].trim_end();
+        // After the quote of a string.
+        if before_dot.ends_with(['"', '\'']) {
+            return methods("str");
+        }
+        let Some((chain, _)) = chain_before(before_dot) else {
             return Vec::new();
         };
         let symbols = symbols();
