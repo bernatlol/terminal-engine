@@ -23,3 +23,52 @@ class PatternError(Exception):
 PatternError.__module__ = "re"
 error = PatternError
 _set_error(PatternError)
+
+
+class RegexFlag:
+    """A flag, an int that shows its name."""
+
+    def __repr__(self):
+        value = int(self)
+        if value == 0:
+            return "re.NOFLAG"
+        names = []
+        for bit, name in ((256, "ASCII"), (2, "IGNORECASE"), (4, "LOCALE"), (32, "UNICODE"),
+                          (8, "MULTILINE"), (16, "DOTALL"), (64, "VERBOSE"), (128, "DEBUG")):
+            if value & bit:
+                names.append("re." + name)
+                value &= ~bit
+        if value:
+            names.append(hex(value))
+        return "|".join(names)
+
+    def __bool__(self):
+        return int(self) != 0
+
+    def __hash__(self):
+        return hash(int(self))
+
+    def __tern_or__(self, other, reflected):
+        if not isinstance(other, int):
+            return NotImplemented
+        return _flag(int(self) | int(other))
+
+
+RegexFlag.__module__ = "re"
+_add_base(RegexFlag, int)
+
+
+def _flag(value):
+    flag = _new(RegexFlag)
+    _set_int(flag, value)
+    return flag
+
+
+NOFLAG = _flag(0)
+A = ASCII = _flag(256)
+I = IGNORECASE = _flag(2)
+L = LOCALE = _flag(4)
+M = MULTILINE = _flag(8)
+S = DOTALL = _flag(16)
+X = VERBOSE = _flag(64)
+U = UNICODE = _flag(32)

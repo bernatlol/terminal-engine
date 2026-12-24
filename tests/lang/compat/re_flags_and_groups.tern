@@ -1,0 +1,20 @@
+# The flags of re as values, the groups of repeats that can match nothing, the dotted and dotless i,
+# and what % does with the members of an IntEnum.
+import re
+print(str(re.I), f"{re.I}", '%d' % re.I, '%s' % re.M)
+print(repr(re.I|re.M), str(re.I|re.M), repr(re.I|re.S|re.X), repr(re.A|re.I))
+print(re.I + 0, re.I == 2, {re.I: 1}[2], repr(re.I|64), repr(64|re.I), repr(re.I|0), repr(re.NOFLAG|re.NOFLAG), repr(re.I|2048))
+print(int(re.U), isinstance(re.I, int), bool(re.NOFLAG), bool(re.I), re.IGNORECASE is re.I)
+print(repr(re.compile('a', re.I|re.M)), repr(re.compile('a', 10)), re.compile('a', re.I).flags, [re.I, re.U])
+print(re.findall("a", "aAa", re.I), re.findall("^a.b$", "A\nb", re.I | re.S))
+print(re.findall(r"(?i)ß|k|s|i", "ß ẞ K k \u212a s ſ I i İ ı"))
+print(re.findall("İ", "iIİı", re.I), re.findall("ı", "iIİı", re.I), re.findall("[h-j]+", "iIİıH", re.I), re.findall("[^i]", "aiIİı", re.I))
+print(re.findall("i", "iIİı"), re.findall("(?i:i)x", "İx ıX ix"), re.findall("i(?-i:i)", "İİ ıi Ii", re.I), re.findall("i", "iIİı", re.I|re.A))
+print(re.match(r"(a*)+", "aab").groups(), re.match(r"(a*)*", "b").groups(), re.match(r"(a*)*", "aa").groups(), re.match(r"(?:(a)|b)*", "ab").groups())
+print(re.match(r"(a|b?)*c", "abc").groups(), re.match("((a)|b)+", "ab").groups(), re.match(r"(a*)", "aa").groups(), re.match(r"(a*?)+", "aa").groups())
+print(re.match(r"(a+)*", "aa").groups(), re.match(r"(x?)*y", "xxy").span(1), re.findall(r"(\d*)+,", "12,3,"), re.sub(r"(a*)+b", r"<\1>", "aaab"))
+print(re.match(r"(?P<n>a?)+$", "aa").groupdict(), re.fullmatch(r"(a|)+", "aaa").groups())
+import enum
+class C(enum.IntEnum):
+    A = 1
+print("%s %r %d" % (C.A, C.A, C.A), "%s" % C.A, "%r" % C.A)

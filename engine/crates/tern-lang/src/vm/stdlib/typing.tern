@@ -5,19 +5,71 @@ TYPE_CHECKING = False
 
 def _show(value):
     if isinstance(value, type):
-        if value is type(None):
-            return "None"
         if value.__module__ == "builtins":
             return value.__qualname__
         return f"{value.__module__}.{value.__qualname__}"
-    if value is Ellipsis:
-        return "..."
     if isinstance(value, list):
         return "[" + ", ".join([_show(v) for v in value]) + "]"
     return repr(value)
 
 
-class _Alias:
+def _as_type(value):
+    """What an argument of a form stands for: `None` is its type, a string a name for later."""
+    if value is None:
+        return type(None)
+    if isinstance(value, str):
+        return ForwardRef(value)
+    return value
+
+
+class _Operand:
+    """What the forms and their subscriptions share: `|` makes a union of them."""
+
+    def __tern_or__(self, other, reflected):
+        # Tern has no methods for the operators on bits: the interpreter asks this one for `|`.
+        if not _is_member(other):
+            return NotImplemented
+        return _union((other, self) if reflected else (self, other))
+
+
+class ForwardRef(_Operand):
+    def __init__(self, arg):
+        self.__forward_arg__ = arg
+
+    def __eq__(self, other):
+        if not isinstance(other, ForwardRef):
+            return NotImplemented
+        return self.__forward_arg__ == other.__forward_arg__
+
+    def __hash__(self):
+        return hash(self.__forward_arg__)
+
+    def __repr__(self):
+        return f"ForwardRef({self.__forward_arg__!r})"
+
+
+def _is_member(value):
+    return value is None or isinstance(value, (type, str, _Operand))
+
+
+def _union(args):
+    members = []
+    for arg in args:
+        if isinstance(arg, _Alias) and arg.__origin__ is Union:
+            flat = arg.__args__
+        else:
+            flat = (_as_type(arg),)
+        for member in flat:
+            if member not in members:
+                members.append(member)
+    if not members:
+        raise TypeError("Cannot take a Union of no types.")
+    if len(members) == 1:
+        return members[0]
+    return _Alias(Union, tuple(members))
+
+
+class _Alias(_Operand):
     def __init__(self, origin, args):
         self.__origin__ = origin
         self.__args__ = args
@@ -26,33 +78,61 @@ class _Alias:
         return _Alias(self, item if isinstance(item, tuple) else (item,))
 
     def __eq__(self, other):
-        if not isinstance(other, _Alias):
+        if not isinstance(other, _Alias) or self.__origin__ is not other.__origin__:
             return NotImplemented
-        return self.__origin__ is other.__origin__ and self.__args__ == other.__args__
+        if self.__origin__ is Union:
+            # The order of the members of a union does not matter.
+            mine, theirs = self.__args__, other.__args__
+            return len(mine) == len(theirs) and all([a in theirs for a in mine])
+        return self.__args__ == other.__args__
 
     def __hash__(self):
+        if self.__origin__ is Union:
+            return hash(frozenset(self.__args__))
         return hash((id(self.__origin__), self.__args__))
 
     def __repr__(self):
+        if self.__origin__ is Union:
+            none = type(None)
+            return " | ".join(["None" if a is none else _show(a) for a in self.__args__])
         name = self.__origin__._name
-        if name in ("Union", "Optional"):
-            args = self.__args__ + (type(None),) if name == "Optional" else self.__args__
-            return " | ".join([_show(a) for a in args])
-        return f"typing.{name}[{', '.join([_show(a) for a in self.__args__])}]"
+        args = ", ".join([_show(a) for a in self.__args__]) or "()"
+        return f"typing.{name}[{args}]"
 
 
-class _Form:
+class _Form(_Operand):
     def __init__(self, name):
         self._name = name
 
     def __getitem__(self, item):
-        return _Alias(self, item if isinstance(item, tuple) else (item,))
+        args = item if isinstance(item, tuple) else (item,)
+        if self is Union:
+            return _union(args)
+        if self is Optional:
+            if isinstance(item, tuple):
+                raise TypeError(f"typing.Optional requires a single type. Got {item}.")
+            return _union((item, None))
+        if self is Literal:
+            # The values as they are, each one once.
+            seen, values = [], []
+            for value in args:
+                if (type(value), value) not in seen:
+                    seen.append((type(value), value))
+                    values.append(value)
+            return _Alias(self, tuple(values))
+        if self is Annotated:
+            return _Alias(self, (_as_type(args[0]),) + args[1:])
+        if self is Callable and len(args) == 2 and isinstance(args[0], list):
+            return _Alias(self, ([_as_type(a) for a in args[0]], _as_type(args[1])))
+        return _Alias(self, tuple([_as_type(a) for a in args]))
 
     def __repr__(self):
+        if self._name == "Union":
+            return "<class 'typing.Union'>"
         return f"typing.{self._name}"
 
 
-class TypeVar:
+class TypeVar(_Operand):
     def __init__(self, name, *constraints, bound=None, covariant=False, contravariant=False):
         self.__name__ = name
         self.__constraints__ = constraints

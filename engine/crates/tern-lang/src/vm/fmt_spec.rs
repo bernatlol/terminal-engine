@@ -4,7 +4,7 @@
 use super::Vm;
 use super::error::{ExcKind, VmResult, error, type_error, value_error};
 use super::object::Object;
-use super::ops::check_length;
+use super::ops::{MAX_LENGTH, check_length};
 use super::repr::{ascii_escape, float_repr};
 use super::special::Special;
 use super::value::Value;
@@ -542,6 +542,13 @@ impl Vm {
         if spec.is_empty() {
             return self.str_of(value);
         }
+        // A width or a precision is what makes the text long.
+        let widest = spec
+            .split(|c: char| !c.is_ascii_digit())
+            .filter_map(|digits| digits.parse::<usize>().ok())
+            .max()
+            .unwrap_or(0);
+        self.check_memory(widest.min(MAX_LENGTH))?;
         match value {
             Value::Int(i) => format_int(i, spec, "int"),
             Value::Bool(b) => format_int(i64::from(b), spec, "bool"),
@@ -624,6 +631,8 @@ impl Vm {
         if depth == 0 {
             return Err(value_error("Max string recursion exceeded"));
         }
+        self.check_memory(template.len().saturating_mul(4))?;
+        self.work_bytes(template.len())?;
         let chars: Vec<char> = template.chars().collect();
         let mut out = String::new();
         let mut i = 0;
@@ -661,6 +670,7 @@ impl Vm {
                     let field: String = chars[i + 1..end].iter().collect();
                     out.push_str(&self.format_one(&field, args, keywords, numbering, depth)?);
                     check_length(out.len())?;
+                    self.built(out.len())?;
                     i = end + 1;
                 }
                 '}' => {
@@ -879,6 +889,8 @@ impl Vm {
             ) || self.special(args, Special::GetItem).is_some());
         // Values taken from a mapping are rooted here until the whole text is built.
         let roots = self.roots.len();
+        self.check_memory(format.len().saturating_mul(4))?;
+        self.work_bytes(format.len())?;
         let chars: Vec<char> = format.chars().collect();
         let mut out = String::new();
         let mut next = 0;
@@ -973,6 +985,7 @@ impl Vm {
             check_length(width.unwrap_or(0))?;
             self.check_memory(width.unwrap_or(0))?;
             check_length(precision.unwrap_or(0))?;
+            self.check_memory(precision.unwrap_or(0))?;
             while matches!(chars.get(i), Some('h' | 'l' | 'L')) {
                 i += 1;
             }
@@ -1214,6 +1227,7 @@ impl Vm {
             };
             out.push_str(&piece);
             check_length(out.len())?;
+            self.built(out.len())?;
         }
         if next < items.len() && !mapping {
             return Err(type_error(

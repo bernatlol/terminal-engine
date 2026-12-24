@@ -18,6 +18,14 @@ _dicts = (dict, defaultdict, OrderedDict, Counter)
 _missing = object()
 
 
+class _Probe:
+    def method(self):
+        pass
+
+
+_bound = type(_Probe().method)
+
+
 def _is_atomic(x, cls):
     # Classes, classes with a class of their own, and the members of enums stay as they are.
     if cls in _atomic or isinstance(x, type):
@@ -37,20 +45,73 @@ def _empty_object(x, cls):
         raise TypeError(f"cannot pickle '{name}' object") from None
 
 
+def _defines(cls, name):
+    """Whether a class of the program, this one or an ancestor, has the attribute."""
+    for c in _mro(cls):
+        if _own(c, name) is not None:
+            return True
+    return False
+
+
+def _keep_alive(x, memo):
+    # What the memo knows by its `id` must not be freed, or another object could take the `id`.
+    try:
+        memo[id(memo)].append(x)
+    except KeyError:
+        memo[id(memo)] = [x]
+
+
+def _copy_state(x, y, memo):
+    """Gives `y` the state of the object `x`: copied too when there is a memo."""
+    cls = type(x)
+    gets = _defines(cls, "__getstate__")
+    if not gets and not _defines(cls, "__setstate__"):
+        for name, value in _attributes(x):
+            _setattr(y, name, value if memo is None else deepcopy(value, memo))
+        return
+    if gets:
+        state = x.__getstate__()
+    else:
+        state = {name: value for name, value in _attributes(x)} or None
+    if state is None:
+        return
+    if memo is not None:
+        _keep_alive(state, memo)
+        state = deepcopy(state, memo)
+    if _defines(cls, "__setstate__"):
+        y.__setstate__(state)
+        return
+    slots = None
+    if isinstance(state, tuple) and len(state) == 2:
+        state, slots = state
+    if state:
+        for name, value in state.items():
+            _setattr(y, name, value)
+    if slots:
+        for name, value in slots.items():
+            setattr(y, name, value)
+
+
 def copy(x):
     cls = type(x)
-    if _is_atomic(x, cls) or cls is tuple or cls is frozenset:
+    if _is_atomic(x, cls) or cls is tuple or cls is frozenset or cls is slice or cls is _bound:
         return x
     if cls is list or cls in _dicts or cls is set or cls is deque:
         return x.copy()
     copier = getattr(cls, "__copy__", None)
     if copier is not None:
         return copier(x)
+    y = _copy_iterator(x, None)
+    if y is not NotImplemented:
+        return y
     if isinstance(x, tuple):
         return cls._make(x)
-    y = _empty_object(x, cls)
-    for name, value in _attributes(x):
-        _setattr(y, name, value)
+    y = _copy_native(x)
+    if y is x:
+        return x
+    if y is NotImplemented:
+        y = _empty_object(x, cls)
+    _copy_state(x, y, None)
     return y
 
 
@@ -94,19 +155,35 @@ def deepcopy(x, memo=None):
         for item in x:
             y.append(deepcopy(item, memo))
     else:
-        copier = getattr(x, "__deepcopy__", None)
-        if copier is not None:
-            y = copier(memo)
-        elif isinstance(x, tuple):
-            y = cls._make([deepcopy(item, memo) for item in x])
-        else:
-            if isinstance(x, BaseException):
-                y = _new(cls, *deepcopy(x.args, memo))
-            else:
-                y = _empty_object(x, cls)
-            memo[key] = y
-            for name, value in _attributes(x):
-                _setattr(y, name, deepcopy(value, memo))
+        y = _deepcopy_object(x, cls, memo)
     if y is not x:
         memo[key] = y
+        _keep_alive(x, memo)
+    return y
+
+
+def _deepcopy_object(x, cls, memo):
+    copier = getattr(x, "__deepcopy__", None)
+    if copier is not None:
+        return copier(memo)
+    if cls is _bound:
+        function, owner = _method_parts(x)
+        return _bind(function, deepcopy(owner, memo))
+    if cls is slice:
+        return slice(deepcopy(x.start, memo), deepcopy(x.stop, memo), deepcopy(x.step, memo))
+    y = _copy_iterator(x, lambda value: deepcopy(value, memo))
+    if y is not NotImplemented:
+        return y
+    if isinstance(x, tuple):
+        return cls._make([deepcopy(item, memo) for item in x])
+    y = _copy_native(x)
+    if y is x:
+        return x
+    if y is NotImplemented:
+        if isinstance(x, BaseException):
+            y = _new(cls, *deepcopy(x.args, memo))
+        else:
+            y = _empty_object(x, cls)
+    memo[id(x)] = y
+    _copy_state(x, y, memo)
     return y

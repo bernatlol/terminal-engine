@@ -21,7 +21,7 @@ pub(super) use collections::{
     is_dict_class_method, ordereddict_from,
 };
 pub(super) use files::open;
-pub use files::{Access, PermissionHook};
+pub use files::{Access, EnvironmentHook, PermissionHook};
 pub(super) use re::Compiled;
 pub(super) use sys::Stream;
 

@@ -2,6 +2,7 @@
 from the annotations of the class body."""
 
 import copy
+import sys
 
 
 class FrozenInstanceError(AttributeError):
@@ -72,9 +73,16 @@ class _Params:
         self.kw_only = kw_only
 
 
-def _is_classvar(source):
+def _is_classvar(source, module):
     source = source.strip("\"'")
-    return source.startswith("ClassVar") or source.startswith("typing.ClassVar")
+    if source.startswith("ClassVar") or source.startswith("typing.ClassVar"):
+        return True
+    # It may have another name in the module.
+    names = source.split("[")[0].strip().split(".")
+    value = sys.modules.get(module)
+    for name in names:
+        value = getattr(value, name, None)
+    return repr(value) == "typing.ClassVar"
 
 
 def _set_new(cls, name, value):
@@ -110,7 +118,7 @@ def _collect(cls, kw_only):
             f = field(default=default)
         f.name = name
         f._owner = cls
-        f._classvar = _is_classvar(source)
+        f._classvar = _is_classvar(source, cls.__module__)
         if f._classvar:
             fields[name] = f
             continue

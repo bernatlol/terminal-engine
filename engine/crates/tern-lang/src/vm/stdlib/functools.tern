@@ -86,6 +86,10 @@ def _cached(user_function, maxsize, typed):
             key += tuple([type(v) for v in args])
             if kwargs:
                 key += tuple([type(v) for v in kwargs.values()])
+        elif len(key) == 1 and type(key[0]) in (int, str):
+            # As CPython: an int or a str alone is the key itself, so that `f(1)` and `f(1.0)`
+            # are told apart.
+            key = key[0]
         try:
             result = cache.get(key, _missing)
         except TypeError:

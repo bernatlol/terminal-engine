@@ -133,6 +133,16 @@ impl Vm {
         level: u16,
         top: bool,
     ) -> VmResult<Value> {
+        // What the standard library imports is the standard library, whatever the program calls
+        // its own files.
+        let data = &self.modules[from as usize];
+        if data.code.hidden
+            && level == 0
+            && let Some(standard) = stdlib::find(name)
+            && self.is_shadowed(name)
+        {
+            return self.standard_apart(standard);
+        }
         if level == 0 {
             let module = self.import_module(name)?;
             return match name.split_once('.') {
@@ -171,6 +181,38 @@ impl Vm {
         self.import_module(&full)
     }
 
+    /// Whether a file of the program has the name of this module of the standard library.
+    fn is_shadowed(&self, name: &str) -> bool {
+        !COMPILED_IN.contains(&name)
+            && self
+                .import_roots
+                .iter()
+                .any(|folder| module_file(folder, name).is_some())
+    }
+
+    /// The module of the standard library for the library itself, when the program has a module
+    /// of the same name: it is kept apart from `sys.modules`, which is the program's.
+    fn standard_apart(&mut self, standard: &'static StdModule) -> VmResult<Value> {
+        if let Some(&(_, module)) = self.apart.iter().find(|(name, _)| *name == standard.name) {
+            return Ok(module);
+        }
+        let theirs = self.loaded_module(standard.name);
+        // Out of `sys.modules` while the other one is made, it still has to be kept.
+        let roots = self.roots.len();
+        self.roots.extend(theirs);
+        self.unregister(standard.name);
+        let made = self.load_standard(standard);
+        if let Ok(module) = made {
+            self.apart.push((standard.name, module));
+        }
+        match theirs {
+            Some(theirs) => self.register_loaded(standard.name, theirs),
+            None => self.unregister(standard.name),
+        }
+        self.roots.truncate(roots);
+        made
+    }
+
     /// Imports a module by its full name, and the packages it is in.
     pub(super) fn import_module(&mut self, name: &str) -> VmResult<Value> {
         if let Some(module) = self.loaded_module(name) {
@@ -204,14 +246,13 @@ impl Vm {
         result
     }
 
-    /// The folder of a package: the first item of its `__path__`.
-    fn package_folder(&mut self, package: Value) -> Option<PathBuf> {
-        let path = self.get_attribute(package, "__path__").ok()?;
-        let first = match self.heap.object(path) {
-            Some(Object::List(items)) => items.first().copied()?,
-            _ => return None,
-        };
-        Some(PathBuf::from(&*self.heap.as_str(first)?))
+    /// The folder of a package that was loaded from a file, whatever its `__path__` now says and
+    /// whatever object a script put in its place in `sys.modules`.
+    fn package_folder(&self, package: Value) -> Option<PathBuf> {
+        match self.heap.object(package) {
+            Some(Object::Module(module)) => self.modules[module.script? as usize].package.clone(),
+            _ => None,
+        }
     }
 
     fn find_and_load(
@@ -287,6 +328,8 @@ impl Vm {
     /// Reads, compiles and runs a file of the program.
     fn load_source(&mut self, name: &str, file: &SourceModule) -> VmResult<Value> {
         let shown = file.path.display().to_string();
+        // A module that the script has just written is read whole.
+        self.flush_written_files();
         let source = match std::fs::read(&file.path) {
             Ok(bytes) => String::from_utf8(bytes).map_err(|_| {
                 error(
@@ -323,6 +366,7 @@ impl Vm {
         let value = self.string(package);
         self.set_module_global(index, "__package__", value);
         if let Some(folder) = &file.package {
+            self.modules[index as usize].package = Some(folder.clone());
             let folder = self.string(folder.display().to_string());
             let path = self.list(vec![folder]);
             self.set_module_global(index, "__path__", path);
@@ -334,10 +378,13 @@ impl Vm {
     /// leaves it if it fails.
     fn run_import(&mut self, name: &str, index: u32) -> VmResult<Value> {
         let module = self.modules[index as usize].object;
+        // The body may take itself out of `sys.modules`.
+        let roots = self.root_all(&[module]);
         self.register_loaded(name, module);
         self.modules[index as usize].initializing = true;
         let result = self.run_module(index);
         self.modules[index as usize].initializing = false;
+        self.roots.truncate(roots);
         if let Err(e) = result {
             self.unregister(name);
             return Err(e);
@@ -449,9 +496,13 @@ impl Vm {
         source: &str,
         hidden: bool,
     ) -> super::ModuleId {
+        // What the code takes is not an object: it is counted so that a script that makes many
+        // modules, as one that declares dataclasses in a loop does, collects them in time.
+        self.heap.grew(source.len() * 8);
         let source = Rc::new(SourceFile::new(filename, source));
         let code = self.load(&program.code, &source, hidden);
-        let index = self.modules.len() as u32;
+        let free = self.free_modules.pop();
+        let index = free.unwrap_or(self.modules.len() as u32);
         let object = self.heap.value(Object::Module(Box::new(Module {
             name: name.into(),
             attrs: Attrs::default(),
@@ -459,7 +510,7 @@ impl Vm {
             script: Some(index),
         })));
         let doc = code.doc;
-        self.modules.push(ModuleData {
+        let data = ModuleData {
             names: Vec::new(),
             values: Vec::new(),
             fallback: Vec::new(),
@@ -467,7 +518,13 @@ impl Vm {
             code,
             object,
             initializing: false,
-        });
+            package: None,
+            pinned: false,
+        };
+        match free {
+            Some(at) => self.modules[at as usize] = data,
+            None => self.modules.push(data),
+        }
         for global in &program.globals {
             self.global_slot(index, global);
         }

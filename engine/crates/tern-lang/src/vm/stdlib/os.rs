@@ -130,6 +130,10 @@ fn makedirs(vm: &mut Vm, mut args: Args) -> R {
         missing.push(head.clone());
         at = head;
     }
+    // The host is asked about each one before any is made.
+    for folder in &missing {
+        vm.check_permission(folder, Access::Write)?;
+    }
     for folder in missing.iter().rev() {
         make_folder(vm, folder, true)?;
     }
@@ -186,7 +190,7 @@ fn rename_path(vm: &mut Vm, mut args: Args, name: &str, replace: bool) -> R {
         ));
     }
     if let Err(e) = fs::rename(from, to) {
-        return Err(vm.io_error(&e, from));
+        return Err(vm.io_error_of_two(&e, from, to));
     }
     Ok(Value::None)
 }
@@ -201,16 +205,25 @@ fn replace(vm: &mut Vm, args: Args) -> R {
 
 fn getenv(vm: &mut Vm, mut args: Args) -> R {
     args.by_name("getenv", &["key", "default"], 1)?;
-    let Some(name) = vm.text(args.positional[0]) else {
+    let key = args.positional[0];
+    if vm.text(key).is_none() {
         return Err(type_error(format!(
             "str expected, not {}",
-            vm.type_name(args.positional[0])
+            vm.type_name(key)
         )));
-    };
-    Ok(match std::env::var(&*name) {
-        Ok(value) => vm.string(value),
-        Err(_) => args.positional.get(1).copied().unwrap_or(Value::None),
-    })
+    }
+    let default = args.positional.get(1).copied().unwrap_or(Value::None);
+    // `os.environ.get`, as in CPython: what the script sets and removes there counts.
+    let get = environment_method(vm, "get")?;
+    vm.roots.push(get);
+    vm.call_value(get, &[key, default])
+}
+
+/// A method of `os.environ`.
+fn environment_method(vm: &mut Vm, name: &str) -> VmResult<Value> {
+    let environ = vm.get_attribute(vm.os_module, "environ")?;
+    vm.roots.push(environ);
+    vm.get_attribute(environ, name)
 }
 
 macro_rules! table {
@@ -332,13 +345,21 @@ fn relpath(vm: &mut Vm, mut args: Args) -> R {
 fn expanduser(vm: &mut Vm, mut args: Args) -> R {
     let path = one_path(vm, &mut args, "expanduser", "path")?;
     let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let variable = vm.string(variable);
     let rest = path.strip_prefix('~').filter(|rest| {
         rest.is_empty() || rest.starts_with('/') || cfg!(windows) && rest.starts_with('\\')
     });
-    let expanded = match (rest, std::env::var(variable)) {
-        (Some(rest), Ok(home)) => format!("{home}{rest}"),
-        _ => path,
+    let expanded = match rest {
+        Some(rest) => {
+            vm.roots.push(variable);
+            let get = environment_method(vm, "get")?;
+            vm.roots.push(get);
+            let home = vm.call_value(get, &[variable])?;
+            vm.text(home).map(|home| format!("{}{rest}", &*home))
+        }
+        None => None,
     };
+    let expanded = expanded.unwrap_or(path);
     Ok(vm.string(expanded))
 }
 
@@ -347,7 +368,7 @@ fn found(vm: &mut Vm, args: &mut Args, name: &str) -> VmResult<Option<fs::Metada
     args.by_name(name, &["path"], 1)?;
     let value = args.positional[0];
     // A number would be a file descriptor, which Tern has not.
-    if matches!(value, Value::Int(_) | Value::Bool(_)) {
+    if matches!(value, Value::Int(_) | Value::Bool(_)) || has_null(vm, value) {
         return Ok(None);
     }
     let path = vm.path_arg(value)?;
@@ -373,7 +394,16 @@ fn isdir(vm: &mut Vm, mut args: Args) -> R {
     ))
 }
 
+/// Whether a path has a null byte: nothing is there, so `os.path.exists` and its like say so.
+fn has_null(vm: &Vm, value: Value) -> bool {
+    vm.text(value).is_some_and(|path| path.contains('\0'))
+}
+
 fn islink(vm: &mut Vm, mut args: Args) -> R {
+    args.by_name("islink", &["path"], 1)?;
+    if has_null(vm, args.positional[0]) {
+        return Ok(Value::Bool(false));
+    }
     let path = one_path(vm, &mut args, "islink", "path")?;
     let link = vm.permitted(&path, Access::Read)
         && fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink());
@@ -480,6 +510,11 @@ pub(super) fn setup(vm: &mut Vm) -> Attributes {
         if cfg!(windows) {
             key = key.to_uppercase();
         }
+        if let Some(shows) = &mut vm.environment_hook
+            && !shows(&key)
+        {
+            continue;
+        }
         let key = vm.string(key);
         let value = vm.string(value);
         // A string key cannot fail to hash.
@@ -508,6 +543,7 @@ pub(super) fn finish(vm: &mut Vm, os: Value) -> VmResult<()> {
         script: None,
     })));
     vm.register_loaded("os.path", module);
+    vm.os_module = os;
     let Value::Obj(_) = os else {
         return Err(error(ExcKind::ImportError, "os is not a module"));
     };
