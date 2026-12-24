@@ -87,6 +87,42 @@ const LINKS: &str = r##"<!doctype html><meta charset=utf-8><title>links</title>
 <br><a href="#Delete">Delete account</a> <a href="#Keep">Keep account</a>
 <script>onhashchange=()=>document.title='went to '+location.hash</script>"##;
 
+/// Words a page has but does not show, next to ones it does.
+const HIDDEN: &str = r##"<!doctype html><meta charset=utf-8><title>hidden</title>
+<style>body{font:14px sans-serif}p{margin:6px 0}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+#cover{position:absolute;left:0;top:0;width:300px;height:100%;background:white}</style>
+<p>seen first</p>
+<p style="color:transparent">no-color</p>
+<p style="color:rgba(0,0,0,0)">no-alpha</p>
+<div style="opacity:0"><p>no-opacity</p></div>
+<div><span class="sr-only">for-readers</span></div><br>
+<div style="height:0;overflow:hidden"><p>folded-menu</p></div><br>
+<p style="clip-path:inset(100%)">clipped-away</p>
+<p style="clip-path:inset(0 0 100% 0)">clipped-below</p>
+<p style="position:relative">under-a-cover<span id=cover></span></p>
+<p style="color:white">white-on-white</p>
+<p><input value=plain-field> <input type=PASSWORD value=hunter2>
+<input value=masked-field style="-webkit-text-security:disc"> <input value=faded-field style="opacity:0"></p>
+<div style="width:70px;overflow:hidden;white-space:nowrap">shortened beyond-the-edge</div>
+<p>seen last</p>"##;
+
+/// An area of several lines and a list, to be written in and chosen from.
+const AREA: &str = r##"<!doctype html><meta charset=utf-8><title>area</title>
+<style>body{margin:0;font:14px sans-serif}textarea{position:absolute;left:0;top:0;width:500px;height:80px}
+select{position:absolute;left:0;top:100px;width:120px;height:24px}
+#long{top:140px;height:50px}</style>
+<textarea id=t></textarea><select><option>Spain<option>France<option>Germany</select>
+<textarea id=long>row-1
+row-2
+row-3
+row-4
+row-5
+row-6
+row-7
+row-8</textarea>
+<script>long.scrollTop=10000</script>"##;
+
 /// Serves the pages of the tests, a thread for each connection.
 fn server() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
@@ -106,6 +142,10 @@ fn server() -> String {
                 let path = request.split(' ').nth(1).unwrap_or("/");
                 let (kind, body) = if path == "/" {
                     ("text/html", FORM.to_string())
+                } else if path == "/hidden" {
+                    ("text/html", HIDDEN.to_string())
+                } else if path == "/area" {
+                    ("text/html", AREA.to_string())
                 } else if path == "/links" {
                     ("text/html", LINKS.to_string())
                 } else if let Some(query) = path.strip_prefix("/search?") {
@@ -510,4 +550,69 @@ fn a_click_on_a_written_word_reaches_that_word() {
             thread::sleep(DOUBLE);
         }
     }
+}
+
+#[test]
+fn words_that_a_page_does_not_show_are_not_written_over_it() {
+    let temp = folder("hidden");
+    let Some(mut browser) = browser(&temp) else {
+        return;
+    };
+    let site = server();
+    browser.open(&format!("{site}/hidden"));
+    until(&mut browser, "the page", |b| {
+        b.title() == "hidden" && b.frame().is_some()
+    });
+    find(&mut browser, "seen last");
+    let shown = screen(&mut browser);
+    for seen in ["seen first", "plain-field", "•••••••", "shortened"] {
+        assert!(shown.contains(seen), "no {seen:?} in\n{shown}");
+    }
+    for hidden in [
+        "no-color",
+        "no-alpha",
+        "no-opacity",
+        "for-readers",
+        "folded",
+        "clipped",
+        "under-a",
+        "white-on",
+        "hunter2",
+        "masked",
+        "faded",
+        "beyond-the-edge",
+    ] {
+        assert!(!shown.contains(hidden), "{hidden:?} in\n{shown}");
+    }
+}
+
+#[test]
+fn what_is_typed_in_an_area_and_chosen_from_a_list_is_written() {
+    let temp = folder("area");
+    let Some(mut browser) = browser(&temp) else {
+        return;
+    };
+    let site = server();
+    browser.open(&format!("{site}/area"));
+    until(&mut browser, "the page", |b| {
+        b.title() == "area" && b.frame().is_some()
+    });
+    // The list's first choice, and the end of the area that is scrolled to it.
+    find(&mut browser, "Spain");
+    find(&mut browser, "row-8");
+    assert!(!screen(&mut browser).contains("row-1"));
+
+    click(&mut browser, 100, 30);
+    write(&mut browser, "typed words");
+    press(&mut browser, Key::Enter);
+    write(&mut browser, "second line");
+    let first = find(&mut browser, "typed words");
+    let second = find(&mut browser, "second line");
+    assert_eq!((second.0, second.1), (first.0, first.1 + 1));
+
+    click(&mut browser, 40, 110);
+    press(&mut browser, Key::Down);
+    press(&mut browser, Key::Enter);
+    find(&mut browser, "France");
+    assert!(!screen(&mut browser).contains("Spain"));
 }

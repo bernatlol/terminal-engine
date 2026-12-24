@@ -17,6 +17,54 @@ const MOST: usize = 4000;
 const LONGEST: usize = 1000;
 /// Places looked at along each edge of a piece to know the color behind it.
 const SAMPLES: u32 = 48;
+/// Most things over a page that are remembered as hiding what is under them.
+const COVERS: usize = 1000;
+/// Elements looked at above one, to know whether it is seen.
+const DEPTH: usize = 256;
+/// The most the parts of a color may differ where nothing is drawn.
+const FLAT: u8 = 6;
+
+/// The styles of the elements that [`read`] looks at, in the order the browser is to give them.
+pub(crate) const STYLES: [&str; 13] = [
+    "color",
+    "visibility",
+    "opacity",
+    "-webkit-text-fill-color",
+    "background-color",
+    "overflow-x",
+    "overflow-y",
+    "position",
+    "clip-path",
+    "clip",
+    "-webkit-text-security",
+    "line-height",
+    "font-size",
+];
+const COLOR: usize = 0;
+const VISIBILITY: usize = 1;
+const OPACITY: usize = 2;
+const FILL: usize = 3;
+const BACKGROUND: usize = 4;
+const OVERFLOW_X: usize = 5;
+const OVERFLOW_Y: usize = 6;
+const POSITION: usize = 7;
+const CLIP_PATH: usize = 8;
+const CLIP: usize = 9;
+const SECURITY: usize = 10;
+const LINE_HEIGHT: usize = 11;
+const FONT_SIZE: usize = 12;
+
+/// What a piece of text is of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Kind {
+    /// Words of the page.
+    Text,
+    /// The value of a field or the choice of a list.
+    Field,
+    /// The text of an area of several lines, which has this many lines scrolled out of sight above, or
+    /// is scrolled to its end.
+    Area { skip: usize, end: bool },
+}
 
 /// A line of text of the page, where it is on the screen, in page pixels.
 #[derive(Debug, Clone, PartialEq)]
@@ -27,39 +75,397 @@ pub(crate) struct TextBox {
     pub(crate) height: f64,
     pub(crate) text: String,
     pub(crate) color: Rgba,
+    pub(crate) kind: Kind,
 }
 
-/// `rgb(1, 2, 3)` or `rgba(1, 2, 3, 0.5)`.
-fn color(text: &str) -> Option<Rgba> {
+/// The parts of `rgb(1, 2, 3)` or `rgba(1, 2, 3, 0.5)`.
+fn parts(text: &str) -> Option<impl Iterator<Item = Option<f64>>> {
     let inside = text.split_once('(')?.1.strip_suffix(')')?;
-    let mut parts = inside.split(',').map(|p| p.trim().parse::<f64>().ok());
+    Some(inside.split(',').map(|p| p.trim().parse::<f64>().ok()))
+}
+
+fn color(text: &str) -> Option<Rgba> {
+    let mut parts = parts(text)?;
     let mut next = || parts.next().flatten().map(|v| v.clamp(0.0, 255.0) as u8);
     let (r, g, b) = (next()?, next()?, next()?);
     Some(Rgba::rgb(r, g, b))
+}
+
+/// How much of what is behind a color hides, from 0 to 1. A color not understood hides all.
+fn alpha(text: &str) -> f64 {
+    if text == "transparent" {
+        return 0.0;
+    }
+    parts(text)
+        .and_then(|mut parts| parts.nth(3).flatten())
+        .unwrap_or(1.0)
 }
 
 fn number(value: &Value, at: usize) -> f64 {
     value[at].as_f64().unwrap_or(0.0)
 }
 
-/// The pieces of text in the answer to `DOMSnapshot.captureSnapshot` that are in a view of this size.
-/// Only the page itself is read, not its frames.
-pub(crate) fn read(snapshot: &Value, view: (u32, u32)) -> Vec<TextBox> {
-    let document = &snapshot["documents"][0];
-    let strings = &snapshot["strings"];
-    let string = |index: &Value| {
+/// `12.5px` as 12.5.
+fn pixels(text: &str) -> Option<f64> {
+    text.strip_suffix("px")?.parse().ok()
+}
+
+/// Whether a `clip-path` leaves nothing of an element. Only the usual ways of hiding one are known.
+fn cut_away(path: &str) -> bool {
+    if path.starts_with("circle(0px") || path.starts_with("circle(0%") {
+        return true;
+    }
+    let Some(inside) = path.strip_prefix("inset(") else {
+        return path == "polygon(0px 0px, 0px 0px, 0px 0px)";
+    };
+    let inside = inside.split([')', 'r']).next().unwrap_or("");
+    let sides: Vec<Option<f64>> = inside
+        .split_whitespace()
+        .map(|side| side.strip_suffix('%')?.parse().ok())
+        .collect();
+    let Some(&top) = sides.first() else {
+        return false;
+    };
+    let right = sides.get(1).copied().unwrap_or(top);
+    let bottom = sides.get(2).copied().unwrap_or(top);
+    let left = sides.get(3).copied().unwrap_or(right);
+    let all = |a: Option<f64>, b: Option<f64>| a.zip(b).is_some_and(|(a, b)| a + b >= 100.0);
+    all(top, bottom) || all(left, right)
+}
+
+/// Whether the old `clip: rect(...)` leaves a pixel at most.
+fn clipped_away(clip: &str) -> bool {
+    let Some(inside) = clip.strip_prefix("rect(").and_then(|c| c.strip_suffix(')')) else {
+        return false;
+    };
+    let sides: Vec<f64> = inside
+        .split([',', ' '])
+        .filter(|s| !s.is_empty())
+        .filter_map(pixels)
+        .collect();
+    matches!(sides[..], [top, right, bottom, left] if right - left <= 1.0 || bottom - top <= 1.0)
+}
+
+/// A part of the screen, in page pixels.
+#[derive(Debug, Clone, Copy)]
+struct Rect {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+}
+
+const EVERYWHERE: Rect = Rect {
+    left: f64::NEG_INFINITY,
+    top: f64::NEG_INFINITY,
+    right: f64::INFINITY,
+    bottom: f64::INFINITY,
+};
+
+/// An opaque thing drawn over the page.
+struct Cover {
+    area: Rect,
+    order: i64,
+    node: usize,
+}
+
+/// The answer to `DOMSnapshot.captureSnapshot`.
+struct Snapshot<'a> {
+    strings: &'a Value,
+    nodes: &'a Value,
+    layout: &'a Value,
+    scroll: (f64, f64),
+    /// Where the layout of each node is.
+    places: HashMap<usize, usize>,
+    covers: Vec<Cover>,
+}
+
+impl<'a> Snapshot<'a> {
+    fn new(snapshot: &'a Value) -> Self {
+        let document = &snapshot["documents"][0];
+        let layout = &document["layout"];
+        let places = layout["nodeIndex"]
+            .as_array()
+            .map_or_else(HashMap::new, |all| {
+                all.iter()
+                    .enumerate()
+                    .filter_map(|(place, node)| {
+                        Some((usize::try_from(node.as_u64()?).ok()?, place))
+                    })
+                    .collect()
+            });
+        let mut page = Self {
+            strings: &snapshot["strings"],
+            nodes: &document["nodes"],
+            layout,
+            scroll: (
+                document["scrollOffsetX"].as_f64().unwrap_or(0.0),
+                document["scrollOffsetY"].as_f64().unwrap_or(0.0),
+            ),
+            places,
+            covers: Vec::new(),
+        };
+        page.covers = page.covers();
+        page
+    }
+
+    fn string(&self, index: &Value) -> &'a str {
         index
             .as_u64()
-            .and_then(|i| strings[i as usize].as_str())
+            .and_then(|i| self.strings[i as usize].as_str())
             .unwrap_or("")
-    };
-    let scroll = (
-        document["scrollOffsetX"].as_f64().unwrap_or(0.0),
-        document["scrollOffsetY"].as_f64().unwrap_or(0.0),
-    );
-    let layout = &document["layout"];
-    let boxes = &document["textBoxes"];
+    }
+
+    fn style(&self, place: usize, which: usize) -> &'a str {
+        self.string(&self.layout["styles"][place][which])
+    }
+
+    fn bounds(&self, place: usize) -> (f64, f64, f64, f64) {
+        let bounds = &self.layout["bounds"][place];
+        (
+            number(bounds, 0) - self.scroll.0,
+            number(bounds, 1) - self.scroll.1,
+            number(bounds, 2),
+            number(bounds, 3),
+        )
+    }
+
+    fn parent(&self, node: usize) -> Option<usize> {
+        usize::try_from(self.nodes["parentIndex"][node].as_i64()?).ok()
+    }
+
+    fn name(&self, node: usize) -> &'a str {
+        self.string(&self.nodes["nodeName"][node])
+    }
+
+    fn attribute(&self, node: usize, name: &str) -> Option<&'a str> {
+        self.nodes["attributes"][node]
+            .as_array()?
+            .chunks_exact(2)
+            .find(|pair| self.string(&pair[0]).eq_ignore_ascii_case(name))
+            .map(|pair| self.string(&pair[1]))
+    }
+
+    /// `node` and what it is inside of, from the inside out.
+    fn up(&self, node: usize) -> impl Iterator<Item = usize> + '_ {
+        std::iter::successors(Some(node), |&n| self.parent(n)).take(DEPTH)
+    }
+
+    /// The part of the screen where what the element `node` holds can be seen, or `None` if it cannot
+    /// be seen anywhere: it is transparent or cut away. With `own`, what the element itself cuts off of
+    /// its content counts.
+    fn window(&self, node: usize, own: bool) -> Option<Rect> {
+        let mut window = EVERYWHERE;
+        let mut opacity = 1.0;
+        // A box placed on its own is not cut by those that are not what it is placed in.
+        let (mut free, mut fixed) = (false, false);
+        for element in self.up(node) {
+            let Some(&place) = self.places.get(&element) else {
+                continue;
+            };
+            opacity *= self.style(place, OPACITY).parse().unwrap_or(1.0);
+            let position = self.style(place, POSITION);
+            let placed = matches!(position, "absolute" | "fixed");
+            if cut_away(self.style(place, CLIP_PATH))
+                || placed && clipped_away(self.style(place, CLIP))
+            {
+                return None;
+            }
+            if (element != node || own) && !fixed {
+                free &= matches!(position, "" | "static");
+                // What these two cut off is the screen, which is seen to anyway.
+                let root = matches!(self.name(element), "HTML" | "BODY");
+                if !free && !root {
+                    let (x, y, width, height) = self.bounds(place);
+                    let cuts = |which| !matches!(self.style(place, which), "" | "visible");
+                    if cuts(OVERFLOW_X) {
+                        window.left = window.left.max(x);
+                        window.right = window.right.min(x + width);
+                    }
+                    if cuts(OVERFLOW_Y) {
+                        window.top = window.top.max(y);
+                        window.bottom = window.bottom.min(y + height);
+                    }
+                }
+            }
+            fixed |= position == "fixed";
+            free |= position == "absolute";
+        }
+        (opacity >= 0.1).then_some(window)
+    }
+
+    /// The boxes with a background of their own that are placed over the page.
+    fn covers(&self) -> Vec<Cover> {
+        let mut found = Vec::new();
+        let orders = &self.layout["paintOrders"];
+        for (&node, &place) in &self.places {
+            if found.len() == COVERS {
+                break;
+            }
+            let Some(order) = orders[place].as_i64() else {
+                continue;
+            };
+            let background = self.style(place, BACKGROUND);
+            if background.is_empty()
+                || alpha(background) < 0.9
+                || self.style(place, VISIBILITY) != "visible"
+                || matches!(self.name(node), "HTML" | "BODY" | "#document")
+            {
+                continue;
+            }
+            // Only what is taken out of the flow of the page, or is inside of something that is.
+            let lifted = self.up(node).any(|n| {
+                self.places
+                    .get(&n)
+                    .is_some_and(|&p| !matches!(self.style(p, POSITION), "" | "static"))
+            });
+            if !lifted {
+                continue;
+            }
+            let Some(window) = self.window(node, false) else {
+                continue;
+            };
+            let (x, y, width, height) = self.bounds(place);
+            let area = Rect {
+                left: x.max(window.left),
+                top: y.max(window.top),
+                right: (x + width).min(window.right),
+                bottom: (y + height).min(window.bottom),
+            };
+            if area.left < area.right && area.top < area.bottom {
+                found.push(Cover { area, order, node });
+            }
+        }
+        found
+    }
+
+    /// Adds to `found` what is seen of a piece that is written by the node `node`, laid out at `place`.
+    fn seen(&self, piece: TextBox, node: usize, place: usize, found: &mut Vec<TextBox>) {
+        // A text takes its looks from the element it is in.
+        let text = self.name(node) == "#text";
+        let element = match self.parent(node) {
+            Some(parent) if text => parent,
+            _ => node,
+        };
+        let Some(window) = self.window(element, piece.kind == Kind::Text) else {
+            return;
+        };
+        let middle = piece.y + piece.height / 2.0;
+        if let Kind::Area { .. } = piece.kind {
+            // Its lines are not known yet: what is over its middle hides all of it.
+            let center = piece.x + piece.width / 2.0;
+            if center < window.left
+                || center >= window.right
+                || middle < window.top
+                || middle >= window.bottom
+                || self
+                    .holes(node, place, middle)
+                    .any(|(left, right)| center >= left && center < right)
+            {
+                return;
+            }
+            found.push(piece);
+            return;
+        }
+        if middle < window.top || middle >= window.bottom {
+            return;
+        }
+        let holes: Vec<(f64, f64)> = self.holes(node, place, middle).collect();
+        let total: u32 = piece.text.chars().map(|c| u32::from(char_width(c))).sum();
+        let part = |columns: u32| f64::from(columns) / f64::from(total.max(1)) * piece.width;
+        // Runs of characters that are seen: where each starts, in columns, and its text.
+        let mut runs: Vec<(u32, u32, String)> = Vec::new();
+        let (mut before, mut open, mut hidden) = (0, false, false);
+        for c in piece.text.chars() {
+            let size = u32::from(char_width(c));
+            let at = piece.x + part(before) + part(size) / 2.0;
+            let shown = at >= window.left
+                && at < window.right
+                && !holes.iter().any(|&(left, right)| at >= left && at < right);
+            if !shown {
+                (open, hidden) = (false, true);
+            } else if let Some((_, end, run)) = runs.last_mut().filter(|_| open) {
+                *end += size;
+                run.push(c);
+            } else {
+                runs.push((before, before + size, c.to_string()));
+                open = true;
+            }
+            before += size;
+        }
+        if !hidden {
+            found.push(piece);
+            return;
+        }
+        found.extend(
+            runs.into_iter()
+                .filter(|(_, _, run)| !run.trim().is_empty())
+                .map(|(start, end, text)| TextBox {
+                    x: piece.x + part(start),
+                    width: part(end - start),
+                    text,
+                    ..piece
+                }),
+        );
+    }
+
+    /// The stretches of the row at height `y` that something covers, over what `node` writes.
+    fn holes(&self, node: usize, place: usize, y: f64) -> impl Iterator<Item = (f64, f64)> + '_ {
+        let order = self.layout["paintOrders"][place].as_i64();
+        self.covers
+            .iter()
+            .filter(move |cover| {
+                order.is_some_and(|order| cover.order > order)
+                    && y >= cover.area.top
+                    && y < cover.area.bottom
+                    && !self.up(node).any(|n| n == cover.node)
+            })
+            .map(|cover| (cover.area.left, cover.area.right))
+    }
+
+    /// Whether the characters of what is at `place` are to be hidden, as those of a password are.
+    fn secret(&self, place: usize) -> bool {
+        !matches!(self.style(place, SECURITY), "" | "none")
+    }
+
+    /// The color of the text at `place`, or `None` if it cannot be seen.
+    fn ink(&self, place: usize) -> Option<Rgba> {
+        if self.style(place, VISIBILITY) != "visible" {
+            return None;
+        }
+        let fill = self.style(place, FILL);
+        let written = if fill.is_empty() {
+            self.style(place, COLOR)
+        } else {
+            fill
+        };
+        (alpha(written) >= 0.1).then(|| color(written).unwrap_or(Rgba::BLACK))
+    }
+}
+
+/// The text to write for `written`, on one line or keeping its lines, with dots for a secret.
+fn shown(written: impl Iterator<Item = char>, secret: bool, lines: bool) -> String {
+    written
+        .map(|c| match c {
+            '\n' if lines => c,
+            c if c.is_whitespace() => ' ',
+            c => c,
+        })
+        .filter(|&c| c == '\n' || !c.is_control())
+        .take(LONGEST)
+        .map(|c| if secret && c != '\n' { '•' } else { c })
+        .collect()
+}
+
+/// The pieces of text in the answer to `DOMSnapshot.captureSnapshot` that are seen in a view of this
+/// size. Only the page itself is read, not its frames.
+pub(crate) fn read(snapshot: &Value, view: (u32, u32)) -> Vec<TextBox> {
+    let page = Snapshot::new(snapshot);
+    let boxes = &snapshot["documents"][0]["textBoxes"];
     let count = boxes["layoutIndex"].as_array().map_or(0, Vec::len);
+    let in_view = |x: f64, y: f64, width: f64, height: f64| {
+        x + width > 0.0 && y + height > 0.0 && x < f64::from(view.0) && y < f64::from(view.1)
+    };
     // The text of a box is given as a place in that of its element, counted in UTF-16.
     let mut element: (u64, Vec<u16>) = (u64::MAX, Vec::new());
     let mut found = Vec::new();
@@ -68,21 +474,22 @@ pub(crate) fn read(snapshot: &Value, view: (u32, u32)) -> Vec<TextBox> {
             continue;
         };
         let bounds = &boxes["bounds"][i];
-        let (x, y) = (number(bounds, 0) - scroll.0, number(bounds, 1) - scroll.1);
+        let (x, y) = (
+            number(bounds, 0) - page.scroll.0,
+            number(bounds, 1) - page.scroll.1,
+        );
         let (width, height) = (number(bounds, 2), number(bounds, 3));
-        let seen =
-            x + width > 0.0 && y + height > 0.0 && x < f64::from(view.0) && y < f64::from(view.1);
-        if !seen {
+        if !in_view(x, y, width, height) {
             continue;
         }
-        let styles = &layout["styles"][at as usize];
-        if string(&styles[1]) != "visible" || string(&styles[2]) == "0" {
+        let place = at as usize;
+        let Some(color) = page.ink(place) else {
             continue;
-        }
+        };
         if element.0 != at {
             element = (
                 at,
-                string(&layout["text"][at as usize])
+                page.string(&page.layout["text"][place])
                     .encode_utf16()
                     .collect(),
             );
@@ -91,96 +498,234 @@ pub(crate) fn read(snapshot: &Value, view: (u32, u32)) -> Vec<TextBox> {
         let length = boxes["length"][i].as_u64().unwrap_or(0) as usize;
         let start = start.min(element.1.len());
         let end = start.saturating_add(length).min(element.1.len());
-        let text: String = String::from_utf16_lossy(&element.1[start..end])
-            .chars()
-            .map(|c| if c.is_whitespace() { ' ' } else { c })
-            .filter(|c| !c.is_control())
-            .take(LONGEST)
-            .collect();
+        let written = String::from_utf16_lossy(&element.1[start..end]);
+        let text = shown(written.chars(), page.secret(place), false);
         if text.trim().is_empty() {
             continue;
         }
-        found.push(TextBox {
+        let piece = TextBox {
             x,
             y,
             width,
             height,
             text,
-            color: color(string(&styles[0])).unwrap_or(Rgba::BLACK),
-        });
-        if found.len() == MOST {
+            color,
+            kind: Kind::Text,
+        };
+        let node = page.layout["nodeIndex"][place]
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok());
+        match node {
+            Some(node) => page.seen(piece, node, place, &mut found),
+            None => found.push(piece),
+        }
+        if found.len() >= MOST {
             break;
         }
     }
-    fields(document, &string, scroll, view, &mut found);
+    fields(&page, view, &mut found);
     found
 }
 
-/// The values of the fields of forms, which are not among the text of the page. A password is never
-/// written: only how long it is.
-fn fields<'a>(
-    document: &'a Value,
-    string: &impl Fn(&'a Value) -> &'a str,
-    scroll: (f64, f64),
-    view: (u32, u32),
-    found: &mut Vec<TextBox>,
-) {
-    let nodes = &document["nodes"];
-    let layout = &document["layout"];
-    let (Some(filled), Some(places)) = (
-        nodes["inputValue"]["index"].as_array(),
-        layout["nodeIndex"].as_array(),
-    ) else {
-        return;
-    };
-    for (at, node) in filled.iter().enumerate() {
-        let Some(node) = node.as_u64() else {
-            continue;
-        };
-        let attributes = nodes["attributes"][node as usize]
+/// The values of the fields of forms and the choices of lists, which are not among the text of the
+/// page. A password is never written: only how long it is.
+fn fields(page: &Snapshot, view: (u32, u32), found: &mut Vec<TextBox>) {
+    let text_pieces = found.len();
+    // The nodes of one kind of value and the values, as indexes of the strings.
+    let values = |name: &str| {
+        let data = &page.nodes[name];
+        data["index"]
             .as_array()
-            .map_or(&[][..], Vec::as_slice);
-        let kind = attributes
-            .chunks_exact(2)
-            .find(|pair| string(&pair[0]).eq_ignore_ascii_case("type"))
-            .map_or_else(String::new, |pair| string(&pair[1]).to_ascii_lowercase());
-        let written = match kind.as_str() {
-            "" | "text" | "search" | "email" | "url" | "tel" | "number" | "password" | "submit"
-            | "button" | "reset" => string(&nodes["inputValue"]["value"][at]),
-            _ => continue,
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .filter_map(move |(at, node)| {
+                Some((usize::try_from(node.as_u64()?).ok()?, &data["value"][at]))
+            })
+    };
+    let mut add = |node: usize, written: String, kind: Kind| {
+        let Some(&place) = page.places.get(&node) else {
+            return;
         };
-        let Some(place) = places.iter().position(|n| n.as_u64() == Some(node)) else {
-            continue;
-        };
-        let bounds = &layout["bounds"][place];
-        let (x, y) = (number(bounds, 0) - scroll.0, number(bounds, 1) - scroll.1);
-        let (width, height) = (number(bounds, 2), number(bounds, 3));
-        let styles = &layout["styles"][place];
+        let (x, y, width, height) = page.bounds(place);
         let seen =
             x + width > 0.0 && y + height > 0.0 && x < f64::from(view.0) && y < f64::from(view.1);
         // The label of a button is often among the text already.
-        let there = found
+        let there = found[..text_pieces]
             .iter()
             .any(|t| t.x >= x && t.y >= y && t.x < x + width && t.y < y + height);
-        if !seen || there || written.is_empty() || string(&styles[1]) != "visible" {
-            continue;
+        let Some(color) = page.ink(place) else {
+            return;
+        };
+        if !seen || there || written.is_empty() || found.len() >= text_pieces + MOST {
+            return;
         }
-        let shown = written.chars().filter(|c| !c.is_control()).take(LONGEST);
-        let text: String = if kind == "password" {
-            shown.map(|_| '•').collect()
+        // A list has its arrow at the right.
+        let edge = if page.name(node) == "SELECT" {
+            20.0
         } else {
-            shown.collect()
+            8.0
         };
         // Inside the field's border, where the color behind its text is.
-        found.push(TextBox {
+        let piece = TextBox {
             x: x + 4.0,
             y: y + 3.0,
-            width: (width - 8.0).max(1.0),
+            width: (width - edge).max(1.0),
             height: (height - 6.0).max(height.min(8.0)),
-            text,
-            color: color(string(&styles[0])).unwrap_or(Rgba::BLACK),
-        });
+            text: written,
+            color,
+            kind,
+        };
+        page.seen(piece, node, place, found);
+    };
+    let secret = |node: usize| page.places.get(&node).is_some_and(|&p| page.secret(p));
+    for (node, value) in values("inputValue") {
+        let kind = page
+            .attribute(node, "type")
+            .map_or_else(String::new, str::to_ascii_lowercase);
+        if !matches!(
+            kind.as_str(),
+            "" | "text"
+                | "search"
+                | "email"
+                | "url"
+                | "tel"
+                | "number"
+                | "password"
+                | "submit"
+                | "button"
+                | "reset"
+        ) {
+            continue;
+        }
+        let hidden = kind == "password" || secret(node);
+        let written = shown(page.string(value).chars(), hidden, false);
+        add(node, written, Kind::Field);
     }
+    for (node, value) in values("textValue") {
+        let Some(&place) = page.places.get(&node) else {
+            continue;
+        };
+        let written = shown(page.string(value).chars(), secret(node), true);
+        // How far it is scrolled, and how much there is to scroll over.
+        let scroll = &page.layout["scrollRects"][place];
+        let (top, whole) = (number(scroll, 1), number(scroll, 3));
+        let visible = number(&page.layout["clientRects"][place], 3);
+        let line = pixels(page.style(place, LINE_HEIGHT))
+            .or_else(|| pixels(page.style(place, FONT_SIZE)).map(|size| size * 1.15))
+            .unwrap_or(15.0);
+        let skip = (top / line.max(1.0)).round() as usize;
+        let end = top > 0.0 && top + visible >= whole - 2.0;
+        add(node, written, Kind::Area { skip, end });
+    }
+    // The choice of each list that shows one.
+    let chosen: Vec<usize> = page.nodes["optionSelected"]["index"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|n| usize::try_from(n.as_u64()?).ok())
+        .collect();
+    if chosen.is_empty() {
+        return;
+    }
+    let mut labels: HashMap<usize, String> = chosen.iter().map(|&n| (n, String::new())).collect();
+    let parents = page.nodes["parentIndex"].as_array();
+    for node in 0..parents.map_or(0, Vec::len) {
+        let parent = page.parent(node).and_then(|p| labels.get_mut(&p));
+        if let Some(label) = parent
+            && page.name(node) == "#text"
+            && label.len() < LONGEST
+        {
+            label.push_str(page.string(&page.nodes["nodeValue"][node]));
+        }
+    }
+    for option in chosen {
+        let Some(list) = page.up(option).find(|&n| page.name(n) == "SELECT") else {
+            continue;
+        };
+        let size = page.attribute(list, "size").and_then(|s| s.parse().ok());
+        if page.attribute(list, "multiple").is_some() || size.unwrap_or(1) > 1 {
+            continue;
+        }
+        let label = page
+            .attribute(option, "label")
+            .or_else(|| labels.get(&option).map(String::as_str))
+            .unwrap_or("");
+        let written = shown(label.trim().chars(), secret(list), false);
+        add(list, written, Kind::Field);
+    }
+}
+
+/// Whether the picture shows nothing where a piece of text is: then the text is not to be seen there,
+/// whatever the page says of it.
+pub(crate) fn blank(image: &Framebuffer, view: (u32, u32), piece: &TextBox) -> bool {
+    let across = f64::from(image.width()) / f64::from(view.0.max(1));
+    let down = f64::from(image.height()) / f64::from(view.1.max(1));
+    let left = (piece.x * across).floor().max(0.0) as i32;
+    let right = (((piece.x + piece.width) * across).ceil() as i32).min(image.width() as i32);
+    let top = (piece.y * down).floor().max(0.0) as i32;
+    let bottom = (((piece.y + piece.height) * down).ceil() as i32).min(image.height() as i32);
+    let mut range: Option<([u8; 3], [u8; 3])> = None;
+    for y in top..bottom {
+        for x in left..right {
+            let Some(pixel) = image.get(x, y) else {
+                continue;
+            };
+            let parts = [pixel.r, pixel.g, pixel.b];
+            let (low, high) = range.get_or_insert((parts, parts));
+            for i in 0..3 {
+                low[i] = low[i].min(parts[i]);
+                high[i] = high[i].max(parts[i]);
+                if high[i] - low[i] > FLAT {
+                    return false;
+                }
+            }
+        }
+    }
+    range.is_some()
+}
+
+/// The lines of an area of several lines that are in sight, one piece for each row of the screen it
+/// takes, as wide as the area so that nothing of the small letters of the picture is left.
+fn area_lines(area: &TextBox, (skip, end): (usize, bool), across: f64, down: f64) -> Vec<TextBox> {
+    let width = (area.width / across).floor().max(1.0) as usize;
+    let rows = ((area.height / down).floor() as usize).clamp(1, 500);
+    let mut lines = Vec::new();
+    for written in area.text.split('\n') {
+        let mut line = String::new();
+        let mut used = 0;
+        for c in written.chars() {
+            let size = usize::from(char_width(c));
+            if used + size > width && used > 0 {
+                // At the last space, if there is one.
+                let kept = line.rfind(' ').map(|space| line.split_off(space + 1));
+                lines.push(std::mem::replace(&mut line, kept.unwrap_or_default()));
+                used = line.chars().map(|c| usize::from(char_width(c))).sum();
+            }
+            line.push(c);
+            used += size;
+        }
+        lines.push(line);
+    }
+    let most = lines.len().saturating_sub(rows);
+    let first = if end { most } else { skip.min(most) };
+    let mut lines = lines.into_iter().skip(first);
+    (0..rows)
+        .map(|row| {
+            let mut text = lines.next().unwrap_or_default();
+            let used: usize = text.chars().map(|c| usize::from(char_width(c))).sum();
+            text.extend(std::iter::repeat_n(' ', width.saturating_sub(used)));
+            TextBox {
+                x: area.x,
+                y: area.y + row as f64 * down,
+                width: width as f64 * across,
+                height: down,
+                text,
+                color: area.color,
+                kind: Kind::Field,
+            }
+        })
+        .collect()
 }
 
 fn brightness(c: Rgba) -> u32 {
@@ -252,7 +797,18 @@ pub(crate) fn draw(
     let across = f64::from(shape.view.0) / f64::from(shape.cols.max(1));
     let down = f64::from(shape.view.1) / f64::from(shape.rows.max(1));
     let mut rows: Vec<Vec<(&TextBox, Rgba)>> = vec![Vec::new(); usize::from(shape.rows)];
-    for piece in texts {
+    let areas: Vec<TextBox> = texts
+        .iter()
+        .filter_map(|t| match t.kind {
+            Kind::Area { skip, end } => Some(area_lines(t, (skip, end), across, down)),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let lines = texts
+        .iter()
+        .filter(|t| !matches!(t.kind, Kind::Area { .. }));
+    for piece in lines.chain(&areas) {
         if piece.height < down * 0.45 || piece.height > down * 3.5 {
             continue;
         }
@@ -301,9 +857,14 @@ pub(crate) fn draw(
                     break;
                 }
                 if col >= 0 && size > 0 {
-                    // The character's own middle on the page.
-                    let part = (f64::from(before) + size as f64 / 2.0) / f64::from(total.max(1));
-                    let at = inside(piece.x + part * piece.width, middle);
+                    // The character's own middle on the page. That of a field is taken as one cell
+                    // after another from its start, and never past its end.
+                    let columns = f64::from(before) + size as f64 / 2.0;
+                    let from_start = match piece.kind {
+                        Kind::Text => columns / f64::from(total.max(1)) * piece.width,
+                        _ => (columns * across).min(piece.width - 1.0),
+                    };
+                    let at = inside(piece.x + from_start, middle);
                     for cell in col..col + size {
                         places.insert((cell as u16, shape.top + row), at);
                     }
@@ -380,6 +941,7 @@ mod tests {
             height: 14.0,
             text: text.into(),
             color: Rgba::BLACK,
+            kind: Kind::Text,
         };
         let mut grid = CellGrid::new(20, 3);
         let texts = [
@@ -414,6 +976,7 @@ mod tests {
             height: 14.0,
             text: text.into(),
             color: Rgba::BLACK,
+            kind: Kind::Text,
         };
         let mut grid = CellGrid::new(40, 3);
         // Ten letters in the room of five cells, then a word after a gap: it moves five cells right.
@@ -439,6 +1002,7 @@ mod tests {
             height: 20.0,
             text: "x".into(),
             color: Rgba::BLACK,
+            kind: Kind::Text,
         };
         assert_eq!(behind(&image, (100, 20), &piece), Rgba::rgb(10, 20, 30));
     }
@@ -491,6 +1055,7 @@ mod tests {
                 height: 16.0,
                 text: "wörld".into(),
                 color: Rgba::rgb(1, 2, 3),
+                kind: Kind::Text,
             }]
         );
         assert!(read(&json!({}), (800, 600)).is_empty());

@@ -9,7 +9,7 @@ use te_gfx::encode::{EncodeOptions, Encoder, Mode};
 use te_gfx::resample::{self, Filter};
 
 use crate::browser::{Dialog, DialogKind, FullBrowser, Options, Overlay, Tab};
-use crate::sharp;
+use crate::sharp::{self, Kind, TextBox};
 
 const BAR: Style = style(15, 8, Attrs::NONE);
 const ACTIVE_TAB: Style = style(0, 15, Attrs::BOLD);
@@ -296,7 +296,14 @@ impl FullBrowser {
             }
         }
         if self.options.sharp_text {
-            self.places = sharp::draw(grid, shape, &tab.texts, self.options.colors, frame_of);
+            // Words the page has but does not show, in ways its styles do not tell.
+            let texts: Vec<TextBox> = tab
+                .texts
+                .iter()
+                .filter(|t| t.kind != Kind::Text || !sharp::blank(frame_of, shape.view, t))
+                .cloned()
+                .collect();
+            self.places = sharp::draw(grid, shape, &texts, self.options.colors, frame_of);
         }
         None
     }

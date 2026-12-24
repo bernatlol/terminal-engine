@@ -443,7 +443,11 @@ impl FullBrowser {
         let id = self.connection.send(
             Some(&session),
             "DOMSnapshot.captureSnapshot",
-            json!({ "computedStyles": ["color", "visibility", "opacity"] }),
+            json!({
+                "computedStyles": sharp::STYLES,
+                "includePaintOrder": true,
+                "includeDOMRects": true,
+            }),
         );
         self.waiting.insert(id, Waiting::Texts(target));
         self.texts_asked = Some(Instant::now());
