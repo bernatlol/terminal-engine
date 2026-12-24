@@ -50,6 +50,9 @@ stopped taking output.
 - `abort()` (also after a stack overflow) is handled inside the signal handler, with system calls only. The writer
   sends no more of any frame, and then the screen is left. If another thread is already doing that, for a signal that
   came just before, the handler waits for it. `std::process::exit` is covered by `atexit`.
+- A stack overflow is handled on the thread's alternate signal stack, and its `abort()` runs our handler on top of
+  that. The stack the standard library makes can be too small for both on processors with large vector registers, so
+  the thread that opens the terminal is given a larger one. Other threads keep theirs.
 - A panic on any thread restores the terminal, as before. The backend then reports an error, so that the loop ends
   instead of running on a screen it no longer owns.
 - Only signals with the default action are taken: one that is ignored (`nohup`) or handled by the host program is

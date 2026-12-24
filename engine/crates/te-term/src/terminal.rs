@@ -170,6 +170,7 @@ impl CrosstermBackend {
         #[cfg(unix)]
         let _setting_up = {
             signals::install()?;
+            signals::widen_signal_stack();
             signals::wait_for_foreground();
             let lock = io::stdout().lock();
             if !signals::engage() {
