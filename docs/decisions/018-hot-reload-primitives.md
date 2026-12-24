@@ -25,12 +25,15 @@ The embedding interface (`vm/reload.rs`, `fingerprint.rs`) gives primitives, not
   the new methods. Methods are matched by qualified name and take the new closure, since the state of a
   method is in its object and `dataclass` writes what it knows about the fields into closures. Members of an
   enumeration keep their objects and take the new values. Names between two underscores that are gone are
-  deleted: a decorator that is taken away takes its `__init__` and `__eq__` with it. A class whose base or
-  kind of object changed cannot be patched: the host binds the new one and warns.
+  deleted: a decorator that is taken away takes its `__init__` and `__eq__` with it. A class whose base
+  classes or kind of object changed cannot be patched, since the order in which methods are looked for is
+  not rewritten. `patch_refusal` says so beforehand, for the classes written inside too, and `substitutable`
+  whether one object can stand for another, so that a host can apply all of an edit or none of it.
 - **For a host that keeps state** there are also: `adopt_code`, which gives a function new code and keeps the
   variables both versions use, so that a new one can be added; the cells of a function's variables, to share
   or set them; the attributes of an object and the settable properties of a native one; the ids of the objects
-  that there are, to tell the ones a body makes; and which module's body is running.
+  that there are, to tell the ones a body makes; the local variables of a coroutine that has not started,
+  which say what a task is about; and which module's body is running.
 - **New objects give way to old ones** (`substitute`): every reference in the heap, the stack and the
   handles of the host to the second run's functions, classes or objects is rewritten. Dictionaries and sets
   whose keys change are built again. Weak handles are left alone: each stands for one particular object.
@@ -49,5 +52,6 @@ The embedding interface (`vm/reload.rs`, `fingerprint.rs`) gives primitives, not
 - Instances do not get fields that a new `__init__` would add.
 - A key that is already in a dictionary keeps the hash it was stored with when an edit changes `__hash__`.
 - A file that a body opens while writes are discarded goes on discarding for as long as it is open.
+  `seal_discarded_files` makes writing one an `OSError` instead, so that nothing is lost without a word.
 - `substitute` walks the whole heap. It is meant for the moment of a reload, not for every frame.
 - Tern has no `bytes`, so the host cannot make them either.

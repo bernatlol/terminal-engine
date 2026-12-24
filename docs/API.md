@@ -84,7 +84,8 @@ it makes differently from the last time is taken:
 - what it registers (timers, tasks, bindings, connections) follows the file.
 
 Models loaded with `Mesh.load` are read again too, as pictures and sounds are. A mistake shows the error
-screen and changes nothing; saving again applies it. F5 starts the program from nothing, and `tern run
+screen and changes nothing; saving again applies it. So does a change that cannot be made while the game
+runs, such as giving a class another base class: the screen says so, and F5 starts the game with it. F5 starts the program from nothing, and `tern run
 --no-reload` turns reloading off. What a reload does not keep or apply is listed in
 [ADR 019](decisions/019-hot-reload.md): for one, what the game built while running (in `ready()`, say) is not
 built again.
