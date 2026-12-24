@@ -4,10 +4,9 @@
 > Single source (planned): the `te-api` crate. This document is the contract; names may be added, but
 > **not changed** without an ADR.
 >
-> **Status:** Tern scripts can use `te` with `tern run`. What is not built raises `NotImplementedError`: 2D
-> and game nodes, shapes and physics (§8), `te.ui` (§10) and networking, web and video (§11). There is no
-> Python package yet. Parts of those exist
-> in the Rust crates (see the [roadmap](../ROADMAP.md)).
+> **Status:** Tern scripts can use `te` with `tern run`. What is not built raises `NotImplementedError`:
+> networking, web and video (§11). There is no Python package yet. Parts of those exist in the Rust crates (see
+> the [roadmap](../ROADMAP.md)).
 
 Conventions:
 
@@ -203,6 +202,12 @@ so a node with a higher `z` covers both of one with a lower. Inside `draw`, coor
 neither the node's place nor a `Camera2D` moves them (`te.camera2d` does). A `Label` in cells stays sharp and
 over the pixels; with `pixel_font` it is made of pixels and grows with the node and the camera's zoom.
 
+A constructor of a node takes what the node is mostly made of by position (a name for `Node2D`, `Camera2D` and
+`Particles`; `Sprite(image)`, `AnimatedSprite(animations)`, `Label(text)`, `TileMap(tileset)`,
+`AudioSource(sound)`, `Timer(wait_time)`, `Body(shape)` and `Area(shape)`) and any property by name, such as
+`Sprite(img, position=vec2(8, 8))`. A picture, sheet, sound or shape given to a node is read back as that very
+object; `animations`, `solid_ids` and `color_ramp` are read as new copies, so change them by assigning them.
+
 Shapes: `te.shapes.Rect(w, h)`, `Circle(r)`, `Box(vec3)`, `Sphere(r)`, `Capsule(r, h)`. `Rect` and `Circle` are
 2D, `Box` and `Sphere` 3D, and `Capsule` both. A body or area with no shape meets nothing. `layer` and `mask`
 are bits (32 of them, both 1 by default); a body or area sees the layers of its `mask`. An area that leaves the
@@ -249,6 +254,14 @@ Widgets: `Panel`, `VBox`, `HBox`, `Grid`, `Label`, `Button`, `TextInput`, `TextA
 `Slider`, `List`, `Table`, `Tabs`, `ScrollView`, `ImageView`, `ProgressBar`, `Dialog`, `Menu`,
 `WebView`. Style: flexbox-like properties (`grow`, `width`, `height`, `padding`, `margin`, `align`,
 `justify`) and a global `ui.theme`.
+
+A constructor takes what the widget is mostly made of by position (`Panel(title)`, `Dialog(title)`,
+`Label(text)`, `Button(text)`, `Checkbox(text)`, `TextInput(value)`, `TextArea(value)`, `Slider(min, max)`,
+`ProgressBar(value)`, `Grid(columns)`, `List(items)`, `Menu(items)`, `Table(columns, rows)`, `ImageView(image)`
+and `WebView(url)`), and any property or function of the widget by name; those that hold others take
+`children`. A class of the script that derives from a widget can define `on_click` and the others as methods.
+Properties that are lists or tuples (`items`, `rows`, `columns`, `padding`) are read as new copies, so change
+them by assigning them: `notes.items = notes.items + [text]`.
 
 A widget is a node: `add`, `remove`, `find`, `name`, `visible`, `queue_free` and the rest of §8 work on it. It is
 inside the nearest widget above it in the tree, and one with no widget above it is on the screen. A paused widget

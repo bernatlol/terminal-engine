@@ -26,14 +26,14 @@ These work and pass the automated tests, but are not complete or have not been t
 - **Sound and assets**: effects, music, synthesis, hot reload of pictures and sounds. Missing: hot reload of
   3D models.
 - **Real pictures**: Sixel, Kitty and iTerm2. Tried on Linux only.
-- **Node tree and physics**: from Rust only. Missing: tweens, a 3D grid map, pushing between bodies, platforms
-  that carry their rider.
-- **Widgets**: from Rust only.
+- **Node tree and physics**: from Rust and from Tern. Missing: pushing between bodies, platforms that carry
+  their rider.
+- **Widgets**: from Rust and from Tern.
 - **The engine's API**: the loop behind `te.run` (also headless, with snapshots), input, time and coroutines,
   the node tree with its 2D and 3D nodes, physics, widgets, 2D drawing, images, text, math, sound, files with
   permissions and saving, and the debugging tools. Tern scripts use it as `import te` and run with `tern run`,
   also without a terminal with `--headless` and `--snapshot` ([ADR 017](docs/decisions/017-engine-api.md)).
-  Missing in Tern: 2D nodes, physics, widgets, reload on save, `tern new` and the example games.
+  Missing: reload on save, `tern new` and the example games written in Tern.
 - **Light web browser**: `tern web`, and the web view of the widgets from Rust. Pages with their text, links,
   tables, forms and pictures; tabs, history, bookmarks, find and a reader mode. No JavaScript, no downloads or
   file uploads, and real pictures only one at a time on the whole screen.

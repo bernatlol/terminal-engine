@@ -7,8 +7,8 @@ one day to the next.
 
 - **Games in Tern.** `import te` gives a script the engine: drawing, text, images, sprites, keys and mouse,
   timers and coroutines, a node tree, 3D, sound, files and saving. `tern run game.tern` opens the window, and
-  `--headless --snapshot out` runs it without a terminal and writes what it would show. 2D nodes, physics
-  and widgets are not there yet.
+  `--headless --snapshot out` runs it without a terminal and writes what it would show. Scripts have the 2D
+  nodes, tile maps, physics and the widgets of `te.ui` too.
 - **A light web browser.** `tern web` (or `play\Web browser.bat`) reads web pages in the terminal: links
   you choose by number, forms, pictures, tabs, history, bookmarks, find and a reader mode, with no
   JavaScript. Programs written in Rust can put it inside their menus.
@@ -17,13 +17,11 @@ one day to the next.
 - **3D.** OBJ models with textures in `tern view`, a spinning cube, a walk through a hall and a maze.
 - **Real pictures.** Terminals with Sixel, Kitty or iTerm2 pictures show pixels instead of characters: in
   `tern view`, and with key 8 in the cube, the walk and the maze.
-- **Nodes and physics.** A platformer and a small 3D shooter. For now only programs written in Rust can
-  use them.
+- **Nodes and physics.** A platformer and a small 3D shooter, written in Rust.
 - **A small game loop** with keyboard and mouse, and the square that walks where you click.
 - **Sound.** Music, effects and beeps, and pictures and sounds that change in a running program when their
   files change.
-- **Menus and buttons.** A notes editor and a small game with an options menu. For now only programs
-  written in Rust can use these widgets.
+- **Menus and buttons.** A notes editor and a small game with an options menu, written in Rust.
 - **Tern, first steps.** `tern run` runs scripts with functions, classes, exceptions, generators,
   `async`/`await` and the basic types.
 - **Tern modules and standard library.** `import` of your own files and packages, and `math`, `random`,

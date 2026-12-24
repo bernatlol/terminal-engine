@@ -239,8 +239,7 @@ Built in part.
 
 ### 5.7 te-scene: node tree and loop
 
-Built. Scripts reach the loop, the nodes, the 3D nodes and coroutines through `te`, not yet the 2D and game
-nodes.
+Built. Scripts reach the loop, the nodes of 2D and 3D and coroutines through `te`.
 
 - Nodes in an arena with generational identifiers, so that no script can hold a dangling one.
 - Node types: `Node2D`, `Node3D`, `Camera2D`, `Camera3D`, `Sprite`, `AnimatedSprite`, `Label`, `MeshInstance`,
@@ -260,7 +259,7 @@ come later behind the same API.
 
 ### 5.9 te-ui: interface
 
-Built for Rust; not yet reachable from scripts.
+Built. Scripts reach it as `te.ui`.
 
 - Retained widgets: panels, boxes and grids, labels, buttons, text fields (one line and several), checkboxes,
   sliders, lists, tables, tabs, scroll views, images, progress bars, dialogs and menus. `WebView` shows the

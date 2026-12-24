@@ -168,11 +168,18 @@ tables of `docs/API.md` also leave many details open.
 | `color.rgb` | A `vec3` of 0 to 255. |
 | `is_inside_tree` | A property, not a method. |
 | `te.tween` | Also has `.cancel()` and `.done`. |
+| Constructors of 2D nodes, bodies and widgets | As those of 3D nodes: the main thing by position, any property by name (`docs/API.md` §8 and §10). |
+| Objects given to a node | A picture, sheet, sound or shape reads back as the object that was given. |
+| Lists and tuples as properties | Read as new copies: `items.append(...)` on what was read changes nothing. |
+| `body_entered`, `body_exited`, `finished`, `timeout` | Class attributes that are signals, one per object, as a `te.Signal()` written in a class body. |
+| Functions of widgets as methods | A method called `on_click` (or another of the widget's) of a class of the script is what the widget calls; a class with an `__init__` of its own must call `super().__init__()`. |
+| `te.ui` | An object, so that assigning `ui.theme` reaches the engine. It is entered in `sys.modules`, so that `import te.ui` and `from te.ui import Button` work. |
+| `te.Timer` and `te.after` | Both are called `Timer`: the node, and the handle of `te.after` with `.cancel()`. |
 
 ## Not built yet
 
-2D and game node classes, shapes, physics queries, widgets, networking, the web and video answer
-`NotImplementedError` in Tern. `tern repl` does not have `te`. The permission question is only asked before the
+Networking, the web (`te.web.open`; `ui.WebView` works) and video answer `NotImplementedError` in Tern.
+`tern repl` does not have `te`. The permission question is only asked before the
 window opens (with it open the access is refused), network access is not asked about at all, hot reload has its
 call points but nothing reloads, and models are not loaded again when their files change. The `voxel` and `gpu`
 renderers and glTF do not exist, and `rumble` does nothing.
