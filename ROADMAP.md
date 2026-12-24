@@ -26,6 +26,10 @@ These work and pass the automated tests, but are not complete or have not been t
 - **Node tree and physics**: from Rust only. Missing: tweens, a 3D grid map, pushing between bodies, platforms
   that carry their rider.
 - **Widgets**: from Rust only.
+- **The engine's API**: the loop behind `te.run` (also headless, with snapshots), input, time and coroutines,
+  the node tree, 2D drawing, images, text, math, files with permissions and saving, written in Rust and
+  tested with a stand-in for the language. No script can use it yet. Missing: 3D, sound, physics, widgets,
+  reload on save ([ADR 017](docs/decisions/017-engine-api.md)).
 - **Tools for Tern**: `tern check`, the language server and the VS Code extension. Missing: `tern fmt` and
   `tern doc` as commands, and opening `.tern` files with a double click.
 

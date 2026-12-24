@@ -17,7 +17,8 @@ An engine that turns any terminal into a full platform:
   is meant to be usable from real Python.
 
 Today the engine draws pictures, 2D and 3D, plays sound and has widgets, all usable from Rust; Tern runs as a
-language on its own. The bridge between the two, the browser, video, networking and Python are not built yet.
+language on its own. The API that joins them is being built in Rust (`te-api`, ADR 017); no script can reach
+it yet, and the browser, video, networking and Python are not built.
 
 ### Beyond ASCII
 
@@ -85,7 +86,7 @@ engine/           Cargo workspace
     te-net        networking (empty)
     te-web        browser (empty)
     te-media      video and audio with ffmpeg (empty)
-    te-api        facade: the public API in neutral Rust types (empty)
+    te-api        facade: the public API in neutral Rust types (not reachable from scripts yet)
     tern-lang     the Tern language: lexer, parser, compiler, VM, GC (no engine dependencies)
     tern-bind     exposes te-api to Tern (empty)
     te-py         exposes te-api to Python (empty)
@@ -290,7 +291,8 @@ Planned: asynchronous HTTP for scripts, WebSocket, TCP and UDP, and multiplayer 
 
 ### 5.13 te-api, tern-bind and te-py: one API, two languages
 
-Planned. [API.md](API.md) is the contract they will follow.
+[API.md](API.md) is the contract they follow. `te-api` exists in part
+([ADR 017](decisions/017-engine-api.md)); `tern-bind` and `te-py` are planned.
 
 - `te-api` defines the whole public API with neutral Rust types (handles, vectors, enums).
 - `tern-bind` exposes it as the `te` module of Tern.
@@ -301,7 +303,7 @@ Planned. [API.md](API.md) is the contract they will follow.
 
 ### 5.14 Security and permissions
 
-Planned. Scripts may come from other people, so access is to be granted by capability, declared in
+Planned (the `files` entry is already checked by `te-api`, ADR 017). Scripts may come from other people, so access is to be granted by capability, declared in
 `tern.toml`:
 
 ```toml

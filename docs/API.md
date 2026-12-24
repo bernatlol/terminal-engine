@@ -17,6 +17,7 @@ Conventions:
   (`color("tomato")`) and constants `te.WHITE`, `te.BLACK`…
 - Vectors: **mutable** objects; assigning them to a property **copies** the values; reading a property
   gives the live object (`node.position.x += 1` works). For an independent copy, `.copy()`.
+- What the tables below leave open is decided in [ADR 017](decisions/017-engine-api.md).
 
 ---
 
@@ -166,11 +167,12 @@ Signals: `te.Signal()` as a class or instance attribute → `.connect(fn)`, `.di
 | `TileMap` | `tileset`, `set(cx, cy, id)`, `get(...)`, `solid_ids`. |
 | `Camera2D` | `zoom`, `follow(node, smooth)`, `shake(amount, dur)`. |
 | `Node3D` | `position` (vec3), `rotation` (vec3 euler) or `quaternion`, `scale`, `look_at(target)`, `forward()`, `right()`, `up()`, `basis()`, `global_position`. |
-| `Camera3D` | `fov`, `near`, `far`, `current`, `orthographic`, `size` (height of the orthographic view in world units, default 10), `screen_to_ray(x, y)`, `renderer` (`"raster"`, `"raycaster"`, `"voxel"`, `"gpu"`). |
+| `Camera3D` | `fov`, `near`, `far`, `current`, `orthographic`, `size` (height of the orthographic view in world units, default 10), `screen_to_ray(x, y)` (returns a `Ray`: `.origin`, `.direction`, `.at(t)`; unpacks as `origin, direction`), `renderer` (`"raster"`, `"raycaster"`, `"voxel"`, `"gpu"`). |
 | `MeshInstance` | `mesh`, `material`, `cast_shadow` (future). |
 | `Mesh` | `Mesh.cube(s)`, `sphere(r, seg)`, `plane(s)`, `cylinder(r, h)`, `Mesh.load("x.obj"/"x.gltf")`, `Mesh.from_arrays(vertices, indices, uvs, normals, colors)`. |
 | `Material` | `color`, `texture`, `shading` (`"unlit"`, `"flat"`, `"gouraud"`, `"phong"`), `emissive`, `double_sided`, `wireframe`. |
-| `DirectionalLight`, `PointLight`, `SpotLight`, `AmbientLight` | `color`, `energy`, `range`, `angle` (spot: half-angle of the cone in radians, see ADR 006). |
+| `DirectionalLight`, `PointLight`, `SpotLight`, `AmbientLight` | `color`, `energy`, `range`, `angle` (spot: half-angle of the cone in radians, see ADR 006), `direction` (directional and spot: where the light goes, turning the node). |
+| `GridMap` | `GridMap(cells, walls=[...], floor=, ceiling=None)` for the raycaster, `get`, `set`, `slide(from, move, radius)`. |
 | `Billboard` | `position`, `size` (vec2, world units), `texture`, `tint`, `upright` (default `true`: turns only around Y, like a tree; `false` tilts with the camera). Always faces the camera. |
 | `Environment` | `sky` (color, gradient or cubemap), `fog` (`color`, `start`, `end`, `density`), `ambient`. |
 | `Particles` | `amount`, `lifetime`, `velocity`, `spread`, `gravity`, `color_ramp`, `emitting`, `.burst(n)`. |
