@@ -787,6 +787,18 @@ fn arrange(e: &mut Engine) {
     }
 }
 
+/// The page of tabs that is selected depends on the pages being in them: before it is read or
+/// written they are put there. Nothing else waits for that, so that making many widgets stays cheap.
+fn arrange_pages(e: &mut Engine, node: NodeId, property: Property) {
+    let tabs =
+        e.ui.widgets
+            .get(&node)
+            .is_some_and(|entry| entry.class == WidgetClass::Tabs);
+    if tabs && matches!(property, Property::Selected | Property::Value) {
+        arrange(e);
+    }
+}
+
 /// Arranges the widgets, lays them out on the screen and gives the focus to what asked for it.
 fn lay_out(e: &mut Engine) {
     arrange(e);
@@ -1156,13 +1168,11 @@ fn read(ui: &Ui, entry: &Entry, property: Property) -> UiValue {
 /// Reads a property of a widget.
 pub fn get(shared: &Shared, node: NodeId, property: Property) -> ApiResult<UiValue> {
     shared.with(|e| {
-        // Only the focus depends on where things are on the screen, and the page of tabs on what
-        // is in them.
-        match property {
-            Property::Focused => lay_out(e),
-            Property::Selected | Property::Value => arrange(e),
-            _ => {}
+        // Only the focus depends on where things are on the screen.
+        if property == Property::Focused {
+            lay_out(e);
         }
+        arrange_pages(e, node, property);
         let (ui, entry) = entry_of(&mut e.ui, &e.node.tree, node, property.name(), |c| {
             property.belongs(c)
         })?;
@@ -1373,9 +1383,7 @@ pub fn set(shared: &Shared, node: NodeId, property: Property, value: UiValue) ->
     }
     let value = &value;
     shared.with(|e| {
-        if matches!(property, P::Selected | P::Value) {
-            arrange(e);
-        }
+        arrange_pages(e, node, property);
         let network = e.project.manifest.permissions.network;
         let local_network = e.project.manifest.permissions.local_network;
         let depth = e.screen.depth();
