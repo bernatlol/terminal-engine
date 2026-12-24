@@ -236,19 +236,9 @@ fn publish(uri: &str, text: &str) -> Value {
     diagnostics(uri, list)
 }
 
-/// The file as `tern` formats it, or `None` when it has errors and must be left alone.
+/// The file as `tern fmt` formats it, or `None` when it has errors or formatting it would damage it.
 pub fn format_source(source: &str) -> Option<String> {
-    let module = tern_lang::parse(source, "document.tern").ok()?;
-    let mut formatted = tern_lang::format_module(&module);
-    // Never offer a change that would alter the program or lose a comment.
-    let again = tern_lang::parse(&formatted, "document.tern").ok()?;
-    if again != module || again.comments.len() != module.comments.len() {
-        return None;
-    }
-    if source.contains("\r\n") {
-        formatted = formatted.replace("\r\n", "\n").replace('\n', "\r\n");
-    }
-    Some(formatted)
+    tern_lang::format_source(source, "document.tern").ok()
 }
 
 fn formatting(text: &str) -> Value {

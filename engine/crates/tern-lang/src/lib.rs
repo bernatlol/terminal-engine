@@ -42,7 +42,7 @@ pub use bytecode::Program;
 pub use compile::compile;
 pub use diagnostic::{Diagnostic, DiagnosticKind};
 pub use dump::dump_module;
-pub use format::format_module;
+pub use format::{FormatError, format_module, format_source};
 pub use parser::parse;
 pub use prompt::needs_more;
 pub use vm::{
