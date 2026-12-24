@@ -1018,8 +1018,11 @@ impl Browser {
         let tab = self.tab();
         // A closed tab that was to be opened again stays closed.
         if tab.entries.is_empty() && tab.loading.is_none() {
+            let index = self.active;
             self.closed.push(held.entry);
-            self.close_tab(self.active);
+            self.close_tab(index);
+            // Back to the one it was opened from.
+            self.active = index.saturating_sub(1);
         }
         self.message = Some("not sent".into());
     }

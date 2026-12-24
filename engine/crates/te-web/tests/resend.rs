@@ -361,3 +361,42 @@ fn a_password_sent_in_an_address_is_not_kept() {
     drop(screen);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_closed_tab_stays_closed_if_its_form_is_not_sent_again() {
+    let server = Server::start(|request| match request.path.as_str() {
+        "/form" => Reply::html(
+            "<title>Form</title><form action=/send method=post><input type=hidden name=a value=1>\
+             <input type=submit value=Go></form>",
+        ),
+        path => Reply::html(format!("<title>{path}</title><p>page {path}")),
+    });
+    let mut screen = Screen::new(Config::default());
+    screen.open(&server.url("/first"));
+    screen.press(Key::Char('t'));
+    screen.press(Key::Esc);
+    screen.open(&server.url("/form"));
+    screen.press(Key::Tab);
+    screen.press(Key::Enter);
+    screen.press(Key::Char('t'));
+    screen.press(Key::Esc);
+    screen.open(&server.url("/last"));
+    // The tab with the answer to the form, between the two, is closed.
+    screen.press(Key::Char('['));
+    screen.press(Key::Char('x'));
+    screen.press(Key::Char('['));
+    assert_eq!(screen.browser.title(), "/first");
+    let sent = server.paths().len();
+    for _ in 0..2 {
+        screen.press(Key::Char('u'));
+        assert_eq!(screen.status(), "Send the form again? (y/n)");
+        screen.write("n");
+        assert_eq!(screen.status(), "not sent");
+        assert_eq!(screen.browser.title(), "/first");
+        assert_eq!(server.paths().len(), sent);
+    }
+    screen.press(Key::Char('u'));
+    screen.write("y");
+    assert_eq!(screen.browser.title(), "/send");
+    assert_eq!(server.requests().pop().unwrap().body, "a=1");
+}
