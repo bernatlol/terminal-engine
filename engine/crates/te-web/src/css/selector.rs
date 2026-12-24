@@ -1,11 +1,15 @@
 //! Selectors and matching them against the document, from right to left.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use cssparser::{Parser, Token};
 
 use crate::dom::{Data, Dom, NodeId, ROOT};
 
 /// Most compounds of one selector.
 const MAX_COMPOUNDS: usize = 32;
+/// Most simple selectors of one compound: names, classes, attributes and pseudo classes.
+const MAX_SIMPLE: usize = 64;
 /// Deepest nesting of `:not`, `:is` and `:where`.
 const MAX_NESTING: usize = 4;
 
@@ -110,6 +114,8 @@ fn parse_one<'i>(input: &mut Parser<'i>, depth: usize) -> Result<Selector, Error
     let mut compounds = Vec::new();
     let mut combinators = Vec::new();
     let mut current = Compound::default();
+    // The simple selectors of the compound being read.
+    let mut simple = 0;
     let mut empty = true;
     let mut pending: Option<Combinator> = None;
     let mut generated = None;
@@ -145,29 +151,34 @@ fn parse_one<'i>(input: &mut Parser<'i>, depth: usize) -> Result<Selector, Error
             if compounds.len() >= MAX_COMPOUNDS {
                 return fail();
             }
+            simple = 0;
         }
         empty = false;
+        simple += 1;
+        if simple > MAX_SIMPLE {
+            return fail();
+        }
         match token {
             Token::Ident(name) => {
                 current.tag = Some(name.to_ascii_lowercase());
-                specificity += 1;
+                specificity = specificity.saturating_add(1);
             }
             Token::Delim('*') => {}
             Token::IDHash(id) => {
                 current.id = Some(id.to_string());
-                specificity += 1 << 20;
+                specificity = specificity.saturating_add(1 << 20);
             }
             Token::Delim('.') => match input.next_including_whitespace()?.clone() {
                 Token::Ident(class) => {
                     current.classes.push(class.to_string());
-                    specificity += 1 << 10;
+                    specificity = specificity.saturating_add(1 << 10);
                 }
                 _ => return fail(),
             },
             Token::SquareBracketBlock => {
                 let test = input.parse_nested_block(parse_attribute)?;
                 current.attrs.push(test);
-                specificity += 1 << 10;
+                specificity = specificity.saturating_add(1 << 10);
             }
             Token::Colon => match input.next_including_whitespace()?.clone() {
                 Token::Colon => match input.next_including_whitespace()?.clone() {
@@ -177,7 +188,7 @@ fn parse_one<'i>(input: &mut Parser<'i>, depth: usize) -> Result<Selector, Error
                             "after" => Generated::After,
                             _ => return fail(),
                         });
-                        specificity += 1;
+                        specificity = specificity.saturating_add(1);
                     }
                     _ => return fail(),
                 },
@@ -196,7 +207,7 @@ fn parse_one<'i>(input: &mut Parser<'i>, depth: usize) -> Result<Selector, Error
                         } else {
                             Generated::After
                         });
-                        specificity += 1;
+                        specificity = specificity.saturating_add(1);
                         continue;
                     }
                     let pseudo = match name.as_str() {
@@ -223,14 +234,14 @@ fn parse_one<'i>(input: &mut Parser<'i>, depth: usize) -> Result<Selector, Error
                         _ => return fail(),
                     };
                     current.pseudos.push(pseudo);
-                    specificity += 1 << 10;
+                    specificity = specificity.saturating_add(1 << 10);
                 }
                 Token::Function(name) => {
                     let name = name.to_ascii_lowercase();
                     let (pseudo, own) =
                         input.parse_nested_block(|input| parse_function(&name, input, depth))?;
                     current.pseudos.push(pseudo);
-                    specificity += own;
+                    specificity = specificity.saturating_add(own);
                 }
                 _ => return fail(),
             },
@@ -322,6 +333,9 @@ fn parse_attribute<'i>(input: &mut Parser<'i>) -> Result<AttrTest, Error> {
     };
     test.value = input.expect_ident_or_string()?.to_string();
     test.ignore_case = input.try_parse(|i| i.expect_ident_matching("i")).is_ok();
+    if test.ignore_case {
+        test.value = test.value.to_lowercase();
+    }
     Ok(test)
 }
 
@@ -338,8 +352,12 @@ pub(crate) struct Place {
 pub(crate) struct Matcher<'a> {
     dom: &'a Dom,
     places: Vec<Place>,
-    /// Compounds tested so far.
+    /// What matching has cost so far: compounds, the tests they are made of and the nodes passed over.
     pub(crate) work: u64,
+    /// Past this much work, or once `cancel` is set, nothing more is tested and what is being tested
+    /// does not count.
+    pub(crate) limit: u64,
+    pub(crate) cancel: Option<&'a AtomicBool>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -384,6 +402,8 @@ impl<'a> Matcher<'a> {
             dom,
             places,
             work: 0,
+            limit: u64::MAX,
+            cancel: None,
         }
     }
 
@@ -398,11 +418,26 @@ impl<'a> Matcher<'a> {
             .filter(|&p| self.dom.element(p).is_some())
     }
 
-    fn previous_element(&self, node: NodeId) -> Option<NodeId> {
+    /// Whether matching has to stop.
+    pub(crate) fn stopped(&self) -> bool {
+        self.work > self.limit || self.cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+    }
+
+    /// Counts work about to be done. `false` if it must not be.
+    fn spend(&mut self, work: u64) -> bool {
+        self.work = self.work.saturating_add(work);
+        !self.stopped()
+    }
+
+    fn previous_element(&mut self, node: NodeId) -> Option<NodeId> {
         let mut at = self.dom.node(node).prev;
         while let Some(n) = at {
             if self.dom.element(n).is_some() {
                 break;
+            }
+            // There may be any number of comments and pieces of text in between.
+            if !self.spend(1) {
+                return None;
             }
             at = self.dom.node(n).prev;
         }
@@ -410,7 +445,9 @@ impl<'a> Matcher<'a> {
     }
 
     fn from(&mut self, selector: &Selector, i: usize, node: NodeId) -> Outcome {
-        self.work += 1;
+        if !self.spend(1) {
+            return Outcome::No;
+        }
         if !self.compound(&selector.compounds[i], node) {
             return Outcome::Sibling;
         }
@@ -418,7 +455,7 @@ impl<'a> Matcher<'a> {
             return Outcome::Yes;
         };
         let upward = matches!(combinator, Combinator::Descendant | Combinator::Child);
-        let next = |matcher: &Self, node| {
+        let next = |matcher: &mut Self, node| {
             if upward {
                 matcher.parent_element(node)
             } else {
@@ -435,7 +472,9 @@ impl<'a> Matcher<'a> {
                 (Outcome::Descendant, Combinator::LaterSibling) => return outcome,
                 _ => {}
             }
-            self.work += 1;
+            if !self.spend(1) {
+                return Outcome::No;
+            }
             candidate = next(self, other);
         }
         if upward {
@@ -458,21 +497,32 @@ impl<'a> Matcher<'a> {
                 .id
                 .as_ref()
                 .is_some_and(|id| element.attr("id") != Some(id))
-            || !compound.classes.iter().all(|c| element.has_class(c))
         {
             return false;
         }
-        for test in &compound.attrs {
-            let Some(value) = element.attr(&test.name) else {
-                return false;
-            };
-            // A long value takes long to look through.
-            self.work += value.len() as u64 / 64;
-            if !attribute_matches(test, value) {
+        // A long list of classes takes long to look through, for each class that is asked for.
+        let listed = element.attr("class").map_or(0, str::len) as u64;
+        for class in &compound.classes {
+            if !self.spend(1 + listed / 32) || !element.has_class(class) {
                 return false;
             }
         }
-        compound.pseudos.iter().all(|p| self.pseudo(p, node))
+        for test in &compound.attrs {
+            let value = element.attr(&test.name);
+            // So does a long value, and longer when it is copied in lower case first.
+            let length = value.map_or(0, str::len) + test.value.len();
+            let step = if test.ignore_case { 8 } else { 64 };
+            if !self.spend(1 + length as u64 / step) {
+                return false;
+            }
+            if !value.is_some_and(|value| attribute_matches(test, value)) {
+                return false;
+            }
+        }
+        compound
+            .pseudos
+            .iter()
+            .all(|p| self.spend(1) && self.pseudo(p, node))
     }
 
     fn pseudo(&mut self, pseudo: &Pseudo, node: NodeId) -> bool {
@@ -482,10 +532,13 @@ impl<'a> Matcher<'a> {
         };
         match pseudo {
             Pseudo::Root => dom.node(node).parent == Some(ROOT),
-            Pseudo::Empty => dom.children(node).all(|c| match &dom.node(c).data {
-                Data::Element(_) => false,
-                Data::Text(t) => t.is_empty(),
-                _ => true,
+            Pseudo::Empty => dom.children(node).all(|c| {
+                self.spend(1)
+                    && match &dom.node(c).data {
+                        Data::Element(_) => false,
+                        Data::Text(t) => t.is_empty(),
+                        _ => true,
+                    }
             }),
             Pseudo::Link => {
                 matches!(&*element.name, "a" | "area") && element.attr("href").is_some()
@@ -538,9 +591,10 @@ fn attribute_matches(test: &AttrTest, value: &str) -> bool {
         return true;
     }
     let lowered;
+    // What is wanted was lowered when it was read.
     let (value, wanted) = if test.ignore_case {
-        lowered = (value.to_lowercase(), test.value.to_lowercase());
-        (lowered.0.as_str(), lowered.1.as_str())
+        lowered = value.to_lowercase();
+        (lowered.as_str(), test.value.as_str())
     } else {
         (value, test.value.as_str())
     };
@@ -640,6 +694,55 @@ mod tests {
             selector("p::after").unwrap().generated,
             Some(Generated::After)
         );
+    }
+
+    #[test]
+    fn a_compound_holds_only_so_many_selectors() {
+        for part in [".a", ":empty", "[a]", ":not(b)", "#a", "*"] {
+            assert!(selector(&part.repeat(64)).is_some(), "{part}");
+            assert!(selector(&part.repeat(65)).is_none(), "{part}");
+        }
+        // Counted anew for each compound, and specificity does not run over.
+        assert!(selector(&vec!["#a".repeat(64); 32].join(" ")).is_some());
+        let many = format!(":is({0}){0}", "#a".repeat(63));
+        assert!(selector(&format!(":is({many}){}", "#a".repeat(63))).is_some());
+    }
+
+    #[test]
+    fn each_test_is_work_and_stops_at_the_limit_or_when_cancelled() {
+        let long = "k ".repeat(1000);
+        let html = format!("<b class='{long}a'>{}</b>", "<!---->".repeat(1000));
+        let dom = crate::dom::parse(&html, &Limits::default(), || false);
+        let b = dom.descendants(ROOT).find(|&n| dom.tag(n) == "b").unwrap();
+        for text in ["b:empty", "b.a", "b:not(.x, .y)", "[class~=a]"] {
+            let selector = selector(text).unwrap();
+            let mut matcher = Matcher::new(&dom);
+            assert!(matcher.matches(&selector, b), "{text}");
+            assert!(matcher.work > 30, "{text}: {}", matcher.work);
+            matcher.work = 0;
+            matcher.limit = 10;
+            // Not `matches`, which the caller must not believe either: that it stops.
+            matcher.matches(&selector, b);
+            assert!(
+                matcher.stopped() && matcher.work < 100,
+                "{text}: {}",
+                matcher.work
+            );
+        }
+        // Comments between two siblings are passed over one by one.
+        let html = format!("<i></i>{}<b></b>", "<!---->".repeat(1000));
+        let dom = crate::dom::parse(&html, &Limits::default(), || false);
+        let apart = selector("i + b").unwrap();
+        let mut matcher = Matcher::new(&dom);
+        assert!(dom.descendants(ROOT).any(|n| matcher.matches(&apart, n)));
+        assert!(matcher.work > 1000, "{}", matcher.work);
+
+        let cancel = AtomicBool::new(true);
+        let mut matcher = Matcher::new(&dom);
+        matcher.cancel = Some(&cancel);
+        let b = dom.descendants(ROOT).find(|&n| dom.tag(n) == "b").unwrap();
+        assert!(!matcher.matches(&apart, b));
+        assert!(matcher.work < 100, "{}", matcher.work);
     }
 
     #[test]

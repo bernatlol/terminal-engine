@@ -314,8 +314,13 @@ impl<'a> Index<'a> {
             out.extend(found);
         }
         if let Some(classes) = element.attr("class") {
+            // A class written twice brings its rules once: there may be tens of thousands.
+            let mut taken: Vec<&str> = Vec::new();
             for class in classes.split_ascii_whitespace().take(64) {
-                if let Some(found) = self.classes.get(class) {
+                if let Some(found) = self.classes.get(class)
+                    && !taken.contains(&class)
+                {
+                    taken.push(class);
                     out.extend(found);
                 }
             }
@@ -454,8 +459,9 @@ fn collect<'a>(
     // Passing over a rule is work too, though little: a page may have tens of thousands that no element
     // gets past.
     matcher.work += candidates.len() as u64 / 4;
+    matcher.limit = limit;
     for &number in candidates {
-        if matcher.work > limit {
+        if matcher.stopped() {
             return false;
         }
         let (rule, weight) = index.rules[number as usize];
@@ -472,7 +478,7 @@ fn collect<'a>(
             rule.selector.generated,
         );
     }
-    matcher.work <= limit
+    !matcher.stopped()
 }
 
 /// Replaces each `var()` by the value of its variable or by its fallback.
@@ -770,6 +776,7 @@ pub(crate) fn cascade(
     let defaults = Index::new(default_rules(), screen);
     let author = Index::new(rules, screen);
     let mut matcher = Matcher::new(dom);
+    matcher.cancel = Some(cancel);
     let mut ancestors = Ancestors(vec![0; 4096]);
     let mut styles = Styles {
         elements: (0..dom.len()).map(|_| None).collect(),
@@ -1086,6 +1093,30 @@ mod tests {
         };
         let styles = cascade(&dom, &none, screen, 1000, &AtomicBool::new(true));
         assert!(dom.descendants(ROOT).all(|n| styles.of(n).is_none()));
+    }
+
+    #[test]
+    fn a_class_written_many_times_brings_its_rules_once() {
+        let mut rules = Rules {
+            rules: Vec::new(),
+            limit: 50_000,
+        };
+        parse_sheet(&".k{color:red}".repeat(1000), &[], &mut rules);
+        let screen = Screen {
+            width: 640.0,
+            dark: false,
+        };
+        let index = Index::new(&rules, screen);
+        let html = format!("<p class='{}'>x", "k ".repeat(64));
+        let dom = crate::dom::parse(&html, &Limits::default(), || false);
+        let p = dom
+            .descendants(ROOT)
+            .find_map(|n| dom.element(n).filter(|e| &*e.name == "p"))
+            .unwrap();
+        let mut candidates = Vec::new();
+        index.candidates(p, &mut candidates);
+        assert_eq!(candidates.len(), 1000);
+        assert!(candidates.capacity() < 4000, "{}", candidates.capacity());
     }
 
     #[test]

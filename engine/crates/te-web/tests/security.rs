@@ -435,3 +435,27 @@ fn rules_passed_over_count_as_styling_work() {
     let selectors = vec!["nope *"; 2000].join(",");
     gives_up_its_sheets(styled_page(&selectors, 1, 500));
 }
+
+/// Rules of one compound made of many tests, each of which takes long on the element it is for.
+fn costly_compounds(compound: &str, element: &str) -> Server {
+    let selectors = vec![compound; 200].join(",");
+    let html = format!(
+        "<style>.gone {{ display: none }} {selectors} {{ color: red }}</style>{element}\
+         <p class=gone>shown"
+    );
+    Server::start(move |_| Reply::html(html.clone()))
+}
+
+#[test]
+fn each_simple_selector_counts_as_styling_work() {
+    // What has to be looked through to test one: the children, a long list of classes, a long value.
+    let empty = format!("b{}", ":empty".repeat(60));
+    let comments = format!("<b>{}</b>", "<!---->".repeat(2000));
+    gives_up_its_sheets(costly_compounds(&empty, &comments));
+    let classes = format!("i{}", ".a".repeat(60));
+    let listed = format!("<i class='a {}'>x</i>", "k ".repeat(8000));
+    gives_up_its_sheets(costly_compounds(&classes, &listed));
+    let values = format!("i{}", "[title*=b i]".repeat(60));
+    let long = format!("<i title='{}b'>x</i>", "a".repeat(20_000));
+    gives_up_its_sheets(costly_compounds(&values, &long));
+}
