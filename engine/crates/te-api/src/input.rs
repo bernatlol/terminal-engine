@@ -48,6 +48,11 @@ pub const NAMES: &[Name] = &[
     ("Event.pressed", Group::Base),
     ("Event.x", Group::Base),
     ("Event.y", Group::Base),
+    ("Event.col", Group::Base),
+    ("Event.row", Group::Base),
+    ("Event.button", Group::Base),
+    ("Event.wheel", Group::Base),
+    ("Event.text", Group::Base),
     ("Event.consume", Group::Base),
 ];
 

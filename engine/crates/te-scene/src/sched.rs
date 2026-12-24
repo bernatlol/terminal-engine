@@ -254,14 +254,17 @@ impl<C: Clone, T, V: Clone> Scheduler<C, T, V> {
         SignalId(self.id())
     }
 
-    /// Wakes the tasks waiting for `signal`: they go on in the next step.
-    pub fn emit(&mut self, signal: SignalId, value: V) {
+    /// Wakes the tasks waiting for `signal`: they go on in the next step. Gives how many there were.
+    pub fn emit(&mut self, signal: SignalId, value: V) -> usize {
         let at = self.step + 1;
+        let mut woken = 0;
         for task in self.tasks.values_mut() {
             if matches!(task.state, State::Signal(s) if s == signal) {
                 task.state = State::Woken(at, value.clone());
+                woken += 1;
             }
         }
+        woken
     }
 
     /// Starts a new drawn frame.

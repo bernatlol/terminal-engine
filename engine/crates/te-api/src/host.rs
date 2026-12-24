@@ -18,6 +18,7 @@ use std::rc::Rc;
 use glam::{DVec2, DVec3, DVec4};
 use te_core::color::Rgba;
 
+use crate::error::{ApiError, ErrorKind};
 use crate::input::InputEvent;
 use crate::time::{ExternalId, SignalId, TweenId};
 
@@ -84,6 +85,11 @@ pub enum Arg {
     Obj(Obj),
     /// The event given to a node's `input`. The script's object shares it, so that `consume()` is seen.
     Event(Rc<InputEvent>),
+    /// `bytes`.
+    Bytes(Rc<[u8]>),
+    /// A value of the engine that the binding shows to scripts as an object of its own, such as the
+    /// answer of a request. It looks inside with `downcast_ref` to know which.
+    Native(Rc<dyn Any>),
 }
 
 /// A virtual method of a node.
@@ -278,6 +284,9 @@ pub struct ScriptError {
     pub class: ErrorClass,
     /// The binding's error itself, to raise it again as it was.
     pub raised: Option<Obj>,
+    /// For an error that the engine made and no script raised: the exception class to raise, with
+    /// `message` as its text.
+    pub kind: Option<ErrorKind>,
 }
 
 impl ScriptError {
@@ -295,6 +304,7 @@ impl ScriptError {
             frames: Vec::new(),
             class: ErrorClass::Interrupted(interrupt),
             raised: None,
+            kind: None,
         }
     }
 }
@@ -338,6 +348,11 @@ pub trait ScriptHost {
     /// none gives `None` to the script, one gives that value, more give a tuple. A coroutine that
     /// yields something that is not an engine awaitable is a `RuntimeError`.
     fn resume(&mut self, coroutine: &Obj, values: &[Arg]) -> Result<Resumed, ScriptError>;
+
+    /// Raises an error inside a coroutine, at the `await` where it stopped, and runs it on as
+    /// [`ScriptHost::resume`] does: the script can catch it. It is how something awaited fails (see
+    /// [`crate::time::fail_external`]). The exception is of the class of `error.kind`.
+    fn throw(&mut self, coroutine: &Obj, error: &ApiError) -> Result<Resumed, ScriptError>;
 
     /// `close()` of a coroutine: its `finally` clauses run.
     fn close(&mut self, coroutine: &Obj) -> Result<(), ScriptError>;

@@ -41,13 +41,14 @@ impl Source {
     /// traceback names elsewhere is not read.
     fn of(shared: &Shared, error: &ScriptError) -> Option<Source> {
         let root = shared.with(|e| e.permissions.root.clone());
+        let networks = shared.with(|e| e.permissions.networks.clone());
         // The innermost few: this is done for every frame shown.
         error.frames.iter().rev().take(32).find_map(|frame| {
             // A language names a file from the project folder or from where it was started.
             let named = Path::new(&frame.file);
             let file = [root.join(named), named.to_path_buf()]
                 .iter()
-                .filter_map(|path| permissions::resolve(path).ok())
+                .filter_map(|path| permissions::resolve(path, &networks).ok())
                 .find(|file| file.starts_with(&root) && file.is_file())?;
             let name = file.strip_prefix(&root).ok()?;
             if std::fs::metadata(&file).ok()?.len() > LARGEST_SOURCE {
