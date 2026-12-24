@@ -22,12 +22,15 @@ mod math;
 mod memory;
 mod mesh;
 mod node;
+mod node2d;
 mod node3d;
+mod physics;
 mod print;
 mod run;
 mod screen;
 mod text;
 mod time;
+mod ui;
 
 use te_api::Shared;
 use tern_lang::{ModuleSpec, Vm};
@@ -56,6 +59,9 @@ pub fn register(vm: &mut Vm, shared: Shared) {
     input::register(vm, &te);
     image::register(vm, &te);
     node3d::register(vm, &te);
+    node2d::register(vm, &te);
+    physics::register(vm, &te);
+    ui::register(vm, &te);
     mesh::register(vm, &te);
     audio::register(vm, &te);
     fs::register(vm, &te);

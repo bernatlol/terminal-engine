@@ -29,9 +29,9 @@ fn payload(vm: &mut Vm, kind: Kind3D) -> VmResult<Box<dyn Any>> {
 // ----- Constructors -----
 
 /// The names every node takes.
-const NODE: [&str; 3] = ["name", "visible", "paused"];
+pub(crate) const NODE: [&str; 3] = ["name", "visible", "paused"];
 /// The names every node of the 3D tree takes.
-const PLACE: [&str; 5] = [
+pub(crate) const PLACE: [&str; 5] = [
     "position",
     "global_position",
     "rotation",
@@ -41,7 +41,12 @@ const PLACE: [&str; 5] = [
 
 /// Sets what the constructor was given: `positional` names what may be given by position, and
 /// `groups` what may be given by name.
-fn init(vm: &mut Vm, args: Args, positional: &[&str], groups: &[&[&str]]) -> VmResult<Value> {
+pub(crate) fn init(
+    vm: &mut Vm,
+    args: Args,
+    positional: &[&str],
+    groups: &[&[&str]],
+) -> VmResult<Value> {
     let target = vm.to_host(args.positional[0]);
     let class = vm.class_name(&target);
     let given = &args.positional[1..];
@@ -149,7 +154,7 @@ constructor!(environment_init, ["name"], NODE, ["sky", "fog", "ambient"]);
 // ----- Vectors -----
 
 /// A vector property: a view that reads and writes the node.
-fn view(vm: &mut Vm, args: &Args, field: Field) -> VmResult<Value> {
+pub(crate) fn view(vm: &mut Vm, args: &Args, field: Field) -> VmResult<Value> {
     let handle = vm
         .receiver::<Rc<NodeHandle>>(args.positional[0], field.name())?
         .clone();
@@ -165,7 +170,7 @@ fn view(vm: &mut Vm, args: &Args, field: Field) -> VmResult<Value> {
     ))
 }
 
-fn assign(vm: &mut Vm, args: &Args, field: Field) -> VmResult<Value> {
+pub(crate) fn assign(vm: &mut Vm, args: &Args, field: Field) -> VmResult<Value> {
     let id = this(vm, args)?;
     let value = match vector(vm, args.positional[1]) {
         Some(value) => value?,

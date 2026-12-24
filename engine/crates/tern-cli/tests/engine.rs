@@ -232,6 +232,11 @@ fn every_name_of_the_api_is_there() {
          app = te.App()\n\
          app.root.add(Catch())\n\
          camera = te.Camera3D()\n\
+         body = app.root.add(te.Body(te.shapes.Rect(4, 4), position=te.vec2(10, 0)))\n\
+         hits = []\n\
+         def cast():\n\
+         \x20   hits.append(te.physics.raycast(te.vec2(0, 0), te.vec2(1, 0)))\n\
+         te.after(0.02, cast)\n\
          te.after(0.05, app.quit)\n\
          app.run()\n\
          async def nothing():\n\
@@ -249,6 +254,12 @@ fn every_name_of_the_api_is_there() {
          \x20   'Image': te.Image, 'Sound': te.Sound, 'Voice': te.synth.Voice('square').play(440),\n\
          \x20   'Synth': te.synth.Voice('square'), 'Bus': te.audio.bus('master'),\n\
          }\n\
+         nodes = {\n\
+         \x20   'te': te, 'Hit': hits[0], 'Node2D': te.Node2D(), 'Sprite': te.Sprite(),\n\
+         \x20   'AnimatedSprite': te.AnimatedSprite(), 'Label': te.Label(), 'TileMap': te.TileMap(),\n\
+         \x20   'Camera2D': te.Camera2D(), 'Particles': te.Particles(), 'Timer': te.Timer(),\n\
+         \x20   'AudioSource': te.AudioSource(), 'Area': te.Area(), 'Body': body,\n\
+         }\n\
          missing = []\n\
          def has(sample, path):\n\
          \x20   for part in path:\n\
@@ -258,8 +269,6 @@ fn every_name_of_the_api_is_there() {
          \x20       if part != path[-1]:\n\
          \x20           sample = getattr(sample, part)\n\
          def later(name, value):\n\
-         \x20   if name == 'te.ui':\n\
-         \x20       return\n\
          \x20   try:\n\
          \x20       value()\n\
          \x20   except NotImplementedError:\n\
@@ -279,7 +288,18 @@ fn every_name_of_the_api_is_there() {
                     rest.join(", ")
                 ));
             }
-            _ => source.push_str(&format!("later('{name}', {name})\n")),
+            Group::Scene2d | Group::Ui => {
+                // Of a node, a widget (`ui.Panel.title`) or the module itself.
+                let (sample, from) = match parts[0] {
+                    // Every widget has these, a label too.
+                    "ui" if parts[1] == "Widget" => ("te.ui.Label()".to_string(), 2),
+                    "ui" => (format!("te.ui.{}()", parts[1]), 2),
+                    class => (format!("nodes['{class}']"), 1),
+                };
+                let rest: Vec<String> = parts[from..].iter().map(|p| format!("'{p}'")).collect();
+                source.push_str(&format!("has({sample}, [{}])\n", rest.join(", ")));
+            }
+            Group::Later => source.push_str(&format!("later('{name}', {name})\n")),
         }
     }
     source.push_str("print(missing)\n");

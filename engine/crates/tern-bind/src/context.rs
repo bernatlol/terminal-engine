@@ -23,6 +23,8 @@ pub(crate) struct Ctx {
     pub watchdog: Watchdog,
     /// Which objects stand for what the engine holds, and are counted for it.
     pub memory: crate::memory::Registry,
+    /// The objects that nodes were given, to be read back as they are.
+    pub given: crate::node2d::Given,
     classes: RefCell<HashMap<&'static str, HostValue>>,
     /// The builtin `callable`.
     callable: RefCell<HostValue>,
@@ -37,6 +39,7 @@ impl Ctx {
             shared,
             watchdog,
             memory: Default::default(),
+            given: Default::default(),
             classes: RefCell::default(),
             callable: RefCell::new(HostValue::None),
             setattr: RefCell::new(HostValue::None),

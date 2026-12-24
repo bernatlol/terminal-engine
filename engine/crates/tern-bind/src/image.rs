@@ -197,7 +197,7 @@ static IMAGE: ClassSpec = ClassSpec {
 /// The payload of a `SpriteSheet`: nothing until `__init__`.
 struct Sheet(Option<SpriteSheet>);
 
-fn sheet_of(vm: &mut Vm, value: Value, what: &str) -> VmResult<SpriteSheet> {
+pub(crate) fn sheet_of(vm: &mut Vm, value: Value, what: &str) -> VmResult<SpriteSheet> {
     match vm.payload::<Sheet>(value) {
         Some(Sheet(Some(sheet))) => Ok(sheet.clone()),
         _ => Err(type_error(format!("{what} must be a SpriteSheet"))),

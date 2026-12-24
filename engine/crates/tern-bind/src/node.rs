@@ -139,7 +139,7 @@ fn nothing(_vm: &mut Vm, _args: Args) -> VmResult<Value> {
 }
 
 /// An assignment: the engine is told when a method it calls is replaced on a node.
-fn setattr(vm: &mut Vm, args: Args) -> VmResult<Value> {
+pub(crate) fn setattr(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let &[object, name, value] = &args.positional[..] else {
         return Err(type_error("__setattr__() takes a name and a value"));
     };
