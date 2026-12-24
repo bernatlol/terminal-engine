@@ -2684,3 +2684,141 @@ te.run(update)
         },
     );
 }
+
+#[test]
+fn a_handle_that_the_program_keeps_stands_for_what_replaces_its_timer_or_task() {
+    const V1: &str = "\
+import te
+ran = []
+def slow():
+    ran.append('slow')
+def fast():
+    ran.append('fast')
+attack = slow
+class Boss:
+    def __init__(self, hp):
+        self.hp = hp
+    def shoot(self):
+        ran.append(f'shoot {self.hp}')
+boss = Boss(100)
+async def blink():
+    while True:
+        await te.next_frame()
+        ran.append('blink one')
+spawner = te.every(1 / 60, attack)
+gun = te.every(1 / 60, boss.shoot)
+task = te.spawn(blink())
+n = 0
+def update(dt):
+    global n
+    n += 1
+    if n == 6:
+        print(sorted(set(ran)), task.done)
+        spawner.cancel()
+        gun.cancel()
+        task.cancel()
+    if n == 8:
+        ran.clear()
+    if n == 11:
+        print(ran, task.done)
+te.run(update)
+";
+    fn hook() -> Hook {
+        Box::new(|frame, _, folder| match frame {
+            2 => {
+                let text = V1
+                    .replace("attack = slow", "attack = fast")
+                    .replace("Boss(100)", "Boss(200)")
+                    .replace("blink one", "blink two");
+                folder.save("main.tern", &text)
+            }
+            _ => HookActions::default(),
+        })
+    }
+    play(
+        "kept_handles",
+        &[("main.tern", V1)],
+        headless(12),
+        hook,
+        |printed, _| {
+            let printed = lines(printed);
+            assert!(
+                printed[0].contains("blink two") && printed[0].contains("shoot 200"),
+                "{printed:#?}"
+            );
+            assert!(printed[0].ends_with("False"), "{printed:#?}");
+            assert_eq!(printed[1], "[] True", "{printed:#?}");
+        },
+    );
+}
+
+#[test]
+fn an_entry_put_into_a_list_that_a_loop_reads_leaves_the_others_as_they_were() {
+    const V1: &str = "\
+import te
+class Enemy(te.Node):
+    def __init__(self, name, hp):
+        super().__init__()
+        self.name = name
+        self.hp = hp
+class Item:
+    def __init__(self, name):
+        self.name = name
+        self.uses = 0
+app = te.App()
+world = app.root
+enemies = []
+for name, hp in [('orc', 100), ('bat', 20), ('rat', 5)]:
+    enemies.append(world.add(Enemy(name, hp)))
+coins = []
+for i in range(3):
+    coins.append(world.add(te.Node('c%d' % i)))
+bag = []
+for name in ['key', 'map']:
+    bag.append(Item(name))
+n = 0
+class Ctl(te.Node):
+    def update(self, dt):
+        global n
+        n += 1
+        if n == 2:
+            enemies[0].hp -= 90
+            bag[0].uses = 7
+        print([(e.name, e.hp) for e in enemies], [c.name for c in coins],
+              [(i.name, i.uses) for i in bag], len(world.children))
+world.add(Ctl())
+app.run()
+";
+    fn hook() -> Hook {
+        Box::new(|frame, _, folder| match frame {
+            3 => {
+                let text = V1
+                    .replace("[('orc'", "[('imp', 7), ('orc'")
+                    .replace("range(3)", "range(5)")
+                    .replace("['key', 'map']", "['pen', 'key', 'map']");
+                folder.save("main.tern", &text)
+            }
+            _ => HookActions::default(),
+        })
+    }
+    play(
+        "inserted",
+        &[("main.tern", V1)],
+        headless(6),
+        hook,
+        |printed, _| {
+            let printed = lines(printed);
+            let enemies = "[('orc', 10), ('bat', 20), ('rat', 5), ('imp', 7)]";
+            let coins = "['c0', 'c1', 'c2', 'c3', 'c4']";
+            assert!(
+                printed[5].starts_with(&format!("{enemies} {coins} ")),
+                "{printed:#?}"
+            );
+            assert!(
+                // A list that is filled with plain objects keeps what it has.
+                printed[5].ends_with("[('key', 7), ('map', 0)] 10"),
+                "{printed:#?}"
+            );
+        },
+    );
+}

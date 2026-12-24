@@ -56,16 +56,21 @@ changes.
 | Node that the game took out or freed | Stays out. |
 | List that the body filled with nodes | Gets the added nodes and loses the removed ones. |
 | Timer of the body | Goes on, as the timer of the same function and the same objects (that of its method, those its function or coroutine holds). One whose time was edited starts again; one that ended with an error is made again; one that the game cancelled stays cancelled; a new one starts; one no longer written is cancelled. |
-| Task of the body | Goes on, unless its function was edited or it failed: then it starts again. |
+| Task of the body | Goes on, unless its function, written in the same file, was edited or it failed: then it starts again. |
+| Handle of a timer or a task that the program keeps | It goes on standing for what takes the place of its timer or task, so that `cancel()` still stops it. |
 | Binding, connection, `on_resize` | Applied if the body asks for something else than the last time, and taken away if it no longer asks. |
 | Settings of `te.run` and `te.App` | Applied if they changed (`fps` only on a restart). |
 
-Nodes are paired with those of the last run by the variables that hold them, then by class, name and
-properties, then by class and name. The objects of a set, which has no order to go by, are paired by what
+Nodes are paired with those of the last run by class, name, properties and attributes, then by class and
+name; the variables and list places that hold them decide between those that are alike. A node that a global
+holds itself may also have been renamed. Objects of a list are paired by what they are made of, then by
+their place unless their `name` differs. The objects of a set, which has no order to go by, are paired by what
 they are made of.
 
 ### Modules, models and errors
 
+- A task whose `async def` is in another file than the `te.spawn` that started it goes on with its old code
+  after that file is edited, until F5; the console says so.
 - Every imported module of the program is watched, and so is the file of a module that an edit imports and
   that is not there yet. Only the edited one runs again. Its globals follow the
   rules above; what its body registers is added or replaced, never taken away.
@@ -105,9 +110,9 @@ What a reload does **not** keep or apply:
   one before another can leave the handle of the old timer with the new one.
 - A module that is no longer imported stays watched, and a mistake saved in it still shows.
 - Settings that a body gives the engine itself (screen, theme, physics) are applied again.
-- Among nodes of the same class and name that no variable holds, inserting or deleting one can give the state
-  of one to its neighbor. A renamed node that no variable holds is replaced. An added node goes last among
-  its siblings.
+- Among nodes of the same class and name that were made alike, inserting or deleting one can give the state
+  of one to its neighbor. A renamed node that no global holds is replaced. An added node goes last among its
+  siblings, and last in a list that the body fills: the order of the list the game has is not changed.
 - A `ui.shortcut` that is no longer written stays until a restart.
 - Nodes made by the body of an imported module, and what the main module built by calling one, are not built
   again when that module is edited.

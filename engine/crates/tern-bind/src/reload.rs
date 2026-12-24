@@ -1539,7 +1539,7 @@ struct Merge {
     moves: Vec<Move>,
     removals: Vec<NodeId>,
     /// Lists that stay, with the one the body made this time and what it put in it before.
-    lists: Vec<(HostValue, HostValue, Vec<HostValue>)>,
+    lists: Vec<(Vec<HostValue>, HostValue, Vec<HostValue>)>,
     /// Nodes of this run that come into the running tree, and old ones that leave it.
     added: HashSet<u64>,
     removed: Vec<HostValue>,
@@ -1563,6 +1563,11 @@ struct Merge {
     timer_matches: Vec<Option<usize>>,
     task_matches: Vec<Option<usize>>,
     connection_matches: Vec<Option<usize>>,
+    /// The handles of timers and tasks that a surviving name had, for the new ones that stand
+    /// where they were made.
+    handles: HashMap<u64, HostValue>,
+    /// New nodes that a global holds itself.
+    held: HashSet<u64>,
 }
 
 impl Merge {
@@ -1596,6 +1601,8 @@ impl Merge {
             timer_matches: Vec::new(),
             task_matches: Vec::new(),
             connection_matches: Vec::new(),
+            handles: HashMap::new(),
+            held: HashSet::new(),
         }
     }
 
@@ -1707,6 +1714,10 @@ impl Merge {
         }
         let full = self.whole(vm, old);
         let old = full.as_deref().unwrap_or(old);
+        if is_handle(vm, new) {
+            self.handles.insert(id, target);
+            return false;
+        }
         if self.edited.contains(&id) && self.made_differently(vm, new, old) {
             return true;
         }
@@ -1762,13 +1773,19 @@ impl Merge {
                     let had = (0..old.parts.len())
                         .filter_map(|at| old.parts[at].1.object.get(vm))
                         .collect();
-                    self.lists.push((new.clone(), target.clone(), had));
+                    // What the body put in it, before the old list takes the place of this one.
+                    let made = vm.items(new).unwrap_or_default();
+                    self.lists.push((made, target.clone(), had));
                 }
                 let now = vm.items(&target).unwrap_or_default();
                 let mut follows = false;
                 let items = vm.items(new).unwrap_or_default();
-                for (at, item) in items.iter().enumerate() {
-                    let Some(part) = old.part(&Part::Item(at)) else {
+                let places = self.places(vm, &items, old);
+                for (item, place) in items.iter().zip(places) {
+                    let Some((at, part)) = place.and_then(|at| {
+                        let part = old.part(&Part::Item(at))?;
+                        Some((at, part))
+                    }) else {
                         continue;
                     };
                     if !self.reconcile(vm, item, part) {
@@ -1854,6 +1871,74 @@ impl Merge {
             Kind::Plain => {}
         }
         false
+    }
+
+    /// Which item of the old list or tuple each new one is: one made of the same, else the one in
+    /// its place, unless it is another by its `name` or items were put in or taken out.
+    fn places(&mut self, vm: &mut Vm, items: &[HostValue], old: &Shape) -> Vec<Option<usize>> {
+        let had: Vec<(usize, Shape)> = old
+            .parts
+            .iter()
+            .filter_map(|(part, shape)| match part {
+                Part::Item(at) => {
+                    let full = self.whole(vm, shape);
+                    Some((*at, full.as_deref().unwrap_or(shape).clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        let most = had.iter().map(|(at, _)| at + 1).max().unwrap_or(0);
+        let same_length = most == items.len();
+        let instances = items.iter().any(|item| is_script_instance(vm, item));
+        if !instances {
+            return (0..items.len()).map(Some).collect();
+        }
+        let mut found = vec![None; items.len()];
+        let mut taken = HashSet::new();
+        for in_place in [true, false] {
+            for (at, item) in items.iter().enumerate() {
+                if found[at].is_some() {
+                    continue;
+                }
+                let alike = had.iter().find(|(j, shape)| {
+                    (!in_place || *j == at)
+                        && !taken.contains(j)
+                        && shape.kind == Kind::Instance
+                        && !self.made_differently(vm, item, shape)
+                });
+                if let Some((j, _)) = alike {
+                    found[at] = Some(*j);
+                    taken.insert(*j);
+                }
+            }
+        }
+        for (at, item) in items.iter().enumerate() {
+            if found[at].is_some() || taken.contains(&at) {
+                continue;
+            }
+            let Some((_, shape)) = had.iter().find(|(j, _)| *j == at) else {
+                continue;
+            };
+            // One that an edited statement made is followed by the references to the old one.
+            let written = vm
+                .object_id(item)
+                .is_some_and(|id| self.edited.contains(&id));
+            let name = shape.part(&Part::Attribute("name".to_string()));
+            let other = !written
+                && match name {
+                    Some(name) => vm
+                        .instance_attributes(item)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .any(|(n, value)| n == "name" && key_of(vm, &value) != name.key),
+                    None => !same_length && shape.kind == Kind::Instance,
+                };
+            if !other {
+                found[at] = Some(at);
+                taken.insert(at);
+            }
+        }
+        found
     }
 
     /// [`Merge::reconcile`] for a reference that `live` says the program still has.
@@ -2028,6 +2113,7 @@ impl Merge {
             if set_by_the_machine(&name) {
                 continue;
             }
+            self.held.extend(vm.object_id(&new));
             let Some(old) = vm.snapshot_value(globals, &name) else {
                 continue;
             };
@@ -2117,7 +2203,7 @@ impl Merge {
                     vm.restore_global(globals, &name);
                     let object =
                         matches!(is, Kind::Instance | Kind::List | Kind::Dict | Kind::Other);
-                    if was == is && object {
+                    if was == is && object && !is_handle(vm, &new) {
                         self.pair(vm, &new, &old);
                     }
                 }
@@ -2196,26 +2282,41 @@ impl Merge {
                 (matched[n], taken[o]) = (Some(o), true);
             }
         }
-        // Those that a global or a variable already says.
-        for (n, id) in new_ids.iter().enumerate() {
-            let hint = id.and_then(|id| self.hints.get(&id).copied());
+        let alike = |a: &NodeShape, b: &NodeShape| {
+            let same = |x: &[(&str, u64)], y: &[(&str, u64)]| x == y;
+            let properties = |n: &NodeShape| -> Vec<(&'static str, u64)> {
+                n.properties.iter().map(|(p, s)| (*p, s.key)).collect()
+            };
+            let attributes = |n: &NodeShape| -> Vec<(String, u64)> {
+                n.attributes
+                    .iter()
+                    .map(|(a, s)| (a.clone(), s.key))
+                    .collect()
+            };
+            a.content == b.content
+                && same(&properties(a), &properties(b))
+                && attributes(a) == attributes(b)
+        };
+        // What a variable or a place in a list says, as long as the name agrees.
+        let hints: Vec<Option<usize>> = new_ids
+            .iter()
+            .enumerate()
+            .map(|(n, id)| {
+                let to = id.and_then(|id| self.hints.get(&id).copied())?;
+                let o = old_ids.iter().position(|&id| id == Some(to))?;
+                (old[o].class == new[n].class).then_some(o)
+            })
+            .collect();
+        for n in 0..new.len() {
             if matched[n].is_none()
-                && let Some(to) = hint
-                && let Some(o) = old_ids.iter().position(|&id| id == Some(to))
+                && let Some(o) = hints[n]
                 && !taken[o]
-                && old[o].class == new[n].class
+                && old[o].name == new[n].name
+                && alike(&old[o], &new[n])
             {
                 (matched[n], taken[o]) = (Some(o), true);
             }
         }
-        let alike = |a: &NodeShape, b: &NodeShape| {
-            a.content == b.content
-                && a.properties.len() == b.properties.len()
-                && a.properties
-                    .iter()
-                    .zip(&b.properties)
-                    .all(|(x, y)| x.0 == y.0 && x.1.key == y.1.key)
-        };
         // From the surest to the least.
         for (properties, parent) in [(true, true), (true, false), (false, true), (false, false)] {
             for n in 0..new.len() {
@@ -2223,17 +2324,30 @@ impl Merge {
                     continue;
                 }
                 let above = new[n].parent.and_then(|p| matched[p]);
-                let found = old.iter().enumerate().position(|(o, candidate)| {
+                let fits = |o: usize, candidate: &NodeShape, taken: &[bool]| {
                     !taken[o]
                         && candidate.parent.is_some()
                         && candidate.class == new[n].class
                         && candidate.name == new[n].name
                         && (!properties || alike(candidate, &new[n]))
                         && (!parent || (above.is_some() && candidate.parent == above))
-                });
+                };
+                let found = hints[n]
+                    .filter(|&o| fits(o, &old[o], &taken))
+                    .or_else(|| (0..old.len()).find(|&o| fits(o, &old[o], &taken)));
                 if let Some(o) = found {
                     (matched[n], taken[o]) = (Some(o), true);
                 }
+            }
+        }
+        // One that a global holds itself and was renamed.
+        for n in 0..new.len() {
+            if matched[n].is_none()
+                && let Some(o) = hints[n]
+                && !taken[o]
+                && new_ids[n].is_some_and(|id| self.held.contains(&id))
+            {
+                (matched[n], taken[o]) = (Some(o), true);
             }
         }
         matched
@@ -2499,6 +2613,15 @@ impl Merge {
             .map(|m| m.prints.clone())
             .unwrap_or_default();
         let registered = state(&ctx).applied.clone();
+        for task in &registered.tasks {
+            let edited = before.functions.get(&task.name) != prints.functions.get(&task.name);
+            if task.module != Some(id) && before.functions.contains_key(&task.name) && edited {
+                self.notes.push(format!(
+                    "reload: a task running `{}` goes on with its old code; F5 starts it again",
+                    task.name
+                ));
+            }
+        }
         let kept = state(&ctx)
             .modules
             .iter()
@@ -2563,9 +2686,9 @@ impl Merge {
         }
         // A list that the body filled, such as one of the enemies it made, gets those that were
         // added and loses those that are no longer written.
-        for (new, list, had) in std::mem::take(&mut self.lists) {
+        for (made, list, had) in std::mem::take(&mut self.lists) {
             let now = vm.items(&list).unwrap_or_default();
-            for item in vm.items(&new).unwrap_or_default() {
+            for item in made {
                 let added = vm
                     .object_id(&item)
                     .is_some_and(|id| self.added.contains(&id));
@@ -2726,23 +2849,26 @@ impl Merge {
             if let (Some(callee), Some(_)) = callee {
                 self.code(vm, &callee, &old.callee);
             }
-            if let (Some(a), Some(b)) = (old.handle.get(vm), new.handle.get(vm)) {
-                self.pair(vm, &b, &a);
-            }
         }
+        let had: Vec<Option<HostValue>> = timers.iter().map(|t| t.handle.get(vm)).collect();
+        let has: Vec<(bool, Option<HostValue>)> = new
+            .timers
+            .iter()
+            .map(|t| (mine(&t.module), t.handle.get(vm)))
+            .collect();
+        self.pair_handles(vm, id, &had, &has, &self.timer_matches.clone());
 
         let tasks: Vec<&Task> = old.tasks.iter().filter(|t| mine(&t.module)).collect();
         let calls: Vec<Call> = tasks.iter().map(|t| Call::task(t)).collect();
         let news: Vec<Call> = new.tasks.iter().map(Call::task).collect();
         self.task_matches = self.match_calls(vm, &calls, &news);
-        for (new, found) in new.tasks.iter().zip(self.task_matches.clone()) {
-            let Some(old) = found.map(|at| tasks[at]).filter(|_| mine(&new.module)) else {
-                continue;
-            };
-            if let (Some(a), Some(b)) = (old.handle.get(vm), new.handle.get(vm)) {
-                self.pair(vm, &b, &a);
-            }
-        }
+        let had: Vec<Option<HostValue>> = tasks.iter().map(|t| t.handle.get(vm)).collect();
+        let has: Vec<(bool, Option<HostValue>)> = new
+            .tasks
+            .iter()
+            .map(|t| (mine(&t.module), t.handle.get(vm)))
+            .collect();
+        self.pair_handles(vm, id, &had, &has, &self.task_matches.clone());
 
         let connections: Vec<&Connection> =
             old.connections.iter().filter(|c| mine(&c.module)).collect();
@@ -2773,6 +2899,33 @@ impl Merge {
             && let Some(function) = new.object.get(vm)
         {
             self.code(vm, &function, old);
+        }
+    }
+
+    /// Puts the handle that the program has in the place of each new one: the one that the same
+    /// name had, else that of the timer or task that goes on as this one. An imported module
+    /// keeps running what is not matched, so only the main one takes a handle from another.
+    fn pair_handles(
+        &mut self,
+        vm: &mut Vm,
+        id: ModuleId,
+        had: &[Option<HostValue>],
+        has: &[(bool, Option<HostValue>)],
+        matches: &[Option<usize>],
+    ) {
+        let whole = state(&ctx(vm)).main == Some(id);
+        for (n, (mine, new)) in has.iter().enumerate() {
+            let Some(new) = new.as_ref().filter(|_| *mine) else {
+                continue;
+            };
+            let matched = matches.get(n).copied().flatten();
+            let named = vm
+                .object_id(new)
+                .and_then(|id| self.handles.get(&id).cloned())
+                .filter(|_| whole || matched.is_some());
+            if let Some(old) = named.or_else(|| matched.and_then(|at| had[at].clone())) {
+                self.pair(vm, new, &old);
+            }
         }
     }
 
@@ -2851,14 +3004,27 @@ impl Merge {
         let mut kept = others;
         let mut old_timers: Vec<Option<Timer>> = mine.drain(..).map(Some).collect();
         let timers = std::mem::take(&mut new.timers);
-        for (n, mut timer) in timers.into_iter().enumerate() {
+        let matches: Vec<Option<usize>> = (0..timers.len())
+            .map(|n| {
+                let found = self.timer_matches.get(n).copied().flatten();
+                found.filter(|_| timers[n].module == Some(id))
+            })
+            .collect();
+        // Those that are gone, before their handles are given the identifiers of others.
+        if whole {
+            for (at, old) in old_timers.iter().enumerate() {
+                if let Some(old) = old
+                    && !matches.contains(&Some(at))
+                {
+                    time::cancel_timer(shared, old.id.get());
+                }
+            }
+        }
+        for (mut timer, found) in timers.into_iter().zip(matches.clone()) {
             let Some(callee) = timer.callee.object.get(vm) else {
                 continue;
             };
-            let found = self.timer_matches.get(n).copied().flatten();
-            let old = found
-                .filter(|_| timer.module == Some(id))
-                .and_then(|at| old_timers[at].take());
+            let old = found.and_then(|at| old_timers[at].take());
             // One that the program cancelled, or that has had its turn, is left as it is: only one
             // that ended with an error is made again.
             let goes_on = old.as_ref().is_some_and(|old| {
@@ -2866,35 +3032,40 @@ impl Merge {
             });
             // What it calls stays that of the object it was about.
             let kept_callee = old.as_ref().and_then(|old| old.callee.object.get(vm));
-            match &old {
-                Some(old) if goes_on => {
-                    timer.id.set(old.id.get());
-                    timer.id = old.id.clone();
-                    timer.handle = old.handle.clone();
-                }
-                // What it was about is gone: so is the timer.
-                Some(old) if kept_callee.is_none() => {
-                    timer.id.set(old.id.get());
-                    timer.id = old.id.clone();
-                }
+            // What it was about may be gone: then so is the timer.
+            let new_id = timer.id.get();
+            let number = match &old {
+                Some(old) if goes_on || kept_callee.is_none() => old.id.get(),
                 _ => {
-                    // A handle that the program keeps goes on standing for it.
                     if let Some(old) = &old {
                         time::cancel_timer(shared, old.id.get());
-                        old.id.set(timer.id.get());
-                        timer.id = old.id.clone();
-                        timer.handle = old.handle.clone();
                     }
                     let called = kept_callee.clone().unwrap_or_else(|| callee.clone());
                     time::install_timer(
                         shared,
-                        timer.id.get(),
+                        new_id,
                         timer.seconds,
                         timer.repeats,
                         Obj::new(called),
                     );
+                    new_id
                 }
+            };
+            // The handle that the program reaches now stands for it, and so does the old one.
+            let reached = timer.handle.get(vm);
+            if let Some(old) = &old {
+                old.id.set(number);
+                timer.id = old.id.clone();
+                timer.handle = old.handle.clone();
             }
+            if let Some(handle) = reached
+                && let Some(cell) = crate::time::timer_cell(vm, &handle)
+            {
+                cell.set(number);
+                timer.id = cell;
+                timer.handle = Ref::Strong(handle);
+            }
+            timer.id.set(number);
             let callee = match old {
                 Some(old) => {
                     // The same objects, as the body made them this time.
@@ -2913,13 +3084,8 @@ impl Merge {
             }
             kept.push(timer);
         }
-        let left = old_timers.into_iter().flatten();
-        if whole {
-            for old in left {
-                time::cancel_timer(shared, old.id.get());
-            }
-        } else {
-            kept.extend(left);
+        if !whole {
+            kept.extend(old_timers.into_iter().flatten());
         }
         applied.timers = kept;
     }
@@ -2942,51 +3108,77 @@ impl Merge {
             .partition(|t| t.module == Some(id));
         let mut kept = others;
         let mut mine_at: Vec<Option<Task>> = mine.drain(..).map(Some).collect();
-        for (n, mut task) in std::mem::take(&mut new.tasks).into_iter().enumerate() {
-            let found = self.task_matches.get(n).copied().flatten();
-            let old = found
-                .filter(|_| task.module == Some(id))
-                .and_then(|at| mine_at[at].take());
+        let tasks = std::mem::take(&mut new.tasks);
+        let matches: Vec<Option<usize>> = (0..tasks.len())
+            .map(|n| {
+                let found = self.task_matches.get(n).copied().flatten();
+                found.filter(|_| tasks[n].module == Some(id))
+            })
+            .collect();
+        // Those that are gone, before their handles are given the identifiers of others.
+        if whole {
+            for (at, old) in mine_at.iter().enumerate() {
+                if let Some(old) = old
+                    && !matches.contains(&Some(at))
+                {
+                    let cancelled =
+                        time::cancel_task(&shared, &mut TernHost::new(vm), old.id.get());
+                    self.note(cancelled);
+                }
+            }
+        }
+        for (mut task, found) in tasks.into_iter().zip(matches.clone()) {
+            let old = found.and_then(|at| mine_at[at].take());
             let Some(coroutine) = task.coroutine.get(vm) else {
                 continue;
             };
             let unchanged = before.functions.get(&task.name) == after.functions.get(&task.name);
-            match old {
-                Some(old) if unchanged && !time::task_failed(&shared, old.id.get()) => {
+            let goes_on = old
+                .as_ref()
+                .is_some_and(|old| unchanged && !time::task_failed(&shared, old.id.get()));
+            let reached = task.handle.get(vm);
+            let number = match &old {
+                Some(old) if goes_on => {
                     let _ = vm.close(&coroutine);
-                    task.id.set(old.id.get());
-                    let mut old = old;
-                    // The same objects, as the body made them this time.
-                    if old.slots.len() == task.slots.len() {
-                        for (slot, now) in old.slots.iter_mut().zip(&task.slots) {
-                            slot.key = now.key;
-                        }
-                    }
-                    kept.push(old);
+                    old.id.get()
                 }
-                old => {
-                    if let Some(old) = old {
+                _ => {
+                    if let Some(old) = &old {
                         let cancelled =
                             time::cancel_task(&shared, &mut TernHost::new(vm), old.id.get());
                         self.note(cancelled);
                     }
-                    time::install_task(&shared, task.id.get(), Obj::new(coroutine));
-                    task.handle.weaken(vm);
-                    task.coroutine.weaken(vm);
-                    for slot in &mut task.slots {
-                        slot.object.weaken(vm);
-                    }
-                    kept.push(task);
+                    let number = task.id.get();
+                    time::install_task(&shared, number, Obj::new(coroutine));
+                    number
+                }
+            };
+            // The handle that the program reaches now stands for it, and so does the old one.
+            if let Some(old) = old {
+                old.id.set(number);
+                task.id = old.id;
+                task.handle = old.handle;
+                if goes_on {
+                    task.coroutine = old.coroutine;
                 }
             }
-        }
-        for old in mine_at.into_iter().flatten() {
-            if whole {
-                let cancelled = time::cancel_task(&shared, &mut TernHost::new(vm), old.id.get());
-                self.note(cancelled);
-            } else {
-                kept.push(old);
+            if let Some(handle) = reached
+                && let Some(cell) = crate::time::task_cell(vm, &handle)
+            {
+                cell.set(number);
+                task.id = cell;
+                task.handle = Ref::Strong(handle);
             }
+            task.id.set(number);
+            task.handle.weaken(vm);
+            task.coroutine.weaken(vm);
+            for slot in &mut task.slots {
+                slot.object.weaken(vm);
+            }
+            kept.push(task);
+        }
+        if !whole {
+            kept.extend(mine_at.into_iter().flatten());
         }
         applied.tasks = kept;
     }
@@ -3148,6 +3340,11 @@ impl Call {
             slots: connection.slots.clone(),
         }
     }
+}
+
+/// Whether a value is the handle of a timer or a task.
+fn is_handle(vm: &mut Vm, value: &HostValue) -> bool {
+    crate::time::timer_cell(vm, value).is_some() || crate::time::task_cell(vm, value).is_some()
 }
 
 /// Whether a value is made of meshes, materials, pictures and sounds only.

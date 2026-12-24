@@ -194,6 +194,24 @@ static TIMER: ClassSpec = ClassSpec {
     ..ClassSpec::new("Timer")
 };
 
+/// The cell of the identifier of a timer, if this is its handle.
+pub(crate) fn timer_cell(vm: &mut Vm, value: &HostValue) -> Option<Rc<Cell<TimerId>>> {
+    let HostValue::Object(handle) = value else {
+        return None;
+    };
+    let value = vm.object_value(handle);
+    vm.payload::<Timer>(value).map(|timer| timer.0.clone())
+}
+
+/// As [`timer_cell`], for a task.
+pub(crate) fn task_cell(vm: &mut Vm, value: &HostValue) -> Option<Rc<Cell<TaskId>>> {
+    let HostValue::Object(handle) = value else {
+        return None;
+    };
+    let value = vm.object_value(handle);
+    vm.payload::<Task>(value).map(|task| task.0.clone())
+}
+
 // ----- Tasks -----
 
 /// A handle of `te.spawn`, as [`Timer`].
