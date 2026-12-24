@@ -12,6 +12,11 @@ macro_rules! class {
         static $static: ClassSpec = ClassSpec {
             subclassable: true,
             construct: Construct::Payload(|_| Err(not_implemented($full))),
+            // So that arguments meant for it are not refused before that is said.
+            methods: &[Native {
+                name: "__init__",
+                func: |_, _| Err(not_implemented($full)),
+            }],
             ..ClassSpec::new($name)
         };
     };

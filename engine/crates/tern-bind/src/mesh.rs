@@ -445,7 +445,8 @@ static GRID: ClassSpec = ClassSpec {
     construct: Construct::Payload(|vm| {
         let shared = ctx(vm).shared.clone();
         let cells = Cells::Text(&[]);
-        mesh::create_grid_map(&shared, "GridMap", None, cells, &[], None, None)
+        let name = Some(crate::node::UNNAMED);
+        mesh::create_grid_map(&shared, "GridMap", name, cells, &[], None, None)
             .map(|node| Box::new(node) as Box<dyn std::any::Any>)
             .map_err(raise)
     }),

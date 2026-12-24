@@ -225,7 +225,7 @@ from te import ui
 
 app = te.App(title="Options")
 
-def save(): ...
+def save(): pass
 
 panel = ui.Panel(title="Options", border="round", children=[
     ui.VBox(gap=1, children=[

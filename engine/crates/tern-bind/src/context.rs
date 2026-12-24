@@ -15,6 +15,13 @@ use tern_lang::{ClassSpec, HostValue, ModuleSpec, Native, Value, Vm, VmResult};
 const PRELUDE: &str = "\
 _callable = callable
 _setattr = object.__setattr__
+def _store(table, key, value):
+    table[key] = value
+def _hash(value):
+    try:
+        return hash(value)
+    except TypeError:
+        return None
 ";
 
 /// The state of the binding in one machine.
@@ -28,6 +35,10 @@ pub(crate) struct Ctx {
     callable: RefCell<HostValue>,
     /// `object.__setattr__`.
     setattr: RefCell<HostValue>,
+    /// `hash`, or `None` for what has none.
+    hash: RefCell<HostValue>,
+    /// `table[key] = value`.
+    store: RefCell<HostValue>,
 }
 
 impl Ctx {
@@ -40,6 +51,8 @@ impl Ctx {
             classes: RefCell::default(),
             callable: RefCell::new(HostValue::None),
             setattr: RefCell::new(HostValue::None),
+            hash: RefCell::new(HostValue::None),
+            store: RefCell::new(HostValue::None),
         })
     }
 
@@ -51,6 +64,8 @@ impl Ctx {
         vm.execute(module).expect("the prelude runs");
         *self.callable.borrow_mut() = vm.global(module, "_callable").expect("_callable");
         *self.setattr.borrow_mut() = vm.global(module, "_setattr").expect("_setattr");
+        *self.hash.borrow_mut() = vm.global(module, "_hash").expect("_hash");
+        *self.store.borrow_mut() = vm.global(module, "_store").expect("_store");
     }
 
     /// The class of this name, registered with [`define_class`].
@@ -70,6 +85,34 @@ impl Ctx {
             vm.invoke(&callable, &[value], &[]),
             Ok(HostValue::Bool(true))
         )
+    }
+
+    /// `table[key] = value`.
+    pub fn store(
+        &self,
+        vm: &mut Vm,
+        table: &HostValue,
+        key: HostValue,
+        value: HostValue,
+    ) -> VmResult<()> {
+        let store = self.store.borrow().clone();
+        vm.invoke(&store, &[table.clone(), key, value], &[])
+            .map(drop)
+            .map_err(|e| vm.reraise(&e))
+    }
+
+    /// `hash(value)`, or `None` if it has none or it fails to give one.
+    pub fn hash(&self, vm: &mut Vm, value: Value) -> VmResult<Option<i64>> {
+        let hash = self.hash.borrow().clone();
+        let value = vm.to_host(value);
+        match vm.invoke(&hash, &[value], &[]) {
+            Ok(HostValue::Int(hash)) => Ok(Some(hash)),
+            // Ctrl+C and the watchdog are not for a native to swallow.
+            Err(error) if matches!(error.class, tern_lang::ErrorClass::Interrupted(_)) => {
+                Err(vm.reraise(&error))
+            }
+            _ => Ok(None),
+        }
     }
 
     /// `object.__setattr__(target, name, value)`: what an assignment does without a

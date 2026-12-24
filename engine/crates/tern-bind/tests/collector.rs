@@ -95,3 +95,8 @@ fn grid_maps() {
 fn screen() {
     script("screen", 20_000, None, None);
 }
+
+#[test]
+fn names_copies_and_signals() {
+    script("details", 2000, None, None);
+}
