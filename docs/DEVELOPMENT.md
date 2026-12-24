@@ -183,8 +183,10 @@ The templates of `tern new` are in `engine/crates/tern-cli/templates/`.
 
 ## Windows launchers
 
-They are in [`play/`](../play). Each one builds what it needs the first time, and runs from the project
-root, so what it saves goes to `out\` and `logs\` there.
+They are in [`play/`](../play). Each one builds what it needs the first time (and says so if Rust is
+missing), and runs from the project root, so what it writes there goes to `out\` and `logs\`. What the
+programs in Tern keep with `te.save`, such as a best score, goes to the user's folder instead:
+`%USERPROFILE%\.tern\saves`.
 
 | Double-click | What you get | Keys |
 |---|---|---|

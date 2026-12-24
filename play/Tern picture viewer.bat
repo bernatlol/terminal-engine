@@ -6,17 +6,38 @@ rem W A S D move, 1 to 8 change the drawing mode, Q quits.
 rem The script is examples\tern\viewer\main.tern.
 set "ALLOW="
 set "PICTURES="
+set "OVER="
 :next
 if "%~1"=="" goto build
-set ALLOW=%ALLOW% --allow "files=%~f1"
-set PICTURES=%PICTURES% "%~f1"
-shift
+set "ITEM=%~f1"
+rem A backslash before a closing quote counts as part of the name, so a drive such as D:\ takes two.
+if "%ITEM:~-1%"=="\" set "ITEM=%ITEM%\"
+rem cmd takes no line of more than 8191 characters: what would not fit is left out.
+set BOTH=%ALLOW% %PICTURES% --allow "files=%ITEM%" "%ITEM%"
+set "OVER=%BOTH:~7500,1%"
+if defined OVER goto full
+set ALLOW=%ALLOW% --allow "files=%ITEM%"
+set PICTURES=%PICTURES% "%ITEM%"
+rem Plain "shift" would move %0 too, which says where this file is.
+shift /1
 goto next
+:full
+echo Too many files at once: only the first ones are shown.
+echo To see all of them, drag the folder they are in instead.
+pause
 :build
 cd /d "%~dp0.."
 echo Preparing the viewer...
 set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"
 if not exist "%CARGO%" set "CARGO=cargo"
+"%CARGO%" --version >nul 2>&1
+if errorlevel 1 (
+    echo Rust was not found, and it is needed to build the engine. Install it from
+    echo https://rustup.rs with the Visual Studio 2022 Build Tools and their C++ tools, then
+    echo double-click this file again.
+    pause
+    exit /b 1
+)
 "%CARGO%" build --release -q --manifest-path engine\Cargo.toml -p tern-cli
 if errorlevel 1 (
     echo The engine could not be built. Run scripts\check.ps1 to see why.

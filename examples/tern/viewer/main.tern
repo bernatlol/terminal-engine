@@ -23,27 +23,46 @@ def pictures_in(folder):
 
 
 def gather(wanted):
-    """The pictures to show: those named, and those in the folders named."""
+    """The pictures to show, those named and those in the folders named, and what to say about
+    the names that gave none."""
     if not wanted:
-        return pictures_in("images")
-    found = []
+        return pictures_in("images"), []
+    found, complaints = [], []
     for name in wanted:
         # What is typed is read from where the program was started.
         path = os.path.abspath(name)
-        if path.lower().endswith(KINDS):
+        short = os.path.basename(path) or path
+        if len(short) > 40:
+            short = short[:37] + "..."
+        if path.lower().endswith(KINDS) and not os.path.isdir(path):
             found.append(path)
+            continue
+        # Listing is what asks for the right to read, when it was not given.
+        try:
+            inside = pictures_in(path)
+        except PermissionError:
+            complaints.append(f"not allowed to read {short}")
+        except FileNotFoundError:
+            complaints.append(f"{short} was not found")
+        except OSError:
+            what = "is not a picture" if os.path.isfile(path) else "cannot be read"
+            complaints.append(f"{short} {what}")
         else:
-            try:
-                found.extend(pictures_in(path))
-            except OSError as problem:
-                print(f"cannot list {name}: {problem}")
+            if not inside:
+                complaints.append(f"there are no pictures in {short}")
+            found.extend(inside)
     # One picture alone would leave nothing to turn to.
     if len(found) == 1:
         found += pictures_in("images")
-    return found
+    return found, complaints
 
 
-files = gather(sys.argv[1:])
+files, complaints = gather(sys.argv[1:])
+note = ""           # about names that gave no picture, until the first change of picture
+if complaints:
+    note = complaints[0]
+    if len(complaints) > 1:
+        note += f" (and {len(complaints) - 1} more)"
 index = 0
 picture = None
 problem = ""
@@ -56,7 +75,7 @@ def show(number):
     zoom, look_x, look_y = 1.0, 0.5, 0.5
     picture, problem = None, ""
     if not files:
-        problem = "there are no pictures here"
+        problem = note or "there are no pictures here"
         return
     index = number % len(files)
     try:
@@ -69,13 +88,15 @@ def show(number):
 
 
 def update(dt):
-    global zoom, look_x, look_y
+    global zoom, look_x, look_y, note
     if te.key_pressed("q") or te.key_pressed("esc"):
         te.quit()
         return
     if te.key_pressed("right") or te.key_pressed("space") or te.mouse.pressed("left"):
+        note = ""
         show(index + 1)
     if te.key_pressed("left") or te.key_pressed("backspace") or te.mouse.pressed("right"):
+        note = ""
         show(index - 1)
     if te.key_pressed("+") or te.key_pressed("=") or te.mouse.wheel > 0:
         zoom = min(8.0, zoom * 1.25)
@@ -93,6 +114,11 @@ def update(dt):
         te.screen.colors = COLORS[(COLORS.index(te.screen.colors) + 1) % len(COLORS)]
     if te.key_pressed("x"):
         te.screen.dither = DITHERS[(DITHERS.index(te.screen.dither) + 1) % len(DITHERS)]
+
+
+def centered(row, words, fg, bg=None):
+    cols = te.screen.cols
+    te.text(max(0, (cols - te.text_width(words)) // 2), row, words[:cols], fg=fg, bg=bg)
 
 
 def draw():
@@ -125,10 +151,13 @@ def draw():
         details = f"{size}   {counter}   {te.screen.mode}   x{zoom:.1f}"
         te.text(cols - len(details) - 1, 0, details, fg=DIM, bg=BAR)
     if problem:
-        te.text(max(0, (cols - len(problem)) // 2), rows // 2, problem[:cols],
-                fg=color("#ff8080"))
+        centered(rows // 2, problem, color("#ff8080"))
+        if not files:
+            centered(rows // 2 + 2, "Pictures can be PNG, JPG, GIF, BMP or WebP.", DIM)
+    elif note:
+        centered(rows - 2, f" {note} ", color("#ff8080"), BAR)
     keys = "Arrows: next  +/-: zoom  WASD: move  1-8: mode  C: colors  X: dither  Q: quit"
-    te.text(max(0, (cols - len(keys)) // 2), rows - 1, keys, fg=DIM, bg=BAR)
+    centered(rows - 1, keys, DIM, BAR)
 
 
 # The first picture is loaded before the window opens: there the engine can still ask for the

@@ -10,6 +10,13 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path $carg
     $env:PATH = "$cargoBin;$env:PATH"
 }
 
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    Write-Host 'Rust was not found, and it is needed to build the engine. Install it from' -ForegroundColor Red
+    Write-Host 'https://rustup.rs with the Visual Studio 2022 Build Tools and their C++ tools, then' -ForegroundColor Red
+    Write-Host 'double-click "Check it all.bat" again.' -ForegroundColor Red
+    exit 1
+}
+
 New-Item -ItemType Directory -Force -Path out | Out-Null
 $report = Join-Path $root 'out\screen-check.txt'
 "Screen check, $(Get-Date -Format 'yyyy-MM-dd HH:mm')" | Set-Content -Path $report -Encoding utf8
