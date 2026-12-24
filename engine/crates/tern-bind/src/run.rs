@@ -340,7 +340,7 @@ fn execute(vm: &mut Vm, shared: &Shared, script: &Script) -> Outcome {
         ErrorClass::Interrupted(code) if code == Interrupt::CtrlC.code() => 130,
         // The system keeps the low bits of the status.
         ErrorClass::Exit(status) => status as u8,
-        ErrorClass::Error if error.type_name == "KeyboardInterrupt" => 130,
+        ErrorClass::Error if error.keyboard_interrupt => 130,
         ErrorClass::Error | ErrorClass::Interrupted(_) => 1,
     };
     // With the terminal still open, this would be written on a screen that is about to go.
