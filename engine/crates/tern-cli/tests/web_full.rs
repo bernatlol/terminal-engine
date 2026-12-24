@@ -180,8 +180,10 @@ mod signals {
     }
 
     /// Starts `tern` on a page that never arrives, and waits for its browser to run.
+    // The caller, which is given the process, waits for it.
+    #[allow(clippy::zombie_processes)]
     fn waiting(dir: &Path, program: &Path, address: &str) -> (Child, PathBuf) {
-        let child = tern(dir, program, &[address, "--text", "shot.txt"])
+        let mut child = tern(dir, program, &[address, "--text", "shot.txt"])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -195,7 +197,11 @@ mod signals {
                 sleep(Duration::from_millis(1500));
                 return (child, profile);
             }
-            assert!(start.elapsed() < PATIENCE, "no browser started");
+            if start.elapsed() >= PATIENCE {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("no browser started");
+            }
             sleep(Duration::from_millis(50));
         }
     }
