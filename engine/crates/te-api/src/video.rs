@@ -4,6 +4,8 @@
 //! The sound of a video is music: `te.music.volume` and the `"music"` bus apply to it. A video that
 //! is playing goes on even if the script lets go of it, like a sound; [`MOST_PLAYING`] at most.
 //! Decoders run only for videos that are playing or were drawn lately, [`MOST_RUNNING`] at most.
+//! No more than that many have pictures at once, whatever a script draws: that bounds the memory
+//! that videos take.
 
 use std::cell::RefCell;
 use std::fmt;
@@ -28,6 +30,10 @@ pub const NAMES: &[Name] = &[
     ("Video.seek", Group::Base),
     ("Video.width", Group::Base),
     ("Video.height", Group::Base),
+    ("Video.playing", Group::Base),
+    ("Video.position", Group::Base),
+    ("Video.duration", Group::Base),
+    ("Video.ended", Group::Base),
 ];
 
 /// Most videos playing at once. One more pauses the one that started first.
@@ -43,11 +49,34 @@ struct Data {
     headless: bool,
     /// When it was last drawn or told to play.
     used: Duration,
+    /// The frame it was last drawn in, and the sizes its draws asked for in that frame and in the
+    /// one before: the picture is decoded at the largest, so that drawing it at two sizes does not
+    /// start the decoder again and again.
+    drawn: Option<u64>,
+    asked: (u32, u32),
+    asked_before: (u32, u32),
+    /// The last frame in which a part of it was cut out, which is done at its own size.
+    cut: Option<u64>,
 }
 
 impl Data {
     fn running(&self) -> bool {
         !self.player.processes().is_empty()
+    }
+
+    /// The size to decode at, after a draw in `frame` asked for `size`.
+    fn size_for(&mut self, frame: u64, size: (u32, u32)) -> (u32, u32) {
+        if self.drawn != Some(frame) {
+            let followed = self.drawn.is_some_and(|drawn| drawn + 1 == frame);
+            self.asked_before = if followed { self.asked } else { (0, 0) };
+            self.asked = (0, 0);
+            self.drawn = Some(frame);
+        }
+        self.asked = (self.asked.0.max(size.0), self.asked.1.max(size.1));
+        (
+            self.asked.0.max(self.asked_before.0),
+            self.asked.1.max(self.asked_before.1),
+        )
     }
 }
 
@@ -59,6 +88,8 @@ pub(crate) struct State {
     playing: Vec<Rc<RefCell<Data>>>,
     /// Time since the first video, as the frames added it up.
     clock: Duration,
+    /// Frames that have gone by.
+    frames: u64,
 }
 
 /// A `te.media.Video`. Clones are the same video.
@@ -104,6 +135,10 @@ impl Video {
             player,
             headless,
             used: shared.with(|e| e.video.clock),
+            drawn: None,
+            asked: (0, 0),
+            asked_before: (0, 0),
+            cut: None,
         }));
         shared.with(|e| e.video.all.push(Rc::downgrade(&data)));
         Ok(Video { data })
@@ -159,12 +194,27 @@ impl Video {
         data.player.info().video.as_ref().map_or(0, |v| v.height)
     }
 
-    /// Where it is, in seconds from the start.
+    /// `.position`: where it is, in seconds from the start.
     pub fn position(&self) -> f64 {
         self.data.borrow().player.position()
     }
 
-    /// Whether it is playing: not paused and not at its end.
+    /// `.duration`: how long it lasts in seconds, if the file says.
+    pub fn duration(&self) -> Option<f64> {
+        self.data.borrow().player.duration()
+    }
+
+    /// `.ended`: whether it got to its end.
+    pub fn ended(&self) -> bool {
+        self.data.borrow().player.ended()
+    }
+
+    /// The memory its pictures take, in bytes.
+    pub fn picture_bytes(&self) -> usize {
+        self.data.borrow().player.picture_bytes()
+    }
+
+    /// `.playing`: whether it is playing, not paused and not at its end.
     pub fn is_playing(&self) -> bool {
         self.data.borrow().player.playing()
     }
@@ -194,6 +244,45 @@ fn side(value: f64) -> u32 {
     }
 }
 
+/// Whether `video` may have pictures: at most [`MOST_RUNNING`] do. One that was not drawn in the
+/// last frame gives up its place to it, a paused one before one that plays; a paused one also gives
+/// it up to one that plays.
+fn room_for(shared: &Shared, video: &Video) -> bool {
+    if video.data.borrow().player.holds_picture() {
+        return true;
+    }
+    let (all, frame) = shared.with(|e| {
+        let all: Vec<_> = e.video.all.iter().filter_map(Weak::upgrade).collect();
+        (all, e.video.frames)
+    });
+    let holding: Vec<_> = all
+        .iter()
+        .filter(|other| !Rc::ptr_eq(other, &video.data))
+        .filter(|other| other.borrow().player.holds_picture())
+        .collect();
+    if holding.len() < MOST_RUNNING {
+        return true;
+    }
+    let playing = video.data.borrow().player.playing();
+    let oldest = holding
+        .into_iter()
+        .filter(|other| {
+            let data = other.borrow();
+            data.drawn.is_none_or(|drawn| drawn + 1 < frame) || playing && !data.player.playing()
+        })
+        .min_by_key(|other| {
+            let data = other.borrow();
+            (data.player.playing(), data.drawn)
+        });
+    match oldest {
+        Some(other) => {
+            other.borrow_mut().player.release_picture();
+            true
+        }
+        None => false,
+    }
+}
+
 /// `te.image(video, x, y, ...)`: the picture of the moment, at its own size or at `w` and `h`. With
 /// one of the two the other keeps the proportions.
 pub fn draw(shared: &Shared, video: &Video, x: f64, y: f64, options: &ImageOptions) {
@@ -213,15 +302,23 @@ pub fn draw(shared: &Shared, video: &Video, x: f64, y: f64, options: &ImageOptio
         Some(_) => (width, height),
         None => (side(w), side(h)),
     };
-    if size.0 == 0 || size.1 == 0 {
+    if size.0 == 0 || size.1 == 0 || !room_for(shared, video) {
         return;
     }
     let frame = {
         let mut data = video.data.borrow_mut();
         follow_output(shared, &mut data);
-        let (clock, headless) = (shared.with(|e| e.video.clock), data.headless);
+        let (clock, number) = shared.with(|e| (e.video.clock, e.video.frames));
+        let headless = data.headless;
         data.used = clock;
-        data.player.set_size(size.0, size.1);
+        if options.src.is_some() {
+            data.cut = Some(number);
+        }
+        let mut decoded = data.size_for(number, size);
+        if data.cut.is_some_and(|cut| cut + 1 >= number) {
+            decoded = (width, height);
+        }
+        data.player.set_size(decoded.0, decoded.1);
         // A stepped player waits for the picture, which is then drawn in this very frame.
         if headless {
             let _not_counted = crate::watchdog::watchdog(shared).pause();
@@ -244,6 +341,7 @@ pub fn draw(shared: &Shared, video: &Video, x: f64, y: f64, options: &ImageOptio
 pub(crate) fn frame(shared: &Shared, dt: f64) {
     let (clock, mut all) = shared.with(|e| {
         let state = &mut e.video;
+        state.frames += 1;
         if state.all.is_empty() {
             return (state.clock, Vec::new());
         }
@@ -308,17 +406,15 @@ mod tests {
     use crate::Launch;
     use crate::project::Project;
 
-    #[test]
-    fn only_so_many_play_and_run_decoders_and_none_after_the_window() {
+    /// A headless run over a folder with `clip.mp4`, 32 x 18 and 20 s; `None` without `ffmpeg`.
+    fn run_with_a_clip(test: &str) -> Option<(Shared, std::path::PathBuf)> {
         let Some(tools) = Tools::find() else {
             // Written past the capture of the test runner, so that it is seen.
-            let _ = writeln!(
-                std::io::stderr(),
-                "SKIPPED only_so_many_play_and_run_decoders: ffmpeg is not installed"
-            );
-            return;
+            let _ = writeln!(std::io::stderr(), "SKIPPED {test}: ffmpeg is not installed");
+            return None;
         };
-        let folder = std::env::temp_dir().join(format!("te-api-video-{}", std::process::id()));
+        let folder =
+            std::env::temp_dir().join(format!("te-api-video-{}-{test}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let made = std::process::Command::new(&tools.ffmpeg)
             .args(["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i"])
@@ -330,6 +426,85 @@ mod tests {
         assert!(made.success());
         let folder = std::fs::canonicalize(folder).unwrap();
         let shared = Shared::new(Launch::headless(Project::bare(folder.clone())));
+        Some((shared, folder))
+    }
+
+    #[test]
+    fn however_many_are_drawn_only_so_many_have_pictures() {
+        let Some((shared, folder)) = run_with_a_clip("many") else {
+            return;
+        };
+        let videos: Vec<Video> = (0..MOST_RUNNING * 3)
+            .map(|_| Video::open(&shared, "clip.mp4").unwrap())
+            .collect();
+        let holding = |videos: &[Video]| -> Vec<bool> {
+            videos
+                .iter()
+                .map(|v| v.data.borrow().player.holds_picture())
+                .collect()
+        };
+        for video in &videos {
+            draw(&shared, video, 0.0, 0.0, &ImageOptions::default());
+        }
+        let first: Vec<bool> = (0..videos.len()).map(|i| i < MOST_RUNNING).collect();
+        assert_eq!(holding(&videos), first);
+        let decoders: usize = videos.iter().map(|v| v.processes().len()).sum();
+        assert_eq!(decoders, MOST_RUNNING);
+        // Others drawn later take the places of those that no longer are.
+        for _ in 0..2 {
+            frame(&shared, 0.1);
+        }
+        for video in &videos[MOST_RUNNING..] {
+            draw(&shared, video, 0.0, 0.0, &ImageOptions::default());
+        }
+        let second: Vec<bool> = (0..videos.len())
+            .map(|i| (MOST_RUNNING..MOST_RUNNING * 2).contains(&i))
+            .collect();
+        assert_eq!(holding(&videos), second);
+        let decoders: usize = videos.iter().map(|v| v.processes().len()).sum();
+        assert_eq!(decoders, MOST_RUNNING);
+        window_closed(&shared);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn two_sizes_in_a_frame_do_not_start_the_decoder_again() {
+        let Some((shared, folder)) = run_with_a_clip("sizes") else {
+            return;
+        };
+        let video = Video::open(&shared, "clip.mp4").unwrap();
+        video.play(&shared);
+        let at = |w: f64| ImageOptions {
+            w: Some(w),
+            ..ImageOptions::default()
+        };
+        let part = ImageOptions {
+            src: Some(crate::math::Rect::new(0.0, 0.0, 8.0, 8.0)),
+            ..ImageOptions::default()
+        };
+        for second in [at(64.0), part] {
+            let mut decoders = Vec::new();
+            for _ in 0..10 {
+                frame(&shared, 0.1);
+                draw(&shared, &video, 0.0, 0.0, &at(16.0));
+                draw(&shared, &video, 0.0, 0.0, &second);
+                draw(&shared, &video, 0.0, 0.0, &at(16.0));
+                decoders.push(video.processes());
+            }
+            assert!(
+                decoders[2..].iter().all(|d| *d == decoders[2]),
+                "{decoders:?}"
+            );
+        }
+        window_closed(&shared);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn only_so_many_play_and_run_decoders_and_none_after_the_window() {
+        let Some((shared, folder)) = run_with_a_clip("playing") else {
+            return;
+        };
         let videos: Vec<Video> = (0..MOST_PLAYING + 2)
             .map(|_| Video::open(&shared, "clip.mp4").unwrap())
             .collect();

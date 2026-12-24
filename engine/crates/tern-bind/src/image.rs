@@ -269,7 +269,10 @@ fn te_image(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let options = options(vm, &values[3..], "te.image")?;
     let shared = &ctx(vm).shared;
     match (video, image) {
-        (Some(video), _) => te_api::video::draw(shared, &video, x, y, &options),
+        (Some(video), _) => {
+            te_api::video::draw(shared, &video, x, y, &options);
+            crate::video::count_pictures(vm, values[0]);
+        }
         (None, Some(image)) => draw::image(shared, &image, x, y, &options),
         (None, None) => {}
     }

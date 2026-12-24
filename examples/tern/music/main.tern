@@ -1,4 +1,5 @@
-# A music player: the sample songs, or the files and folders named after the script.
+# A music player: the sample songs, or the files and folders named after the script. When a song
+# ends, the next one starts.
 # Run it with: tern run examples/tern/music
 # Your own:    tern run --allow files=C:\Music examples/tern/music C:\Music
 # WAV, OGG, MP3 and FLAC files play as they are; other kinds need ffmpeg.
@@ -50,12 +51,18 @@ def gather(wanted):
 files, complaints = gather(sys.argv[1:])
 chosen = -1         # the song that was asked for last
 song = None         # its te.media.Video, or None if it could not be opened
-playing = False
 problem = "; ".join(complaints)
 
 
 def title(path):
     return os.path.splitext(os.path.basename(path))[0]
+
+
+def clock(seconds):
+    """1:05, or ? for a length that the file does not say."""
+    if seconds is None:
+        return "?"
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
 
 
 def say():
@@ -67,20 +74,21 @@ def say():
     elif song is None:
         status.text = problem
     else:
-        word = "Playing" if playing else "Paused"
-        status.text = f"{word}: {title(files[chosen])}"
-    toggle_button.text = "Pause" if playing else "Play"
+        word = "Playing" if song.playing else "Ended" if song.ended else "Paused"
+        times = f"{clock(song.position)} / {clock(song.duration)}"
+        status.text = f"{word}: {title(files[chosen])}  {times}"
+    toggle_button.text = "Pause" if song and song.playing else "Play"
 
 
 def play(index):
-    global chosen, song, playing, problem
+    global chosen, song, problem
     if not files:
         return
     if song:
         song.pause()
     chosen = index % len(files)
     songs.selected = chosen
-    song, playing, problem = None, False, ""
+    song, problem = None, ""
     try:
         song = te.media.Video(files[chosen])
     except PermissionError:
@@ -89,20 +97,29 @@ def play(index):
         problem = str(error).replace("te.media.Video: ", "")
     else:
         song.play()
-        playing = True
+    say()
+
+
+def follow():
+    """A few times a second: the time, and the next song when one ends."""
+    if song and song.ended:
+        # Those that cannot be opened are passed over. After the last one it stays.
+        for index in range(chosen + 1, len(files)):
+            play(index)
+            if song:
+                return
     say()
 
 
 def toggle():
-    global playing
     if song is None:
         play(max(0, songs.selected or 0))
         return
-    if playing:
+    if song.playing:
         song.pause()
     else:
+        # From the start, if it had ended.
         song.play()
-    playing = not playing
     say()
 
 
@@ -119,11 +136,9 @@ def step(by):
 
 
 def restart():
-    global playing
     if song:
         song.seek(0)
         song.play()
-        playing = True
         say()
 
 
@@ -171,4 +186,5 @@ ui.shortcut("=", lambda: louder(10))
 ui.shortcut("-", lambda: louder(-10))
 
 say()
+te.every(0.2, follow)
 app.run()

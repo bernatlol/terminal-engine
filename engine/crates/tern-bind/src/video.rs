@@ -9,16 +9,35 @@ use crate::context::{ctx, define_class, module};
 use crate::convert::{number, raise, string, type_error};
 
 /// The payload of a `Video`: nothing until `__init__`.
-struct Held(Option<Video>);
+struct Held {
+    video: Option<Video>,
+    /// The bytes of its pictures that count against the memory limit of the script.
+    counted: usize,
+}
 
 /// The video of a value, if it is one.
 pub(crate) fn video_of(vm: &mut Vm, value: Value) -> Option<Video> {
-    vm.payload::<Held>(value).and_then(|held| held.0.clone())
+    vm.payload::<Held>(value)
+        .and_then(|held| held.video.clone())
+}
+
+/// Counts on the object of a video the memory that its pictures have come to take. It grows and
+/// stays counted, like that of an image, until the script lets go of the video.
+pub(crate) fn count_pictures(vm: &mut Vm, value: Value) {
+    let Some(held) = vm.payload_mut::<Held>(value) else {
+        return;
+    };
+    let bytes = held.video.as_ref().map_or(0, Video::picture_bytes);
+    let more = bytes.saturating_sub(held.counted);
+    if more > 0 {
+        held.counted = bytes;
+        vm.grow_payload(value, more);
+    }
 }
 
 fn this(vm: &mut Vm, args: &Args) -> VmResult<Video> {
     vm.receiver::<Held>(args.positional[0], "Video")?
-        .0
+        .video
         .clone()
         .ok_or_else(|| type_error("this Video was not initialized"))
 }
@@ -27,7 +46,7 @@ fn init(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let values = args.bind("te.media.Video", 1, &["path"], 1, &[])?;
     let path = string(vm, values[0], "te.media.Video: path")?;
     let video = Video::open(&ctx(vm).shared, &path).map_err(raise)?;
-    vm.receiver::<Held>(args.positional[0], "__init__")?.0 = Some(video);
+    vm.receiver::<Held>(args.positional[0], "__init__")?.video = Some(video);
     Ok(Value::None)
 }
 
@@ -58,8 +77,31 @@ fn height(vm: &mut Vm, args: Args) -> VmResult<Value> {
     Ok(Value::Int(this(vm, &args)?.height().into()))
 }
 
+fn playing(vm: &mut Vm, args: Args) -> VmResult<Value> {
+    Ok(Value::Bool(this(vm, &args)?.is_playing()))
+}
+
+fn ended(vm: &mut Vm, args: Args) -> VmResult<Value> {
+    Ok(Value::Bool(this(vm, &args)?.ended()))
+}
+
+fn position(vm: &mut Vm, args: Args) -> VmResult<Value> {
+    Ok(Value::Float(this(vm, &args)?.position()))
+}
+
+fn duration(vm: &mut Vm, args: Args) -> VmResult<Value> {
+    Ok(this(vm, &args)?
+        .duration()
+        .map_or(Value::None, Value::Float))
+}
+
 static VIDEO: ClassSpec = ClassSpec {
-    construct: Construct::Payload(|_| Ok(Box::new(Held(None)))),
+    construct: Construct::Payload(|_| {
+        Ok(Box::new(Held {
+            video: None,
+            counted: 0,
+        }))
+    }),
     methods: &[
         Native {
             name: "__init__",
@@ -90,6 +132,34 @@ static VIDEO: ClassSpec = ClassSpec {
             get: Native {
                 name: "height",
                 func: height,
+            },
+            set: None,
+        },
+        PropertySpec {
+            get: Native {
+                name: "playing",
+                func: playing,
+            },
+            set: None,
+        },
+        PropertySpec {
+            get: Native {
+                name: "position",
+                func: position,
+            },
+            set: None,
+        },
+        PropertySpec {
+            get: Native {
+                name: "duration",
+                func: duration,
+            },
+            set: None,
+        },
+        PropertySpec {
+            get: Native {
+                name: "ended",
+                func: ended,
             },
             set: None,
         },

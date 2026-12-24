@@ -191,6 +191,32 @@ fn the_music_player_plays_pauses_and_goes_through_the_songs() {
     }
 }
 
+/// The songs last 19, 13 and 15 s, and a headless run takes 30 frames a second.
+#[test]
+fn the_music_player_shows_the_time_and_goes_on_when_a_song_ends() {
+    let project = example("music");
+    for (frames, keys, says) in [
+        ("120", "2:enter", "Playing: 1 morning  0:03 / 0:19"),
+        ("650", "2:enter", "Playing: 2 lullaby  0:0"),
+        (
+            "520",
+            "2:down,3:down,4:enter",
+            "Ended: 3 chase  0:15 / 0:15",
+        ),
+        (
+            "600",
+            "2:down,3:down,4:enter,520:enter",
+            "Playing: 3 chase  0:02",
+        ),
+    ] {
+        let args = ["--frames", frames, "--keys", keys];
+        let (work, output) = run("music", &project, "ends", &args);
+        assert_clean(keys, &output);
+        let screen = std::fs::read_to_string(work.join("frame.txt")).expect("a snapshot");
+        assert!(screen.contains(says), "{keys} at {frames}: {screen}");
+    }
+}
+
 /// Songs of the user's own: what can be played, and what is said of the rest.
 #[test]
 fn the_music_player_takes_files_and_folders_and_says_what_it_cannot_play() {

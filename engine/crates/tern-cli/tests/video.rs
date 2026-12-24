@@ -125,6 +125,94 @@ te.run(update, draw, fps=30, mode="half")
 }
 
 #[test]
+fn a_video_says_where_it_is_how_long_it_lasts_and_whether_it_ended() {
+    if !ffmpeg("a_video_says_where_it_is_how_long_it_lasts_and_whether_it_ended") {
+        return;
+    }
+    let work = scratch("properties");
+    clip(&work);
+    let script = r#"
+import te
+video = te.media.Video("clip.mp4")
+
+def say():
+    print(video.playing, video.ended, round(video.position, 1), round(video.duration, 1))
+
+say()
+try:
+    video.position = 2
+except AttributeError:
+    print("read only")
+
+def draw():
+    if te.frame == 1:
+        video.play()
+    if te.frame == 31:
+        say()
+    if te.frame == 150:
+        say()
+        video.play()
+        say()
+        te.quit()
+
+te.run(None, draw, fps=30)
+"#;
+    assert_eq!(
+        printed(&run(&work, script, None)),
+        "False False 0.0 4.0\n\
+         read only\n\
+         True False 1.0 4.0\n\
+         False True 4.0 4.0\n\
+         True False 0.0 4.0\n"
+    );
+}
+
+/// The pictures of videos count against the memory limit, and no more than eight have any.
+#[test]
+fn many_videos_drawn_large_stay_within_the_memory_limit() {
+    if !ffmpeg("many_videos_drawn_large_stay_within_the_memory_limit") {
+        return;
+    }
+    let work = scratch("memory");
+    clip(&work);
+    let script = r#"
+import te
+videos = [te.media.Video("clip.mp4") for i in range(60)]
+
+def draw():
+    for video in videos:
+        video.play()
+        te.image(video, 0, 0, w=1920, h=1080)
+
+def update(dt):
+    if te.frame == 3:
+        te.quit()
+
+te.run(update, draw, fps=30)
+print("done")
+"#;
+    std::fs::write(work.join("main.tern"), script).expect("the script");
+    let output = Command::new(env!("CARGO_BIN_EXE_tern"))
+        .args([
+            "run",
+            "--headless",
+            "--size",
+            "64x20",
+            "--memory-limit",
+            "128M",
+            "main.tern",
+        ])
+        .current_dir(&work)
+        .output()
+        .expect("tern runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && errors.contains("MemoryError"),
+        "{errors}"
+    );
+}
+
+#[test]
 fn a_video_that_cannot_be_played_raises_an_error_of_its_kind() {
     if !ffmpeg("a_video_that_cannot_be_played_raises_an_error_of_its_kind") {
         return;
