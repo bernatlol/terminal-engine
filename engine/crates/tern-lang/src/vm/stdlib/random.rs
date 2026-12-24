@@ -20,6 +20,7 @@ const N: usize = 624;
 const M: usize = 397;
 
 /// The state of one generator.
+#[derive(Clone)]
 struct Twister {
     state: [u32; N],
     index: usize,
@@ -760,6 +761,14 @@ impl Vm {
     /// host that records or tests games does.
     pub fn set_random_seed(&mut self, seed: u64) {
         self.random_seed = Some(seed);
+    }
+}
+
+impl Vm {
+    /// The state of a `random.Random`, or of an object of a class derived from it, for its copy.
+    pub(super) fn copied_generator(&self, object: Value) -> Option<Box<dyn std::any::Any>> {
+        self.payload::<Twister>(object)
+            .map(|twister| Box::new(twister.clone()) as Box<dyn std::any::Any>)
     }
 }
 

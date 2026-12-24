@@ -1323,3 +1323,10 @@ pub(super) fn setup(vm: &mut Vm) -> Attributes {
     attributes.push(("NOFLAG", Value::Int(0)));
     attributes
 }
+
+impl Vm {
+    /// Whether the object is a compiled pattern or a match, which never change.
+    pub(super) fn is_fixed_pattern(&self, object: Value) -> bool {
+        self.payload::<Rc<Compiled>>(object).is_some() || self.payload::<Found>(object).is_some()
+    }
+}
