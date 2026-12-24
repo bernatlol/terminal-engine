@@ -29,7 +29,8 @@ will expose the same Rust code, so these answers are part of the contract.
   than four million cells, the grid has no bounds and keeps only the chunks with tiles, so that one tile far
   away costs nothing.
 - A body sees the layers of its `mask`. `dynamic` bodies only get gravity and stop on what they meet: no
-  forces or pushing between bodies (`rapier`, if ever). Areas notice bodies, not tiles or areas.
+  forces or pushing between bodies (`rapier`, if ever). Areas notice bodies, not tiles or areas. They test where bodies are after each
+  step and do not sweep: a very fast body can cross a thin area unnoticed.
 
 ### Nodes (`te-scene`)
 

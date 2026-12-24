@@ -213,6 +213,11 @@ Shapes: `te.shapes.Rect(w, h)`, `Circle(r)`, `Box(vec3)`, `Sphere(r)`, `Capsule(
 are bits (32 of them, both 1 by default); a body or area sees the layers of its `mask`. An area that leaves the
 tree or loses its shape sends `body_exited` for each body that was in it.
 
+Areas look at where the bodies are after each logic step, not at the way they took there: a body that moves more
+in one step than its own size and the area's together can cross the area unnoticed. Make triggers thick enough
+for what goes through them, or look along the way with `te.physics.raycast` (walls have no such limit: moving a
+body never goes through a solid).
+
 Queries: `te.physics.raycast(origin, dir, max_dist=None, mask=None, exclude=None) -> Hit | None`,
 `te.physics.overlap(shape, at, mask=None, exclude=None)` (a list of nodes). `vec2`s ask the 2D world and `vec3`s
 the 3D one. They find bodies, and in 2D the tiles of a `TileMap`; not areas. `Hit` has `.node`, `.point`,
