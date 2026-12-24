@@ -17,7 +17,8 @@ and [DESIGN.md](DESIGN.md) for how it all fits together.
 - **Linux**: a C toolchain, `pkg-config`, and the development files of ALSA and udev. On Ubuntu:
   `build-essential pkg-config libasound2-dev libudev-dev`.
 - **CPython 3.14** to run the tests that compare Tern with Python.
-- ffmpeg is not needed today. It will be needed for video.
+- **ffmpeg** (with `ffprobe`), to play videos: `winget install ffmpeg` on Windows, `apt install ffmpeg` on
+  Ubuntu. Everything else works without it, and the tests that need it say that they are skipped.
 
 ## Build and check
 
@@ -81,8 +82,8 @@ hand on Linux, with PowerShell 7.
 | `tern --version` | Shows the version. |
 | `tern doctor` | Terminal diagnostic: type, size, color, images and a glyph test. |
 | `tern doctor --glyphs` | Repeats the glyph test even if the answers are already saved. |
-| `tern view FILE` | Shows a picture (PNG, JPEG, GIF, BMP, WebP) or an OBJ model. |
-| `tern view FILE --mode half --size 160x40 --snapshot out/shot.png` | Saves what would be shown as a PNG, without a terminal. `--text` and `--ansi` save the characters. |
+| `tern view FILE` | Shows a picture (PNG, JPEG, GIF, BMP, WebP) or an OBJ model, or plays a video or a sound file. |
+| `tern view FILE --mode half --size 160x40 --snapshot out/shot.png` | Saves what would be shown as a PNG, without a terminal. `--text` and `--ansi` save the characters. `--at SECONDS` picks the moment of a video. |
 | `tern run SCRIPT.tern [ARGS]` | Runs a Tern script. What follows the script is its `sys.argv`; options of `tern`, such as `--memory-limit 2G`, go before it. |
 | `tern run --headless --frames 60 --snapshot out game.tern` | Runs a game without a terminal and writes the last frame as `out/frame.png`, `.txt` and `.ans`. `--keys`, `--size`, `--mode`, `--colors` and `--seed` also go before the script; `tern run --help` lists them. `--keys` takes modifiers too, as `ctrl+s`, or held with `+ctrl` and `-ctrl`. With no script, or a folder, it runs `main.tern`. |
 | `tern new NAME` | Makes the project `NAME/` to start from: `tern.toml`, `main.tern` and `assets/`. `--template` is `2d` (the usual one), `3d` or `app`. It writes nothing over. |
@@ -208,6 +209,7 @@ programs in Tern keep with `te.save`, such as a best score, goes to the user's f
 | `Ghost maze.bat` | A 3D maze with a ghost, in Tern | up and down or W S, left and right or mouse, A D (sideways), M map, N new maze, 1-7, Q or Esc |
 | `Tern cube.bat` | A spinning cube, in Tern | drag or arrows, W S or wheel, Space, F wires, 1-7, Q or Esc |
 | `Tern picture viewer.bat` | The sample pictures, or the files and folders dragged onto it | arrows, + and -, W A S D, 0, 1-8, C colors, X dithering, Q or Esc |
+| `Music player.bat` | A music player, in Tern: the sample songs, or the files and folders dragged onto it | Enter or Space (play or pause), N, B, R, + and -, Tab, Q or Esc |
 | `Terminal Engine.bat` | What your terminal can show | |
 | `Check it all.bat` | A guided check of what only eyes can judge. It saves the answers to `out\screen-check.txt` | |
 | `Noise demo.bat` | 20 seconds of full-screen color at 60 frames per second. It saves the numbers to `out\` | |

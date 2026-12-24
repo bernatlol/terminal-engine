@@ -5,7 +5,7 @@
 > **not changed** without an ADR.
 >
 > **Status:** Tern scripts can use `te` with `tern run`. What is not built raises `NotImplementedError`:
-> networking, web and video (§11). There is no Python package yet. Parts of those exist in the Rust crates (see
+> networking and the web (§11). There is no Python package yet. Parts of those exist in the Rust crates (see
 > the [roadmap](../ROADMAP.md)).
 
 Conventions:
@@ -325,7 +325,20 @@ Esc closes a dialog (its `visible` becomes `false`), which takes all input while
   `replicated = ["position", "health"]`.
 - `te.web.open(url, full=False)` opens the browser full screen; `ui.WebView(url)` embeds it
   in an interface. How the light browser behaves, alone and embedded, is in ADR 015.
-- `te.media.Video(path)` → `.play()`, `.pause()`, `.seek(s)`, drawable with `te.image(video, ...)`.
+- `te.media.Video(path)` → `.play()`, `.pause()`, `.seek(s)`, `.width`, `.height`, drawable with
+  `te.image(video, ...)` (ADR 020).
+
+`Video` plays a video or a sound file. It starts paused at its beginning; `.play()` goes on from where it is,
+or from the start once it has ended, and `.seek(s)` goes to `s` seconds from the start, held within the file.
+`.width` and `.height` are its size in square pixels, 0 for a file with only sound. `te.image(video, x, y)`
+draws the picture of the moment and takes the keywords of an image; give `w` or `h` to fit it to the screen
+(one of the two keeps the proportions). `te.music.volume` and the `"music"` bus apply to its sound. A video
+that is playing goes on if the script lets go of it, so pause it first; 8 can play at once.
+
+Videos need `ffmpeg` installed; without it, WAV, OGG Vorbis, MP3 and FLAC files still play, and other files
+raise `OSError` saying what to install. A file that is not there raises `FileNotFoundError`, and one that
+cannot be played `ValueError`. Playlists and other files that name further files or addresses are not
+played.
 
 ## 12. Files and saving
 

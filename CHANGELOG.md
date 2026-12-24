@@ -10,8 +10,12 @@ one day to the next.
   `--headless --snapshot out` runs it without a terminal and writes what it would show. Scripts have the 2D
   nodes, tile maps, physics and the widgets of `te.ui` too.
 - **`tern new`** makes a project to start from: a 2D game, a 3D scene or a program with a list.
-- **Six examples written in Tern**, each with its launcher in `play`: pong, snake, breakout, a ghost maze in
-  3D, a spinning cube and a picture viewer.
+- **Seven examples written in Tern**, each with its launcher in `play`: pong, snake, breakout, a ghost maze in
+  3D, a spinning cube, a picture viewer and a music player.
+- **Video and music.** `tern view` plays videos and sound files, with pause, seek, speed and volume, and
+  keeps sound and picture together. Videos need `ffmpeg`; WAV, OGG, MP3 and FLAC do not. Tern has
+  `te.media.Video`, and there is a music player written in Tern (`play\Music player.bat`). `tern view` also
+  moves animated PNGs.
 - **A light web browser.** `tern web` (or `play\Web browser.bat`) reads web pages in the terminal: links
   you choose by number, forms, pictures, tabs, history, bookmarks, find and a reader mode, with no
   JavaScript. Programs written in Rust can put it inside their menus.

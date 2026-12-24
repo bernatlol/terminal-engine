@@ -42,7 +42,7 @@ Drag an `.obj` file onto `View model.bat`, in the [`play`](play) folder, and the
 
 ## Open any picture
 
-Drag a PNG, JPEG, GIF, BMP or WebP onto `View picture.bat`. Animated GIFs move. A terminal with Sixel, Kitty or iTerm2 pictures shows the real thing; anywhere else it is drawn with characters. Keys 1 to 7 change the drawing mode, 8 goes to the real picture, C changes the number of colors and D the way they are mixed. Some modes need a terminal font that has their characters.
+Drag a PNG, JPEG, GIF, BMP or WebP onto `View picture.bat`. Animated GIFs and PNGs move. A terminal with Sixel, Kitty or iTerm2 pictures shows the real thing; anywhere else it is drawn with characters. Keys 1 to 7 change the drawing mode, 8 goes to the real picture, C changes the number of colors and D the way they are mixed. Some modes need a terminal font that has their characters.
 
 <img src="docs/readme/picture.png" width="100%" alt="The same picture of hot air balloons at dusk in three drawing modes: ascii, made of symbols; braille, made of dots; and mosaic, made of blocks.">
 
@@ -51,6 +51,8 @@ Drag a PNG, JPEG, GIF, BMP or WebP onto `View picture.bat`. Animated GIFs move. 
 ## Write it in Tern
 
 Tern is the engine's own language, and it reads like Python. `tern run` runs scripts that print, such as [this one](scripts/readme/mandelbrot.tern), which draws the Mandelbrot set, and games that use the engine through `import te` ([the API](docs/API.md)). It has classes, exceptions, modules and a good part of Python's standard library, and `tern repl` is a prompt to try things at. `tern check` finds mistakes without running a script, and `play\Install VS Code extension.bat` brings colors and live errors to VS Code. Writing games in Tern is new: reload on save is not there yet.
+
+`tern view` also plays videos and sound files (`cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- view my-video.mp4`): Space pauses, the arrows seek and change the volume, and [ and ] the speed. Videos need [ffmpeg](https://ffmpeg.org), which you can install with `winget install ffmpeg`; WAV, OGG, MP3 and FLAC play without it.
 
 `tern new my-game` makes a project to start from (`--template 3d` for a 3D scene, `--template app` for a program with a list), and `tern run my-game` runs it. The games written in Tern are in [`examples/tern/`](examples/tern): each is one script, meant to be read and changed.
 
@@ -83,6 +85,7 @@ And these are written in Tern:
 - **`Ghost maze.bat`**: find three crystals and the door before the ghost finds you.
 - **`Tern cube.bat`**: a spinning cube to turn and zoom.
 - **`Tern picture viewer.bat`**: sample pictures, or the files and folders you drag onto it.
+- **`Music player.bat`**: sample songs, or your own music dragged onto it.
 
 On Windows 10, a double click usually opens the old, slower console. Open Windows Terminal in the project folder instead and type the path of the file, such as `.\play\Maze.bat`.
 
@@ -104,7 +107,7 @@ You can walk through the hall and the maze, play a platformer and a small shoote
 
 This is an early version, made for Windows. The newer parts have not been tried by hand there yet: see the [known limits](ROADMAP.md#known-limits).
 
-From Tern, 2D nodes, physics, widgets and the web are not there yet, and editing a game does not change it while it runs. Video and the Python package are not there yet, and pages that need JavaScript do not work in the web browser. The [roadmap](ROADMAP.md) says what comes next.
+From Tern, 2D nodes, physics, widgets and the web are not there yet, and editing a game does not change it while it runs. The Python package is not there yet, and pages that need JavaScript do not work in the web browser. The [roadmap](ROADMAP.md) says what comes next.
 
 <br>
 
