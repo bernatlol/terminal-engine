@@ -206,6 +206,13 @@ impl Player {
         })
     }
 
+    /// Plays through another mixer from here on, stepped or not.
+    pub fn set_output(&mut self, audio: &Audio, stepped: bool) {
+        self.stop_decoders();
+        self.audio = audio.clone();
+        self.stepped = stepped;
+    }
+
     /// The name of the file, fit to be shown.
     pub fn name(&self) -> &str {
         &self.name

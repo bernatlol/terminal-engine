@@ -31,6 +31,7 @@ mod screen;
 mod text;
 mod time;
 mod ui;
+mod video;
 
 use te_api::Shared;
 use tern_lang::{ModuleSpec, Vm};
@@ -66,5 +67,6 @@ pub fn register(vm: &mut Vm, shared: Shared) {
     audio::register(vm, &te);
     fs::register(vm, &te);
     debug::register(vm, &te);
+    video::register(vm, &te);
     later::register(vm, &te);
 }

@@ -2479,6 +2479,7 @@ dependencies = [
  "te-core",
  "te-gfx",
  "te-input",
+ "te-media",
  "te-physics",
  "te-scene",
  "te-term",

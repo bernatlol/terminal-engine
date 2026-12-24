@@ -36,7 +36,7 @@ use crate::node::NodeHandle;
 use crate::watchdog::Watchdog;
 use crate::{
     assets, audio, console, debug, error_overlay, headless, input, node, physics, render3d, screen,
-    time, ui,
+    time, ui, video,
 };
 
 /// Longest stretch of time that logic catches up with in a frame, at the usual rates (see
@@ -612,6 +612,7 @@ impl<'a> Session<'a> {
             return Control::Quit;
         }
         audio::frame(&self.shared, dt);
+        video::frame(&self.shared, dt);
         input::frame(&self.shared);
         // A headless run has all its releases, and no clock of its own.
         if let Timing::Real { .. } = timing {
@@ -833,6 +834,7 @@ fn window(
 
     time::cancel_all(shared, host);
     audio::window_closed(shared);
+    video::window_closed(shared);
     ui::window_closed(shared);
     drop(input::take_events(shared));
     shared.with(|e| {

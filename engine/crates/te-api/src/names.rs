@@ -13,14 +13,14 @@ pub enum Group {
     Scene2d,
     /// `te.ui`.
     Ui,
-    /// Networking, the web and video, which come after those.
+    /// Networking and the web, which come after those.
     Later,
 }
 
 /// A name, as `te.screen.width` or `Node.add`, with its group.
 pub type Name = (&'static str, Group);
 
-/// Networking, web and multimedia (`docs/API.md` §11).
+/// Networking and the web (`docs/API.md` §11).
 pub const LATER: &[Name] = &[
     ("te.net.get", Group::Later),
     ("te.net.post", Group::Later),
@@ -28,11 +28,10 @@ pub const LATER: &[Name] = &[
     ("te.net.Server", Group::Later),
     ("te.net.Client", Group::Later),
     ("te.web.open", Group::Later),
-    ("te.media.Video", Group::Later),
 ];
 
 /// All the lists.
-const LISTS: [&[Name]; 17] = [
+const LISTS: [&[Name]; 18] = [
     crate::app::NAMES,
     crate::screen::NAMES,
     crate::draw::NAMES,
@@ -50,6 +49,7 @@ const LISTS: [&[Name]; 17] = [
     crate::debug::NAMES,
     crate::physics::NAMES,
     crate::ui::NAMES,
+    crate::video::NAMES,
 ];
 
 /// Every name.
