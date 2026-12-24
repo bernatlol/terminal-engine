@@ -18,7 +18,19 @@ fn examples() -> Vec<(String, PathBuf)> {
         })
         .collect();
     found.sort();
-    for name in ["breakout", "cube", "maze", "pong", "snake", "viewer"] {
+    let all = [
+        "breakout",
+        "cube",
+        "fps",
+        "maze",
+        "notes",
+        "options",
+        "platformer",
+        "pong",
+        "snake",
+        "viewer",
+    ];
+    for name in all {
         assert!(found.iter().any(|(n, _)| n == name), "{name} is missing");
     }
     found
@@ -33,6 +45,10 @@ fn keys(name: &str) -> &'static str {
         "cube" => "2:space,10:space,20:f,30:+left,50:-left,60:4,80:+w,90:-w",
         "maze" => "2:space,10:+up,50:-up,50:+left,70:-left,80:m,90:m,100:n",
         "viewer" => "2:right,10:+,20:+d,40:-d,50:c,60:x,70:2,80:left,90:0",
+        "platformer" => "2:space,10:+d,40:space,90:-d,100:r",
+        "fps" => "2:space,10:+w,50:-w,60:+left,70:-left,80:space,90:m,100:r",
+        "options" => "2:space,10:+left,30:-left,40:esc,50:up,60:up,70:space,80:esc",
+        "notes" => "2:ctrl+n,5:a,10:enter,12:b,30:esc,40:ctrl+d,50:right,60:enter",
         _ => "2:space",
     }
 }
@@ -83,6 +99,10 @@ fn each_runs_120_frames_and_shows_its_help() {
 fn each_quits_with_q_and_with_esc() {
     for (name, project) in examples() {
         for key in ["q", "esc"] {
+            // Esc opens the menu of this one, which its own test leaves.
+            if name == "options" && key == "esc" {
+                continue;
+            }
             let keys = format!("10:{key}");
             let args = ["--frames", "200", "--every", "50", "--keys", &keys];
             let (work, output) = run(&name, &project, key, &args);
@@ -104,16 +124,21 @@ fn example(name: &str) -> PathBuf {
         .expect("an example")
 }
 
-/// The best score a game saved, in the data folder of a run.
-fn saved_best(work: &Path, game: &str) -> u64 {
+/// A file that a game saved, in the data folder of a run.
+fn saved(work: &Path, game: &str, name: &str) -> String {
     let saves = std::fs::read_dir(work.join("data/saves")).expect("a folder of saves");
     let file = saves
         .map(|entry| entry.expect("an entry"))
         .find(|entry| entry.file_name().to_string_lossy().starts_with(game))
         .expect("the saves of the game")
         .path()
-        .join("best.json");
-    let text = std::fs::read_to_string(file).expect("a best score");
+        .join(name);
+    std::fs::read_to_string(file).expect("a saved file")
+}
+
+/// The best score a game saved, in the data folder of a run.
+fn saved_best(work: &Path, game: &str) -> u64 {
+    let text = saved(work, game, "best.json");
     text.trim().parse().expect("a number")
 }
 
@@ -167,4 +192,31 @@ fn the_viewer_says_in_its_window_why_it_has_no_picture() {
         let screen = std::fs::read_to_string(work.join("shot/frame.txt")).expect("a snapshot");
         assert!(screen.contains(says), "{name}: {screen}");
     }
+}
+
+#[test]
+fn esc_opens_and_closes_the_menu_of_the_options_game_and_q_leaves_from_it() {
+    let project = example("options");
+    for (test, keys, open) in [("open", "10:esc", true), ("closed", "10:esc,20:esc", false)] {
+        let args = ["--frames", "40", "--keys", keys];
+        let (work, output) = run("options", &project, test, &args);
+        assert_clean(test, &output);
+        let screen = std::fs::read_to_string(work.join("frame.txt")).expect("a snapshot");
+        assert_eq!(screen.contains("Difficulty"), open, "{test}: {screen}");
+    }
+    let args = ["--frames", "200", "--every", "50", "--keys", "10:esc,20:q"];
+    let (work, output) = run("options", &project, "menu-quit", &args);
+    assert_clean("options", &output);
+    assert!(!work.join("frame-000050.txt").exists());
+}
+
+#[test]
+fn notes_keep_what_was_typed_just_before_leaving() {
+    // Ctrl+Q comes in the same step as the last letter.
+    let keys = "2:ctrl+n,5:é,6:!,8:enter,10:x,11:ctrl+q";
+    let args = ["--frames", "100", "--keys", keys];
+    let (work, output) = run("notes", &example("notes"), "save", &args);
+    assert_clean("notes", &output);
+    let notes = saved(&work, "notes", "notes.json");
+    assert!(notes.contains(r#""title": "é!", "body": "x""#), "{notes}");
 }

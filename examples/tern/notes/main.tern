@@ -1,5 +1,5 @@
-# Notes: a list of notes and an editor, made of the widgets of te.ui. The notes are saved with te.save
-# a second after you stop typing, when you change note and when you leave.
+# Notes: a list of notes and an editor, made of the widgets of te.ui. Every change is saved at once with
+# te.save: a window that is closed gives a script no time to save anything.
 # Run it with: tern run examples/tern/notes
 import te
 from te import color, ui
@@ -40,7 +40,6 @@ def read_notes():
 
 notes, current, key, warning = read_notes()
 dirty = False           # something is not on disk yet
-pending = None          # the timer of the next automatic save
 failed = ""             # why the last save did not work
 leaving = False         # Quit was asked for once while the notes could not be saved
 
@@ -77,11 +76,8 @@ def pull():
 
 def write():
     """Saves the notes if they changed. Says whether they are on disk now."""
-    global dirty, failed, pending
+    global dirty, failed
     pull()
-    if pending:
-        pending.cancel()
-        pending = None
     if not dirty:
         return True
     try:
@@ -97,17 +93,14 @@ def write():
 
 
 def changed(_value=None):
-    global pending, leaving
+    global leaving
     pull()
     if not dirty:
         return
     leaving = False
     listing.items = [entry(note) for note in notes]
     listing.selected = current
-    say("Writing…")
-    if pending:
-        pending.cancel()
-    pending = te.after(1.0, write)
+    write()
 
 
 def show():
