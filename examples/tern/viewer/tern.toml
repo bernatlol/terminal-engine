@@ -1,0 +1,14 @@
+[project]
+name = "viewer"
+version = "0.1.0"
+main = "main.tern"
+
+[window]
+title = "Picture viewer"
+# Real pictures where the terminal has them, and blocks elsewhere.
+mode = "pixel"
+fps = 30
+
+[permissions]
+# To list the folder of sample pictures.
+files = ["./images"]

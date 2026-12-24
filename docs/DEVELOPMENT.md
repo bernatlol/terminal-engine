@@ -85,6 +85,7 @@ hand on Linux, with PowerShell 7.
 | `tern view FILE --mode half --size 160x40 --snapshot out/shot.png` | Saves what would be shown as a PNG, without a terminal. `--text` and `--ansi` save the characters. |
 | `tern run SCRIPT.tern [ARGS]` | Runs a Tern script. What follows the script is its `sys.argv`; options of `tern`, such as `--memory-limit 2G`, go before it. |
 | `tern run --headless --frames 60 --snapshot out game.tern` | Runs a game without a terminal and writes the last frame as `out/frame.png`, `.txt` and `.ans`. `--keys`, `--size`, `--mode`, `--colors` and `--seed` also go before the script; `tern run --help` lists them. With no script, or a folder, it runs `main.tern`. |
+| `tern new NAME` | Makes the project `NAME/` to start from: `tern.toml`, `main.tern` and `assets/`. `--template` is `2d` (the usual one), `3d` or `app`. It writes nothing over. |
 | `tern repl` | A prompt to type Tern at, with history and completion. It does not have `te`. |
 | `tern web [ADDRESS]` | The light web browser: an address, a host name, a file or words to search. |
 | `tern web ADDRESS --size 100x40 --snapshot out/page.png` | Loads a page and saves what would be shown, without a terminal. `--text` and `--ansi` save the characters, `--scroll N` skips rows. |
@@ -165,10 +166,27 @@ When it ends it prints frames, average fps, bytes per frame and calculation time
 `--fps N` (default 60, `0` means no limit), `--seconds S`, `--frames N`, `--headless` (no terminal, checks
 the virtual screen) and `--panic` (restore test). Quit with `q`, `Esc` or `Ctrl+C`.
 
+## Examples in Tern
+
+They live in [`examples/tern/`](../examples/tern), each a project with a `main.tern` and a `tern.toml`. From
+the `engine` folder:
+
+```
+cargo run --release -p tern-cli -- run ../examples/tern/pong
+```
+
+The names are `pong`, `snake`, `breakout`, `cube`, `maze` and `viewer`. All quit with Q or Esc and run without
+a sound device; `snake`, `breakout` and `maze` keep a best score with `te.save`. `cargo test` runs each one
+without a terminal. The pictures of the viewer are computed by `scripts/make-example-pictures.py`.
+
+The templates of `tern new` are in `engine/crates/tern-cli/templates/`.
+
 ## Windows launchers
 
-They are in [`play/`](../play). Each one builds what it needs the first time, and runs from the project
-root, so what it saves goes to `out\` and `logs\` there.
+They are in [`play/`](../play). Each one builds what it needs the first time (and says so if Rust is
+missing), and runs from the project root, so what it writes there goes to `out\` and `logs\`. What the
+programs in Tern keep with `te.save`, such as a best score, goes to the user's folder instead:
+`%USERPROFILE%\.tern\saves`.
 
 | Double-click | What you get | Keys |
 |---|---|---|
@@ -184,6 +202,12 @@ root, so what it saves goes to `out\` and `logs\` there.
 | `Notes.bat` | A notes editor made of the widgets. The notes are saved in `out\notes\` | Tab, arrows, mouse, Ctrl+S, Ctrl+N, Ctrl+Q |
 | `Options menu.bat` | A small game with an options menu | W A S D or arrows, Esc (menu), Tab, Enter, Space, mouse |
 | `Web browser.bat` | The light web browser; drag an HTML file onto it to open it | o (address), f (links), ? (all keys), Q |
+| `Pong.bat` | Pong, in Tern | 1 or 2 (players), W S or up and down arrows, P, Q or Esc |
+| `Snake.bat` | Snake, in Tern | Space, arrows or W A S D, P, Q or Esc |
+| `Breakout.bat` | Breakout, in Tern | arrows, A D or mouse, Space or click, P, Q or Esc |
+| `Ghost maze.bat` | A 3D maze with a ghost, in Tern | up and down or W S, left and right or mouse, A D (sideways), M map, N new maze, 1-7, Q or Esc |
+| `Tern cube.bat` | A spinning cube, in Tern | drag or arrows, W S or wheel, Space, F wires, 1-7, Q or Esc |
+| `Tern picture viewer.bat` | The sample pictures, or the files and folders dragged onto it | arrows, + and -, W A S D, 0, 1-8, C colors, X dithering, Q or Esc |
 | `Terminal Engine.bat` | What your terminal can show | |
 | `Check it all.bat` | A guided check of what only eyes can judge. It saves the answers to `out\screen-check.txt` | |
 | `Noise demo.bat` | 20 seconds of full-screen color at 60 frames per second. It saves the numbers to `out\` | |
@@ -231,7 +255,7 @@ The lettering of the logo is read from the
 ```
 play/             the Windows launchers
 engine/           Rust workspace: te-* and tern-* crates, and the tern CLI
-examples/         Rust examples and the sample models and sounds
+examples/         Tern and Rust examples, and the sample models and sounds
 docs/             design, API, language, decision records (ADR) and this file
 scripts/          project checks, sample generators and the README pictures
 tests/            Tern scripts and reference pictures

@@ -94,7 +94,7 @@ engine/           Cargo workspace
     tern-cli      the `tern` command
     tern-lsp      language server
     te-examples   builds the examples
-examples/         Rust examples and the sample models and sounds
+examples/         Tern and Rust examples, and the sample models and sounds
 tests/lang/       Tern scripts with expected output, most of them compared with CPython
 tests/golden/     reference pictures and text grids
 tools/            the VS Code extension
@@ -330,10 +330,10 @@ script, `tern run` and `tern repl` stop on Ctrl+C, and the memory of a script is
 
 ### 5.15 Tools
 
-- Built: `tern doctor`, `view`, `run`, `repl`, `web`, `check` and `lsp` (diagnostics, completion and formatting),
-  and the VS Code extension with its grammar.
-- Planned: `new`, `fmt`, `test`, `build`, `serve`, `doc`, `add`, `remove` and `home`;
-  `tern run` without a terminal with snapshots; hover and go to definition in the language server.
+- Built: `tern doctor`, `view`, `run` (also without a terminal, with snapshots), `new`, `repl`, `web`, `check` and
+  `lsp` (diagnostics, completion and formatting), and the VS Code extension with its grammar.
+- Planned: `fmt`, `test`, `build`, `serve`, `doc`, `add`, `remove` and `home`; hover and go to definition in the
+  language server.
 - `--snapshot` (in `tern view`, `tern web` and the examples) saves the screen as a PNG, with block characters drawn by
   their shape and text in a built-in bitmap font (ADR 004).
 - The F3 overlay shows frame rate, time per stage and bytes per frame.

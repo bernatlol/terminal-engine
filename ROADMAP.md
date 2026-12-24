@@ -33,7 +33,9 @@ These work and pass the automated tests, but are not complete or have not been t
   the node tree with its 2D and 3D nodes, physics, widgets, 2D drawing, images, text, math, sound, files with
   permissions and saving, and the debugging tools. Tern scripts use it as `import te` and run with `tern run`,
   also without a terminal with `--headless` and `--snapshot` ([ADR 017](docs/decisions/017-engine-api.md)).
-  Missing: reload on save, `tern new` and the example games written in Tern.
+  Missing: reload on save.
+- **Projects and examples in Tern**: `tern new` with templates for a 2D game, a 3D scene and a program with a
+  list, and pong, snake, breakout, a ghost maze, a spinning cube and a picture viewer in `examples/tern/`.
 - **Light web browser**: `tern web`, and the web view of the widgets from Rust. Pages with their text, links,
   tables, forms and pictures; tabs, history, bookmarks, find and a reader mode. No JavaScript, no downloads or
   file uploads, and real pictures only one at a time on the whole screen.
@@ -42,8 +44,7 @@ These work and pass the automated tests, but are not complete or have not been t
 
 ## Next
 
-1. **Tern inside the engine**, the rest of it: `tern new`, reload on save and example games written in
-   Tern.
+1. **Tern inside the engine**, the rest of it: reload on save.
 
 ## Later
 
@@ -61,16 +62,20 @@ projects.
 ## Known limits
 
 - Made for Windows, with automated tests on Windows and Linux. The newer parts (3D and the model viewer,
-  sound, widgets, the platformer and the shooter, real pictures, the web browser, `tern check` and the VS Code
-  extension) have not been tried by hand on Windows yet: reports are welcome.
+  sound, widgets, the platformer and the shooter, real pictures, the web browser, `tern check`, the VS Code
+  extension and the examples written in Tern) have not been tried by hand on Windows yet: reports are welcome.
+- Most terminals on Linux do not say when a key is let go: there a tapped key counts as held for about half a
+  second (and a second tap in that time is not noticed), which makes the paddles of pong and breakout move in
+  long steps.
 - The web browser shows pages that need JavaScript only as far as they go without it, and its layout is
   approximate: it is made to read pages, not to look like them.
 - macOS has not been tried at all.
 - Flicker in large windows is still to be checked, and a slow terminal may stutter in full-screen 3D.
-- In a window 80 columns wide, the help line of `cube`, `walk`, `maze` and `noise` is cut short.
+- In a window 80 columns wide, the help line of the Rust examples `cube`, `walk`, `maze` and `noise` is cut
+  short.
 - Some drawing modes need a font that has their characters.
-- There are no permissions for Tern scripts yet, and they can read and write files: run only scripts you
-  trust.
+- Permissions for Tern scripts are only partly there: in a project with a `tern.toml` the files a script uses
+  are checked, but a script on its own can read and write whatever you can. Run only scripts you trust.
 - Tern files are UTF-8 text only (there is no `bytes`), and `re` has no backreferences or lookaround.
 - Tern differs from Python in a few places: integers are 64-bit, tracebacks have no `^^^^` marker lines, and
   there are no asynchronous generators. The details are in [docs/LANGUAGE.md](docs/LANGUAGE.md) and
