@@ -28,6 +28,9 @@ impl State {
     }
 }
 
+/// Marks the camera that draws the tree. Not built yet.
+pub(crate) fn choose_camera(_e: &mut crate::engine::Engine) {}
+
 /// Makes a 3D node of the class `name`. Not built yet.
 pub fn create(_shared: &Shared, name: &str) -> ApiResult<()> {
     Err(ApiError::not_implemented(&format!("te.{name}")))
