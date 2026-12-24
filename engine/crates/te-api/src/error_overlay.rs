@@ -1,6 +1,8 @@
 //! The screen of a script error: the source lines where it happened and the traceback, over the last
 //! picture, dimmed.
 
+use std::path::Path;
+
 use te_term::{Attrs, Cell, CellGrid, Color, Style};
 
 use crate::console::{cut, printable, rows_of};
@@ -41,10 +43,14 @@ impl Source {
         let root = shared.with(|e| e.permissions.root.clone());
         // The innermost few: this is done for every frame shown.
         error.frames.iter().rev().take(32).find_map(|frame| {
-            let file = permissions::resolve(&root.join(&frame.file)).ok()?;
+            // A language names a file from the project folder or from where it was started.
+            let named = Path::new(&frame.file);
+            let file = [root.join(named), named.to_path_buf()]
+                .iter()
+                .filter_map(|path| permissions::resolve(path).ok())
+                .find(|file| file.starts_with(&root) && file.is_file())?;
             let name = file.strip_prefix(&root).ok()?;
-            let metadata = std::fs::metadata(&file).ok()?;
-            if !metadata.is_file() || metadata.len() > LARGEST_SOURCE {
+            if std::fs::metadata(&file).ok()?.len() > LARGEST_SOURCE {
                 return None;
             }
             let bytes = std::fs::read(&file).ok()?;
