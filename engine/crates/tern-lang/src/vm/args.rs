@@ -245,6 +245,50 @@ impl Vm {
         }
     }
 
+    /// What a method that the class of an object has under this name gives for it: how `math`
+    /// and `float()` ask `__float__`, `__index__` and the like.
+    pub(super) fn ask_number(&mut self, value: Value, name: &str) -> VmResult<Option<Value>> {
+        let Some(class) = self.instance_class(value) else {
+            return Ok(None);
+        };
+        let Some(method) = self
+            .symbols
+            .lookup(name)
+            .and_then(|symbol| self.class_lookup(class, symbol))
+        else {
+            return Ok(None);
+        };
+        self.call_special(value, method, &[]).map(Some)
+    }
+
+    /// [`Vm::float_arg`] that also takes an object with `__float__` or `__index__`.
+    pub(super) fn real_arg(&mut self, value: Value) -> VmResult<f64> {
+        let kind = self.type_name(value);
+        if let Some(number) = self.ask_number(value, "__float__")? {
+            return match number {
+                Value::Float(f) => Ok(f),
+                other => Err(type_error(format!(
+                    "{kind}.__float__ returned non-float (type {})",
+                    self.type_name(other)
+                ))),
+            };
+        }
+        let value = self.integral_arg(value)?;
+        self.float_arg(value)
+    }
+
+    /// The `int` that `__index__` of an object gives; other values as they are.
+    pub(super) fn integral_arg(&mut self, value: Value) -> VmResult<Value> {
+        match self.ask_number(value, "__index__")? {
+            None => Ok(value),
+            Some(number @ (Value::Int(_) | Value::Bool(_))) => Ok(number),
+            Some(other) => Err(type_error(format!(
+                "__index__ returned non-int (type {})",
+                self.type_name(other)
+            ))),
+        }
+    }
+
     /// The text of the receiver of a string method.
     pub(super) fn this_str(&self, args: &Args) -> VmResult<Text> {
         match self.text(args.get(0)) {

@@ -108,7 +108,8 @@ cannot answer. Special methods are looked up on the class, not on the object. Su
 `__aexit__`, `__aiter__`, `__anext__`, `__add__`,
 `__sub__`, `__mul__`, `__matmul__`, `__truediv__`, `__floordiv__`, `__mod__`, `__pow__`, `__neg__`,
 `__pos__`, `__abs__`, their `__r*__` and `__i*__` versions, `__await__` and `__init_subclass__`
-(optional).
+(optional). The functions of `math` and `float()` also ask `__float__` and `__index__`, and `floor`,
+`ceil` and `trunc` ask `__floor__`, `__ceil__` and `__trunc__`.
 
 Built-in decorators: `property` (with `.setter` and `.deleter`), `staticmethod`, `classmethod`.
 `dict` and `set` use `__hash__` and `__eq__`. There are no methods for the operators on bits, and

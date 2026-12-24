@@ -30,15 +30,15 @@ fn domain_error() -> Box<super::super::PyError> {
 fn one(vm: &mut Vm, args: &Args, name: &str) -> VmResult<f64> {
     args.no_keywords(&format!("math.{name}"))?;
     takes(&format!("math.{name}"), args.positional.len(), 1, 1)?;
-    vm.float_arg(args.positional[0])
+    vm.real_arg(args.positional[0])
 }
 
 fn two(vm: &mut Vm, args: &Args, name: &str) -> VmResult<(f64, f64)> {
     args.no_keywords(&format!("math.{name}"))?;
     expected(name, args.positional.len(), 2, 2)?;
     Ok((
-        vm.float_arg(args.positional[0])?,
-        vm.float_arg(args.positional[1])?,
+        vm.real_arg(args.positional[0])?,
+        vm.real_arg(args.positional[1])?,
     ))
 }
 
@@ -156,7 +156,7 @@ fn log1p(vm: &mut Vm, args: Args) -> R {
 /// A logarithm of a value; CPython only says which number it got when it was a float.
 fn logarithm(vm: &mut Vm, value: Value, function: fn(f64) -> f64) -> VmResult<f64> {
     let value = vm.unwrap_int(value);
-    let x = vm.float_arg(value)?;
+    let x = vm.real_arg(value)?;
     if x <= 0.0 {
         return Err(match value {
             Value::Float(_) => expects("a positive input", x),
@@ -488,10 +488,10 @@ fn isclose(vm: &mut Vm, mut args: Args) -> R {
     let relative = args.keyword("rel_tol");
     let absolute = args.keyword("abs_tol");
     args.by_name("isclose", &["a", "b"], 2)?;
-    let a = vm.float_arg(args.positional[0])?;
-    let b = vm.float_arg(args.positional[1])?;
-    let relative = relative.map_or(Ok(1e-9), |v| vm.float_arg(v))?;
-    let absolute = absolute.map_or(Ok(0.0), |v| vm.float_arg(v))?;
+    let a = vm.real_arg(args.positional[0])?;
+    let b = vm.real_arg(args.positional[1])?;
+    let relative = relative.map_or(Ok(1e-9), |v| vm.real_arg(v))?;
+    let absolute = absolute.map_or(Ok(0.0), |v| vm.real_arg(v))?;
     if relative < 0.0 || absolute < 0.0 {
         return Err(value_error("tolerances must be non-negative"));
     }
@@ -558,7 +558,7 @@ fn frexp(vm: &mut Vm, args: Args) -> R {
 fn ldexp(vm: &mut Vm, args: Args) -> R {
     args.no_keywords("math.ldexp")?;
     expected("ldexp", args.positional.len(), 2, 2)?;
-    let x = vm.float_arg(args.positional[0])?;
+    let x = vm.real_arg(args.positional[0])?;
     let exponent = match vm.unwrap_int(args.positional[1]) {
         Value::Int(i) => i,
         Value::Bool(b) => i64::from(b),
@@ -686,6 +686,10 @@ fn to_int(f: f64) -> R {
 fn round_to_int(vm: &mut Vm, args: &Args, name: &str, round: fn(f64) -> f64) -> R {
     args.no_keywords(&format!("math.{name}"))?;
     takes(&format!("math.{name}"), args.positional.len(), 1, 1)?;
+    // An object says what these give for it, whatever that is.
+    if let Some(result) = vm.ask_number(args.positional[0], &format!("__{name}__"))? {
+        return Ok(result);
+    }
     match vm.unwrap_int(args.positional[0]) {
         Value::Int(i) => Ok(Value::Int(i)),
         Value::Bool(b) => Ok(Value::Int(i64::from(b))),
@@ -697,7 +701,8 @@ fn round_to_int(vm: &mut Vm, args: &Args, name: &str, round: fn(f64) -> f64) -> 
                     vm.type_name(other)
                 )));
             }
-            Err(vm.float_arg(other).expect_err("not a number"))
+            let number = vm.real_arg(other)?;
+            to_int(round(number))
         }
     }
 }
@@ -718,6 +723,7 @@ fn trunc(vm: &mut Vm, args: Args) -> R {
 
 fn integer(vm: &mut Vm, value: Value) -> VmResult<i64> {
     let value = vm.unwrap_int(value);
+    let value = vm.integral_arg(value)?;
     vm.index_arg(value)
 }
 
@@ -877,7 +883,11 @@ fn exact_product(a: f64, b: f64) -> (f64, f64) {
 /// The items of an iterable as numbers.
 fn numbers(vm: &mut Vm, iterable: Value) -> VmResult<Vec<f64>> {
     let items = vm.sequence_items(iterable)?;
-    items.into_iter().map(|v| vm.float_arg(v)).collect()
+    // Converting one can run code that drops the others.
+    let roots = vm.root_all(&items);
+    let numbers = items.into_iter().map(|v| vm.real_arg(v)).collect();
+    vm.roots.truncate(roots);
+    numbers
 }
 
 fn fsum(vm: &mut Vm, args: Args) -> R {
@@ -1013,7 +1023,7 @@ fn hypot(vm: &mut Vm, args: Args) -> R {
     args.no_keywords("math.hypot")?;
     let mut values = Vec::with_capacity(args.positional.len());
     for &value in &args.positional {
-        values.push(vm.float_arg(value)?);
+        values.push(vm.real_arg(value)?);
     }
     Ok(Value::Float(norm(&mut values)))
 }

@@ -696,6 +696,11 @@ impl Vm {
 
     /// `float(value)`.
     fn float_of(&mut self, value: Value) -> R {
+        if self.ask_number(value, "__float__")?.is_some()
+            || self.ask_number(value, "__index__")?.is_some()
+        {
+            return self.real_arg(value).map(Value::Float);
+        }
         match self.unwrap_int(value) {
             Value::Float(_) => Ok(value),
             Value::Int(i) => Ok(Value::Float(i as f64)),
