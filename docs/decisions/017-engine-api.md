@@ -158,11 +158,10 @@ tables of `docs/API.md` also leave many details open.
 
 ## Not built yet
 
-Scripts cannot use `te` yet: there is no binding. In `te-api` itself these answer `NotImplementedError`:
-2D node classes, physics queries and widgets. The permission question is only asked before the window
-opens (with it open the access is refused), hot reload has its call points but nothing reloads, and models
-are not loaded again when their files change. The `voxel` and `gpu` renderers and glTF do not exist, and
-`rumble` does nothing.
+Scripts cannot use `te` yet: there is no binding. In `te-api` itself, the permission question is only asked
+before the window opens (with it open the access is refused), network access is not asked about at all, hot
+reload has its call points but nothing reloads, and models are not loaded again when their files change. The
+`voxel` and `gpu` renderers and glTF do not exist, and `rumble` does nothing.
 
 ## Consequences
 

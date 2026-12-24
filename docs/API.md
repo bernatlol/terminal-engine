@@ -161,11 +161,11 @@ Signals: `te.Signal()` as a class or instance attribute → `.connect(fn)`, `.di
 | Node | Main properties |
 |---|---|
 | `Node2D` | `position` (vec2), `rotation`, `scale` (vec2), `z`, `global_position`. |
-| `Sprite` | `image`, `frame`, `flip_x`, `flip_y`, `tint`, `centered`. |
-| `AnimatedSprite` | `animations = {"run": (sheet, [0,1,2,3], fps)}`, `.play(name)`, `finished` signal. |
-| `Label` | `text`, `fg`, `bg`, `align`, cells or `pixel_font`. |
-| `TileMap` | `tileset`, `set(cx, cy, id)`, `get(...)`, `solid_ids`. |
-| `Camera2D` | `zoom`, `follow(node, smooth)`, `shake(amount, dur)`. |
+| `Sprite` | `image` (an image or a sprite sheet), `frame`, `flip_x`, `flip_y`, `tint`, `centered` (default `true`). |
+| `AnimatedSprite` | `animations = {"run": (sheet, [0,1,2,3], fps)}`, `.play(name)`, `finished` signal, `flip_x`, `flip_y`, `tint`, `centered`. |
+| `Label` | `text`, `fg`, `bg`, `align` (`"left"`, `"center"`, `"right"`), cells or `pixel_font` (`true` for the built-in font, or the path of a BDF font). |
+| `TileMap` | `tileset` (a sprite sheet), `set(cx, cy, id)` (`None` empties the cell), `get(...)`, `solid_ids`, `layer`. |
+| `Camera2D` | `zoom`, `follow(node, smooth=0)` (`None` stops following), `shake(amount, dur)`. |
 | `Node3D` | `position` (vec3), `rotation` (vec3 euler) or `quaternion`, `scale`, `look_at(target)`, `forward()`, `right()`, `up()`, `basis()`, `global_position`. |
 | `Camera3D` | `fov`, `near`, `far`, `current`, `orthographic`, `size` (height of the orthographic view in world units, default 10), `screen_to_ray(x, y)` (returns a `Ray`: `.origin`, `.direction`, `.at(t)`; unpacks as `origin, direction`), `renderer` (`"raster"`, `"raycaster"`, `"voxel"`, `"gpu"`). |
 | `MeshInstance` | `mesh`, `material`, `cast_shadow` (future). |
@@ -177,9 +177,9 @@ Signals: `te.Signal()` as a class or instance attribute → `.connect(fn)`, `.di
 | `Environment` | `sky` (color, gradient or cubemap), `fog` (`color`, `start`, `end`, `density`), `ambient`. |
 | `Particles` | `amount`, `lifetime`, `velocity`, `spread`, `gravity`, `color_ramp`, `emitting`, `.burst(n)`. |
 | `Area` / `Area3D` | `shape`, `layer`, `mask`, signals `body_entered`, `body_exited`. |
-| `Body` / `Body3D` | `shape`, `kind` (`"static"`, `"kinematic"`, `"dynamic"`), `velocity`, `move_and_slide()`, `on_floor`. |
-| `AudioSource` | `sound`, `volume`, `pitch`, `loop`, `spatial`, `.play()`, `.stop()`. |
-| `Timer` | `wait_time`, `one_shot`, `.start()`, `timeout` signal. |
+| `Body` / `Body3D` | `shape`, `kind` (`"static"`, `"kinematic"` by default, `"dynamic"`), `layer`, `mask`, `velocity`, `move_and_slide()`, `on_floor`, `on_wall`, `on_ceiling`. |
+| `AudioSource` | `sound` (a `te.Sound`), `volume`, `pitch`, `loop`, `spatial`, `.play()`, `.stop()`. |
+| `Timer` | `wait_time` (default 1), `one_shot`, `.start()`, `.stop()`, `timeout` signal. |
 
 3D notes (see ADR 006): a scene with no lights is drawn at full brightness; adding any light turns lighting on.
 The `"raycaster"` renderer turns exactly with yaw, slides the picture for pitch (limited to about 69 degrees)
@@ -196,9 +196,19 @@ with it; `Capsule(r, h)` stands along Y and `h` is its total height. `find("A/B"
 name searches the whole subtree. `add` refuses a node that already has a parent. `AnimatedSprite` animations repeat,
 emitting `finished` after each pass.
 
-Shapes: `te.shapes.Rect(w, h)`, `Circle(r)`, `Box(vec3)`, `Sphere(r)`, `Capsule(r, h)`.
-Queries: `te.physics.raycast(origin, dir, max_dist, mask) -> Hit | None`,
-`te.physics.overlap(shape, at, mask)`.
+2D notes: a node's own picture is drawn just before its `draw` method, and nodes go by `z` and then tree order,
+so a node with a higher `z` covers both of one with a lower. Inside `draw`, coordinates are those of the screen:
+neither the node's place nor a `Camera2D` moves them (`te.camera2d` does). A `Label` in cells stays sharp and
+over the pixels; with `pixel_font` it is made of pixels and grows with the node and the camera's zoom.
+
+Shapes: `te.shapes.Rect(w, h)`, `Circle(r)`, `Box(vec3)`, `Sphere(r)`, `Capsule(r, h)`. `Rect` and `Circle` are
+2D, `Box` and `Sphere` 3D, and `Capsule` both. A body or area with no shape meets nothing. `layer` and `mask`
+are bits (32 of them, both 1 by default); a body or area sees the layers of its `mask`.
+
+Queries: `te.physics.raycast(origin, dir, max_dist=None, mask=None, exclude=None) -> Hit | None`,
+`te.physics.overlap(shape, at, mask=None, exclude=None)` (a list of nodes). `vec2`s ask the 2D world and `vec3`s
+the 3D one. They find bodies, and in 2D the tiles of a `TileMap`; not areas. `Hit` has `.node`, `.point`,
+`.normal` and `.distance`. A ray that starts inside a body can meet it: pass that body as `exclude`.
 
 ## 9. Audio
 
@@ -237,9 +247,40 @@ Widgets: `Panel`, `VBox`, `HBox`, `Grid`, `Label`, `Button`, `TextInput`, `TextA
 `WebView`. Style: flexbox-like properties (`grow`, `width`, `height`, `padding`, `margin`, `align`,
 `justify`) and a global `ui.theme`.
 
+A widget is a node: `add`, `remove`, `find`, `name`, `visible`, `queue_free` and the rest of §8 work on it. It is
+inside the nearest widget above it in the tree, and one with no widget above it is on the screen. A paused widget
+is disabled.
+
+| Widget | Properties and functions it calls |
+|---|---|
+| All | `enabled`, `grow`, `width`, `height`, `min_width`, `min_height`, `max_width`, `max_height` (cells or `"50%"`), `padding`, `margin` (cells, `(v, h)` or `(top, right, bottom, left)`), `gap`, `align`, `justify`, `align_self` (`"start"`, `"center"`, `"end"`, `"stretch"`), `color`, `background`, `border` (`"none"`, `"single"`, `"double"`, `"round"`, `"heavy"`), `shadow`, `.focus()`, `focused`. |
+| `Panel`, `Dialog` | `title`. A `Dialog` also calls `on_close()`. |
+| `Grid` | `columns`. |
+| `Label` | `text`, `wrap`, `text_align` (`"left"`, `"center"`, `"right"`). |
+| `Button` | `text`, `shortcut`, `on_click()`. |
+| `TextInput` | `value` (also `text`), `placeholder`, `password`, `on_change(value)`, `on_submit(value)`. |
+| `TextArea` | `value` (also `text`), `placeholder`, `wrap`, `on_change(value)`. |
+| `Checkbox` | `text`, `checked` (also `value`), `shortcut`, `on_change(value)`. |
+| `Slider` | `value`, `min` (0), `max` (100), `step`, `on_change(value)`. |
+| `ProgressBar` | `value`, from 0 to 1. |
+| `List` | `items`, `selected` (also `value`), `on_select(index)`, `on_activate(index)`. |
+| `Table` | `columns` (names), `rows`, `selected` (also `value`), `on_select(index)`, `on_activate(index)`. |
+| `Tabs` | `.add_tab(title, widget)` (a page added with `add` takes its name as title), `selected`, `on_change(index)`. |
+| `Menu` | `items` (labels or `(label, hint)`), `selected`, `on_activate(index)`, `on_close()`. |
+| `ImageView` | `image`. |
+| `WebView` | `url`, `loading`, `on_change(url)`. It needs `network = true` under `[permissions]` in `tern.toml`. |
+
+Widgets call their functions in the next logic step, also while the app is paused. Several changes of one widget
+before that step are one call of `on_change`, with the value there is then.
+
+`ui.shortcut(keys, fn)` calls `fn` when keys such as `"ctrl+s"` or `"f1"` are pressed and no widget used them;
+`ui.remove_shortcut(keys)` forgets it, and so does closing the window. `ui.theme` is `"dark"`, `"light"` or
+`"mono"`. With `ui.auto_focus = False` no control takes the keyboard until Tab or a click, so a game keeps its
+arrows.
+
 Sizes are in cells, and wide characters (CJK, most emoji) take two. Tab, Shift+Tab and the arrows move the
 focus; Enter and Space press the focused control; the mouse hovers, clicks, drags and scrolls with the wheel;
-Esc closes a dialog, which takes all input while it is visible (ADR 014).
+Esc closes a dialog (its `visible` becomes `false`), which takes all input while it is visible (ADR 014).
 
 ## 11. Networking, web and multimedia
 

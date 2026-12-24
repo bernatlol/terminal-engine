@@ -27,9 +27,9 @@ These work and pass the automated tests, but are not complete or have not been t
   that carry their rider.
 - **Widgets**: from Rust only.
 - **The engine's API**: the loop behind `te.run` (also headless, with snapshots), input, time and coroutines,
-  the node tree, 2D drawing, images, text, math, 3D, sound, files with permissions and saving, and the
-  debugging tools, written in Rust and tested with a stand-in for the language. No script can use it yet.
-  Missing: 2D nodes, physics, widgets, reload on save ([ADR 017](docs/decisions/017-engine-api.md)).
+  the node tree with its 2D and 3D nodes, physics, widgets, 2D drawing, images, text, math, sound, files with
+  permissions and saving, and the debugging tools, written in Rust and tested with a stand-in for the language.
+  No script can use it yet. Missing: reload on save ([ADR 017](docs/decisions/017-engine-api.md)).
 - **Light web browser**: `tern web`, and the web view of the widgets from Rust. Pages with their text, links,
   tables, forms and pictures; tabs, history, bookmarks, find and a reader mode. No JavaScript, no downloads or
   file uploads, and real pictures only one at a time on the whole screen.

@@ -82,3 +82,17 @@ Names of API.md section 8 that have no field on the Rust side:
   exposed.
 - `DirectionalLight(direction=...)`: a light shines the way its node looks, so the binding turns the node to
   look along `direction`.
+
+## In the scripting API
+
+The names that scripts use for these nodes are those of API.md section 8, in `te-api`:
+
+- A node draws its own picture and then its `draw` method, in one order by `z` and tree order (`te-scene` gives
+  that order, so that whoever draws can put something of its own at each node's place). `draw` uses screen
+  coordinates.
+- A body or an area starts with no shape, and without one it meets nothing. A `TileMap` without a tileset too.
+- An area keeps the script object of each body inside it until `body_exited` has been called, so that a body
+  that was freed is still given to it.
+- A ray or an overlap takes the body to leave out, since a ray from inside a body can meet it.
+- Gravity has no script name. Slopes, one-way platforms and pushing between bodies are still not made.
+

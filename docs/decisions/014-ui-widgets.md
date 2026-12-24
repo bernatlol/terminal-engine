@@ -55,11 +55,21 @@ made of several.
 
 ## Consequences
 
-- Before scripts can use them, `docs/API.md` needs names for what §10 does not yet name: the callbacks besides `on_click`
-  (`on_change`, `on_submit`, `on_select`, `on_activate`, `on_close`), shortcuts, `add_tab` and `set_auto_focus`.
+- `docs/API.md` §10 names what scripts use, the callbacks, shortcuts and `add_tab` among it (see below).
 - Zero-width characters are not shown: decomposed accents lose the accent, and the same happens to Thai and
   Devanagari vowel signs and to decomposed Hangul, of which only the leading consonant is seen. Showing them
   needs cells that hold a whole cluster (or a normalisation table for some cases); the text itself is kept as
   written.
 - Flags made of two regional indicators are shown as their two letters' symbols, as many terminals do.
 - `WebView` was a placeholder until there was a browser; now it shows the one given to it (ADR 015).
+
+## In the scripting API
+
+- **A widget is a node**, so that `app.root.add(panel)`, `find`, `visible` and the rest need nothing of their
+  own. `te-api` keeps the widgets of one `Ui` arranged as the nodes are; `te-ui` can hold a widget that is
+  nowhere (`Ui::create`, `Ui::set_children`), which keeps what it is set to until it comes on screen.
+- **Callbacks** are kept alive by the widget's script object, not by the engine, so that a widget and the
+  methods it calls are freed together. A shortcut's function is held by the engine until the window closes.
+- **The web view** is the light browser of ADR 015, embedded. A program must declare `network = true` to give it
+  an address: the question for what is not declared is not made yet, so the address is refused.
+
