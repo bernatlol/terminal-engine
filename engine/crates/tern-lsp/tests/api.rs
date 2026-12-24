@@ -180,6 +180,25 @@ fn prelude() -> String {
     source
 }
 
+/// A WAV file with a tenth of a second of silence.
+fn tone() -> Vec<u8> {
+    let (rate, samples) = (8000u32, 800u32);
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + samples * 2).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(1u16.to_le_bytes());
+    wav.extend(rate.to_le_bytes());
+    wav.extend((rate * 2).to_le_bytes());
+    wav.extend(2u16.to_le_bytes());
+    wav.extend(16u16.to_le_bytes());
+    wav.extend(b"data");
+    wav.extend((samples * 2).to_le_bytes());
+    wav.resize(wav.len() + samples as usize * 2, 0);
+    wav
+}
+
 /// Runs the script on a machine with `te`, headless, and then `look` at the machine.
 fn with_te<T: Send + 'static>(
     name: &str,
@@ -192,12 +211,14 @@ fn with_te<T: Send + 'static>(
     let work = move || {
         let path = folder.join("main.tern");
         std::fs::write(&path, &source).expect("the script");
+        std::fs::write(folder.join("tone.wav"), tone()).expect("the sound");
         let mut launch = Launch::headless(Project::of_script(&path).expect("a project"));
         launch.options = CliOptions {
             headless: true,
             frames: Some(1),
             ..CliOptions::default()
         };
+        launch.data_dir = Some(folder.join("data"));
         let out = SharedBuffer::default();
         let mut vm = Vm::new(Box::new(out.clone()));
         tern_bind::register(&mut vm, Shared::new(launch));
@@ -330,5 +351,163 @@ fn the_parameters_have_the_names_that_calls_accept() {
     }
     assert!(probed > 150, "only {probed}");
     let printed = with_te("parameters", source, |_, _, out| out.text());
+    assert_eq!(printed, "");
+}
+
+/// Arguments that a call with every default left out takes, for the entries that need some.
+const REQUIRED: &[(&str, &str)] = &[
+    ("te.line", "0, 0, 1, 1, te.RED"),
+    ("te.rect", "0, 0, 1, 1"),
+    ("te.poly", "[(0, 0), (1, 1), (0, 1)], te.RED"),
+    ("te.image", "image, 0, 0"),
+    ("te.sprite", "sheet, 0, 0, 0"),
+    ("te.pixel_text", "0, 0, \"a\", te.RED"),
+    ("Image.scaled", "2, 2"),
+    ("te.text", "0, 0, \"a\""),
+    ("te.box", "0, 0, 4, 3"),
+    ("te.fill_cells", "0, 0, 2, 2"),
+    ("te.tween", "node2d, \"rotation\", 1, 1"),
+    ("quat.look_at", "te.vec3(1, 0, 0)"),
+    ("te.color", "1, 2, 3"),
+    ("te.noise", "1"),
+    ("te.fbm", "1"),
+    ("Camera2D.follow", "node2d"),
+    (
+        "Mesh.from_arrays",
+        "[te.vec3(0, 0, 0), te.vec3(1, 0, 0), te.vec3(0, 1, 0)], [0, 1, 2]",
+    ),
+    ("te.GridMap", "[\"1\"]"),
+    ("te.physics.raycast", "te.vec2(0, 0), te.vec2(1, 0)"),
+    ("te.physics.overlap", "te.shapes.Circle(1), te.vec2()"),
+    ("te.music.play", "\"tone.wav\""),
+    ("te.synth.Voice", "\"square\""),
+    ("synth.Voice.play", "440"),
+    ("te.load", "\"score\""),
+];
+
+/// The parameters of a declaration with their defaults, minding brackets.
+fn written_parameters(params: &str) -> Vec<(&str, Option<&str>)> {
+    let mut parts = Vec::new();
+    let (mut depth, mut from) = (0, 0);
+    for (at, c) in params.char_indices() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&params[from..at]);
+                from = at + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&params[from..]);
+    parts
+        .into_iter()
+        .map(str::trim)
+        .filter(|p| !p.is_empty() && !p.starts_with('*'))
+        .map(|p| match p.split_once('=') {
+            Some((name, default)) => (name, Some(default)),
+            None => (p, None),
+        })
+        .collect()
+}
+
+/// A declaration that writes `name=value` promises that the call works without that argument and
+/// with that value given: both are tried, as are the result types of what is read or called. With
+/// `name=...` it may be left out and there is no value to write.
+#[test]
+fn the_defaults_and_the_result_types_are_true() {
+    let mut source = prelude();
+    source.push_str(
+        "sound = te.Sound.load(\"tone.wav\")\n\
+         def probe(label, result, call):\n\
+         \x20   try:\n\
+         \x20       value = call()\n\
+         \x20   except BaseException as e:\n\
+         \x20       print(label, \"::\", e)\n\
+         \x20       return\n\
+         \x20   if result and value is not None and type(value).__name__ != result:\n\
+         \x20       print(label, \"gives\", type(value).__name__, \"and not\", result)\n",
+    );
+    let variable = |class: &str| {
+        let sound = (class == "te.Sound").then_some("sound");
+        INSTANCES
+            .iter()
+            .find(|(name, ..)| *name == class)
+            .map(|(_, variable, _)| *variable)
+            .or(sound)
+    };
+    let (mut defaults, mut read) = (0, 0);
+    for entry in api().entries() {
+        // `te.run` does not come back until the window closes.
+        if entry.is_planned() || entry.name == "te.run" || entry.kind == EntryKind::Module {
+            continue;
+        }
+        let target = if entry.name.starts_with("te.") {
+            entry.name.clone()
+        } else if entry.is_static {
+            format!("te.{}", entry.name)
+        } else {
+            match variable(&entry.owner) {
+                Some(variable) => format!("{variable}.{}", entry.member),
+                None => continue,
+            }
+        };
+        let result = entry
+            .result
+            .as_deref()
+            .map_or("", |r| r.rsplit('.').next().unwrap_or(r));
+        let mut calls = Vec::new();
+        if let Some(params) = &entry.params {
+            let params = written_parameters(params);
+            if params.iter().all(|(_, default)| default.is_none()) {
+                continue;
+            }
+            let given: Vec<String> = params
+                .iter()
+                .filter_map(|(name, default)| {
+                    default
+                        .filter(|d| *d != "...")
+                        .map(|d| format!("{name}={d}"))
+                })
+                .collect();
+            let required = REQUIRED
+                .iter()
+                .find(|(name, _)| *name == entry.name)
+                .map_or("", |(_, arguments)| *arguments);
+            let join = |more: &str| match (required, more) {
+                ("", _) => more.to_string(),
+                (_, "") => required.to_string(),
+                _ => format!("{required}, {more}"),
+            };
+            calls.push(join(""));
+            calls.extend(given.iter().map(|one| join(one)));
+            if given.len() > 1 {
+                calls.push(join(&given.join(", ")));
+            }
+            defaults += given.len();
+            for arguments in calls {
+                let label = format!("{target}({arguments})").replace(['\\', '"'], "'");
+                let made = if entry.kind == EntryKind::Class {
+                    ""
+                } else {
+                    result
+                };
+                let _ = writeln!(
+                    source,
+                    "probe(\"{label}\", \"{made}\", lambda: {target}({arguments}))"
+                );
+            }
+        } else if !result.is_empty() {
+            read += 1;
+            let _ = writeln!(
+                source,
+                "probe(\"{}\", \"{result}\", lambda: {target})",
+                entry.name
+            );
+        }
+    }
+    assert!(defaults > 100 && read > 100, "only {defaults} and {read}");
+    let printed = with_te("defaults", source, |_, _, out| out.text());
     assert_eq!(printed, "");
 }

@@ -9,7 +9,6 @@ use tern_lang::{Alias, Expr, ExprKind, Module, Node, Span, Stmt, StmtKind};
 use crate::analyze::Problem;
 use crate::api::{EntryKind, api};
 use crate::project::{self, Found};
-use crate::symbols::Symbols;
 use crate::types::{bound_names, walk};
 
 const MAX_PROBLEMS: usize = 50;
@@ -40,6 +39,8 @@ struct Checker<'a> {
     aliases: HashSet<&'a str>,
     /// The attributes of `te` that the file sets or asks about.
     own: HashSet<&'a str>,
+    /// Those that the other files of the project set, read when one is first needed.
+    others: Option<HashSet<String>>,
     seen: HashSet<String>,
     problems: Vec<Problem>,
 }
@@ -78,6 +79,15 @@ impl<'a> Checker<'a> {
                     .is_none_or(|roots| project::find(roots, first).is_none()))
     }
 
+    /// Whether some file gives `te` this attribute.
+    fn set_by_the_project(&mut self, attr: &str) -> bool {
+        self.own.contains(attr)
+            || self
+                .others
+                .get_or_insert_with(|| set_on_te(self.folder))
+                .contains(attr)
+    }
+
     fn missing_module(&mut self, name: &str, span: Span) {
         self.report(
             "ModuleNotFoundError",
@@ -109,7 +119,7 @@ impl<'a> Checker<'a> {
         };
         if api().member(&owner, attr).is_some()
             || attr.starts_with("__")
-            || self.own.contains(&**attr)
+            || self.set_by_the_project(attr)
         {
             return;
         }
@@ -143,16 +153,12 @@ impl<'a> Checker<'a> {
         {
             return None;
         }
-        tern_lang::parse(&source, "module.tern").ok()?;
-        let symbols = Symbols::new(&source, None);
-        Some(
-            symbols
-                .bindings
-                .into_iter()
-                // A name that a function declares `global` is bound inside it.
-                .map(|b| b.target)
-                .collect(),
-        )
+        let module = tern_lang::parse(&source, "module.tern").ok()?;
+        let mut names = HashSet::new();
+        for stmt in &module.body {
+            module_names(Node::Stmt(stmt), &mut names);
+        }
+        Some(names)
     }
 
     fn import(&mut self, names: &[Alias]) {
@@ -192,7 +198,7 @@ impl<'a> Checker<'a> {
                 for alias in names {
                     if api().member(written, &alias.name).is_none()
                         && !alias.name.starts_with("__")
-                        && !self.own.contains(&*alias.name)
+                        && !self.set_by_the_project(&alias.name)
                     {
                         let message =
                             format!("cannot import name '{}' from '{written}'", alias.name);
@@ -303,6 +309,150 @@ impl<'a> Checker<'a> {
     }
 }
 
+/// The names that running this part of the body of a module can bind in the module, whatever
+/// statement it is inside: `if`, `try`, a loop, `with`, an unpacking or a `:=`.
+fn module_names(node: Node, names: &mut HashSet<String>) {
+    let mut bind = |name: &str| {
+        names.insert(name.to_string());
+    };
+    match node {
+        Node::Stmt(stmt) => match &stmt.kind {
+            StmtKind::FunctionDef(def) => {
+                bind(&def.name);
+                def.decorators
+                    .iter()
+                    .chain(def.params.iter().filter_map(|p| p.default.as_ref()))
+                    .for_each(|e| module_names(Node::Expr(e), names));
+                def.body
+                    .iter()
+                    .for_each(|s| global_names(Node::Stmt(s), names));
+            }
+            StmtKind::ClassDef(def) => {
+                bind(&def.name);
+                def.decorators
+                    .iter()
+                    .chain(&def.base)
+                    .for_each(|e| module_names(Node::Expr(e), names));
+                def.body
+                    .iter()
+                    .for_each(|s| global_names(Node::Stmt(s), names));
+            }
+            kind => {
+                // `x: int` alone binds nothing.
+                if !matches!(kind, StmtKind::AnnAssign { value: None, .. }) {
+                    bound_names(node, &mut bind);
+                }
+                kind.for_each_child(&mut |child| module_names(child, names));
+            }
+        },
+        Node::Expr(e) => match &e.kind {
+            // What a lambda assigns is its own; a comprehension's `:=` is not.
+            ExprKind::Lambda { .. } => {}
+            kind => {
+                if let ExprKind::NamedExpr { .. } = kind {
+                    bound_names(node, &mut bind);
+                }
+                kind.for_each_child(&mut |child| module_names(Node::Expr(child), names));
+            }
+        },
+    }
+}
+
+/// The names that functions and class bodies declare `global`.
+fn global_names(node: Node, names: &mut HashSet<String>) {
+    if let Node::Stmt(stmt) = node {
+        if let StmtKind::Global(declared) = &stmt.kind {
+            names.extend(declared.iter().cloned());
+        }
+        stmt.kind
+            .for_each_child(&mut |child| global_names(child, names));
+    }
+}
+
+/// Calls `f` with the object and the name of each attribute that this statement assigns.
+fn attribute_targets<'a>(node: Node<'a>, f: &mut dyn FnMut(&'a Expr, &'a str)) {
+    fn inside<'a>(target: &'a Expr, f: &mut dyn FnMut(&'a Expr, &'a str)) {
+        match &target.kind {
+            ExprKind::Attribute { value, attr } => f(value, attr),
+            ExprKind::Tuple(items) | ExprKind::List(items) => {
+                items.iter().for_each(|item| inside(item, f));
+            }
+            ExprKind::Starred(inner) => inside(inner, f),
+            _ => {}
+        }
+    }
+    let Node::Stmt(stmt) = node else {
+        return;
+    };
+    match &stmt.kind {
+        StmtKind::Assign { targets, .. } => targets.iter().for_each(|t| inside(t, f)),
+        StmtKind::AugAssign { target, .. }
+        | StmtKind::AnnAssign { target, .. }
+        | StmtKind::For { target, .. } => inside(target, f),
+        StmtKind::With { items, .. } => {
+            items
+                .iter()
+                .filter_map(|i| i.target.as_ref())
+                .for_each(|t| inside(t, f));
+        }
+        _ => {}
+    }
+}
+
+/// Most files of a project that are read for what they set.
+const MAX_FILES: usize = 200;
+
+/// The attributes that the modules of the project give to `te`: what one of them sets, the others
+/// find.
+fn set_on_te(folder: Option<&Path>) -> HashSet<String> {
+    let mut found = HashSet::new();
+    let mut folders = folder.map(project::near).unwrap_or_default();
+    let mut read = 0;
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.join("__init__.tern").is_file() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "tern") && read < MAX_FILES {
+                read += 1;
+                if let Ok(source) = std::fs::read_to_string(&path)
+                    && let Ok(module) = tern_lang::parse(&source, "module.tern")
+                {
+                    te_attributes(&module, &mut found);
+                }
+            }
+        }
+    }
+    found
+}
+
+fn te_attributes(module: &Module, found: &mut HashSet<String>) {
+    let mut aliases = HashSet::new();
+    for stmt in &module.body {
+        walk(Node::Stmt(stmt), &mut |node| {
+            if let Node::Stmt(s) = node
+                && let StmtKind::Import(names) = &s.kind
+            {
+                for alias in names.iter().filter(|a| a.name == "te") {
+                    aliases.insert(alias.asname.as_deref().unwrap_or("te"));
+                }
+            }
+        });
+    }
+    for stmt in &module.body {
+        walk(Node::Stmt(stmt), &mut |node| {
+            attribute_targets(node, &mut |object, attr| {
+                if object.as_name().is_some_and(|name| aliases.contains(name)) {
+                    found.insert(attr.to_string());
+                }
+            });
+        });
+    }
+}
+
 /// Whether one change of a letter, more or less, turns one name into the other.
 fn one_letter_off(a: &str, b: &str) -> bool {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
@@ -323,6 +473,7 @@ pub(crate) fn wrong_names(module: &Module, source: &str, folder: Option<&Path>) 
         folder,
         aliases: HashSet::new(),
         own: HashSet::new(),
+        others: None,
         seen: HashSet::new(),
         problems: Vec::new(),
     };
@@ -331,6 +482,9 @@ pub(crate) fn wrong_names(module: &Module, source: &str, folder: Option<&Path>) 
     let mut own = HashSet::new();
     for stmt in &module.body {
         walk(Node::Stmt(stmt), &mut |node| {
+            attribute_targets(node, &mut |_, attr| {
+                own.insert(attr);
+            });
             bound_names(node, &mut |name| *bindings.entry(name).or_insert(0) += 1);
             match node {
                 Node::Stmt(s) => match &s.kind {
@@ -338,18 +492,6 @@ pub(crate) fn wrong_names(module: &Module, source: &str, folder: Option<&Path>) 
                         for alias in names.iter().filter(|a| a.name == "te") {
                             let local = alias.asname.as_deref().unwrap_or("te");
                             *as_te.entry(local).or_insert(0) += 1;
-                        }
-                    }
-                    StmtKind::Assign { targets, .. } => {
-                        for target in targets {
-                            if let ExprKind::Attribute { attr, .. } = &target.kind {
-                                own.insert(attr.as_str());
-                            }
-                        }
-                    }
-                    StmtKind::AnnAssign { target, .. } => {
-                        if let ExprKind::Attribute { attr, .. } = &target.kind {
-                            own.insert(attr.as_str());
                         }
                     }
                     _ => {}

@@ -13,6 +13,9 @@
 #   Name.member(params) -> Type      a method of the objects of a class
 #   static Name.member(params)       a function called on the class itself
 #   Name.member -> Type              a property
+#
+# `name=value` in the parentheses: left out, or given that value, the call works. `name=...`: it may
+# be left out, and what that means is not a value to write. Both are tried by the tests.
 
 section Application and screen
 module te :: The engine: drawing, text, input, time, nodes, 3D, audio, files and interface.
@@ -47,7 +50,7 @@ te.cls(c=te.BLACK) :: Fills the whole screen with a color.
 te.pset(x, y, c) :: Sets one pixel.
 te.pget(x, y) -> color :: The color of a pixel.
 te.line(x0, y0, x1, y1, c, aa=False) :: Draws a line, smoothed when aa is true.
-te.rect(x, y, w, h, c=None) -> rect :: Draws the outline of a rectangle; without a color, makes a rectangle value.
+te.rect(x, y, w, h, c=...) -> rect :: Draws the outline of a rectangle; without a color, makes a rectangle value.
 te.rectfill(x, y, w, h, c) :: Draws a filled rectangle.
 te.circ(x, y, r, c) :: Draws the outline of a circle.
 te.circfill(x, y, r, c) :: Draws a filled circle.
@@ -58,7 +61,7 @@ te.poly(points, c, fill=False) :: Draws a polygon through a list of points.
 te.image(img, x, y, *, w=None, h=None, rot=0, flip_x=False, flip_y=False, alpha=1.0, src=None) :: Draws an image, optionally scaled, turned, mirrored or only a part of it.
 te.sprite(sheet, index, x, y, *, w=None, h=None, rot=0, flip_x=False, flip_y=False, alpha=1.0, src=None) :: Draws one frame of a sprite sheet.
 te.pixel_text(x, y, s, c, font=None, scale=1) :: Writes text made of pixels, with the built-in font or a BDF file.
-te.clip(x=None, y=None, w=None, h=None) :: Limits drawing to a rectangle; without arguments lifts the limit.
+te.clip(x=..., y=..., w=..., h=...) :: Limits drawing to a rectangle, given all four; without arguments lifts the limit.
 te.camera2d(x, y) :: Offsets all immediate drawing.
 
 section Images
@@ -98,7 +101,7 @@ te.mouse.col -> int :: Column of the mouse in cells.
 te.mouse.row -> int :: Row of the mouse in cells.
 te.mouse.dx -> float :: Horizontal movement since the last step.
 te.mouse.dy -> float :: Vertical movement since the last step.
-te.mouse.wheel -> float :: Wheel movement since the last step.
+te.mouse.wheel -> int :: Wheel movement since the last step.
 te.mouse.down(b) -> bool :: Whether a button is held: "left", "right" or "middle".
 te.mouse.pressed(b) -> bool :: Whether a button was pressed since the last step.
 te.mouse.released(b) -> bool :: Whether a button was let go since the last step.
@@ -120,7 +123,7 @@ Event.y -> float :: Row of the mouse in pixels.
 Event.col -> int :: Column of the mouse in cells.
 Event.row -> int :: Row of the mouse in cells.
 Event.button -> str :: The mouse button.
-Event.wheel -> float :: Wheel movement.
+Event.wheel -> int :: Wheel movement.
 Event.text -> str :: The text typed or pasted.
 Event.consume() :: Keeps the event from the nodes after this one.
 
@@ -150,7 +153,7 @@ Signal.disconnect(fn) :: Stops calling fn.
 Signal.emit(*args) :: Calls every connected function.
 
 section Math
-class te.vec2(x=0, y=0) :: A vector of two numbers.
+class te.vec2(x=..., y=...) :: A vector of two numbers: te.vec2(x, y), te.vec2(v), or te.vec2() for zero.
 vec2.x -> float :: First component.
 vec2.y -> float :: Second component.
 vec2.xy -> te.vec2 :: A copy of the two components.
@@ -163,7 +166,7 @@ vec2.lerp(o, t) -> te.vec2 :: A point between this and o.
 vec2.angle() -> float :: Angle in radians.
 vec2.rotated(a) -> te.vec2 :: Turned by an angle in radians.
 vec2.copy() -> te.vec2 :: An independent copy.
-class te.vec3(x=0, y=0, z=0) :: A vector of three numbers.
+class te.vec3(x=..., y=..., z=...) :: A vector of three numbers: te.vec3(x, y, z), te.vec3(v), or te.vec3() for zero.
 vec3.x -> float :: First component.
 vec3.y -> float :: Second component.
 vec3.z -> float :: Third component.
@@ -177,7 +180,7 @@ vec3.cross(o) -> te.vec3 :: Cross product.
 vec3.distance(o) -> float :: Distance to another point.
 vec3.lerp(o, t) -> te.vec3 :: A point between this and o.
 vec3.copy() -> te.vec3 :: An independent copy.
-class te.vec4(x=0, y=0, z=0, w=0) :: A vector of four numbers.
+class te.vec4(x=..., y=..., z=..., w=...) :: A vector of four numbers: te.vec4(x, y, z, w), te.vec4(v), or te.vec4() for zero.
 vec4.x -> float :: First component.
 vec4.y -> float :: Second component.
 vec4.z -> float :: Third component.
@@ -189,7 +192,7 @@ vec4.dot(o) -> float :: Dot product.
 vec4.distance(o) -> float :: Distance to another point.
 vec4.lerp(o, t) -> te.vec4 :: A point between this and o.
 vec4.copy() -> te.vec4 :: An independent copy.
-class te.quat(x=0, y=0, z=0, w=1) :: A rotation in 3D.
+class te.quat(x=..., y=..., z=..., w=...) :: A rotation in 3D: te.quat(x, y, z, w), or te.quat() for no rotation.
 quat.x -> float :: First component.
 quat.y -> float :: Second component.
 quat.z -> float :: Third component.
@@ -202,12 +205,12 @@ static mat4.perspective(fov_y, aspect, near, far) -> te.mat4 :: A perspective pr
 static mat4.translation(v) -> te.mat4 :: A movement by a vector.
 static mat4.rotation(q) -> te.mat4 :: A rotation from a quaternion.
 mat4.inverse() -> te.mat4 :: The inverse matrix.
-class te.color(r, g=None, b=None, a=255) :: A color: te.color("#rrggbb"), te.color("tomato") or te.color(r, g, b).
+class te.color(r, g=..., b=..., a=255) :: A color: te.color(r, g, b), or a name alone: te.color("tomato") or te.color("#rrggbb").
 color.r -> int :: Red, from 0 to 255.
 color.g -> int :: Green, from 0 to 255.
 color.b -> int :: Blue, from 0 to 255.
 color.a -> int :: Opacity, from 0 to 255.
-color.rgb :: The three components as a tuple.
+color.rgb -> te.vec3 :: Red, green and blue as a vector.
 color.lerp(o, t) -> color :: A color between this and o.
 class rect :: A rectangle, made with te.rect(x, y, w, h).
 rect.x -> float :: Left edge.
@@ -267,11 +270,11 @@ Node.exit() :: Define it to run code when the node leaves the tree.
 te.get_group(g) -> list :: The nodes of a group.
 
 section 2D nodes
-class te.Node2D(name=None, **properties) < te.Node :: A node with a place in 2D.
+class te.Node2D(name=..., **properties) < te.Node :: A node with a place in 2D.
 Node2D.position -> te.vec2 :: Place relative to the parent.
 Node2D.rotation -> float :: Angle in radians.
 Node2D.scale -> te.vec2 :: Size factor.
-Node2D.z -> int :: Drawing order: higher covers lower.
+Node2D.z -> float :: Drawing order: higher covers lower.
 Node2D.global_position -> te.vec2 :: Place on the screen or in the world.
 class te.Sprite(image=None, **properties) < te.Node2D :: A node that shows a picture or a frame of a sprite sheet.
 Sprite.image -> te.Image :: The picture or the sprite sheet.
@@ -280,7 +283,7 @@ Sprite.flip_x -> bool :: Mirrored left to right.
 Sprite.flip_y -> bool :: Mirrored top to bottom.
 Sprite.tint -> color :: Color the picture is multiplied by.
 Sprite.centered -> bool :: Whether the position is its middle.
-class te.AnimatedSprite(animations=None, **properties) < te.Node2D :: A sprite that plays named animations.
+class te.AnimatedSprite(animations=..., **properties) < te.Node2D :: A sprite that plays named animations.
 AnimatedSprite.animations -> dict :: Name to (sheet, frames, frames per second).
 AnimatedSprite.play(name) :: Starts an animation.
 AnimatedSprite.finished -> te.Signal :: Emitted after each pass of an animation.
@@ -300,11 +303,11 @@ TileMap.set(cx, cy, id) :: Puts a tile in a cell; None empties it.
 TileMap.get(cx, cy) -> int :: The tile of a cell.
 TileMap.solid_ids -> list :: The tiles that bodies collide with.
 TileMap.layer -> int :: Collision layers of the tiles.
-class te.Camera2D(name=None, **properties) < te.Node2D :: What of the 2D world is seen.
+class te.Camera2D(name=..., **properties) < te.Node2D :: What of the 2D world is seen.
 Camera2D.zoom -> float :: Magnification.
 Camera2D.follow(node, smooth=0) :: Keeps a node in the middle; None stops.
 Camera2D.shake(amount, dur) :: Shakes the view for some seconds.
-class te.Particles(name=None, **properties) < te.Node2D :: Many small points that move and fade.
+class te.Particles(name=..., **properties) < te.Node2D :: Many small points that move and fade.
 Particles.amount -> int :: How many at once.
 Particles.lifetime -> float :: Seconds each one lasts.
 Particles.velocity -> te.vec2 :: Starting velocity.
@@ -329,7 +332,7 @@ Timer.stop() :: Stops counting.
 Timer.timeout -> te.Signal :: Emitted when the time is over.
 
 section 3D nodes
-class te.Node3D(name=None, **properties) < te.Node :: A node with a place in 3D; Y is up.
+class te.Node3D(name=..., **properties) < te.Node :: A node with a place in 3D; Y is up.
 Node3D.position -> te.vec3 :: Place relative to the parent.
 Node3D.rotation -> te.vec3 :: Angles in radians.
 Node3D.quaternion -> te.quat :: The same rotation as a quaternion.
@@ -340,7 +343,7 @@ Node3D.forward() -> te.vec3 :: The direction it faces.
 Node3D.right() -> te.vec3 :: Its right direction.
 Node3D.up() -> te.vec3 :: Its up direction.
 Node3D.basis() -> te.mat4 :: Its rotation as a matrix.
-class te.Camera3D(name=None, **properties) < te.Node3D :: The eye of a 3D scene.
+class te.Camera3D(name=..., **properties) < te.Node3D :: The eye of a 3D scene.
 Camera3D.fov -> float :: Field of view.
 Camera3D.near -> float :: Nearest distance drawn.
 Camera3D.far -> float :: Farthest distance drawn.
@@ -353,29 +356,29 @@ class te.MeshInstance(mesh=None, material=None, **properties) < te.Node3D :: A s
 MeshInstance.mesh -> te.Mesh :: The shape.
 MeshInstance.material -> te.Material :: How its surface looks.
 MeshInstance.cast_shadow -> bool :: Kept for later: there are no shadows yet.
-class te.DirectionalLight(name=None, **properties) < te.Node3D :: Light from one direction, like the sun.
+class te.DirectionalLight(name=..., **properties) < te.Node3D :: Light from one direction, like the sun.
 DirectionalLight.color -> color :: Color of the light.
 DirectionalLight.energy -> float :: Strength.
 DirectionalLight.direction -> te.vec3 :: Where the light goes.
-class te.PointLight(name=None, **properties) < te.Node3D :: Light from a point in all directions.
+class te.PointLight(name=..., **properties) < te.Node3D :: Light from a point in all directions.
 PointLight.color -> color :: Color of the light.
 PointLight.energy -> float :: Strength.
 PointLight.range -> float :: How far it reaches.
-class te.SpotLight(name=None, **properties) < te.Node3D :: A cone of light.
+class te.SpotLight(name=..., **properties) < te.Node3D :: A cone of light.
 SpotLight.color -> color :: Color of the light.
 SpotLight.energy -> float :: Strength.
 SpotLight.range -> float :: How far it reaches.
 SpotLight.angle -> float :: Half angle of the cone in radians.
 SpotLight.direction -> te.vec3 :: Where the light goes.
-class te.AmbientLight(name=None, **properties) < te.Node3D :: Light that reaches everything.
+class te.AmbientLight(name=..., **properties) < te.Node3D :: Light that reaches everything.
 AmbientLight.color -> color :: Color of the light.
 AmbientLight.energy -> float :: Strength.
-class te.Billboard(name=None, **properties) < te.Node3D :: A flat picture that always faces the camera.
+class te.Billboard(name=..., **properties) < te.Node3D :: A flat picture that always faces the camera.
 Billboard.size -> te.vec2 :: Size in world units.
 Billboard.texture -> te.Image :: The picture.
 Billboard.tint -> color :: Color the picture is multiplied by.
 Billboard.upright -> bool :: Turns only around Y, like a tree.
-class te.Environment(name=None, **properties) < te.Node :: Sky, fog and ambient light of a scene.
+class te.Environment(name=..., **properties) < te.Node :: Sky, fog and ambient light of a scene.
 Environment.sky :: A color, a gradient or a cubemap.
 Environment.fog :: Color, start, end and density.
 Environment.ambient -> color :: Ambient light.
@@ -385,7 +388,7 @@ static Mesh.sphere(r=0.5, seg=24) -> te.Mesh :: A sphere.
 static Mesh.plane(s=1) -> te.Mesh :: A flat square.
 static Mesh.cylinder(r=0.5, h=1) -> te.Mesh :: A cylinder.
 static Mesh.load(path) -> te.Mesh :: Reads an OBJ or glTF model.
-static Mesh.from_arrays(vertices, indices=None, uvs=None, normals=None, colors=None) -> te.Mesh :: A shape from its points and triangles.
+static Mesh.from_arrays(vertices, indices, uvs=None, normals=None, colors=None) -> te.Mesh :: A shape from its points and triangles.
 class te.Material(color=None, texture=None, shading=None, emissive=None, double_sided=False, wireframe=False) :: How a surface looks.
 Material.color -> color :: Base color.
 Material.texture -> te.Image :: Picture on the surface.
@@ -531,13 +534,13 @@ ui.Slider.step -> float :: How much each key changes it.
 ui.Slider.on_change(value) :: Called when it changes.
 class te.ui.ProgressBar(value=0, **properties) < Widget :: A bar from 0 to 1.
 ui.ProgressBar.value -> float :: How full it is.
-class te.ui.List(items=None, **properties) < Widget :: A list to choose from.
+class te.ui.List(items=..., **properties) < Widget :: A list to choose from.
 ui.List.items -> list :: The rows.
 ui.List.selected -> int :: The chosen row.
 ui.List.value -> int :: The chosen row, the same as selected.
 ui.List.on_select(index) :: Called when another row is chosen.
 ui.List.on_activate(index) :: Called on Enter or a click.
-class te.ui.Table(columns=None, rows=None, **properties) < Widget :: Rows and columns to choose from.
+class te.ui.Table(columns=..., rows=..., **properties) < Widget :: Rows and columns to choose from.
 ui.Table.columns -> list :: Names of the columns.
 ui.Table.rows -> list :: The rows.
 ui.Table.selected -> int :: The chosen row.
@@ -555,7 +558,7 @@ ui.ImageView.image -> te.Image :: The picture.
 class te.ui.Dialog(title="", **properties) < Widget :: A box over everything that takes the input.
 ui.Dialog.title -> str :: The title.
 ui.Dialog.on_close() :: Called when it is closed.
-class te.ui.Menu(items=None, **properties) < Widget :: A list of choices that opens over the rest.
+class te.ui.Menu(items=..., **properties) < Widget :: A list of choices that opens over the rest.
 ui.Menu.items -> list :: The labels, or (label, hint) pairs.
 ui.Menu.selected -> int :: The chosen row.
 ui.Menu.value -> int :: The chosen row, the same as selected.
