@@ -119,7 +119,7 @@ Modes: `"auto" "ascii" "half" "quadrant" "sextant" "braille" "octant" "mosaic" "
 | `axis(neg, pos)` | −1, 0 or 1 (or analog if it is a gamepad). |
 | `bind(action, keys)`, `action_down(a)`, `action_pressed(a)`, `action_released(a)` | Action map; gamepad keys are `"pad:a"`, `"pad:lx+"`… |
 | `te.mouse` | `.x`, `.y` (px), `.col`, `.row`, `.dx`, `.dy`, `.wheel`, `.down(b)`, `.pressed(b)`, `.released(b)` (`"left"`, `"right"`, `"middle"`), `.capture(bool)` (relative mouse for FPS if the terminal allows it). |
-| `te.gamepads()` | List of gamepads: `.axis(name)`, `.down(btn)`, `.rumble(...)`. |
+| `te.gamepads()` | List of gamepads: `.axis(name)` (`"lx"`, `"ly"`, `"rx"`, `"ry"`), `.down(btn)` (`"a"`, `"b"`, `"x"`, `"y"`, `"lb"`, `"rb"`, `"lt"`, `"rt"`, `"back"`, `"start"`, `"ls"`, `"rs"`, `"up"`, `"down"`, `"left"`, `"right"`), `.rumble(...)`. |
 | `te.text_input()` | Text typed this frame (for your own text boxes). |
 | `te.clipboard` | `.get()`, `.set(s)` (OSC 52 or system API). |
 
@@ -186,6 +186,10 @@ The `"raycaster"` renderer turns exactly with yaw, slides the picture for pitch 
 and ignores roll. Sample models are in `examples/assets/` (`crate.obj`, `house.obj`, with `.mtl` and `.png`);
 `scripts/make-sample-models.py` regenerates them and checks their normals. `Mesh.load` reads models of up to
 2 million triangles, and does not follow names in a model that point to the network.
+
+Without arguments the shapes are one unit across: `Mesh.cube(1)`, `sphere(0.5, 24)`, `plane(1)`,
+`cylinder(0.5, 1)`. A file that a model names (a material, a texture) is read only if the program may already
+read it; otherwise it is left out.
 
 Node and physics notes (see ADR 013): collision shapes are centered on their node and are not turned or scaled
 with it; `Capsule(r, h)` stands along Y and `h` is its total height. `find("A/B")` follows direct children, a bare
@@ -257,6 +261,10 @@ folder (always allowed).
 
 `te.debug.overlay(True)`, `te.debug.log(*args)`, `te.debug.draw_line3d(a, b, c)`,
 `te.debug.watch("name", value)` (shown in the F3 overlay) and `te.debug.snapshot(path)`.
+
+`snapshot(path)` writes what is on the screen as a picture (`.png`), plain text (`.txt`) or colored text
+(`.ans`), once the frame being made is ready; under `out/` of the project it needs no permission. F2 shows
+what was printed (PageUp and PageDown move through it).
 
 ## 14. Allowed differences between Tern and Python
 

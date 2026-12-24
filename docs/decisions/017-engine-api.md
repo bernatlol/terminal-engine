@@ -113,8 +113,17 @@ tables of `docs/API.md` also leave many details open.
 | Raycaster map | A node `GridMap(cells, walls=[colors or images], floor=, ceiling=None)`; `cells` are strings (a space or `.` is empty, digits are walls) or lists of integers; `get`, `set`, `slide(from, move, radius)`. |
 | `Environment` | A node; `sky` is a color, `(top, horizon, bottom)` or six images; `fog` a dict (`color`, `start`, `end` or `density`) or `None`. |
 | `voxel`, `gpu`, glTF | `NotImplementedError`; a load error. |
+| Primitive shapes | `cube(s=1)`, `sphere(r=0.5, seg=24)` (3 to 512 segments), `plane(s=1)`, `cylinder(r=0.5, h=1)`. |
+| Files that a model names | Read if in the project or in a place already allowed, else left out; the user is not asked about them. |
+| Defaults of 3D nodes | Lights: white, energy 1, range 10, spot half-angle 30°. Billboard: 1 × 1, a square of its tint without a texture. Environment: ambient (56, 56, 64), no sky (black), no fog. |
+| `Camera3D.current` | Reads what the script set. Of those set and in the running tree, the one set last is used. |
+| Properties out of range | A number that is not finite is `ValueError`; `renderer` other than the four names too. |
+| `GridMap` details | Cells 0 to 255; `"0"` is empty too; `get` outside the map gives 1 and `set` there is ignored; `slide` keeps the height, and a movement longer than the map is cut. |
+| `fog` dict | Defaults: gray, `start` 0, `end` 100. A `density` above 0 makes it exponential. |
+| Sound numbers | A volume stays in 0 to 4, a pitch in 0.01 to 100, a pan in -1 to 1; not a number is silence, 1 or the middle. |
+| `debug.snapshot` | `.png`, `.txt` or `.ans`, written when the frame is composed, overlays included; with no window, at once. |
 | `sound.play` with no sound device | A voice that works and is not heard. |
-| `debug.draw_line3d`, `watch` | For one frame; the last value of each name. |
+| `debug.draw_line3d`, `watch` | A line lasts one frame (one asked for in `update` stays until the next logic step; the raycaster draws none); `watch` keeps the last value of each name. |
 | `fs.list`, `load` | Names sorted; a damaged file is `ValueError`; a missing one gives `default`. |
 
 ### Names added to the API
@@ -128,10 +137,10 @@ tables of `docs/API.md` also leave many details open.
 ## Not built yet
 
 Scripts cannot use `te` yet: there is no binding. In `te-api` itself these answer `NotImplementedError`:
-3D node classes, meshes and materials, 2D node classes, physics queries, widgets, sound calls, gamepads,
-clipboard, and `debug.draw_line3d`, `watch` and `snapshot`. The F2 console keeps its lines but does not draw
-them, the error screen does not show the source, the permission question is only asked before the window
-opens (with it open the access is refused), and hot reload has its call points but nothing reloads.
+2D node classes, physics queries and widgets. The permission question is only asked before the window
+opens (with it open the access is refused), hot reload has its call points but nothing reloads, and models
+are not loaded again when their files change. The `voxel` and `gpu` renderers and glTF do not exist, and
+`rumble` does nothing.
 
 ## Consequences
 
