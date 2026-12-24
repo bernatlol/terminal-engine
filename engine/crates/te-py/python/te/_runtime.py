@@ -207,19 +207,21 @@ class _Stream(io.TextIOBase):
 
     def isatty(self):
         real = _real[self._error]
-        return bool(real) and not _core.window_open() and real.isatty()
+        return bool(real) and not _owned and real.isatty()
 
     def fileno(self):
         real = _real[self._error]
-        if real is None or _core.window_open():
+        if real is None or _owned:
             raise io.UnsupportedOperation("fileno")
         return real.fileno()
 
     def write(self, text):
         if not isinstance(text, str):
             raise TypeError(f"write() argument must be str, not {type(text).__name__}")
-        if self._error and not _core.window_open():
-            real = _real[1]
+        here = _core.on_engine_thread()
+        # With the terminal free, what needs no console goes straight to the real stream.
+        if not _owned and (self._error or not here):
+            real = _real[self._error]
             if real is not None:
                 real.write(text)
         else:
@@ -227,10 +229,10 @@ class _Stream(io.TextIOBase):
         return len(text)
 
     def flush(self):
-        if not self._error:
+        if not self._error and _core.on_engine_thread():
             _core.console_flush()
-        elif _real[1] is not None:
-            _real[1].flush()
+        elif not _owned and _real[self._error] is not None:
+            _real[self._error].flush()
 
 
 _streams = (_Stream(False), _Stream(True))

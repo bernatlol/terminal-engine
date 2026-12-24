@@ -186,6 +186,30 @@ class Lifetime(Case):
         )
         self.assertEqual(out, "ok\n")
 
+    def test_other_threads_can_print_and_log(self):
+        code, out, err = self.program(
+            """
+            import logging, sys, threading
+            import te
+
+            def work():
+                print("from a thread", flush=True)
+                print("its errors", file=sys.stderr, flush=True)
+                logging.warning("its log")
+
+            def update(dt):
+                worker = threading.Thread(target=work)
+                worker.start()
+                worker.join()
+                te.quit()
+
+            te.run(update)
+            print("end")
+            """
+        )
+        self.assertEqual((code, out), (0, "from a thread\nend\n"), err)
+        self.assertEqual(err, "its errors\nWARNING:root:its log\n")
+
     def test_the_engine_belongs_to_one_thread(self):
         out = self.passes(
             """

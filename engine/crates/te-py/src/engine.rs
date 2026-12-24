@@ -4,7 +4,8 @@ use std::cell::RefCell;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
@@ -55,11 +56,42 @@ fn owner() -> PyResult<()> {
     }
 }
 
+/// What other threads wrote to the streams while the game had the terminal, for the console.
+static ELSEWHERE: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
+static WRITTEN: AtomicBool = AtomicBool::new(false);
+/// Most writes of other threads that wait; the console keeps fewer lines than this.
+const MOST_WAITING: usize = 4096;
+
+fn written_elsewhere(shared: &Shared) {
+    if !WRITTEN.load(Ordering::Acquire) {
+        return;
+    }
+    let waiting = ELSEWHERE.lock().map_or_else(
+        |_| Vec::new(),
+        |mut waiting| {
+            WRITTEN.store(false, Ordering::Release);
+            std::mem::take(&mut *waiting)
+        },
+    );
+    for (text, error) in waiting {
+        write_to_console(shared, &text, error);
+    }
+}
+
+fn write_to_console(shared: &Shared, text: &str, error: bool) {
+    if error {
+        console::write_error(shared, text);
+    } else {
+        console::write(shared, text);
+    }
+}
+
 /// The engine, made with the settings of a plain `python game.py` if nothing set others.
 pub(crate) fn shared() -> PyResult<Shared> {
     owner()?;
     pinned::adopt();
     if let Some(shared) = ENGINE.with_borrow(Clone::clone) {
+        written_elsewhere(&shared);
         return Ok(shared);
     }
     Python::attach(|py| {
@@ -423,15 +455,27 @@ fn on_resize(args: &Bound<'_, PyTuple>, kwargs: Option<&Bound<'_, PyDict>>) -> P
 }
 
 /// What the program writes to `sys.stdout` or `sys.stderr` while the engine's streams are in place.
+/// From another thread than the engine's it waits for that thread.
 #[pyfunction]
 fn console_write(text: &str, error: bool) -> PyResult<()> {
-    let shared = shared()?;
-    if error {
-        console::write_error(&shared, text);
-    } else {
-        console::write(&shared, text);
+    if on_engine_thread() {
+        write_to_console(&shared()?, text, error);
+    } else if let Ok(mut waiting) = ELSEWHERE.lock()
+        && waiting.len() < MOST_WAITING
+    {
+        waiting.push((text.to_string(), error));
+        WRITTEN.store(true, Ordering::Release);
     }
     Ok(())
+}
+
+/// Whether this is the thread of the engine, or no thread has used it yet. Asking does not make
+/// this one the engine's.
+#[pyfunction]
+fn on_engine_thread() -> bool {
+    OWNER
+        .get()
+        .is_none_or(|owner| *owner == thread::current().id())
 }
 
 #[pyfunction]
@@ -539,6 +583,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         on_resize,
         console_write,
         console_flush,
+        on_engine_thread,
         window_open,
         restart,
         show_error,

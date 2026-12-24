@@ -112,6 +112,14 @@ class Terminal(unittest.TestCase):
                 while True:
                     time.sleep(0.005)
                     ticks[0] += 1
+                    if ticks[0] % 20 == 0:
+                        print("PRINTED-BY-A-THREAD")
+                        logging.warning("LOGGED-BY-A-THREAD")
+
+            def report(args):
+                open("thread.txt", "w").write(repr(args.exc_value))
+
+            threading.excepthook = report
 
             threading.Thread(target=work, daemon=True).start()
             steps = [0]
@@ -140,8 +148,11 @@ class Terminal(unittest.TestCase):
         code, out = self.run_program([("ON-SCREEN", lambda pid: time.sleep(0.5)), ("", b"q")])
         self.assertEqual(code, 0, out)
         self.assertIn("AFTER True True", out)
-        for leak in ("PRINTED-IN-GAME", "ERROR-IN-GAME", "LOGGED-IN-GAME"):
-            self.assertNotIn(leak, out)
+        game = out[: out.index("AFTER True True")]
+        game = game[game.index("ON-SCREEN") :]
+        for leak in ("PRINTED-IN-GAME", "ERROR-IN-GAME", "LOGGED-IN-GAME", "BY-A-THREAD"):
+            self.assertNotIn(leak, game)
+        self.assertFalse((self.folder / "thread.txt").exists())
         self.assertIn("cannot be read", (self.folder / "input.txt").read_text())
 
     def test_the_error_screen_f5_and_a_file_that_does_not_compile(self):
