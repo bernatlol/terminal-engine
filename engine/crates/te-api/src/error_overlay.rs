@@ -1,9 +1,19 @@
-//! The screen of a script error: the traceback over the last picture, dimmed.
+//! The screen of a script error: the source lines where it happened and the traceback, over the last
+//! picture, dimmed.
 
 use te_term::{Attrs, Cell, CellGrid, Color, Style};
 
+use crate::console::{cut, printable, rows_of};
 use crate::engine::Shared;
 use crate::host::{ErrorClass, Interrupt, ScriptError};
+use crate::permissions;
+
+/// Largest source file whose lines are shown.
+const LARGEST_SOURCE: u64 = 1 << 20;
+/// Lines shown before and after the one of the error, when there is room.
+const CONTEXT: u32 = 2;
+/// Most of a traceback that is shown, from its end.
+const LONGEST: usize = 64 * 1024;
 
 /// `color` at a third of its light.
 fn dim(color: Color) -> Color {
@@ -14,11 +24,79 @@ fn dim(color: Color) -> Color {
     }
 }
 
+/// The source around the innermost place of an error that is in the project.
+struct Source {
+    /// `file:line in function`.
+    place: String,
+    /// The lines with their numbers.
+    lines: Vec<(u32, String)>,
+    /// The one of the error.
+    at: u32,
+}
+
+impl Source {
+    /// Finds the source of the innermost frame whose file is a file of the project: what the
+    /// traceback names elsewhere is not read.
+    fn of(shared: &Shared, error: &ScriptError) -> Option<Source> {
+        let root = shared.with(|e| e.permissions.root.clone());
+        error.frames.iter().rev().find_map(|frame| {
+            let file = permissions::resolve(&root.join(&frame.file)).ok()?;
+            let name = file.strip_prefix(&root).ok()?;
+            let metadata = std::fs::metadata(&file).ok()?;
+            if !metadata.is_file() || metadata.len() > LARGEST_SOURCE {
+                return None;
+            }
+            let bytes = std::fs::read(&file).ok()?;
+            let text = String::from_utf8_lossy(&bytes);
+            let first = frame.line.saturating_sub(CONTEXT).max(1);
+            let lines: Vec<(u32, String)> = (1u32..)
+                .zip(text.lines())
+                .skip(first as usize - 1)
+                .take_while(|&(number, _)| number <= frame.line.saturating_add(CONTEXT))
+                .map(|(number, line)| (number, printable(line)))
+                .collect();
+            lines
+                .iter()
+                .any(|&(number, _)| number == frame.line)
+                .then(|| {
+                    let name = name.display().to_string().replace('\\', "/");
+                    Source {
+                        place: printable(&format!("{name}:{} in {}", frame.line, frame.function)),
+                        lines,
+                        at: frame.line,
+                    }
+                })
+        })
+    }
+
+    /// The rows to show in at most `room` rows: the place, the lines and an empty row, with less
+    /// around the error when there is little room. Each comes with whether it is the line of the
+    /// error.
+    fn rows(&self, room: usize) -> Vec<(String, bool)> {
+        let Some(context) = (0..=CONTEXT).rev().find(|&c| 2 * c as usize + 3 <= room) else {
+            return Vec::new();
+        };
+        let digits = self
+            .lines
+            .last()
+            .map_or(1, |(number, _)| number.to_string().len());
+        let mut rows = vec![(self.place.clone(), false)];
+        for (number, line) in &self.lines {
+            if number.abs_diff(self.at) <= context {
+                let here = *number == self.at;
+                let mark = if here { '>' } else { ' ' };
+                rows.push((format!("{mark} {number:>digits$}  {line}"), here));
+            }
+        }
+        rows.push((String::new(), false));
+        rows
+    }
+}
+
 /// Draws `error` over `behind`, which has the size of `grid`. `scroll` is the first line of the
-/// traceback to show, counted from where the end of it fits. The engine is there to find the source
-/// files, which is not done yet.
+/// traceback to show, counted from where the end of it fits. The source is read from the project.
 pub(crate) fn draw(
-    _shared: &Shared,
+    shared: &Shared,
     grid: &mut CellGrid,
     behind: &CellGrid,
     error: &ScriptError,
@@ -50,18 +128,15 @@ pub(crate) fn draw(
     let faint = style(Color::Rgb(170, 140, 140), Attrs::NONE);
 
     let inner = usize::from(width - 2);
-    // Long lines go on the next row rather than being cut.
-    let lines: Vec<String> = error
-        .traceback
+    // Long lines go on the next row rather than being cut. Only the end of an enormous traceback is
+    // kept.
+    let mut from = error.traceback.len().saturating_sub(LONGEST);
+    while !error.traceback.is_char_boundary(from) {
+        from += 1;
+    }
+    let lines: Vec<String> = error.traceback[from..]
         .lines()
-        .flat_map(|line| {
-            let chars: Vec<char> = line.chars().collect();
-            if chars.is_empty() {
-                vec![String::new()]
-            } else {
-                chars.chunks(inner).map(String::from_iter).collect()
-            }
-        })
+        .flat_map(|line| rows_of(&printable(line), inner).collect::<Vec<_>>())
         .collect();
     // What can be done, over as many rows as it takes.
     let mut footer: Vec<String> = Vec::new();
@@ -80,7 +155,12 @@ pub(crate) fn draw(
         }
     }
     let footer_rows = footer.len() as u16;
-    let room = usize::from(rows.saturating_sub(3 + footer_rows));
+    let mut room = usize::from(rows.saturating_sub(3 + footer_rows));
+    // The source comes first, as long as the end of the traceback still has a few rows.
+    let source = Source::of(shared, error)
+        .map(|source| source.rows(room.saturating_sub(lines.len().min(4))))
+        .unwrap_or_default();
+    room -= source.len();
     // The last lines say what happened: they show first, and PageUp goes back.
     let last_start = lines.len().saturating_sub(room);
     let start = if scroll == 0 {
@@ -94,7 +174,7 @@ pub(crate) fn draw(
         ErrorClass::Interrupted(Interrupt::Blocked) => "Script blocked",
         _ => "Script error",
     };
-    let height = shown.len() as u16 + 1 + footer_rows;
+    let height = (source.len() + shown.len()) as u16 + 1 + footer_rows;
     let top = rows.saturating_sub(height) / 2;
     let mut put = |row: u16, text: &str, style: Style| {
         let blank = " ".repeat(usize::from(width));
@@ -102,7 +182,12 @@ pub(crate) fn draw(
         grid.put_text(2, row, text, style);
     };
     put(top, heading, title);
-    for (row, line) in (top + 1..).zip(shown) {
+    let marked = style(Color::Rgb(255, 220, 120), Attrs::BOLD);
+    for (row, (line, here)) in (top + 1..).zip(&source) {
+        // A long line of source is cut, not wrapped.
+        put(row, &cut(line, inner), if *here { marked } else { faint });
+    }
+    for (row, line) in (top + 1 + source.len() as u16..).zip(shown) {
         put(row, line, plain);
     }
     for (row, line) in (top + height - footer_rows..).zip(&footer) {

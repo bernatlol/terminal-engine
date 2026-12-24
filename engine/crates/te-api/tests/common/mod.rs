@@ -84,3 +84,20 @@ impl<F: FnMut(u64, &CellGrid) -> HookActions> RunHooks for Hook<F> {
         (self.0)(frame, grid)
     }
 }
+
+/// Compares the picture of a grid with the reference called `name`.
+pub fn golden(name: &str, grid: &CellGrid) {
+    let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let reference = repository.join(format!("tests/golden/{name}.png"));
+    let picture = te_gfx::raster::render(grid);
+    if std::env::var_os("TE_UPDATE_GOLDEN").is_some() {
+        te_gfx::io::save_png(&picture, &reference).unwrap();
+        return;
+    }
+    if te_gfx::io::load(&reference).ok().as_ref() != Some(&picture) {
+        let out = repository.join("out/golden");
+        std::fs::create_dir_all(&out).unwrap();
+        te_gfx::io::save_png(&picture, out.join(format!("{name}.png"))).unwrap();
+        panic!("{name} differs from the reference; see {}", out.display());
+    }
+}

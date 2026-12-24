@@ -1,13 +1,15 @@
 //! Where `print` goes, and the F2 console.
 //!
 //! While the engine owns a terminal, nothing may write to standard output: lines go to a ring of the
-//! last ones and to the log. Otherwise they go to standard output. Drawing the console (F2) is not built
-//! yet.
+//! last ones and to the log. Otherwise they go to standard output (and to the ring). F2 shows the ring
+//! over the bottom half of the screen; PageUp and PageDown move through it.
 
 use std::collections::VecDeque;
 use std::io::{self, Write};
 
-use te_term::{CellGrid, Event};
+use te_term::{Cell, CellGrid, Color, Event, Key, KeyKind, Style};
+use te_ui::text::{cluster_width, shown, text_width, wrap};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::engine::Shared;
 
@@ -24,6 +26,10 @@ pub(crate) struct State {
     partial: String,
     /// F2 is on.
     pub visible: bool,
+    /// Rows that the view is above the last one.
+    scroll: usize,
+    /// Rows that PageUp moves, as last drawn.
+    page: usize,
 }
 
 impl State {
@@ -33,6 +39,8 @@ impl State {
             lines: VecDeque::new(),
             partial: String::new(),
             visible: false,
+            scroll: 0,
+            page: 10,
         }
     }
 
@@ -102,15 +110,142 @@ pub(crate) fn visible(shared: &Shared) -> bool {
     shared.with(|e| e.console.visible)
 }
 
-/// Gives an event to the console while it is open (to scroll it); true if it used it. Not built yet.
-pub(crate) fn handle(_shared: &Shared, _event: &Event) -> bool {
-    false
+/// Gives an event to the console while it is open; true if it used it. PageUp and PageDown are the
+/// console's; everything else goes to the game.
+pub(crate) fn handle(shared: &Shared, event: &Event) -> bool {
+    let Event::Key(key) = event else {
+        return false;
+    };
+    if key.kind == KeyKind::Release || !matches!(key.key, Key::PageUp | Key::PageDown) {
+        return false;
+    }
+    shared.with(|e| {
+        let console = &mut e.console;
+        console.scroll = if key.key == Key::PageUp {
+            console.scroll.saturating_add(console.page)
+        } else {
+            console.scroll.saturating_sub(console.page)
+        };
+    });
+    true
 }
 
 /// F2.
 pub(crate) fn toggle(shared: &Shared) {
-    shared.with(|e| e.console.visible = !e.console.visible);
+    shared.with(|e| {
+        e.console.visible = !e.console.visible;
+        e.console.scroll = 0;
+    });
 }
 
-/// Draws the console over the bottom of the screen. Not built yet.
-pub(crate) fn overlay(_shared: &Shared, _grid: &mut CellGrid) {}
+/// Draws the console over the bottom of the screen, if it is on.
+pub(crate) fn overlay(shared: &Shared, grid: &mut CellGrid) {
+    shared.with(|e| {
+        if e.console.visible {
+            e.console.draw(grid);
+        }
+    });
+}
+
+/// A line as it can be shown: without the escape sequences and control characters that a program may
+/// have written, tabs as spaces, and only what came after the last carriage return.
+pub(crate) fn printable(line: &str) -> String {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let line = line.rsplit('\r').next().unwrap_or_default();
+    let mut out = String::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\x1b' => skip_escape(&mut chars),
+            '\t' => out.push_str("    "),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Reads past what follows an escape: a control sequence ends with a letter or a sign, and an
+/// operating system command with a bell or `ESC \`.
+fn skip_escape(chars: &mut std::str::Chars<'_>) {
+    let kind = chars.next();
+    if kind == Some('[') {
+        chars.find(|c| ('@'..='~').contains(c));
+    } else if kind == Some(']') && chars.find(|&c| c == '\x07' || c == '\x1b') == Some('\x1b') {
+        chars.next();
+    }
+}
+
+/// The start of a line that fits in `width` cells, ending in dots if something was left out.
+pub(crate) fn cut(line: &str, width: usize) -> String {
+    if text_width(line) <= width {
+        return line.graphemes(true).flat_map(shown).collect();
+    }
+    // Three dots: the font of the pictures has no ellipsis.
+    let dots = width.min(3);
+    let mut out = String::new();
+    let mut used = dots;
+    for cluster in line.graphemes(true) {
+        used += cluster_width(cluster);
+        if used > width {
+            break;
+        }
+        out.extend(shown(cluster));
+    }
+    out.push_str(&"..."[..dots]);
+    out
+}
+
+/// The rows that a line takes in `width` cells, as they are to be put on the grid.
+pub(crate) fn rows_of(line: &str, width: usize) -> impl DoubleEndedIterator<Item = String> + '_ {
+    wrap(line, width.max(2))
+        .into_iter()
+        .map(|range| line[range].graphemes(true).flat_map(shown).collect())
+}
+
+impl State {
+    fn draw(&mut self, grid: &mut CellGrid) {
+        let (cols, rows) = (grid.cols(), grid.rows());
+        if cols < 4 || rows < 2 {
+            return;
+        }
+        let height = (rows / 2).max(2);
+        let top = rows - height;
+        let body = usize::from(height - 1);
+        self.page = body.saturating_sub(1).max(1);
+        let width = usize::from(cols - 2);
+
+        // The newest first, as many as are needed to fill the view.
+        let mut wrapped: Vec<String> = Vec::new();
+        let partial = (!self.partial.is_empty()).then_some(&self.partial);
+        for line in partial.into_iter().chain(self.lines.iter().rev()) {
+            if wrapped.len() >= body.saturating_add(self.scroll) {
+                break;
+            }
+            wrapped.extend(rows_of(&printable(line), width).rev());
+        }
+        self.scroll = self.scroll.min(wrapped.len().saturating_sub(body));
+
+        let style = |fg, bg| Style {
+            fg,
+            bg,
+            ..Style::default()
+        };
+        let back = Color::Rgb(16, 18, 28);
+        let text = style(Color::Rgb(220, 220, 225), back);
+        let bar = style(Color::Rgb(255, 255, 255), Color::Rgb(50, 60, 100));
+        for row in top..rows {
+            let style = if row == top { bar } else { text };
+            for col in 0..cols {
+                grid.set(col, row, Cell { ch: ' ', style });
+            }
+        }
+        let more = if self.scroll > 0 { " (more below)" } else { "" };
+        let title = format!("Console{more}  F2 close \u{b7} PageUp/PageDown scroll");
+        grid.put_text(1, top, &title, bar);
+        let lines = wrapped.iter().skip(self.scroll).take(body);
+        for (up, line) in (0u16..).zip(lines) {
+            grid.put_text(1, rows - 1 - up, line, text);
+        }
+    }
+}

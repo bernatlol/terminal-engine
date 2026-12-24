@@ -8,7 +8,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use common::{Folder, Frames};
+use common::{Folder, Frames, golden};
 use te_api::config::{ModeChoice, RunArgs};
 use te_api::engine::Launch;
 use te_api::image::Image;
@@ -120,23 +120,6 @@ fn colors(grid: &CellGrid) -> usize {
         seen.insert(format!("{:?}", (cell.style.fg, cell.style.bg)));
     }
     seen.len()
-}
-
-/// Compares the picture of a grid with the reference called `name`.
-fn golden(name: &str, grid: &CellGrid) {
-    let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let reference = repository.join(format!("tests/golden/{name}.png"));
-    let picture = te_gfx::raster::render(grid);
-    if std::env::var_os("TE_UPDATE_GOLDEN").is_some() {
-        te_gfx::io::save_png(&picture, &reference).unwrap();
-        return;
-    }
-    if te_gfx::io::load(&reference).ok().as_ref() != Some(&picture) {
-        let out = repository.join("out/golden");
-        std::fs::create_dir_all(&out).unwrap();
-        te_gfx::io::save_png(&picture, out.join(format!("{name}.png"))).unwrap();
-        panic!("{name} differs from the reference; see {}", out.display());
-    }
 }
 
 const ORANGE: Rgba = Rgba::rgb(230, 130, 40);
