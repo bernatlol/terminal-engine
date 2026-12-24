@@ -341,6 +341,58 @@ fn a_watchdog_stops_what_would_never_end_and_the_machine_goes_on() {
     });
 }
 
+#[test]
+fn a_script_cannot_point_a_package_outside_the_folders_of_the_host() {
+    on_a_big_stack(|| {
+        let project = folder(
+            "host_inside",
+            &[
+                ("pkg/__init__.tern", ""),
+                ("pkg/own.tern", "value = 'inside'\n"),
+            ],
+        );
+        let outside = folder(
+            "host_outside",
+            &[
+                ("secret.tern", "print('ran a file outside')\n"),
+                ("broken.tern", "password = 'hunter2' (\n"),
+            ],
+        );
+        let outside = outside.display().to_string().replace('\\', "/");
+        for module in ["secret", "broken"] {
+            for trick in [
+                format!(
+                    "class Fake:\n    __path__ = ['{outside}']\n\
+                     sys.modules['fake'] = Fake()\nimport fake.{module}\n"
+                ),
+                format!("import pkg\npkg.__path__ = ['{outside}']\nimport pkg.{module}\n"),
+                format!("import pkg\npkg.__path__[0] = '{outside}'\nfrom pkg import {module}\n"),
+                format!("import pkg\npkg.__path__ = ['../host_outside']\nimport pkg.{module}\n"),
+                format!("import pkg\npkg.__package__ = '{outside}'\nfrom pkg import {module}\n"),
+            ] {
+                let (mut vm, output) = machine();
+                vm.set_import_roots(Some(&project), None);
+                let error = run(&mut vm, &format!("import sys\n{trick}")).expect_err(&trick);
+                assert!(
+                    error.starts_with("ModuleNotFoundError")
+                        || error.starts_with("ImportError"),
+                    "{trick}: {error}"
+                );
+                assert_eq!(output.text(), "", "{trick}");
+            }
+        }
+        // The submodules of a package are still found where it was loaded from.
+        let (mut vm, output) = machine();
+        vm.set_import_roots(Some(&project), None);
+        run(
+            &mut vm,
+            "import pkg\npkg.__path__ = []\nimport pkg.own\nprint(pkg.own.value)\n",
+        )
+        .expect("it runs");
+        assert_eq!(output.text(), "inside\n");
+    });
+}
+
 // ----- Memory -----
 
 #[test]

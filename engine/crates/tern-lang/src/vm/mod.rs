@@ -157,6 +157,10 @@ struct ModuleData {
     object: Value,
     /// Its body is running for an `import`.
     initializing: bool,
+    /// The folder of a package, where its submodules are looked for. It is kept here and not read
+    /// from `__path__`, which a script can change: that would let it run and read what is outside
+    /// the folders that the host set.
+    package: Option<std::path::PathBuf>,
 }
 
 pub struct Vm {

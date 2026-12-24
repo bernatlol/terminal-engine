@@ -12,7 +12,8 @@ one that does not end and keep it from taking all the memory.
 `packages/`), then in the standard library, then among the native modules of the host. `sys`, `math`,
 `time`, `itertools` and `__future__` are never taken from a file, as CPython builds them in. Names of files
 must match letter for letter, so that a project that works on Windows works elsewhere. There are no
-namespace packages and no `sys.path`: the host decides the folders.
+namespace packages and no `sys.path`: the host decides the folders. For the same reason the folder of a
+package is remembered by the interpreter and not read from `__path__`, which a script can set to anything.
 
 **Standard library.** Each module is native Rust, a source written in Tern and compiled in the binary, or
 both. The frames of the Tern part are marked hidden: they do not show in tracebacks and do not count

@@ -204,14 +204,15 @@ impl Vm {
         result
     }
 
-    /// The folder of a package: the first item of its `__path__`.
-    fn package_folder(&mut self, package: Value) -> Option<PathBuf> {
-        let path = self.get_attribute(package, "__path__").ok()?;
-        let first = match self.heap.object(path) {
-            Some(Object::List(items)) => items.first().copied()?,
-            _ => return None,
-        };
-        Some(PathBuf::from(&*self.heap.as_str(first)?))
+    /// The folder of a package that was loaded from a file, whatever its `__path__` now says and
+    /// whatever object a script put in its place in `sys.modules`.
+    fn package_folder(&self, package: Value) -> Option<PathBuf> {
+        match self.heap.object(package) {
+            Some(Object::Module(module)) => {
+                self.modules[module.script? as usize].package.clone()
+            }
+            _ => None,
+        }
     }
 
     fn find_and_load(
@@ -323,6 +324,7 @@ impl Vm {
         let value = self.string(package);
         self.set_module_global(index, "__package__", value);
         if let Some(folder) = &file.package {
+            self.modules[index as usize].package = Some(folder.clone());
             let folder = self.string(folder.display().to_string());
             let path = self.list(vec![folder]);
             self.set_module_global(index, "__path__", path);
@@ -467,6 +469,7 @@ impl Vm {
             code,
             object,
             initializing: false,
+            package: None,
         });
         for global in &program.globals {
             self.global_slot(index, global);

@@ -168,7 +168,9 @@ encodings: asking for one raises `NotImplementedError`.
   circular import finds the names that are set by then, with CPython's message when one is not.
 - A module has `__name__`, `__file__`, `__package__` and `__doc__`, a package `__path__` too. The script
   that was run is `__main__`. A file that does not parse raises `SyntaxError`.
-- There is no `sys.path`.
+- There is no `sys.path`. The submodules of a package are looked for in the folder it was loaded from:
+  changing its `__path__` does not change that, as it would let a script run files outside the folders
+  that the host set.
 - Planned: hot reload, which runs a module again and **replaces the code** of existing functions and
   classes, keeping instances and marked global state. The details are not settled yet.
 
