@@ -111,6 +111,11 @@ fn mixer(e: &mut Engine) -> &Audio {
     e.audio.mixer(headless)
 }
 
+/// The mixer of the engine, for a video.
+pub(crate) fn output(shared: &Shared) -> Audio {
+    shared.with(|e| mixer(e).clone())
+}
+
 /// Whether sounds are not to be started now: the body of a module is being run again by a reload.
 fn muted(shared: &Shared) -> bool {
     shared.with(|e| e.ledger.discards_writes())

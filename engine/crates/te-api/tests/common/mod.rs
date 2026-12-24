@@ -12,6 +12,15 @@ use te_api::session::{HookActions, RunHooks};
 use te_api::{Launch, Shared};
 use te_term::CellGrid;
 
+/// A canonical path spelled as the engine gives paths to programs: without the `\\?\` that
+/// Windows puts in front, after which `/` and `..` are no longer read.
+fn ordinary(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) => PathBuf::from(rest),
+        None => path,
+    }
+}
+
 /// A folder of its own, removed when dropped.
 pub struct Folder(pub PathBuf);
 
@@ -23,7 +32,7 @@ impl Folder {
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         // Without links on the way, so that paths compare as the engine resolves them.
-        Folder(std::fs::canonicalize(path).unwrap())
+        Folder(ordinary(std::fs::canonicalize(path).unwrap()))
     }
 
     pub fn path(&self) -> &Path {

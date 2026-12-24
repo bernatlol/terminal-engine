@@ -343,6 +343,7 @@ fn every_name_of_the_api_is_there() {
          \x20   'Material': te.Material(), 'GridMap': te.GridMap(['1']),\n\
          \x20   'Image': te.Image, 'Sound': te.Sound, 'Voice': te.synth.Voice('square').play(440),\n\
          \x20   'Synth': te.synth.Voice('square'), 'Bus': te.audio.bus('master'),\n\
+         \x20   'Video': te.media.Video('song.ogg'),\n\
          }\n\
          nodes = {\n\
          \x20   'te': te, 'Hit': hits[0], 'Node2D': te.Node2D(), 'Sprite': te.Sprite(),\n\
@@ -395,6 +396,10 @@ fn every_name_of_the_api_is_there() {
     source.push_str("print(missing)\n");
     let work = scratch("names");
     std::fs::write(work.join("names.tern"), source).expect("the script");
+    // A sound plays without ffmpeg, as a `Video` with no pictures.
+    let song =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/assets/jukebox/music.ogg");
+    std::fs::copy(song, work.join("song.ogg")).expect("a sound");
     let args = ["--keys", "0:a", "names.tern"].map(str::to_string);
     let output = tern(&work, &work.join("data"), &args);
     assert_eq!(succeeded("names", &output), "[]\n");

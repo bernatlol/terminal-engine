@@ -44,7 +44,7 @@ for n in [Player(), Rock(), Named()]:
 print([n.name for n in root.children], root.find("Player").hp, root.find("Rock") is not None)
 
 # Arguments meant for what is not built do not hide that it is not.
-for make in [lambda: te.net.get("http://x", headers={}), lambda: te.media.Video(path="a.mp4")]:
+for make in [lambda: te.net.get("http://x", headers={}), lambda: te.web.open(url="http://x", full=True)]:
     try:
         make()
     except NotImplementedError as e:

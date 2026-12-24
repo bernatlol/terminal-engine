@@ -212,6 +212,8 @@ pub fn last_line(text: &str) -> String {
 /// Runs a script with CPython without the `^^^^` marker lines of its tracebacks, which Tern does
 /// not print, and with the file named as the one Tern was given.
 pub fn report_of_python(python: Python, path: &std::path::Path) -> Report {
+    // Spelled as CPython names it in its tracebacks: on Windows it applies `..` and writes `\`.
+    let path = &std::path::absolute(path).expect("an absolute path");
     let output = python
         .command()
         .args(["-I", "-X", "utf8", "-X", "no_debug_ranges"])

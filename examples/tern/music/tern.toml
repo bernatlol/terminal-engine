@@ -1,0 +1,12 @@
+[project]
+name = "music"
+version = "0.1.0"
+main = "main.tern"
+
+[window]
+title = "Music player"
+fps = 30
+
+[permissions]
+# To list the folder of sample songs.
+files = ["./songs"]

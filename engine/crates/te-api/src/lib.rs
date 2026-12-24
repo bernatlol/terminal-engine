@@ -41,6 +41,7 @@ pub mod session;
 pub mod text;
 pub mod time;
 pub mod ui;
+pub mod video;
 pub mod watchdog;
 
 pub use engine::{Launch, Shared};

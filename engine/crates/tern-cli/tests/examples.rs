@@ -23,6 +23,7 @@ fn examples() -> Vec<(String, PathBuf)> {
         "cube",
         "fps",
         "maze",
+        "music",
         "notes",
         "options",
         "platformer",
@@ -45,6 +46,7 @@ fn keys(name: &str) -> &'static str {
         "cube" => "2:space,10:space,20:f,30:+left,50:-left,60:4,80:+w,90:-w",
         "maze" => "2:space,10:+up,50:-up,50:+left,70:-left,80:m,90:m,100:n",
         "viewer" => "2:right,10:+,20:+d,40:-d,50:c,60:x,70:2,80:left,90:0",
+        "music" => "2:enter,20:p,30:n,40:r,50:-,60:b,70:space,80:tab,90:right",
         "platformer" => "2:space,10:+d,40:space,90:-d,100:r",
         "fps" => "2:space,10:+w,50:-w,60:+left,70:-left,80:space,90:m,100:r",
         "options" => "2:space,10:+left,30:-left,40:esc,50:up,60:up,70:space,80:esc",
@@ -204,6 +206,81 @@ fn the_viewer_says_in_its_window_why_it_has_no_picture() {
             .arg("--allow")
             .arg(format!("files={}", path.display()))
             .arg(example("viewer"))
+            .arg(&path)
+            .env("TERN_DATA_DIR", work.join("data"))
+            .output()
+            .expect("tern runs");
+        assert_clean(name, &output);
+        let screen = std::fs::read_to_string(work.join("shot/frame.txt")).expect("a snapshot");
+        assert!(screen.contains(says), "{name}: {screen}");
+    }
+}
+
+#[test]
+fn the_music_player_plays_pauses_and_goes_through_the_songs() {
+    let project = example("music");
+    for (keys, says) in [
+        ("2:enter", "Playing: 1 morning"),
+        ("2:enter,10:p", "Paused: 1 morning"),
+        ("2:enter,10:enter", "Paused: 1 morning"),
+        ("2:enter,10:n,20:n", "Playing: 3 chase"),
+        ("2:enter,10:b", "Playing: 3 chase"),
+        ("2:down,4:enter,10:r", "Playing: 2 lullaby"),
+    ] {
+        let args = ["--frames", "30", "--keys", keys];
+        let (work, output) = run("music", &project, "keys", &args);
+        assert_clean(keys, &output);
+        let screen = std::fs::read_to_string(work.join("frame.txt")).expect("a snapshot");
+        assert!(screen.contains(says), "{keys}: {screen}");
+    }
+}
+
+/// The songs last 19, 13 and 15 s, and a headless run takes 30 frames a second.
+#[test]
+fn the_music_player_shows_the_time_and_goes_on_when_a_song_ends() {
+    let project = example("music");
+    for (frames, keys, says) in [
+        ("120", "2:enter", "Playing: 1 morning  0:03 / 0:19"),
+        ("650", "2:enter", "Playing: 2 lullaby  0:0"),
+        (
+            "520",
+            "2:down,3:down,4:enter",
+            "Ended: 3 chase  0:15 / 0:15",
+        ),
+        (
+            "600",
+            "2:down,3:down,4:enter,520:enter",
+            "Playing: 3 chase  0:02",
+        ),
+    ] {
+        let args = ["--frames", frames, "--keys", keys];
+        let (work, output) = run("music", &project, "ends", &args);
+        assert_clean(keys, &output);
+        let screen = std::fs::read_to_string(work.join("frame.txt")).expect("a snapshot");
+        assert!(screen.contains(says), "{keys} at {frames}: {screen}");
+    }
+}
+
+/// Songs of the user's own: what can be played, and what is said of the rest.
+#[test]
+fn the_music_player_takes_files_and_folders_and_says_what_it_cannot_play() {
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("example-music-names");
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(work.join("empty")).expect("a folder");
+    std::fs::write(work.join("broken.ogg"), "no sound\n").expect("a file");
+    for (name, keys, says) in [
+        ("broken.ogg", "2:enter", "broken.ogg: "),
+        ("empty", "2:enter", "there are no songs in empty"),
+        ("gone.txt", "2:enter", "gone.txt was not found"),
+    ] {
+        let path = work.join(name);
+        let output = Command::new(env!("CARGO_BIN_EXE_tern"))
+            .args(["run", "--headless", "--size", "80x24", "--frames", "20"])
+            .args(["--keys", keys, "--snapshot"])
+            .arg(work.join("shot"))
+            .arg("--allow")
+            .arg(format!("files={}", path.display()))
+            .arg(example("music"))
             .arg(&path)
             .env("TERN_DATA_DIR", work.join("data"))
             .output()

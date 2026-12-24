@@ -26,6 +26,7 @@ te-assets = { version = "0.0.1", path = "../te-assets" }
 te-audio = { version = "0.0.1", path = "../te-audio", default-features = false }
 te-core = { version = "0.0.1", path = "../te-core" }
 te-gfx = { version = "0.0.1", path = "../te-gfx" }
+te-media = { version = "0.0.1", path = "../te-media" }
 te-input = { version = "0.0.1", path = "../te-input" }
 te-physics = { version = "0.0.1", path = "../te-physics" }
 te-scene = { version = "0.0.1", path = "../te-scene" }

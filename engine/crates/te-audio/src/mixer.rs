@@ -6,6 +6,7 @@ use te_core::panic::contain;
 
 use crate::music::Track;
 use crate::sound::Sound;
+use crate::stream;
 use crate::synth::Note;
 use crate::voice::VoiceState;
 
@@ -13,6 +14,8 @@ use crate::voice::VoiceState;
 pub(crate) const MAX_VOICES: usize = 64;
 /// Most pieces of music at once: the one playing and those still fading out.
 const MAX_TRACKS: usize = 4;
+/// Most streams at once. One more pushes out the oldest.
+const MAX_STREAMS: usize = 16;
 /// Seconds that a stopped sound takes to fade, so that it does not click.
 const STOP_FADE: f32 = 0.005;
 
@@ -101,6 +104,7 @@ impl Playing {
 pub(crate) struct Mixer {
     voices: Vec<Playing>,
     tracks: Vec<Track>,
+    streams: Vec<stream::Playing>,
     pub(crate) master: f32,
     pub(crate) music_bus: f32,
     pub(crate) sfx_bus: f32,
@@ -114,6 +118,7 @@ impl Default for Mixer {
         Self {
             voices: Vec::new(),
             tracks: Vec::new(),
+            streams: Vec::new(),
             master: 1.0,
             music_bus: 1.0,
             sfx_bus: 1.0,
@@ -153,6 +158,13 @@ impl Mixer {
         self.voices.len()
     }
 
+    pub(crate) fn play_stream(&mut self, stream: stream::Playing) {
+        if self.streams.len() >= MAX_STREAMS {
+            self.streams.remove(0);
+        }
+        self.streams.push(stream);
+    }
+
     /// Starts a piece, fading out whatever was playing over the same time.
     pub(crate) fn play_music(&mut self, track: Track, fade: f32) {
         self.stop_music(fade);
@@ -188,6 +200,8 @@ impl Mixer {
         });
         self.tracks
             .retain_mut(|track| contain(|| track.mix(out, rate, music)).unwrap_or(false));
+        self.streams
+            .retain_mut(|stream| stream.mix(out, rate, music));
         for sample in out {
             *sample = sample.clamp(-1.0, 1.0);
         }

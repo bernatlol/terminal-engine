@@ -258,11 +258,24 @@ fn options(vm: &mut Vm, values: &[Value], function: &str) -> VmResult<ImageOptio
 fn te_image(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let keywords = &["w", "h", "rot", "flip_x", "flip_y", "alpha", "src"];
     let values = args.bind("te.image", 0, &["img", "x", "y"], 3, keywords)?;
-    let image = image_of(vm, values[0], "te.image: img")?;
+    // A video is drawn as the picture it shows now.
+    let video = crate::video::video_of(vm, values[0]);
+    let image = match video {
+        Some(_) => None,
+        None => Some(image_of(vm, values[0], "te.image: img")?),
+    };
     let x = number(vm, values[1], "te.image: x")?;
     let y = number(vm, values[2], "te.image: y")?;
     let options = options(vm, &values[3..], "te.image")?;
-    draw::image(&ctx(vm).shared, &image, x, y, &options);
+    let shared = &ctx(vm).shared;
+    match (video, image) {
+        (Some(video), _) => {
+            te_api::video::draw(shared, &video, x, y, &options);
+            crate::video::count_pictures(vm, values[0]);
+        }
+        (None, Some(image)) => draw::image(shared, &image, x, y, &options),
+        (None, None) => {}
+    }
     Ok(Value::None)
 }
 

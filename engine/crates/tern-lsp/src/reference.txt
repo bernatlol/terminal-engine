@@ -590,7 +590,7 @@ te.debug.draw_line3d(a, b, c) :: Draws a line in the 3D scene.
 te.debug.watch(name, value) :: Shows a value in the F3 overlay.
 te.debug.snapshot(path) :: Saves what is on the screen as .png, .txt or .ans.
 
-section Networking, web and video (not built yet)
+section Networking and web (not built yet)
 module te.net :: Networking. Not built yet: its functions raise NotImplementedError.
 te.net.get(url, headers=None) :: Not built yet: raises NotImplementedError.
 te.net.post(url) :: Not built yet: raises NotImplementedError.
@@ -599,5 +599,16 @@ class te.net.Server(port) :: Not built yet: raises NotImplementedError.
 class te.net.Client(host, port) :: Not built yet: raises NotImplementedError.
 module te.web :: The web. Not built yet in scripts: its functions raise NotImplementedError.
 te.web.open(url, full=False) :: Not built yet: raises NotImplementedError.
-module te.media :: Video. Not built yet: its functions raise NotImplementedError.
-class te.media.Video(path) :: Not built yet: raises NotImplementedError.
+
+section Video and sound files
+module te.media :: Playing video and sound files.
+class te.media.Video(path) :: A video or a sound file, paused at its beginning; draw its picture with te.image.
+Video.play() :: Plays from where it is, or from the start once it has ended.
+Video.pause() :: Stops where it is.
+Video.seek(s) :: Goes to s seconds from the start, held within the file.
+Video.width -> int :: The width of the picture in square pixels, 0 for a sound file.
+Video.height -> int :: The height of the picture in square pixels, 0 for a sound file.
+Video.playing -> bool :: Whether it is playing: not paused and not at its end.
+Video.position -> float :: Where it is, in seconds from the start.
+Video.duration -> float :: Its length in seconds, or None if the file does not say.
+Video.ended -> bool :: True once it got to its end, until it is played or sought again.
