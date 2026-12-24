@@ -151,6 +151,8 @@ pub struct ScriptError {
     /// Where it went through, the outermost first.
     pub frames: Vec<ErrorFrame>,
     pub class: ErrorClass,
+    /// Whether it is a `KeyboardInterrupt` or a class of the script's own that derives from it.
+    pub keyboard_interrupt: bool,
     /// The exception object, to raise it again with [`Vm::reraise`].
     pub exception: Option<Handle>,
     /// A `MemoryError` that no handler of the script may see, also when it is raised again.
@@ -397,6 +399,7 @@ impl Vm {
             type_name,
             frames,
             class,
+            keyboard_interrupt: e.kind.is_a(ExcKind::KeyboardInterrupt),
             exception: Some(Handle(self.handles.insert(exception))),
             fatal: e.fatal,
         }
