@@ -54,6 +54,15 @@ impl State {
                     self.lines.pop_front();
                 }
             }
+            // What follows a carriage return writes over the line, so that a progress count does
+            // not fill it.
+            let mut piece = piece;
+            if let Some(at) = piece.trim_end_matches('\r').rfind('\r') {
+                self.partial.clear();
+                piece = &piece[at + 1..];
+            } else if self.partial.ends_with('\r') && !piece.is_empty() {
+                self.partial.clear();
+            }
             let room = LONGEST.saturating_sub(self.partial.chars().count());
             self.partial.extend(piece.chars().take(room));
         }

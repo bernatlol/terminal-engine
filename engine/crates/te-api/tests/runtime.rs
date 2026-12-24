@@ -97,6 +97,18 @@ fn the_console_shows_what_was_printed_and_scrolls() {
 }
 
 #[test]
+fn a_line_written_over_and_over_shows_its_last_state() {
+    let folder = Folder::new("progress");
+    let shared = Shared::new(launch(&folder, 1));
+    for i in 0..3000 {
+        console::write(&shared, &format!("\r{i} done"));
+    }
+    console::write(&shared, "\r");
+    console::write(&shared, "all done\nwindows ends\r\n");
+    assert_eq!(console::lines(&shared), ["all done", "windows ends\r"]);
+}
+
+#[test]
 fn watched_values_are_in_the_panel() {
     let frames = frames_of("1:f3", 4, |shared, frame| {
         debug::watch(shared, "speed", &format!("{frame}"));
