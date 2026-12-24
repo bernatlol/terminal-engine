@@ -273,8 +273,9 @@ Built for Rust; not yet reachable from scripts.
 for the network with cookies and a cache, `html5ever` for HTML, a subset of CSS with our own cascade and layout
 in cells, images drawn with characters (or on the whole screen with real pixels), numbered links, forms, tabs,
 history, bookmarks, find in page and a reader mode. No JavaScript. Everything a server sends is untrusted:
-it is bounded in size and time, a public page cannot reach the local machine or network, and certificates are
-always verified. How it behaves is in ADR 015.
+it is bounded in size and time, a public page cannot by itself make the browser reach the local machine or
+network (ADR 015 says how far that goes, with a proxy above all), and certificates are always verified. How
+it behaves is in ADR 015.
 
 **Full mode**, planned: starts Edge or Chrome without a window and controls it through the Chrome DevTools Protocol.
 Its screencast frames go through the encoders, mouse and keyboard are forwarded, and it uses a separate,

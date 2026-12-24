@@ -236,7 +236,8 @@ pub(crate) struct Styles {
     elements: Vec<Option<Box<Style>>>,
     before: HashMap<NodeId, Box<Style>>,
     after: HashMap<NodeId, Box<Style>>,
-    /// The style sheets of the page were dropped: matching them took too long.
+    /// Matching the style sheets of the page took too long: the elements from there on have none of
+    /// their rules.
     pub(crate) gave_up: bool,
 }
 

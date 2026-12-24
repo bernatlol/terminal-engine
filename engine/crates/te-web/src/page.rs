@@ -77,7 +77,9 @@ impl Page {
         let work = client.limits.style_work;
         let styles = cascade(&self.dom, &self.rules, screen, work, cancel);
         if styles.gave_up {
-            tracing::warn!("styling took too long, the style sheets of the page are not used");
+            tracing::warn!(
+                "styling took too long, the rest of the page goes without its style sheets"
+            );
         }
         let root = view.reader.then_some(self.main).flatten();
         // Reader mode looks like a page without style sheets of its own.

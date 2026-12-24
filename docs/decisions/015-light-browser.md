@@ -41,16 +41,39 @@ an interface (`ui.WebView` in `docs/API.md`). Everything a server sends is untru
 
 - **Everything is bounded**: addresses, redirects, time, sizes after decompression, nodes and depth of the
   document, style rules and work, table cells, rows, pictures, cookies and cache. The numbers are in
-  `te-web/src/limits.rs`. Styling work counts the selectors tested, the rules passed over and the declarations
-  applied; past its limit the sheets of the page are not used.
+  `te-web/src/limits.rs`.
+- **Styling work** counts each test of a selector, with what it has to look through (a long list of
+  classes, a long value, the children of an element), the nodes passed over, the rules passed over and the
+  declarations applied. A compound selector holds at most 64 names, classes, attributes and pseudo classes;
+  a rule with more is ignored. Past the limit of work, the sheets of the page are applied to no further
+  element: what was styled until then keeps its look and the rest is styled as without them. Cancelling
+  a page also stops the matching of selectors.
 - **Its text reaches the screen only through the cell grid**, which holds no control characters.
 - **Addresses.** `http` and `https`. `file:` only when the user writes it, or follows a link to it in a local file
   or in the bookmarks and history, and never for a network share or a device: opening a share on Windows sends the
   user's credentials to its server. A path or an address of another kind is never searched for.
-- **The local network.** A public page cannot make the browser ask anything of this computer or a private
-  address: not for a style sheet or picture, a form or a redirect. With an HTTP proxy from the environment, of
-  what goes through it only addresses written as numbers or `localhost` can be checked; what `NO_PROXY` sends
-  direct is checked as without a proxy.
+- **The local network.** A page from the internet cannot make the browser ask anything of this computer
+  or of the local network by itself: not for a style sheet or a picture, a form, a redirect or a refresh.
+  What a style sheet from the internet imports is held to the same, whatever page uses it, and may not be
+  a local file. Following a link is the choice of the user and is not held back, and neither are the pages
+  of this computer or of the local network.
+  - What counts is the address connected to, not the name. Local are the loopback, private, link-local and
+    other special ranges, every address of this computer, and an IPv6 address whose first 64 bits are those
+    of the address this computer would send to it from.
+  - Each connection is marked when it is made and keeps the mark for as long as it is used again, whatever
+    its name resolves to by then. A name with public and local addresses counts as public for what it
+    serves, and a request held to the internet is refused if any address of the name is local.
+  - **What is not covered.** With a proxy, names are looked up by the proxy: only addresses written as
+    numbers and `localhost` can be checked, so a name that the proxy resolves to a local address is reached.
+    A device of the local network with a public IPv4 address, or an IPv6 one outside those 64 bits, cannot
+    be told from the internet; nor can the public address of a router that leads back into the network.
+- **Proxies** are those of the environment. The first of `ALL_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY`, each
+  also in lower case, that is not empty names the proxy of every web request. Only HTTP and HTTPS proxies
+  can be used: with a SOCKS proxy, or a value that cannot be read, web pages are not loaded and the browser
+  says why, and it never connects another way instead. What `NO_PROXY` lists goes direct and is checked as
+  without a proxy: names and addresses as written, `.example.org` or `*.example.org` for what is under a
+  name, a start such as `10.*`, and `*`; not ranges written with `/`. The proxy settings of Windows are not
+  read.
 - **Asking again is never freer.** An entry of a tab's history keeps the request as it was made: who asked for
   it, how, what a form sent, whether it was held to public addresses and whether it had left its site. Reload,
   back and forward to a page no longer kept and reopening a closed tab ask that way again, so a refused address
@@ -66,15 +89,18 @@ an interface (`ui.WebView` in `docs/API.md`). Everything a server sends is untru
 
 ### Network, and what is kept
 
-- `ureq` and `rustls` with `ring`: the default, `aws-lc-rs`, needs CMake and an assembler to build. The resolver
-  and TLS settings used are outside the version promise of `ureq`, which is therefore held at 3.6. Redirects are
-  followed by the browser.
+- `ureq` and `rustls` with `ring`: the default, `aws-lc-rs`, needs CMake and an assembler to build. The resolver,
+  connector and TLS settings used are outside the version promise of `ureq`, which is therefore held at
+  3.6. Redirects are followed by the browser.
 - The cache is in memory only (32 MiB) and follows `no-store`, `no-cache` and `max-age`.
 - Bookmarks, history and the cookies that have a date of expiry are kept in `~/.tern/web/` (`bookmarks.toml`,
   `history.tsv`, `cookies.tsv`; readable only by their owner on Linux) and written at each change. `--private`
   and rendering to files keep and read nothing.
 - The history does not keep the answers to forms, nor an address that a form put a password in (sent with
-  `GET`); such an address cannot be bookmarked either.
+  `GET`) or where that led, nor any address whose query or fragment says a password that was sent, also
+  when percent encoded several times over (one of fewer than 4 bytes only as a whole value). Such an address
+  cannot be bookmarked either. A password in the path of an address, or written some other way (in base 64,
+  say), is not recognised. Passwords are remembered only while the browser runs.
 - The `User-Agent` says `Mozilla/5.0 (compatible; TerminalEngine/<version>; text browser)`.
 
 ### Inside an interface
