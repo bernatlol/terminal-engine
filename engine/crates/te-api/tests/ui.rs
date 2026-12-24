@@ -929,3 +929,59 @@ fn a_web_view_browses_only_with_the_network_permission() {
         );
     }
 }
+
+#[test]
+fn a_value_set_before_what_holds_it_is_not_lost() {
+    let mut world = World::new(30);
+    // A slider whose value is given before its range.
+    let slider = world.widget(C::Slider, "slider", &[(P::Value, V::Int(500))]);
+    assert_eq!(world.get(&slider, P::Value), V::Float(100.0));
+    world.set(&slider, P::Max, V::Int(1000));
+    assert_eq!(world.get(&slider, P::Value), V::Float(500.0));
+    // And the other end, and the step.
+    world.set(&slider, P::Value, V::Int(-37));
+    world.set(&slider, P::Step, V::Int(10));
+    world.set(&slider, P::Min, V::Int(-100));
+    assert_eq!(world.get(&slider, P::Value), V::Float(-40.0));
+    world.set(&slider, P::Step, V::Int(1));
+    assert_eq!(world.get(&slider, P::Value), V::Float(-37.0));
+
+    // A row chosen before there are rows.
+    let list = world.widget(C::List, "list", &[(P::Selected, V::Int(2))]);
+    world.set(&list, P::Items, strs(&["a", "b", "c", "d"]));
+    assert_eq!(world.get(&list, P::Selected), V::Int(2));
+    let menu = world.widget(C::Menu, "menu", &[(P::Value, V::Int(1))]);
+    world.set(&menu, P::Items, strs(&["a", "b"]));
+    assert_eq!(world.get(&menu, P::Selected), V::Int(1));
+    let table = world.widget(C::Table, "table", &[(P::Selected, V::Int(1))]);
+    let rows = V::Rows(vec![vec!["a".into()], vec!["b".into()]]);
+    world.set(&table, P::Rows, rows);
+    assert_eq!(world.get(&table, P::Selected), V::Int(1));
+    // What is chosen afterwards is what stays.
+    world.set(&list, P::Selected, V::Int(0));
+    world.set(&list, P::Items, strs(&["e", "f", "g"]));
+    assert_eq!(world.get(&list, P::Selected), V::Int(0));
+
+    // A page chosen before the pages are there.
+    let tabs = world.widget(C::Tabs, "tabs", &[(P::Selected, V::Int(1))]);
+    for title in ["one", "two"] {
+        let page = world.widget(C::Label, title, &[(P::Text, s(title))]);
+        world.put(&tabs, &page);
+    }
+    assert_eq!(world.get(&tabs, P::Selected), V::Int(1));
+}
+
+#[test]
+fn what_the_user_chooses_is_not_undone_by_an_older_wish() {
+    let mut world = World::new(8);
+    let column = world.widget(C::VBox, "column", &[]);
+    let slider = world.widget(C::Slider, "slider", &[(P::Value, V::Int(500))]);
+    world.put(&column, &slider);
+    world.show(&column);
+    // Left once and back: it shows what it showed, but the user put it there.
+    world.send(vec![(1, key(Key::Left)), (2, key(Key::Right))]);
+    world.run();
+    assert_eq!(world.get(&slider, P::Value), V::Float(100.0));
+    world.set(&slider, P::Max, V::Int(1000));
+    assert_eq!(world.get(&slider, P::Value), V::Float(100.0));
+}

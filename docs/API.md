@@ -274,6 +274,10 @@ is disabled.
 Widgets call their functions in the next logic step, also while the app is paused. Several changes of one widget
 before that step are one call of `on_change`, with the value there is then.
 
+The order in which properties are set does not matter: a `value` past the end of a slider's range, or a
+`selected` row or page that is not there yet, is asked for again when the range, the rows or the pages change,
+unless the user chose something in between.
+
 `ui.shortcut(keys, fn)` calls `fn` when keys such as `"ctrl+s"` or `"f1"` are pressed and no widget used them;
 `ui.remove_shortcut(keys)` forgets it, and so does closing the window. `ui.theme` is `"dark"`, `"light"` or
 `"mono"`. With `ui.auto_focus = False` no control takes the keyboard until Tab or a click, so a game keeps its

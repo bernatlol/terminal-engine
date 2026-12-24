@@ -574,6 +574,33 @@ struct Entry {
     callbacks: HashMap<Callback, WeakObj>,
     /// The picture of an image view, and the version of it that is shown.
     image: Option<(Image, u64)>,
+    pending: Option<Pending>,
+}
+
+/// What a script asked for that the widget cannot show yet, such as a value past the end of its range
+/// or a row that is not there, with what it shows instead. It is asked for again when what holds it
+/// changes, unless the user has chosen something since.
+#[derive(Debug, Clone, Copy)]
+enum Pending {
+    Number { asked: f64, shown: Option<f64> },
+    Row { asked: usize, shown: Option<usize> },
+}
+
+/// Selects a row or a page, and keeps the wish if it cannot be had.
+fn choose(ui: &mut Ui, entry: &mut Entry, index: Option<usize>) {
+    ui.set_selected(entry.widget, index);
+    let shown = ui.selected(entry.widget);
+    entry.pending = index
+        .filter(|&asked| shown != Some(asked))
+        .map(|asked| Pending::Row { asked, shown });
+}
+
+/// The row that was asked for, if the widget still shows what it showed then.
+fn waiting_row(ui: &Ui, entry: &Entry) -> Option<usize> {
+    match entry.pending {
+        Some(Pending::Row { asked, shown }) if ui.selected(entry.widget) == shown => Some(asked),
+        _ => None,
+    }
 }
 
 /// A shortcut of the program.
@@ -701,6 +728,13 @@ fn arrange(e: &mut Engine) {
             ui.set_enabled(entry.widget, enabled);
         }
     }
+    // The pages asked for that were not there, to be asked for again once they are.
+    let waiting: Vec<(NodeId, usize)> = state
+        .widgets
+        .iter()
+        .filter(|(_, entry)| entry.class == WidgetClass::Tabs)
+        .filter_map(|(&node, entry)| Some((node, waiting_row(ui, entry)?)))
+        .collect();
     for entry in &gone {
         ui.set_children(entry.widget, &[]);
     }
@@ -725,6 +759,11 @@ fn arrange(e: &mut Engine) {
     for (&node, entry) in &state.widgets {
         let title = entry.title.as_deref().unwrap_or_else(|| tree.name(node));
         ui.set_tab_title(entry.widget, title);
+    }
+    for (node, asked) in waiting {
+        if let Some(entry) = state.widgets.get_mut(&node) {
+            choose(ui, entry, Some(asked));
+        }
     }
 }
 
@@ -756,6 +795,13 @@ fn collect_events(e: &mut Engine) {
         return;
     };
     for event in ui.take_events() {
+        // What the user chooses is what stays.
+        if let UiEvent::Change(widget) | UiEvent::Select(widget, _) = event
+            && let Some(node) = state.nodes.get(&widget)
+            && let Some(entry) = state.widgets.get_mut(node)
+        {
+            entry.pending = None;
+        }
         if let UiEvent::Close(widget) = event
             && let Some(&node) = state.nodes.get(&widget)
             && let Some(entry) = state.widgets.get_mut(&node)
@@ -999,6 +1045,7 @@ pub fn create(
             title: None,
             callbacks: HashMap::new(),
             image: None,
+            pending: None,
         };
         e.ui.widgets.insert(id, entry);
         e.ui.nodes.insert(widget, id);
@@ -1076,9 +1123,12 @@ fn read(ui: &Ui, entry: &Entry, property: Property) -> UiValue {
 /// Reads a property of a widget.
 pub fn get(shared: &Shared, node: NodeId, property: Property) -> ApiResult<UiValue> {
     shared.with(|e| {
-        // Only the focus depends on where things are on the screen.
-        if property == Property::Focused {
-            lay_out(e);
+        // Only the focus depends on where things are on the screen, and the page of tabs on what
+        // is in them.
+        match property {
+            Property::Focused => lay_out(e),
+            Property::Selected | Property::Value => arrange(e),
+            _ => {}
         }
         let (ui, entry) = entry_of(&mut e.ui, &e.node.tree, node, property.name(), |c| {
             property.belongs(c)
@@ -1245,7 +1295,13 @@ fn slide(ui: &mut Ui, entry: &mut Entry, property: Property, value: f64) {
         Some(UiValue::Float(v)) => Some(*v),
         _ => None,
     };
-    let mut current = ui.number(entry.widget).unwrap_or(min);
+    let shown = ui.number(entry.widget);
+    // The value asked for before, if it could not be had and the slider was not moved since.
+    let asked = match entry.pending {
+        Some(Pending::Number { asked, shown: then }) if then == shown => Some(asked),
+        _ => None,
+    };
+    let mut current = asked.or(shown).unwrap_or(min);
     match property {
         // The other end gives way.
         Property::Min => (min, max) = (value, max.max(value)),
@@ -1263,6 +1319,12 @@ fn slide(ui: &mut Ui, entry: &mut Entry, property: Property, value: f64) {
     } else {
         ui.set_range(entry.widget, min, max, current, step);
     }
+    let shown = ui.number(entry.widget);
+    let wished = property == Property::Value || asked.is_some();
+    entry.pending = (wished && shown != Some(current)).then_some(Pending::Number {
+        asked: current,
+        shown,
+    });
 }
 
 /// Writes a property of a widget. A web view's `url` needs `network = true` under `[permissions]`.
@@ -1277,6 +1339,9 @@ pub fn set(shared: &Shared, node: NodeId, property: Property, value: UiValue) ->
     }
     let value = &value;
     shared.with(|e| {
+        if matches!(property, P::Selected | P::Value) {
+            arrange(e);
+        }
         let network = e.project.manifest.permissions.network;
         let depth = e.screen.depth();
         let sextants = e.screen.caps_of_mosaic();
@@ -1377,7 +1442,7 @@ pub fn set(shared: &Shared, node: NodeId, property: Property, value: UiValue) ->
                     C::Slider => slide(ui, entry, property, number(property, value)?),
                     C::ProgressBar => ui.set_number(id, number(property, value)?),
                     C::TextInput | C::TextArea => ui.set_text(id, text_of(property, value)?),
-                    _ => ui.set_selected(id, index(property, value)?),
+                    _ => choose(ui, entry, index(property, value)?),
                 }
             }
             P::Checked => {
@@ -1386,7 +1451,7 @@ pub fn set(shared: &Shared, node: NodeId, property: Property, value: UiValue) ->
             }
             P::Selected => {
                 keep = None;
-                ui.set_selected(id, index(property, value)?);
+                choose(ui, entry, index(property, value)?);
             }
             P::Min | P::Max | P::Step => {
                 keep = None;
@@ -1408,22 +1473,28 @@ pub fn set(shared: &Shared, node: NodeId, property: Property, value: UiValue) ->
                 };
                 ui.set_text_align(id, align);
             }
-            P::Items => match (entry.class, value) {
-                (C::Menu, UiValue::Pairs(pairs)) => {
-                    few(property, pairs.len(), MOST_ITEMS)?;
-                    ui.set_menu_items(
-                        id,
-                        pairs.iter().map(|(label, hint)| MenuItem {
-                            label: label.clone(),
-                            hint: hint.clone(),
-                        }),
-                    );
+            P::Items => {
+                let waiting = waiting_row(ui, entry);
+                match (entry.class, value) {
+                    (C::Menu, UiValue::Pairs(pairs)) => {
+                        few(property, pairs.len(), MOST_ITEMS)?;
+                        ui.set_menu_items(
+                            id,
+                            pairs.iter().map(|(label, hint)| MenuItem {
+                                label: label.clone(),
+                                hint: hint.clone(),
+                            }),
+                        );
+                    }
+                    (C::Menu, _) => {
+                        ui.set_menu_items(id, texts(property, value, MOST_ITEMS)?);
+                    }
+                    _ => ui.set_items(id, texts(property, value, MOST_ITEMS)?),
                 }
-                (C::Menu, _) => {
-                    ui.set_menu_items(id, texts(property, value, MOST_ITEMS)?);
+                if let Some(asked) = waiting {
+                    choose(ui, entry, Some(asked));
                 }
-                _ => ui.set_items(id, texts(property, value, MOST_ITEMS)?),
-            },
+            }
             P::Columns => match (entry.class, value) {
                 (C::Grid, UiValue::Int(n)) => {
                     let columns = (*n).clamp(1, 256) as u16;
@@ -1444,7 +1515,11 @@ pub fn set(shared: &Shared, node: NodeId, property: Property, value: UiValue) ->
                 if rows.iter().any(|row| row.len() > MOST_COLUMNS) {
                     return Err(ApiError::value("rows: too many columns"));
                 }
+                let waiting = waiting_row(ui, entry);
                 ui.set_table_rows(id, rows);
+                if let Some(asked) = waiting {
+                    choose(ui, entry, Some(asked));
+                }
             }
             P::Url => {
                 keep = None;
