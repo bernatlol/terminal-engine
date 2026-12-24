@@ -2709,6 +2709,8 @@ name = "tern-lsp"
 version = "0.0.1"
 dependencies = [
  "serde_json",
+ "te-api",
+ "tern-bind",
  "tern-lang",
 ]
 

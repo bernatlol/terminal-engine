@@ -43,8 +43,8 @@ These work and pass the automated tests, but are not complete or have not been t
 - **Video and sound files**: `tern view` plays them with pause, seek, speed and volume, `te.media.Video`
   in Tern, and a music player in `examples/tern/music/`. Videos need `ffmpeg`
   ([ADR 020](docs/decisions/020-multimedia.md)).
-- **Tools for Tern**: `tern check`, the language server and the VS Code extension. Missing: `tern fmt` and
-  `tern doc` as commands, and opening `.tern` files with a double click.
+- **Tools for Tern**: `tern check`, `tern fmt`, `tern doc`, the language server, the VS Code extension and,
+  on Windows, running `.tern` files with a double click.
 
 ## Next
 
@@ -65,8 +65,8 @@ projects.
 ## Known limits
 
 - Made for Windows, with automated tests on Windows and Linux. The newer parts (3D and the model viewer,
-  sound, video, widgets, the platformer and the shooter, real pictures, the web browser, `tern check`, the
-  VS Code extension and the examples written in Tern) have not been tried by hand on Windows yet: reports are welcome.
+  sound, video, widgets, the platformer and the shooter, real pictures, the web browser, `tern check`, the VS Code
+  extension, the double click on `.tern` files and the examples written in Tern) have not been tried by hand on Windows yet: reports are welcome.
 - Most terminals on Linux do not say when a key is let go: there a tapped key counts as held for about half a
   second (and a second tap in that time is not noticed), which makes the paddles of pong and breakout move in
   long steps.

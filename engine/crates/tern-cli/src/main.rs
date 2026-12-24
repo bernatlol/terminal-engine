@@ -1,10 +1,12 @@
 //! The `tern` binary: command-line interface of Terminal Engine.
 //!
-//! There are `tern doctor`, `tern view`, `tern web`, `tern run`, `tern new`, `tern repl`, `tern check`
-//! and `tern lsp`.
+//! There are `tern doctor`, `tern view`, `tern web`, `tern run`, `tern new`, `tern repl`, `tern check`,
+//! `tern fmt`, `tern doc` and `tern lsp`.
 //! The other commands are not built yet (see `docs/DESIGN.md` §5.15).
 
 mod check;
+mod doc;
+mod fmt;
 mod new;
 mod output;
 mod repl;
@@ -58,6 +60,10 @@ enum Commands {
     Repl(repl::ReplArgs),
     /// Find the errors of Tern files without running them: syntax, undefined names and annotated types
     Check(check::CheckArgs),
+    /// Rewrite Tern files in the standard layout, or list those that would change
+    Fmt(fmt::FmtArgs),
+    /// Documentation of the module te: every name, its parameters and what it does
+    Doc(doc::DocArgs),
     /// Start the Tern language server on standard input and output (used by editors)
     Lsp(check::LspArgs),
 }
@@ -69,6 +75,8 @@ fn main() -> ExitCode {
         Commands::New(args) => return new::run_new(args),
         Commands::Repl(args) => return repl::run_repl(args),
         Commands::Check(args) => return check::run_check(args),
+        Commands::Fmt(args) => return fmt::run_fmt(args),
+        Commands::Doc(args) => return doc::run_doc(args),
         Commands::Lsp(_) => return check::run_lsp(),
         Commands::Web(args) => {
             init_log();
@@ -87,6 +95,8 @@ fn main() -> ExitCode {
         | Commands::New(_)
         | Commands::Repl(_)
         | Commands::Check(_)
+        | Commands::Fmt(_)
+        | Commands::Doc(_)
         | Commands::Lsp(_) => {
             unreachable!("handled above")
         }

@@ -70,7 +70,9 @@ hand on Linux, with PowerShell 7.
   across it, and whatever grows a container calls `Heap::grew` (ADR 007). Regenerate
   `vm/unicode_tables.rs` only with `tern-lang/tools/gen_unicode.py` on CPython 3.14.
 - A new built-in or exception of the VM also goes into `BUILTINS` in `tern-lsp/src/names.rs` and into the
-  grammar of the VS Code extension; a new name of [API.md](API.md) goes into `tern-lsp/src/complete.rs`.
+  grammar of the VS Code extension. A new name of [API.md](API.md) gets its line in
+  `tern-lsp/src/reference.txt`, which `tern doc`, completion and hover read; the tests of `tern-lsp` say
+  which are missing or do not match what a script finds.
 - A decoder that may panic on a damaged file runs inside `te_core::panic::contain` (ADR 009).
 - Everything a web page sends is untrusted: its size and time stay inside `te-web/src/limits.rs`, and its text
   reaches the screen only through the cell grid (ADR 015).
@@ -91,7 +93,9 @@ hand on Linux, with PowerShell 7.
 | `tern repl` | A prompt to type Tern at, with history and completion. It does not have `te`. |
 | `tern web [ADDRESS]` | The light web browser: an address, a host name, a file or words to search. |
 | `tern web ADDRESS --size 100x40 --snapshot out/page.png` | Loads a page and saves what would be shown, without a terminal. `--text` and `--ansi` save the characters, `--scroll N` skips rows. |
-| `tern check FILE.tern` | Finds syntax errors, undefined names and annotated type errors without running the file. |
+| `tern check FILE.tern` | Finds errors without running the file: syntax, undefined names, modules that are not there, names that `te` does not have and annotated types. A folder checks every `.tern` file in it. |
+| `tern fmt FILE.tern` | Rewrites a file, or every `.tern` file of a folder, with four-space indentation and PEP 8 spacing. `--check` changes nothing and exits with 1 if a file would change. |
+| `tern doc [NAME]` | The reference of `te`: every name, or one, such as `tern doc ui.Button`. `--markdown FILE` writes it as Markdown. |
 | `tern lsp` | The language server that editors use. |
 
 `TE_AUDIO=off` in the environment opens no sound device.
@@ -139,11 +143,19 @@ Terminal capabilities are saved in `~/.tern/caps.toml`. The event log goes to `l
 `TERN_GRAPHICS` (`sixel`, `kitty`, `iterm2`, `none`) overrides the choice of picture protocol. Details and
 what was tried are in [ADR 011](decisions/011-real-pictures.md).
 
+`tern fmt` keeps the comments, blank lines, parentheses and literals as written, and the layout of what spans
+several lines. Before it writes a file it checks that the result is the same program with the same names,
+literals and comments in the same order; if it is not (a name written with compatibility letters such as `ﬁ`
+is one case) the file is left as it is.
+
+Given a folder, `tern fmt` and `tern check` leave out what is in hidden folders and in `target`, `node_modules`,
+`logs` and `out`, and say so for one of the last four that has scripts. Name such a folder to include it.
+
 ## VS Code
 
 `play\Install VS Code extension.bat` installs the extension of [`tools/vscode-tern/`](../tools/vscode-tern): colors,
-live errors, completion of `te.` and formatting. The completion follows [API.md](API.md), which also lists
-parts that are not built yet.
+live errors, completion after a dot, hover help, go to definition and formatting. It follows
+[API.md](API.md), which also lists parts that are not built yet.
 
 ## Examples
 
@@ -226,6 +238,8 @@ the new one brings it back.
 | `Check it all.bat` | A guided check of what only eyes can judge. It saves the answers to `out\screen-check.txt` | |
 | `Noise demo.bat` | 20 seconds of full-screen color at 60 frames per second. It saves the numbers to `out\` | |
 | `Install VS Code extension.bat` | The Tern extension for VS Code. Close VS Code first | |
+| `Open .tern files with Tern.bat` | A double click on a `.tern` file runs it, for your Windows user. It asks first and says what it changes | |
+| `Stop opening .tern files with Tern.bat` | Undoes the one above | |
 
 Launchers keep CRLF line endings and ASCII text.
 

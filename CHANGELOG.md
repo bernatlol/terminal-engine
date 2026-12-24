@@ -35,8 +35,10 @@ one day to the next.
 - **Tern modules and standard library.** `import` of your own files and packages, and `math`, `random`,
   `json`, `re`, `collections`, `itertools`, `dataclasses`, `os` and others as in Python. `tern repl` is a
   prompt with history and completion, Ctrl+C stops a script that loops, and its memory is limited.
-- **Tools for Tern.** `tern check` finds mistakes without running a script, `tern lsp` serves editors, and
-  there is a VS Code extension.
+- **Tools for Tern.** `tern check` finds mistakes without running a script, `tern fmt` tidies files without
+  touching what they say, `tern doc` explains every name of `te`, `tern lsp` serves editors (errors,
+  completion, hover, go to definition, formatting), and there is a VS Code extension. On Windows,
+  `.tern` files can be set to run on a double click.
 - **`tern doctor`** tells you what your terminal can show.
 - **On Linux** the terminal is also given back when the program is ended by a signal or suspended.
 

@@ -50,7 +50,7 @@ Drag a PNG, JPEG, GIF, BMP or WebP onto `View picture.bat`. Animated GIFs and PN
 
 ## Write it in Tern
 
-Tern is the engine's own language, and it reads like Python. `tern run` runs scripts that print, such as [this one](scripts/readme/mandelbrot.tern), which draws the Mandelbrot set, and games that use the engine through `import te` ([the API](docs/API.md)). It has classes, exceptions, modules and a good part of Python's standard library, and `tern repl` is a prompt to try things at. `tern check` finds mistakes without running a script, and `play\Install VS Code extension.bat` brings colors and live errors to VS Code. Writing games in Tern is new: reload on save is not there yet.
+Tern is the engine's own language, and it reads like Python. `tern run` runs scripts that print, such as [this one](scripts/readme/mandelbrot.tern), which draws the Mandelbrot set, and games that use the engine through `import te` ([the API](docs/API.md)). It has classes, exceptions, modules and a good part of Python's standard library, and `tern repl` is a prompt to try things at. `tern check` finds mistakes without running a script, `tern fmt` tidies it, `tern doc` explains every name of `te`, and `play\Install VS Code extension.bat` brings colors, live errors and completion to VS Code. Writing games in Tern is new: reload on save is not there yet.
 
 `tern view` also plays videos and sound files (`cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- view my-video.mp4`): Space pauses, the arrows seek and change the volume, and [ and ] the speed. Videos need [ffmpeg](https://ffmpeg.org), which you can install with `winget install ffmpeg`; WAV, OGG, MP3 and FLAC play without it.
 

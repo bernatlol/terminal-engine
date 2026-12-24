@@ -162,3 +162,14 @@ fn formats_an_empty_module() {
     assert_eq!(format_module(&module("")), "");
     formats("# only a comment\n", "# only a comment\n");
 }
+
+/// A tab is one level of indentation, on the lines a statement goes on as on its first.
+#[test]
+fn statements_of_several_lines_keep_their_layout_in_tab_indented_files() {
+    let tabs = "if x:\n\ty = f(\n\t\t1,\n\t\t2,\n\t)\n\tif y:\n\t\tz = [1,\n\t\t     2]\n\t\tw = (1 +\n\t\t\t\t2)\n";
+    let spaces = "if x:\n    y = f(\n        1,\n        2,\n    )\n    if y:\n        z = [1,\n             2]\n        w = (1 +\n                2)\n";
+    formats(tabs, spaces);
+    formats(spaces, spaces);
+    // A line that goes back past the statement's own.
+    formats("if x:\n\ty = (1,\n2)\n", "if x:\n    y = (1,\n2)\n");
+}
