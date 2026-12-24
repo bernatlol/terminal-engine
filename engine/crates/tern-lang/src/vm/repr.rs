@@ -271,7 +271,7 @@ impl Vm {
             self.roots.truncate(roots);
             let part = part?;
             length += part.len() + 2;
-            check_length(length)?;
+            self.check_text(length)?;
             parts.push(part);
         }
         Ok(format!("{{{}}}", parts.join(", ")))
