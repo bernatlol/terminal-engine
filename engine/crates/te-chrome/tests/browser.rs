@@ -123,6 +123,10 @@ row-7
 row-8</textarea>
 <script>long.scrollTop=10000</script>"##;
 
+/// A page that holds more than one answer of the browser may carry.
+const HUGE: &str = r##"<!doctype html><title>huge</title><h1>huge page</h1>
+<script>document.body.dataset.much='x'.repeat(70e6);document.title='filled'</script>"##;
+
 /// Serves the pages of the tests, a thread for each connection.
 fn server() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
@@ -142,6 +146,8 @@ fn server() -> String {
                 let path = request.split(' ').nth(1).unwrap_or("/");
                 let (kind, body) = if path == "/" {
                     ("text/html", FORM.to_string())
+                } else if path == "/huge" {
+                    ("text/html", HUGE.to_string())
                 } else if path == "/hidden" {
                     ("text/html", HIDDEN.to_string())
                 } else if path == "/area" {
@@ -615,4 +621,23 @@ fn what_is_typed_in_an_area_and_chosen_from_a_list_is_written() {
     press(&mut browser, Key::Enter);
     find(&mut browser, "France");
     assert!(!screen(&mut browser).contains("Spain"));
+}
+
+#[test]
+fn a_page_too_large_to_be_read_loses_its_sharp_text_and_nothing_else() {
+    let temp = folder("huge");
+    let Some(mut browser) = browser(&temp) else {
+        return;
+    };
+    let site = server();
+    browser.open(&format!("{site}/huge"));
+    until(&mut browser, "the refusal", |b| {
+        b.message() == Some("This page is too large for sharp text")
+    });
+    assert!(!browser.is_closed());
+    screen(&mut browser);
+    // The next page has its words written again.
+    browser.open(&format!("{site}/other"));
+    until(&mut browser, "another page", |b| b.title() == "Other");
+    find(&mut browser, "Another page");
 }

@@ -11,8 +11,11 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-/// Longest message accepted. What a page holds is inside some of them, so it is bounded.
+/// Longest message accepted. What a page holds is inside some of them, so it is bounded: a longer one
+/// is thrown away as it comes.
 const MESSAGE_LIMIT: u64 = 64 << 20;
+/// What the answer to a command says when it was thrown away for its length.
+pub(crate) const TOO_LONG: &str = "the answer is too long";
 /// Messages that may wait to be read; then the browser waits too.
 const WAITING: usize = 512;
 
@@ -46,7 +49,15 @@ impl Connection {
     /// Talks over `output`, what the browser writes, and `input`, what it reads.
     pub(crate) fn new(
         output: Box<dyn Read + Send>,
+        input: Box<dyn Write + Send>,
+    ) -> io::Result<Self> {
+        Self::bounded(output, input, MESSAGE_LIMIT)
+    }
+
+    fn bounded(
+        output: Box<dyn Read + Send>,
         mut input: Box<dyn Write + Send>,
+        limit: u64,
     ) -> io::Result<Self> {
         let (commands, queued) = mpsc::channel::<Vec<u8>>();
         thread::Builder::new()
@@ -66,19 +77,30 @@ impl Connection {
             .spawn(move || {
                 let mut output = BufReader::with_capacity(1 << 16, output);
                 loop {
-                    match next_message(&mut output, MESSAGE_LIMIT) {
-                        Ok(Some(message)) => {
-                            if let Some(message) = parse(&message)
-                                && read.send(message).is_err()
-                            {
-                                return;
-                            }
-                        }
+                    let message = match next_message(&mut output, limit) {
+                        Ok(Some(message)) => parse(&message),
                         Ok(None) => return,
                         Err(e) => {
                             tracing::warn!("could not read from the browser: {e}");
-                            return;
+                            let Some(TooLong(start)) = e.get_ref().and_then(|e| e.downcast_ref())
+                            else {
+                                return;
+                            };
+                            // The connection is kept: the rest of the message is read and dropped.
+                            let answer = answered(start);
+                            if !matches!(skip_message(&mut output), Ok(true)) {
+                                return;
+                            }
+                            answer.map(|id| Incoming::Answer {
+                                id,
+                                result: Err(TOO_LONG.to_string()),
+                            })
                         }
+                    };
+                    if let Some(message) = message
+                        && read.send(message).is_err()
+                    {
+                        return;
                     }
                 }
             })?;
@@ -121,11 +143,52 @@ fn next_message(input: &mut impl BufRead, limit: u64) -> io::Result<Option<Vec<u
         Some(0) => Ok(Some(message)),
         None => Ok(None),
         Some(_) if message.len() as u64 >= limit => {
-            Err(io::Error::other("the browser sent too long a message"))
+            message.truncate(64);
+            message.shrink_to_fit();
+            Err(io::Error::other(TooLong(message)))
         }
         // Cut short by the end.
         Some(_) => Ok(None),
     }
+}
+
+/// A message longer than the limit, of which only the start is kept.
+#[derive(Debug)]
+struct TooLong(Vec<u8>);
+
+impl std::fmt::Display for TooLong {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the browser sent too long a message")
+    }
+}
+
+impl std::error::Error for TooLong {}
+
+/// Reads up to the end of a message without keeping it. `false` if the input ends first.
+fn skip_message(input: &mut impl BufRead) -> io::Result<bool> {
+    loop {
+        let bytes = match input.fill_buf() {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if bytes.is_empty() {
+            return Ok(false);
+        }
+        let end = bytes.iter().position(|&b| b == 0);
+        let used = end.map_or(bytes.len(), |end| end + 1);
+        input.consume(used);
+        if end.is_some() {
+            return Ok(true);
+        }
+    }
+}
+
+/// The number of the command a message answers, from how it starts: the browser writes it first.
+fn answered(start: &[u8]) -> Option<u64> {
+    let digits = start.strip_prefix(br#"{"id":"#)?;
+    let length = digits.iter().take_while(|b| b.is_ascii_digit()).count();
+    std::str::from_utf8(&digits[..length]).ok()?.parse().ok()
 }
 
 /// What a message says, if it is one that can be understood.
@@ -162,6 +225,33 @@ mod tests {
         assert!(next_message(&mut long, 10).is_err());
         let mut fits = &b"0123456789\0"[..];
         assert!(next_message(&mut fits, 10).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_message_that_is_too_long_is_dropped_and_the_next_ones_are_read() {
+        let mut sent = br#"{"id":7,"result":""#.to_vec();
+        sent.resize(sent.len() + 200_000, b'x');
+        sent.extend_from_slice(b"\"}\0{\"method\":\"Page.x\",\"params\":\"");
+        sent.resize(sent.len() + 200_000, b'y');
+        sent.extend_from_slice(b"\"}\0{\"id\":8,\"result\":{}}\0");
+        let output = Box::new(io::Cursor::new(sent));
+        let mut connection = Connection::bounded(output, Box::new(io::sink()), 100).unwrap();
+        let wait = Duration::from_secs(10);
+        assert_eq!(
+            connection.receive(wait),
+            Ok(Some(Incoming::Answer {
+                id: 7,
+                result: Err(TOO_LONG.into())
+            }))
+        );
+        assert_eq!(
+            connection.receive(wait),
+            Ok(Some(Incoming::Answer {
+                id: 8,
+                result: Ok(json!({}))
+            }))
+        );
+        assert_eq!(connection.receive(wait), Err(Closed));
     }
 
     #[test]

@@ -13,7 +13,7 @@ use te_core::input::{Event, Key, KeyEvent, KeyKind, MouseButton, MouseEvent, Mou
 use te_gfx::Framebuffer;
 use te_gfx::encode::{ColorDepth, Mode};
 
-use crate::cdp::{Connection, Incoming};
+use crate::cdp::{Connection, Incoming, TOO_LONG};
 use crate::input::{self, Pointer};
 use crate::line::Line;
 use crate::process::{self, Process};
@@ -135,6 +135,8 @@ pub(crate) struct Tab {
     received: Option<String>,
     pub(crate) frame: Option<Arc<Framebuffer>>,
     pub(crate) texts: Vec<TextBox>,
+    /// What the page holds is too much to be asked for its words.
+    too_large: bool,
 }
 
 pub(crate) enum Overlay {
@@ -433,7 +435,7 @@ impl FullBrowser {
         {
             return;
         }
-        let Some(tab) = self.tabs.get(self.active) else {
+        let Some(tab) = self.tabs.get(self.active).filter(|t| !t.too_large) else {
             return;
         };
         let (Some(session), None) = (tab.session.clone(), &tab.dialog) else {
@@ -695,6 +697,13 @@ impl FullBrowser {
                     tab.texts = sharp::read(&result, zoom);
                 }
             }
+            (Waiting::Texts(target), Err(why)) if why == TOO_LONG => {
+                if let Some(tab) = self.tab_of_mut(&target) {
+                    tab.too_large = true;
+                    tab.texts.clear();
+                    self.message = Some("This page is too large for sharp text".into());
+                }
+            }
             (Waiting::Info, Ok(result)) => self.note(&result["targetInfo"]),
             (Waiting::Info, Err(_)) => {}
             (Waiting::Nothing(method), Err(why)) => {
@@ -794,6 +803,7 @@ impl FullBrowser {
             "Page.frameStoppedLoading" if main => tab.loading = false,
             "Page.frameNavigated" if params["frame"]["parentId"].is_null() => {
                 tab.texts.clear();
+                tab.too_large = false;
                 if let Some(url) = params["frame"]["url"].as_str() {
                     tab.url = clean(url);
                 }

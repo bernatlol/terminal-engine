@@ -58,7 +58,8 @@ rules for a program that runs whatever a site sends.
   as this can be told: invisible or transparent text, what is cut away by `overflow` or a simple `clip-path`,
   what a positioned box with an opaque background covers, and words where the picture shows nothing. Text hidden
   in other ways, such as under a picture, may still show through. This is on unless `--no-sharp-text` or Alt+S
-  turn it off. Only the page itself is read, not its frames.
+  turn it off. Only the page itself is read, not its frames. A page that holds more than one message of the
+  protocol may carry (64 MiB) is shown without it: the answer is dropped as it comes and the browser goes on.
 - **One column is 7 page pixels** and a row 14, about a letter of body text, so that lines of sharp text fit.
   Alt+= and Alt+- change it.
 - Keys and the mouse go to the page. The browser's own keys use Ctrl, Alt or function keys.
