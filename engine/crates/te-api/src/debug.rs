@@ -1,5 +1,7 @@
 //! `te.debug` (`docs/API.md` §13) and the F3 overlay.
 
+use glam::DVec3;
+use te_gfx::Rgba;
 use te_term::CellGrid;
 
 use crate::engine::Shared;
@@ -60,9 +62,22 @@ pub fn log(shared: &Shared, message: &str) {
     }
 }
 
-/// `te.debug.draw_line3d(a, b, c)`. Not built yet.
-pub fn draw_line3d(_shared: &Shared) -> ApiResult<()> {
-    Err(ApiError::not_implemented("te.debug.draw_line3d"))
+/// `te.debug.draw_line3d(a, b, c)`: a line in the 3D world, for one frame (a line asked for in
+/// `update` stays until the next logic step). The raycaster does not draw lines.
+pub fn draw_line3d(shared: &Shared, a: DVec3, b: DVec3, color: Rgba) -> ApiResult<()> {
+    let end = |v: DVec3| {
+        (v.is_finite() && v.abs().max_element() <= 1.0e9)
+            .then(|| v.as_vec3())
+            .ok_or_else(|| {
+                ApiError::value(
+                    "te.debug.draw_line3d: a coordinate is not a number from -1000000000 to \
+                     1000000000",
+                )
+            })
+    };
+    let (a, b) = (end(a)?, end(b)?);
+    shared.with(|e| e.render3d.add_line(a, b, color));
+    Ok(())
 }
 
 /// `te.debug.watch(name, value)`. Not built yet.

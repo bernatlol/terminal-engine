@@ -352,6 +352,10 @@ pub enum Field {
     Scale,
     /// `rotation` of a 3D node, as Euler angles.
     Rotation,
+    /// `direction` of a directional or spot light.
+    Direction,
+    /// `size` of a billboard, a `vec2`.
+    Size,
 }
 
 impl Field {
@@ -362,6 +366,8 @@ impl Field {
             Field::GlobalPosition => "global_position",
             Field::Scale => "scale",
             Field::Rotation => "rotation",
+            Field::Direction => "direction",
+            Field::Size => "size",
         }
     }
 }
