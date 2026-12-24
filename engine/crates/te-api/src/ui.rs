@@ -1611,23 +1611,29 @@ fn known(keys: &str) -> ApiResult<Shortcut> {
 /// used them. It replaces the one of the same keys; the shortcuts are forgotten when the window closes.
 pub fn shortcut(shared: &Shared, keys: &str, function: Obj) -> ApiResult<()> {
     let shortcut = known(keys)?;
+    // Asked first: a function that is not kept must not be dropped inside the borrow.
+    let full = shared.with(|e| {
+        e.ui.shortcuts.len() >= MOST_SHORTCUTS
+            && e.ui.shortcuts.iter().all(|k| k.shortcut != shortcut)
+    });
+    if full {
+        return Err(ApiError::value("te.ui.shortcut: too many shortcuts"));
+    }
     let old = shared.with(|e| {
         let state = &mut e.ui;
-        let old = match state.shortcuts.iter().position(|k| k.shortcut == shortcut) {
-            Some(at) => Some(state.shortcuts.remove(at)),
-            None if state.shortcuts.len() >= MOST_SHORTCUTS => {
-                return Err(ApiError::value("te.ui.shortcut: too many shortcuts"));
-            }
-            None => None,
-        };
+        let old = state
+            .shortcuts
+            .iter()
+            .position(|k| k.shortcut == shortcut)
+            .map(|at| state.shortcuts.remove(at));
         state.ui().add_shortcut(keys, keys);
         state.shortcuts.push(Keys {
             shortcut,
             name: keys.to_string(),
             function,
         });
-        Ok(old)
-    })?;
+        old
+    });
     drop(old);
     Ok(())
 }

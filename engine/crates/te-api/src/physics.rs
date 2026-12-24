@@ -60,6 +60,8 @@ pub(crate) struct State {
     space: Space,
     /// The shapes as they were given.
     shapes: HashMap<NodeId, ShapeValue>,
+    /// Shapes there may be before those of nodes that are gone are forgotten.
+    limit: usize,
 }
 
 impl State {
@@ -67,6 +69,7 @@ impl State {
         State {
             space: Space::default(),
             shapes: HashMap::new(),
+            limit: 64,
         }
     }
 }
@@ -262,8 +265,12 @@ pub fn set_shape(shared: &Shared, node: NodeId, value: Option<ShapeValue>) -> Ap
             })?,
             None => no_shape(planar),
         };
-        let tree = &e.node.tree;
-        e.physics.shapes.retain(|&id, _| tree.contains(id));
+        let state = &mut e.physics;
+        if state.shapes.len() >= state.limit {
+            let tree = &e.node.tree;
+            state.shapes.retain(|&id, _| tree.contains(id));
+            state.limit = 64.max(2 * state.shapes.len());
+        }
         match value {
             Some(value) => e.physics.shapes.insert(node, value),
             None => e.physics.shapes.remove(&node),
