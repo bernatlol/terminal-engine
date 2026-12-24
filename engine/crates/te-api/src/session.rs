@@ -174,9 +174,8 @@ pub fn poll_ctrl_c(shared: &Shared) -> bool {
     false
 }
 
-/// The open terminal, for what has to draw outside the loop while a callback runs (the permission
-/// question, when it exists): it then calls [`request_redraw`].
-#[allow(dead_code)]
+/// The open terminal, for what writes to it outside the loop while a callback runs (the clipboard;
+/// the permission question, when it exists, which then calls [`request_redraw`]).
 pub(crate) fn backend(shared: &Shared) -> Option<SharedBackend> {
     shared.with(|e| e.session.backend.clone())
 }
