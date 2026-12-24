@@ -26,8 +26,9 @@ fn dim(color: Color) -> Color {
     }
 }
 
-/// The source around the innermost place of an error that is in the project.
-struct Source {
+/// The source around the innermost place of an error that is in the project. It is read once, when
+/// the error happens: a file saved afterwards does not put new lines under an old traceback.
+pub(crate) struct Source {
     /// `file:line in function`.
     place: String,
     /// The lines with their numbers.
@@ -39,10 +40,10 @@ struct Source {
 impl Source {
     /// Finds the source of the innermost frame whose file is a file of the project: what the
     /// traceback names elsewhere is not read.
-    fn of(shared: &Shared, error: &ScriptError) -> Option<Source> {
+    pub(crate) fn of(shared: &Shared, error: &ScriptError) -> Option<Source> {
         let root = shared.with(|e| e.permissions.root.clone());
         let networks = shared.with(|e| e.permissions.networks.clone());
-        // The innermost few: this is done for every frame shown.
+        // The innermost few: a traceback can be very deep.
         error.frames.iter().rev().take(32).find_map(|frame| {
             // A language names a file from the project folder or from where it was started.
             let named = Path::new(&frame.file);
@@ -103,12 +104,12 @@ impl Source {
 
 /// Draws `error` over `behind`, which has the size of `grid`. With `reloads`, saving the file is
 /// offered as a way out. `scroll` is the first line of the
-/// traceback to show, counted from where the end of it fits. The source is read from the project.
+/// traceback to show, counted from where the end of it fits. `source` is what [`Source::of`] read.
 pub(crate) fn draw(
-    shared: &Shared,
     grid: &mut CellGrid,
     behind: &CellGrid,
     error: &ScriptError,
+    source: Option<&Source>,
     scroll: usize,
     reloads: bool,
 ) {
@@ -166,7 +167,7 @@ pub(crate) fn draw(
     let footer_rows = footer.len() as u16;
     let mut room = usize::from(rows.saturating_sub(3 + footer_rows));
     // The source comes first, as long as the end of the traceback still has a few rows.
-    let source = Source::of(shared, error)
+    let source = source
         .map(|source| source.rows(room.saturating_sub(lines.len().min(4))))
         .unwrap_or_default();
     room -= source.len();
@@ -209,7 +210,7 @@ mod tests {
     use super::*;
     use crate::engine::Launch;
     use crate::error::ApiError;
-    use crate::host::ScriptError;
+    use crate::host::{ErrorFrame, ScriptError};
     use crate::project::Project;
 
     #[test]
@@ -217,12 +218,11 @@ mod tests {
         let traceback: String = (0..50).map(|i| format!("line {i}\n")).collect();
         let mut error = ScriptError::from(ApiError::value("boom"));
         error.traceback = traceback + &"x".repeat(500);
-        let shared = Shared::new(Launch::headless(Project::bare(".")));
         for (cols, rows) in [(0, 0), (1, 1), (8, 4), (20, 10), (80, 24)] {
             let mut grid = CellGrid::new(cols, rows);
             let behind = grid.clone();
-            draw(&shared, &mut grid, &behind, &error, 0, false);
-            draw(&shared, &mut grid, &behind, &error, 1000, true);
+            draw(&mut grid, &behind, &error, None, 0, false);
+            draw(&mut grid, &behind, &error, None, 1000, true);
         }
         let mut grid = CellGrid::new(80, 24);
         let mut behind = grid.clone();
@@ -235,7 +235,7 @@ mod tests {
                 ..Style::default()
             },
         );
-        draw(&shared, &mut grid, &behind, &error, 0, false);
+        draw(&mut grid, &behind, &error, None, 0, false);
         let text = te_gfx::raster::to_text(&grid);
         assert!(
             text.contains("Script error") && text.contains("line 49"),
@@ -244,9 +244,33 @@ mod tests {
         assert!(!text.contains("line 1\n"), "{text}");
         // Saving the file is offered only when that does something.
         assert!(!text.contains("Save the file"), "{text}");
-        draw(&shared, &mut grid, &behind, &error, 0, true);
+        draw(&mut grid, &behind, &error, None, 0, true);
         let text = te_gfx::raster::to_text(&grid);
         assert!(text.contains("Save the file to reload"), "{text}");
         assert_eq!(grid.get(0, 0).unwrap().style.fg, Color::Rgb(30, 30, 30));
+    }
+
+    #[test]
+    fn the_source_shown_is_the_one_of_when_the_error_happened() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/overlay-source");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("main.tern"), "a = 1\nboom(a)\n").unwrap();
+        let shared = Shared::new(Launch::headless(Project::bare(&folder)));
+        let mut error = ScriptError::from(ApiError::value("boom"));
+        error.frames = vec![ErrorFrame {
+            file: "main.tern".into(),
+            line: 2,
+            function: "<module>".into(),
+        }];
+        let source = Source::of(&shared, &error);
+        std::fs::write(folder.join("main.tern"), "a = 1\nfixed = a\n").unwrap();
+        let mut grid = CellGrid::new(60, 16);
+        let behind = grid.clone();
+        draw(&mut grid, &behind, &error, source.as_ref(), 0, true);
+        let text = te_gfx::raster::to_text(&grid);
+        assert!(
+            text.contains("boom(a)") && !text.contains("fixed"),
+            "{text}"
+        );
     }
 }
