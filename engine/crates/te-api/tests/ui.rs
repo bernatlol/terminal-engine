@@ -401,6 +401,7 @@ fn rows_tabs_menus_and_dialogs() {
     world.on(&list, Callback::Select);
     world.on(&list, Callback::Activate);
     world.on(&table, Callback::Select);
+    world.on(&table, Callback::Activate);
     world.on(&menu, Callback::Activate);
     world.on(&dialog, Callback::Close);
     world.on(&yes, Callback::Click);
@@ -417,6 +418,7 @@ fn rows_tabs_menus_and_dialogs() {
             // The second page: the table.
             3 => return click_on(grid, "table"),
             5 => return click_on(grid, "cat"),
+            6 => return key(Key::Enter),
             7 => {
                 ui::focus(&shared, menu_node).unwrap();
                 return [key(Key::Down), key(Key::Enter)].concat();
@@ -441,6 +443,7 @@ fn rows_tabs_menus_and_dialogs() {
             "list.on_activate(1)",
             "tabs.on_change(1)",
             "table.on_select(1)",
+            "table.on_activate(1)",
             "menu.on_activate(1)",
             "dialog.on_close()",
             "yes.on_click()",
@@ -885,6 +888,25 @@ fn a_web_view_browses_only_with_the_network_permission() {
         text.to_lowercase().contains("help") || text.contains("Keys"),
         "{text}"
     );
+
+    // Following a link of the page changes the address, and the view says so.
+    let project = Project::in_folder(folder.path()).unwrap();
+    let mut world = World::sized(project, 60, (60, 20), None);
+    let view = world.widget(C::WebView, "web", &[(P::Url, s("about:home"))]);
+    world.set(&view, P::Grow, V::Int(1));
+    world.show(&view);
+    world.on(&view, Callback::Change);
+    world.script(|frame, _| {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        match frame {
+            10 => key(Key::Tab),
+            12 => key(Key::Enter),
+            _ => Vec::new(),
+        }
+    });
+    world.run();
+    assert_eq!(world.calls(), ["web.on_change(\"about:help\")"]);
+    assert_eq!(world.get(&view, P::Url), s("about:help"));
 
     // The files of this computer are not pages for a program to show.
     let secret = folder.write("secret.txt", "a-word-that-stays-on-disk");

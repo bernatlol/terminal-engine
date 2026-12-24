@@ -487,6 +487,10 @@ fn properties_read_back_and_refuse_what_does_not_suit() {
     assert_eq!(world.get(&audio_source, Property::Volume), V::Number(0.0));
     world.set(&audio_source, Property::Pitch, V::Number(1.0e9));
     assert_eq!(world.get(&audio_source, Property::Pitch), V::Number(100.0));
+    let velocity = node2d::vector_field(&shared, particles.id(), "velocity").unwrap();
+    let up = Vector::V2(DVec2::new(1.0, -2.0));
+    node::set_vector(&shared, particles.id(), velocity, up).unwrap();
+    assert_eq!(node::vector(&shared, particles.id(), velocity).unwrap(), up);
     // The vectors of particles are views of the node.
     let field = node2d::vector_field(&shared, particles.id(), "gravity").unwrap();
     let view = VecRef::Node {
