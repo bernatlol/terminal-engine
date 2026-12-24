@@ -1931,3 +1931,107 @@ te.run(update)
         },
     );
 }
+
+#[test]
+fn a_model_saved_half_written_keeps_its_shape() {
+    const MAIN: &str = "\
+import te
+from te import color, vec3
+app = te.App()
+world = app.root
+world.add(te.MeshInstance(te.Mesh.load('shape.obj'),
+                          te.Material(color=color('white'), shading='unlit', double_sided=True)))
+world.add(te.Camera3D(position=vec3(0, 0, 3), current=True))
+app.run()
+";
+    const WIDE: &str = "v -2 -2 0\nv 2 -2 0\nv 2 2 0\nv -2 2 0\nf 1 2 3 4\n";
+    fn hook() -> Hook {
+        let mut before = String::new();
+        Box::new(move |frame, grid, folder| match frame {
+            1 => {
+                before = text(grid);
+                folder.save("shape.obj", "v 0 0\nf 9 9 9\n")
+            }
+            2 => {
+                assert_eq!(text(grid), before);
+                folder.write("same", "yes");
+                HookActions::default()
+            }
+            _ => HookActions::default(),
+        })
+    }
+    play(
+        "bad_model",
+        &[("main.tern", MAIN), ("shape.obj", WIDE)],
+        headless(3),
+        hook,
+        mended_model,
+    );
+}
+
+fn mended_model(_: &str, folder: &Folder) {
+    assert!(folder.0.join("same").is_file());
+}
+
+#[test]
+fn timers_bindings_and_tasks_that_are_edited_or_gone_follow() {
+    const V1: &str = "\
+import te
+te.bind('go', 'a')
+te.bind('stop', 'b')
+def fast():
+    print('fast', te.frame)
+def gone():
+    print('gone', te.frame)
+async def old():
+    while True:
+        await te.wait(1 / 60)
+        print('old', te.frame)
+te.every(2 / 60, fast)
+te.every(2 / 60, gone)
+te.spawn(old())
+def update(dt):
+    print(te.frame, te.action_down('stop'))
+te.run(update)
+";
+    const V2: &str = "\
+import te
+te.bind('go', 'a')
+def fast():
+    print('fast', te.frame)
+def new():
+    print('new', te.frame)
+te.every(3 / 60, fast)
+te.after(1 / 60, new)
+def update(dt):
+    print(te.frame, te.action_down('stop'))
+te.run(update)
+";
+    fn hook() -> Hook {
+        Box::new(|frame, _, folder| {
+            if frame == 2 {
+                let mut actions = folder.save("main.tern", V2);
+                actions.events = vec![Event::Key(KeyEvent::press(Key::Char('b')))];
+                return actions;
+            }
+            HookActions::default()
+        })
+    }
+    play(
+        "edited_timers",
+        &[("main.tern", V1)],
+        headless(9),
+        hook,
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                [
+                    "0 False", "fast 1", "gone 1", "old 1", "1 False", "old 2", "2 False",
+                    // Saved: `b` no longer stops.
+                    "new 3", "3 False", "4 False", "fast 5", "5 False", "6 False", "7 False",
+                    "fast 8", "8 False",
+                ]
+            );
+        },
+    );
+}
