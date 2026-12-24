@@ -7,6 +7,7 @@
 
 use glam::DVec2;
 use te_gfx::blit::BlitOptions;
+use te_gfx::resample::Filter;
 use te_gfx::{Framebuffer, Rgba};
 
 use crate::engine::Shared;
@@ -306,14 +307,20 @@ fn blit(
             Some(size)
         }
     };
+    // Sharp when the size grows or stays (pixel art), averaged when it shrinks (photos).
+    let shrinks = size.is_some_and(|(w, h)| w < part.w || h < part.h);
     let blit = BlitOptions {
+        filter: if shrinks {
+            Filter::Smooth
+        } else {
+            Filter::Nearest
+        },
         size,
         rot: (options.rot % std::f64::consts::TAU) as f32,
         flip_x: options.flip_x,
         flip_y: options.flip_y,
         alpha: options.alpha.clamp(0.0, 1.0) as f32,
         src: Some(part),
-        ..BlitOptions::default()
     };
     paint(shared, |canvas, camera| {
         if let Some((x, y)) = place(camera, x, y) {

@@ -124,6 +124,11 @@ impl State {
     }
 }
 
+/// Whether the engine owns a terminal now: then nothing may write to it, and `input()` cannot read.
+pub fn window_open(shared: &Shared) -> bool {
+    shared.with(|e| e.session.window_open())
+}
+
 /// Asks for the whole next frame to be sent, after writing to the terminal outside the loop: the
 /// permission question asked over the window needs it, when it exists.
 #[allow(dead_code)]

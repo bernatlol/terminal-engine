@@ -454,7 +454,13 @@ mod tests {
         let seen = run(&mut sched, 24);
         assert_eq!(
             seen,
-            [(6, "tick"), (12, "once"), (12, "tick"), (18, "tick"), (24, "tick")]
+            [
+                (6, "tick"),
+                (12, "once"),
+                (12, "tick"),
+                (18, "tick"),
+                (24, "tick")
+            ]
         );
     }
 }

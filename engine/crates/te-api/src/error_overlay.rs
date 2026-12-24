@@ -55,7 +55,24 @@ pub(crate) fn draw(grid: &mut CellGrid, behind: &CellGrid, error: &ScriptError, 
             }
         })
         .collect();
-    let room = usize::from(rows.saturating_sub(4));
+    // What can be done, over as many rows as it takes.
+    let mut footer: Vec<String> = Vec::new();
+    for hint in [
+        "Save the file to reload",
+        "F5 restart",
+        "PageUp/PageDown scroll",
+        "Esc quit",
+    ] {
+        match footer.last_mut() {
+            Some(line) if line.chars().count() + hint.len() + 3 <= inner => {
+                line.push_str(" · ");
+                line.push_str(hint);
+            }
+            _ => footer.push(hint.to_string()),
+        }
+    }
+    let footer_rows = footer.len() as u16;
+    let room = usize::from(rows.saturating_sub(3 + footer_rows));
     // The last lines say what happened: they show first, and PageUp goes back.
     let last_start = lines.len().saturating_sub(room);
     let start = if scroll == 0 {
@@ -69,7 +86,7 @@ pub(crate) fn draw(grid: &mut CellGrid, behind: &CellGrid, error: &ScriptError, 
         ErrorClass::Interrupted(Interrupt::Blocked) => "Script blocked",
         _ => "Script error",
     };
-    let height = shown.len() as u16 + 2;
+    let height = shown.len() as u16 + 1 + footer_rows;
     let top = rows.saturating_sub(height) / 2;
     let mut put = |row: u16, text: &str, style: Style| {
         let blank = " ".repeat(usize::from(width));
@@ -80,11 +97,9 @@ pub(crate) fn draw(grid: &mut CellGrid, behind: &CellGrid, error: &ScriptError, 
     for (row, line) in (top + 1..).zip(shown) {
         put(row, line, plain);
     }
-    put(
-        top + height - 1,
-        "Save the file to reload · F5 restart · PageUp/PageDown scroll · Esc quit",
-        faint,
-    );
+    for (row, line) in (top + height - footer_rows..).zip(&footer) {
+        put(row, line, faint);
+    }
 }
 
 #[cfg(test)]

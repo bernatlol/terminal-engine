@@ -384,6 +384,33 @@ pub(crate) fn deliver(
     Ok(())
 }
 
+/// `node.z` of a 2D node: the drawing order, added to the parent's.
+pub fn z(shared: &Shared, node: NodeId) -> Option<f64> {
+    shared.with(|e| e.node.tree.transform2(node).map(|t| t.z))
+}
+
+/// `node.z = ...`.
+pub fn set_z(shared: &Shared, node: NodeId, z: f64) -> ApiResult<()> {
+    shared.with(|e| {
+        let tree = &mut e.node.tree;
+        match tree.transform2_mut(node) {
+            Some(t) => {
+                t.z = z;
+                Ok(())
+            }
+            None => Err(ApiError::type_error(format!(
+                "a {} has no z",
+                tree.type_name(node)
+            ))),
+        }
+    })
+}
+
+/// The number of nodes there are, the root of the tree included.
+pub fn count(shared: &Shared) -> usize {
+    shared.with(|e| e.node.tree.len())
+}
+
 /// `node.queue_free()`: at the end of the step, `exit` runs and the node leaves its parent. It goes
 /// on as a loose node while the script holds it.
 pub fn queue_free(shared: &Shared, node: NodeId) {

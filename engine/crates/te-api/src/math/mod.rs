@@ -20,7 +20,8 @@ pub use vec::{Field, Op, Operand, VecRef, Vector};
 
 use crate::names::{Group, Name};
 
-/// The names of `docs/API.md` that this module answers for.
+/// The names of `docs/API.md` that this module answers for (`te.rect`, a drawing call and a type,
+/// is listed with the drawing calls).
 pub const NAMES: &[Name] = &[
     ("te.vec2", Group::Base),
     ("te.vec3", Group::Base),
@@ -28,7 +29,6 @@ pub const NAMES: &[Name] = &[
     ("te.quat", Group::Base),
     ("te.mat4", Group::Base),
     ("te.color", Group::Base),
-    ("te.rect", Group::Base),
     ("te.BLACK", Group::Base),
     ("te.WHITE", Group::Base),
     ("te.RED", Group::Base),

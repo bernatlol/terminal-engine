@@ -1,0 +1,287 @@
+//! Script errors: headless they end the run; on a terminal they are shown until the file is saved, F5
+//! or Esc. Reloads go through the host.
+
+mod common;
+
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+use common::{Folder, Hook, engine, headless};
+use te_api::config::RunArgs;
+use te_api::engine::Launch;
+use te_api::mock::{MockHost, raise};
+use te_api::project::Project;
+use te_api::session::{self, Callbacks, HookActions};
+use te_api::{Arg, Error, ErrorClass, Event, Interrupt, Key, KeyEvent, Shared};
+use te_term::{Backend, CellGrid, HeadlessBackend};
+
+fn update_only(update: te_api::Obj) -> Callbacks {
+    Callbacks {
+        update: Some(update),
+        draw: None,
+    }
+}
+
+/// Fails on its third call, and counts the calls.
+fn failing(calls: Rc<Cell<u32>>, broken: Rc<Cell<bool>>) -> te_api::Obj {
+    MockHost::function("update", move |_, _| {
+        calls.set(calls.get() + 1);
+        if broken.get() && calls.get() >= 3 {
+            return Err(raise("the third call"));
+        }
+        Ok(Arg::None)
+    })
+}
+
+/// An engine with a terminal of 60 x 16 that exists only in memory.
+fn on_terminal(hook: impl FnMut(u64, &CellGrid) -> HookActions + 'static) -> Launch {
+    let mut launch = Launch::new(Project::bare(std::env::temp_dir()));
+    launch.data_dir = None;
+    launch.stdout = Box::new(std::io::sink());
+    launch.open_terminal = Box::new(|| {
+        let backend: Box<dyn Backend> = Box::new(HeadlessBackend::new(60, 16));
+        Ok((backend, te_api::screen::headless_caps()))
+    });
+    launch.hooks = Some(Box::new(Hook(hook)));
+    launch
+}
+
+/// Fast frames: the steps depend on the clock, so at most one a frame here.
+fn quick() -> RunArgs {
+    RunArgs {
+        fps: Some(200),
+        fixed_hz: Some(200),
+        ..RunArgs::default()
+    }
+}
+
+fn press(key: Key) -> Event {
+    Event::Key(KeyEvent::press(key))
+}
+
+fn script_error(result: te_api::Result<()>) -> te_api::ScriptError {
+    match result {
+        Err(Error::Script(error)) => *error,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn headless_an_error_ends_the_run_at_once() {
+    let shared = engine(100);
+    let mut host = MockHost::new();
+    let calls = Rc::new(Cell::new(0));
+    let update = failing(calls.clone(), Rc::new(Cell::new(true)));
+    let result = session::run(&shared, &mut host, update_only(update), RunArgs::default());
+    let error = script_error(result);
+    assert_eq!(error.message, "the third call");
+    assert_eq!(calls.get(), 3);
+    assert!(!te_api::app::running(&shared));
+    assert!(!session::window_open(&shared));
+}
+
+#[test]
+fn headless_the_error_screen_can_go_into_the_snapshot() {
+    for overlay in [false, true] {
+        let folder = Folder::new("overlay");
+        let mut launch = headless(10);
+        launch.options.snapshot = Some(folder.path().to_path_buf());
+        launch.options.overlay_on_error = overlay;
+        let shared = Shared::new(launch);
+        let mut host = MockHost::new();
+        let update = failing(Rc::new(Cell::new(0)), Rc::new(Cell::new(true)));
+        let result = session::run(&shared, &mut host, update_only(update), RunArgs::default());
+        assert!(result.is_err());
+        let text = std::fs::read_to_string(folder.path().join("frame.txt")).unwrap();
+        assert_eq!(
+            text.contains("Script error") && text.contains("RuntimeError: the third call"),
+            overlay,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn system_exit_leaves_at_once() {
+    for headless_run in [true, false] {
+        let shared = if headless_run {
+            engine(10)
+        } else {
+            Shared::new(on_terminal(|_, _| HookActions::default()))
+        };
+        let mut host = MockHost::new();
+        let update = MockHost::function("update", |_, _| {
+            let mut error = raise("bye");
+            error.class = ErrorClass::Exit(3);
+            Err(error)
+        });
+        let args = if headless_run {
+            RunArgs::default()
+        } else {
+            quick()
+        };
+        let error = script_error(session::run(&shared, &mut host, update_only(update), args));
+        assert_eq!(error.class, ErrorClass::Exit(3));
+        assert!(!session::window_open(&shared));
+    }
+}
+
+/// Runs with an update that fails, pressing `key` once the error is on screen.
+fn give_up_with(key: Key) -> (te_api::Result<()>, Shared, String) {
+    let shown = Rc::new(RefCell::new(String::new()));
+    let seen = shown.clone();
+    let mut after_error = 0;
+    let shared = Shared::new(on_terminal(move |frame, grid| {
+        let text = te_gfx::raster::to_text(grid);
+        let mut actions = HookActions::default();
+        if text.contains("Script error") {
+            *seen.borrow_mut() = text;
+            after_error += 1;
+            // A few frames pass first: the game stays stopped.
+            if after_error == 3 {
+                actions.events = vec![press(Key::Char('x')), press(key)];
+            }
+        }
+        actions.quit = frame > 2000;
+        actions
+    }));
+    let mut host = MockHost::new();
+    let calls = Rc::new(Cell::new(0));
+    let update = failing(calls.clone(), Rc::new(Cell::new(true)));
+    let result = session::run(&shared, &mut host, update_only(update), quick());
+    assert_eq!(calls.get(), 3, "no step runs while the error is shown");
+    let shown = shown.borrow().clone();
+    (result, shared, shown)
+}
+
+#[test]
+fn on_a_terminal_the_error_stays_until_esc() {
+    let (result, shared, shown) = give_up_with(Key::Esc);
+    assert!(shown.contains("RuntimeError: the third call"), "{shown}");
+    assert!(shown.contains("Esc quit"), "{shown}");
+    assert_eq!(script_error(result).message, "the third call");
+    assert!(!session::window_open(&shared));
+}
+
+#[test]
+fn f5_asks_for_a_restart_and_keeps_the_terminal() {
+    let (result, shared, _) = give_up_with(Key::F(5));
+    assert_eq!(
+        script_error(result).class,
+        ErrorClass::Interrupted(Interrupt::Restart)
+    );
+    assert!(session::window_open(&shared));
+    session::close(&shared);
+    assert!(!session::window_open(&shared));
+}
+
+#[test]
+fn a_reload_clears_the_error_and_the_game_goes_on() {
+    let calls = Rc::new(Cell::new(0));
+    let broken = Rc::new(Cell::new(true));
+    let fixed = broken.clone();
+    let mut saved = 0;
+    let after = calls.clone();
+    let shared = Shared::new(on_terminal(move |frame, grid| {
+        let mut actions = HookActions::default();
+        if te_gfx::raster::to_text(grid).contains("Script error") {
+            saved += 1;
+            if saved <= 2 {
+                actions.changed = vec![PathBuf::from("main.tern")];
+            }
+        }
+        // Some frames after the fix.
+        actions.quit = after.get() >= 6 || frame > 2000;
+        actions
+    }));
+    let mut host = MockHost::new();
+    let mut reloads = 0;
+    let count = Rc::new(Cell::new(0));
+    let seen = count.clone();
+    host.reload = Some(Rc::new(move |host, changes| {
+        seen.set(seen.get() + 1);
+        host.log
+            .push(format!("reload {}", changes[0].path.display()));
+        if seen.get() == 1 {
+            // Saved with a mistake still in it.
+            return Some(Err(raise("still wrong")));
+        }
+        fixed.set(false);
+        Some(Ok(()))
+    }));
+    reloads += 2;
+    let update = failing(calls.clone(), broken);
+    let result = session::run(&shared, &mut host, update_only(update), quick());
+    result.unwrap();
+    assert_eq!(count.get(), reloads);
+    assert!(calls.get() >= 6, "{}", calls.get());
+    assert_eq!(host.take_log(), ["reload main.tern", "reload main.tern"]);
+}
+
+/// A terminal where Ctrl+C is typed once the flag is up.
+struct CtrlC(HeadlessBackend, Rc<Cell<bool>>);
+
+impl Backend for CtrlC {
+    fn size(&self) -> (u16, u16) {
+        self.0.size()
+    }
+    fn poll_event(&mut self, _timeout: Duration) -> std::io::Result<Option<Event>> {
+        Ok(self.1.take().then(|| {
+            Event::Key(KeyEvent {
+                ctrl: true,
+                ..KeyEvent::press(Key::Char('c'))
+            })
+        }))
+    }
+    fn present(&mut self, frame: Vec<u8>) -> std::io::Result<()> {
+        self.0.present(frame)
+    }
+}
+
+#[test]
+fn ctrl_c_closes_a_game_and_an_error_screen_raises_its_error() {
+    for broken in [false, true] {
+        let typed = Rc::new(Cell::new(false));
+        let flag = typed.clone();
+        let mut launch = on_terminal(|_, _| HookActions::default());
+        launch.open_terminal = Box::new(move || {
+            let backend = CtrlC(HeadlessBackend::new(60, 16), flag.clone());
+            Ok((
+                Box::new(backend) as Box<dyn Backend>,
+                te_api::screen::headless_caps(),
+            ))
+        });
+        launch.hooks = Some(Box::new(Hook(move |frame, _: &CellGrid| {
+            if frame == 8 {
+                typed.set(true);
+            }
+            HookActions {
+                quit: frame > 2000,
+                ..HookActions::default()
+            }
+        })));
+        let shared = Shared::new(launch);
+        let mut host = MockHost::new();
+        let update = failing(Rc::new(Cell::new(0)), Rc::new(Cell::new(broken)));
+        let result = session::run(&shared, &mut host, update_only(update), quick());
+        assert_eq!(result.is_err(), broken, "{result:?}");
+        assert!(!session::window_open(&shared));
+    }
+}
+
+#[test]
+fn a_terminal_that_cannot_be_opened_is_an_error() {
+    let mut launch = headless(1);
+    launch.options.headless = false;
+    let shared = Shared::new(launch);
+    let mut host = MockHost::new();
+    let result = session::run(&shared, &mut host, Callbacks::default(), RunArgs::default());
+    let message = result.unwrap_err().to_string();
+    assert!(
+        message.starts_with("OSError: te.run: cannot use the terminal"),
+        "{message}"
+    );
+    assert!(!te_api::app::running(&shared));
+}

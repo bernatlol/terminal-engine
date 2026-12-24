@@ -134,6 +134,8 @@ pub(crate) struct State {
     hz: u32,
     /// Seconds of logic since the window opened.
     pub time: f64,
+    /// Steps of logic since the window opened.
+    steps: u64,
     /// Frames drawn since the window opened.
     pub frame: u64,
     /// `te.dt` now: the step in logic, the frame time while drawing.
@@ -153,6 +155,7 @@ impl State {
             sched: Scheduler::new(60),
             hz: 60,
             time: 0.0,
+            steps: 0,
             frame: 0,
             dt: 0.0,
             fps: 0.0,
@@ -196,6 +199,7 @@ pub(crate) fn start(shared: &Shared, hz: u32) {
         time.sched.set_rate(hz);
         time.hz = hz;
         (time.time, time.frame, time.dt, time.fps) = (0.0, 0, 0.0, 0.0);
+        time.steps = 0;
     });
 }
 
@@ -330,8 +334,19 @@ pub fn tween(
         return Err(ApiError::value("te.tween: the duration must be zero or more seconds").into());
     }
     let key = host.target_key(&object);
-    // Read once now, so that a wrong name fails at the call.
-    host.get_attr(&object, property)?;
+    // Looked at now, so that a wrong name or type fails at the call. The value to start from is read
+    // at the first step.
+    let now = host.get_attr(&object, property)?;
+    let compatible = Value::of(&now)
+        .zip(Value::of(&to))
+        .is_some_and(|(from, to)| from.towards(to, 0.0).is_some());
+    if !compatible {
+        return Err(ApiError::type_error(format!(
+            "te.tween: {property} and the value to reach must both be numbers, colors, or vectors \
+             of one length"
+        ))
+        .into());
+    }
     let replaced: Vec<TweenId> = shared.with(|e| {
         e.time
             .tweens
@@ -531,7 +546,9 @@ pub(crate) fn step(
     // What an error left from the step before, while its timers can still be claimed.
     run_queued(shared, host, true)?;
     shared.with(|e| {
-        e.time.time += dt;
+        // Counted, not added up: 60 steps at 60 are exactly 1 second.
+        e.time.steps += 1;
+        e.time.time = e.time.steps as f64 / f64::from(e.time.hz);
         e.time.dt = dt;
         let due = e.time.sched.due();
         e.time.due.extend(due);

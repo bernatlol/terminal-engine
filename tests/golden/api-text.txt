@@ -1,0 +1,12 @@
+ Terminal Engine
+ at the left                  cut at the
+ 字 and e 👩 ok
+  two       bold on black
+  lines
+ over [31m two colors
+ ┌ single ──┐ ╔ a title… ╗ ╭────╮ ┏━━━━━
+ │          │ ║          ║ │    │ ┃
+ │          │ ║          ║ │    │ ┃
+ └──────────┘ ╚══════════╝ ╰────╯ ┃
+·········· 漢漢漢漢               ┃
+··········                        ┃
