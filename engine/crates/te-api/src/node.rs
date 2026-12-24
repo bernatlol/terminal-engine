@@ -490,6 +490,7 @@ pub fn set_z(shared: &Shared, node: NodeId, z: f64) -> ApiResult<()> {
     shared.with(|e| {
         let tree = &mut e.node.tree;
         match tree.transform2_mut(node) {
+            Some(_) if !z.is_finite() => Err(ApiError::value("z must be a finite number")),
             Some(t) => {
                 t.z = z;
                 Ok(())

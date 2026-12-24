@@ -908,14 +908,16 @@ fn paint_label(e: &mut Engine, view: DAffine2, item: &DrawItem) {
         ..TextStyle::default()
     };
     let limit = |v: f64| v.floor().clamp(-LARGEST, LARGEST) as i64;
-    let row = limit(at.y / cell.y);
+    // To the nearest pixel first, as pictures are placed: a label on a body that rests a hair
+    // above its floor belongs where the body is drawn.
+    let row = limit(at.y.round() / cell.y);
     for (down, line) in (0i64..).zip(label.text.split('\n')) {
         let row = row.saturating_add(down);
         if row >= i64::from(size.1) {
             break;
         }
         let width = crate::text::text_width(line) as f64;
-        let col = limit((at.x - width * cell.x * before) / cell.x);
+        let col = limit((at.x - width * cell.x * before).round() / cell.x);
         e.text.line(col, row, line, style, size);
     }
 }

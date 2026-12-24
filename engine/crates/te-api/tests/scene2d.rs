@@ -645,3 +645,32 @@ fn an_audio_source_plays_its_sound() {
     world.run();
     assert_eq!(*heard.borrow(), [0, 0, 1, 1, 1, 0, 0, 0]);
 }
+
+#[test]
+fn z_is_a_finite_number() {
+    let mut world = World::new(1);
+    let (_, node) = world.add(Kind2D::Node2D, "n", None);
+    let shared = world.shared.clone();
+    node::set_z(&shared, node.id(), 3.0).unwrap();
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let refused = node::set_z(&shared, node.id(), bad);
+        assert_eq!(kind_of(refused), ErrorKind::Value, "{bad}");
+    }
+    assert_eq!(node::z(&shared, node.id()), Some(3.0));
+}
+
+/// A label on a body that rests a hair above the floor is on the same row as a sprite there.
+#[test]
+fn a_label_a_hair_above_a_row_is_written_on_that_row() {
+    let mut world = World::new(1);
+    let (_, cells) = world.add(Kind2D::Label, "cells", None);
+    world.set(&cells, Property::Text, V::Str("on the floor".to_string()));
+    // In half mode a cell is two pixels high: row 5 starts at pixel 10.
+    world.place(&cells, 3.999, 9.99);
+    world.run();
+    let text = te_gfx::raster::to_text(&world.frames.last());
+    let row = text.lines().position(|line| line.contains("on the floor"));
+    assert_eq!(row, Some(5), "{text}");
+    let line = text.lines().nth(5).unwrap();
+    assert_eq!(line.chars().position(|c| c == 'o'), Some(4), "{text}");
+}

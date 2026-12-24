@@ -151,3 +151,15 @@ fn a_very_deep_branch_is_built_and_drawn_without_walking_up_for_every_node() {
     // Walking up from every node takes minutes here; carrying things down, well under a second.
     assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
 }
+
+#[test]
+fn a_label_rounds_its_place_as_a_sprite_does() {
+    let mut stage = Stage::default();
+    let label = stage.add_root("label", Label::new("here"));
+    put(&mut stage, label, 3.999, 5.99, 0.0);
+    let (_, text) = shoot(stage);
+    let row = text.lines().position(|line| line.contains("here"));
+    assert_eq!(row, Some(3), "{text}");
+    let line = text.lines().nth(3).unwrap();
+    assert_eq!(line.chars().position(|c| c == 'h'), Some(4), "{text}");
+}

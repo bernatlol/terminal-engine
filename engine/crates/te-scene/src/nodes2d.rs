@@ -333,8 +333,9 @@ impl NodeKind for Label {
                 painter.screen.canvas.pixel_text(x, y, line, fg, 1);
                 continue;
             }
-            let col = ((at.x - shift) / cell.x).floor();
-            let row = (at.y / cell.y).floor() + n as f64;
+            // To the nearest pixel first, as pictures are placed.
+            let col = ((at.x - shift).round() / cell.x).floor();
+            let row = (at.y.round() / cell.y).floor() + n as f64;
             let rows = f64::from(painter.screen.rows());
             if row < 0.0 || row >= rows || col >= f64::from(painter.screen.cols()) {
                 continue;
