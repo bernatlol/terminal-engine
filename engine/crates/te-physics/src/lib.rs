@@ -5,7 +5,9 @@
 //!   sphere (box of no size), a capsule (a segment along Y). Shapes are not rotated.
 //! - 2D and 3D share the code. A 2D shape is endlessly deep along Z (see [`PLANE_DEPTH`]).
 //! - Nothing is moved in jumps: moving is sweeping the shape, so nothing goes through walls,
-//!   however fast it is.
+//!   however fast it is. A character goes level and then up or down; when both parts of a move
+//!   are longer than half its shape it goes straight up to the first thing on its way instead,
+//!   and the rest in small pieces.
 //!
 //! ```
 //! use te_physics::{Collider, DVec3, Filter, Shape, World};

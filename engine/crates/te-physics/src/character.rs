@@ -66,6 +66,8 @@ pub struct MoveResult {
 
 /// Most surfaces handled in one pass of one move.
 const SLIDES: usize = 5;
+/// Most pieces a fast move is cut into.
+const PIECES: f64 = 64.0;
 
 struct Mover<'a> {
     world: &'a World,
@@ -85,6 +87,12 @@ impl Mover<'_> {
 
     fn flat(&self, v: DVec3) -> DVec3 {
         v - self.up * v.dot(self.up)
+    }
+
+    /// How far going level and then up or down can stray from going straight: the shorter of
+    /// the two parts of the move.
+    fn detour(&self, motion: DVec3) -> f64 {
+        motion.dot(self.up).abs().min(self.flat(motion).length())
     }
 
     fn land(&mut self, normal: DVec3) {
@@ -287,6 +295,32 @@ impl Mover<'_> {
         }
     }
 
+    /// A move too fast on both counts to be taken level first and then up or down, which could
+    /// go around what is on the way: straight as far as nothing is met, and the rest in pieces
+    /// no longer than half the shape.
+    fn rush(&mut self, motion: DVec3, dt: f64, mut grounded: bool, step_height: f64) {
+        let half = self.shape.half.min_element() + self.shape.radius;
+        let half = half.max(self.skin);
+        let Some(hit) = self.sweep(self.result.position, motion) else {
+            self.result.position += motion;
+            return;
+        };
+        self.result.hits.push(hit);
+        self.result.position = self.back_off(&hit);
+        // What is left of the move, with the time it takes.
+        let time = dt * (1.0 - hit.fraction);
+        let left = motion * (1.0 - hit.fraction);
+        let pieces = (self.detour(left) / half).ceil().clamp(1.0, PIECES);
+        for _ in 0..pieces as u32 {
+            // With the velocity there is now: what a piece ran into stops pushing.
+            let piece = self.result.velocity * (time / pieces);
+            self.result.on_floor = false;
+            self.walk(self.flat(piece), grounded, step_height);
+            self.fall(self.up * piece.dot(self.up));
+            grounded |= self.result.on_floor;
+        }
+    }
+
     /// The up-and-down part of a move: floors and ceilings stop it, steep slopes deflect it.
     fn fall(&mut self, mut motion: DVec3) {
         for _ in 0..SLIDES {
@@ -360,9 +394,14 @@ pub fn move_and_slide(
     let motion = finite(mover.result.velocity * dt.max(0.0));
     let rising = motion.dot(up) > 1.0e-12;
     let grounded = grounded && !rising;
-    let along = mover.flat(motion);
-    mover.walk(along, grounded, config.step_height);
-    mover.fall(up * motion.dot(up));
+    let half = shape.half.min_element() + shape.radius;
+    if mover.detour(motion) > half.max(mover.skin) {
+        mover.rush(motion, dt.max(0.0), grounded, config.step_height);
+    } else {
+        let along = mover.flat(motion);
+        mover.walk(along, grounded, config.step_height);
+        mover.fall(up * motion.dot(up));
+    }
     // Follow the floor down, or notice the one right under the feet.
     if !mover.result.on_floor && !rising {
         let reach = if grounded { config.snap } else { 0.0 };

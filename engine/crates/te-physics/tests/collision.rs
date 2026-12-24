@@ -1031,3 +1031,52 @@ fn a_collider_that_is_nowhere_does_not_hide_the_others_from_long_rays() {
         assert_eq!(ray(&world, DVec3::ZERO, DVec3::X), Some(395.0), "{nowhere}");
     }
 }
+
+#[test]
+fn a_fast_body_moving_diagonally_does_not_pass_through_what_is_on_its_way() {
+    let mut world = World::new_2d();
+    add(&mut world, Shape::rect(8.0, 8.0), v(10.0, 10.0));
+    let mut body = Body::new(&world, Shape::rect(4.0, 4.0), DVec3::ZERO);
+    // 20 pixels a step on each axis: going level and then down would go around the block.
+    body.velocity = v(1200.0, 1200.0);
+    let result = body.step(&world, 1.0 / 60.0);
+    assert!(!result.hits.is_empty(), "nothing was touched: {result:?}");
+    let inside = |p: DVec3| (p.x - 10.0).abs() < 6.0 && (p.y - 10.0).abs() < 6.0;
+    assert!(!inside(body.position), "{:?}", body.position);
+    // It lands on the block and goes on along it, or past it, but never ends beyond its far side
+    // below the top.
+    assert!(body.position.y <= 4.0 + 0.05, "{:?}", body.position);
+}
+
+#[test]
+fn a_fast_diagonal_move_stops_at_thin_things_of_any_direction() {
+    for (sx, sy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+        // A plate of 2 pixels across the diagonal, much thinner than one step.
+        let mut world = World::new_2d();
+        add(&mut world, Shape::rect(30.0, 2.0), v(60.0 * sx, 60.0 * sy));
+        let mut body = Body::new(&world, Shape::rect(4.0, 4.0), DVec3::ZERO);
+        body.velocity = v(7200.0 * sx, 7200.0 * sy);
+        let result = body.step(&world, 1.0 / 60.0);
+        assert!(!result.hits.is_empty(), "{sx} {sy}: {result:?}");
+        assert!(
+            body.position.y * sy < 60.0,
+            "{sx} {sy}: {:?}",
+            body.position
+        );
+    }
+}
+
+#[test]
+fn a_fast_diagonal_move_in_3d_does_not_go_around_a_block() {
+    let mut world = World::new_3d();
+    add(
+        &mut world,
+        Shape::cuboid(DVec3::splat(2.0)),
+        d3(5.0, -5.0, 0.0),
+    );
+    let mut body = Body::new(&world, Shape::cuboid(DVec3::splat(0.5)), DVec3::ZERO);
+    body.velocity = d3(600.0, -600.0, 0.0);
+    let result = body.step(&world, 1.0 / 60.0);
+    assert!(!result.hits.is_empty(), "{result:?}");
+    assert!(body.position.y >= -3.75 - 0.01, "{:?}", body.position);
+}
