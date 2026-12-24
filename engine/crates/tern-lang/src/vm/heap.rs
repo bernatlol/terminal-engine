@@ -14,8 +14,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use super::dict::DictKind;
 use super::ModuleData;
+use super::dict::DictKind;
 use super::meter::Meter;
 use super::object::{Iter, Object, PyStr, Text};
 use super::value::{ObjRef, Value};

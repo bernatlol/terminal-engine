@@ -52,12 +52,14 @@ impl Vm {
         let hashes = self.hash_items(items);
         self.hash_depth -= 1;
         self.roots.truncate(roots);
-        Ok(hashes?.map(|hashes| match (slice, self.heap.object(value)) {
-            (false, Some(Object::Tuple(tuple))) => {
-                self.heap.keep_hash(tuple, hash_tuple(hashes))
-            }
-            _ => hash_slice(hashes),
-        }))
+        Ok(
+            hashes?.map(|hashes| match (slice, self.heap.object(value)) {
+                (false, Some(Object::Tuple(tuple))) => {
+                    self.heap.keep_hash(tuple, hash_tuple(hashes))
+                }
+                _ => hash_slice(hashes),
+            }),
+        )
     }
 
     fn hash_items(&mut self, items: Vec<Value>) -> VmResult<Result<Vec<u64>, HashError>> {

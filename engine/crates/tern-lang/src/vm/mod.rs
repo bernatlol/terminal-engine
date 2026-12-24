@@ -63,7 +63,7 @@ pub use host::{
 };
 pub use io::InputReader;
 pub use native::{BindHook, ClassSpec, Construct, ModuleSpec, PropertySpec};
-pub use stdlib::{Access, PermissionHook};
+pub use stdlib::{Access, EnvironmentHook, PermissionHook};
 pub use value::{Args, Native, NativeFn, ObjRef, Value};
 
 use class::Symbols;
@@ -235,6 +235,10 @@ pub struct Vm {
     random_seed: Option<u64>,
     /// What `open` and `os` ask before they touch a path.
     permissions: Option<stdlib::PermissionHook>,
+    /// Which variables of the environment `os.environ` has.
+    environment_hook: Option<stdlib::EnvironmentHook>,
+    /// The module `os`, once a script imported it: `os.getenv` reads its `environ`.
+    os_module: Value,
     /// The patterns of `re` that are compiled.
     patterns: HashMap<(String, i64), Rc<stdlib::Compiled>>,
     pattern_class: ObjRef,
@@ -298,6 +302,8 @@ impl Vm {
             argv: None,
             random_seed: None,
             permissions: None,
+            environment_hook: None,
+            os_module: Value::None,
             patterns: HashMap::new(),
             pattern_class: ObjRef(0),
             match_class: ObjRef(0),
@@ -423,6 +429,7 @@ impl Vm {
             .chain(&self.roots)
             .chain(self.frames.iter().map(|f| &f.function))
             .chain([&self.handled, &self.sys_modules, &self.pattern_error])
+            .chain([&self.os_module])
             .chain(&self.standard_streams)
             .chain(&self.outer_handled)
             .chain(self.builtins.values())

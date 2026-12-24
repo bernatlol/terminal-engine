@@ -116,8 +116,7 @@ impl Vm {
                 .and_then(|class| self.class_lookup(class, symbol));
             if let Some(method) = method {
                 let roots = self.root_all(&[a, b, method]);
-                let result =
-                    self.call_value(method, &[object, other, Value::Bool(reflected)]);
+                let result = self.call_value(method, &[object, other, Value::Bool(reflected)]);
                 self.roots.truncate(roots);
                 let result = result?;
                 return Ok((!self.is_not_implemented(result)).then_some(result));

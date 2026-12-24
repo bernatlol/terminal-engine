@@ -374,8 +374,7 @@ fn a_script_cannot_point_a_package_outside_the_folders_of_the_host() {
                 vm.set_import_roots(Some(&project), None);
                 let error = run(&mut vm, &format!("import sys\n{trick}")).expect_err(&trick);
                 assert!(
-                    error.starts_with("ModuleNotFoundError")
-                        || error.starts_with("ImportError"),
+                    error.starts_with("ModuleNotFoundError") || error.starts_with("ImportError"),
                     "{trick}: {error}"
                 );
                 assert_eq!(output.text(), "", "{trick}");
@@ -390,6 +389,22 @@ fn a_script_cannot_point_a_package_outside_the_folders_of_the_host() {
         )
         .expect("it runs");
         assert_eq!(output.text(), "inside\n");
+    });
+}
+
+#[test]
+fn the_host_says_which_variables_of_the_environment_scripts_see() {
+    on_a_big_stack(|| {
+        let (mut vm, output) = machine();
+        vm.set_environment_hook(Box::new(|name| name == "PATH"));
+        run(
+            &mut vm,
+            "import os\n\
+             print(list(os.environ), os.getenv('PATH') is None, os.getenv('HOME'))\n\
+             print(os.path.expanduser('~/x'))\n",
+        )
+        .expect("it runs");
+        assert_eq!(output.text(), "['PATH'] False None\n~/x\n");
     });
 }
 

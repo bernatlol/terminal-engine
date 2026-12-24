@@ -192,8 +192,8 @@ fn native_code_that_builds_many_objects_stops_at_the_memory_limit() {
             let error = entry(&mut vm, main, operation).expect_err(operation).0;
             assert!(error.contains("MemoryError"), "{operation}: {error}");
             // What the operation had built when it was stopped: not all it was going to.
-            let built = (vm.memory().live_bytes + vm.memory().allocated_bytes)
-                .saturating_sub(allocated);
+            let built =
+                (vm.memory().live_bytes + vm.memory().allocated_bytes).saturating_sub(allocated);
             assert!(built < 96 << 20, "{operation}: {built} bytes");
             vm.collect_garbage();
         }
@@ -291,10 +291,8 @@ print(P(), P.__init__.__name__)
         vm.execute(main).unwrap_or_else(|e| panic!("{e}"));
         let expected: String = (0..3)
             .map(|i| {
-                format!(
-                    "[0, 1, 2] [3, 'mod']\ntake.<locals>.Q(y={i}) True\nstill here\n"
-                )
-                .replace("take.<locals>.", "")
+                format!("[0, 1, 2] [3, 'mod']\ntake.<locals>.Q(y={i}) True\nstill here\n")
+                    .replace("take.<locals>.", "")
             })
             .collect::<String>()
             + "P(x=1) __init__\n";

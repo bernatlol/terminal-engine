@@ -208,9 +208,7 @@ impl Vm {
     /// whatever object a script put in its place in `sys.modules`.
     fn package_folder(&self, package: Value) -> Option<PathBuf> {
         match self.heap.object(package) {
-            Some(Object::Module(module)) => {
-                self.modules[module.script? as usize].package.clone()
-            }
+            Some(Object::Module(module)) => self.modules[module.script? as usize].package.clone(),
             _ => None,
         }
     }

@@ -699,18 +699,13 @@ impl Vm {
                         if x.len() != y.len() {
                             return Ok(false);
                         }
-                        // Two ordered dictionaries also have to agree on the order.
-                        if matches!(x.kind, DictKind::Ordered)
-                            && matches!(y.kind, DictKind::Ordered)
-                            && !x
-                                .iter()
-                                .zip(y.iter())
-                                .all(|((k, _), (l, _))| self.heap.key_eq(k, l))
-                        {
-                            return Ok(false);
-                        }
+                        let ordered = matches!(x.kind, DictKind::Ordered)
+                            && matches!(y.kind, DictKind::Ordered);
                         let entries = x.hashed_entries();
-                        return self.entries_equal(entries, b);
+                        // As in CPython: first as dictionaries, then two ordered ones also have
+                        // to agree on the order of their keys.
+                        return Ok(self.entries_equal(entries, b)?
+                            && (!ordered || self.same_key_order(a, b)?));
                     }
                     (Object::View { .. }, Object::View { .. } | Object::Set(_))
                     | (Object::Set(_), Object::View { .. }) => {
@@ -754,6 +749,23 @@ impl Vm {
                 _ => false,
             },
         })
+    }
+
+    /// Whether two dictionaries of the same size have equal keys at each position.
+    fn same_key_order(&mut self, a: Value, b: Value) -> VmResult<bool> {
+        let keys = |vm: &Vm, dict| vm.dict(dict).iter().map(|(key, _)| key).collect::<Vec<_>>();
+        let (mine, theirs) = (keys(self, a), keys(self, b));
+        let roots = self.root_all(&mine);
+        self.roots.extend_from_slice(&theirs);
+        let mut same = Ok(mine.len() == theirs.len());
+        for (x, y) in mine.into_iter().zip(theirs) {
+            if !matches!(same, Ok(true)) {
+                break;
+            }
+            same = self.same_or_equal(x, y);
+        }
+        self.roots.truncate(roots);
+        same
     }
 
     /// Whether the dictionary `b` holds the same values under the keys of these entries.

@@ -53,7 +53,9 @@ library sets none.
 
 **The host** sets the folders of `import`, registers native modules and classes, gives `sys.argv` and the
 seed of `random`, replaces `sys.stdout` and `sys.stderr`, reads the lines of `input` itself or makes it
-raise, and may refuse any path that `open`, `os` and `os.path` are asked for. The permission hook does not
+raise, may refuse any path that `open`, `os` and `os.path` are asked for, and may say which variables of
+the environment `os.environ` holds (`os.getenv` and `os.path.expanduser` read that dictionary, and
+changing it does not change the environment of the process). The permission hook does not
 hold back `import`, which only reads the folders that the host set.
 
 ## Consequences

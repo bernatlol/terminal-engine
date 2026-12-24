@@ -291,8 +291,7 @@ impl Heap {
                 tuple.custom.get() == 2
             }
             Some(Object::Slice(parts)) => {
-                self.charge(parts.len())
-                    || parts.iter().any(|&v| self.needs_machine(v, depth + 1))
+                self.charge(parts.len()) || parts.iter().any(|&v| self.needs_machine(v, depth + 1))
             }
             Some(Object::Set(set)) => set.custom,
             _ => false,
@@ -375,8 +374,8 @@ impl Heap {
                     x.len() == y.len() && self.charge(x.len())
                         || x.len() == y.len()
                             && x.hashed_keys()
-                            .into_iter()
-                            .all(|(hash, key)| y.contains(self, hash, key))
+                                .into_iter()
+                                .all(|(hash, key)| y.contains(self, hash, key))
                 }
                 _ => false,
             },
