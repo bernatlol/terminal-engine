@@ -45,7 +45,8 @@ enum Commands {
         #[arg(long)]
         glyphs: bool,
     },
-    /// Show a picture or an OBJ model: keys 1-7 change the drawing mode, D the dithering, C the colors
+    /// Show a picture, a video, a sound or an OBJ model: keys 1-7 change the drawing mode, D the dithering,
+    /// C the colors
     View(view::ViewArgs),
     /// Browse the web: a light browser without JavaScript. Tab and Enter follow links, q quits
     Web(web::WebArgs),
