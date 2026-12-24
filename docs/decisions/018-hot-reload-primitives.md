@@ -27,6 +27,10 @@ The embedding interface (`vm/reload.rs`, `fingerprint.rs`) gives primitives, not
   enumeration keep their objects and take the new values. Names between two underscores that are gone are
   deleted: a decorator that is taken away takes its `__init__` and `__eq__` with it. A class whose base or
   kind of object changed cannot be patched: the host binds the new one and warns.
+- **For a host that keeps state** there are also: `adopt_code`, which gives a function new code and keeps the
+  variables both versions use, so that a new one can be added; the cells of a function's variables, to share
+  or set them; the attributes of an object and the settable properties of a native one; the ids of the objects
+  that there are, to tell the ones a body makes; and which module's body is running.
 - **New objects give way to old ones** (`substitute`): every reference in the heap, the stack and the
   handles of the host to the second run's functions, classes or objects is rewritten. Dictionaries and sets
   whose keys change are built again. Weak handles are left alone: each stands for one particular object.

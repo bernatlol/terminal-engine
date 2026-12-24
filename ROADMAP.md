@@ -23,8 +23,7 @@ Where Terminal Engine stands and where it is going. There is no release yet. The
 These work and pass the automated tests, but are not complete or have not been tried by hand on Windows.
 
 - **3D**: software renderer, raycaster, OBJ models. Missing: particles and glTF.
-- **Sound and assets**: effects, music, synthesis, hot reload of pictures and sounds. Missing: hot reload of
-  3D models.
+- **Sound and assets**: effects, music, synthesis, hot reload of pictures, sounds and 3D models.
 - **Real pictures**: Sixel, Kitty and iTerm2. Tried on Linux only.
 - **Node tree and physics**: from Rust and from Tern. Missing: pushing between bodies, platforms that carry
   their rider.
@@ -33,7 +32,9 @@ These work and pass the automated tests, but are not complete or have not been t
   the node tree with its 2D and 3D nodes, physics, widgets, 2D drawing, images, text, math, sound, files with
   permissions and saving, and the debugging tools. Tern scripts use it as `import te` and run with `tern run`,
   also without a terminal with `--headless` and `--snapshot` ([ADR 017](docs/decisions/017-engine-api.md)).
-  Missing: reload on save.
+- **Reload on save**: saving a file of a running Tern game, or a module of it, applies the change and keeps
+  the game's state; a mistake shows the error screen until the next save. What it does not keep or apply is
+  listed in [ADR 019](docs/decisions/019-hot-reload.md#consequences).
 - **Projects and examples in Tern**: `tern new` with templates for a 2D game, a 3D scene and a program with a
   list, and pong, snake, breakout, a ghost maze, a spinning cube and a picture viewer in `examples/tern/`.
 - **Light web browser**: `tern web`, and the web view of the widgets from Rust. Pages with their text, links,
@@ -41,10 +42,6 @@ These work and pass the automated tests, but are not complete or have not been t
   file uploads, and real pictures only one at a time on the whole screen.
 - **Tools for Tern**: `tern check`, the language server and the VS Code extension. Missing: `tern fmt` and
   `tern doc` as commands, and opening `.tern` files with a double click.
-
-## Next
-
-1. **Tern inside the engine**, the rest of it: reload on save.
 
 ## Later
 
@@ -63,7 +60,8 @@ projects.
 
 - Made for Windows, with automated tests on Windows and Linux. The newer parts (3D and the model viewer,
   sound, widgets, the platformer and the shooter, real pictures, the web browser, `tern check`, the VS Code
-  extension and the examples written in Tern) have not been tried by hand on Windows yet: reports are welcome.
+  extension, the examples written in Tern and reload on save) have not been tried by hand on Windows yet:
+  reports are welcome.
 - Most terminals on Linux do not say when a key is let go: there a tapped key counts as held for about half a
   second (and a second tap in that time is not noticed), which makes the paddles of pong and breakout move in
   long steps.

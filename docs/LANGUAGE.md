@@ -176,8 +176,9 @@ raises `RuntimeError`.
 - There is no `sys.path`. The submodules of a package are looked for in the folder it was loaded from:
   changing its `__path__` does not change that, as it would let a script run files outside the folders
   that the host set.
-- Planned: hot reload, which runs a module again and **replaces the code** of existing functions and
-  classes, keeping instances and marked global state. The details are not settled yet.
+- In a game run with `tern run`, saving a file runs its module again and **replaces the code** of the
+  functions and classes there were, keeping instances. A global keeps its value unless the statements that
+  set it were edited. The rules are in [ADR 019](decisions/019-hot-reload.md).
 
 ## 10. Standard library (Python-compatible subset)
 

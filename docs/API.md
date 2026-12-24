@@ -71,6 +71,24 @@ world.add(Player(name="Player"))
 app.run()
 ```
 
+### 1.3 Reload on save
+
+Saving a `.tern` file of a running game applies the change, and the game goes on where it was: the score, the
+positions and everything it has made stay. The edited file runs again up to `te.run` or `app.run`, and what
+it makes differently from the last time is taken:
+
+- functions and methods get the new code, also those written inside `main()`;
+- a global takes the new value if its line was edited, and keeps the game's otherwise;
+- a node the script makes takes the properties that were edited (a color, a position); new ones are added and
+  those no longer written are removed;
+- what it registers (timers, tasks, bindings, connections) follows the file.
+
+Models loaded with `Mesh.load` are read again too, as pictures and sounds are. A mistake shows the error
+screen and changes nothing; saving again applies it. F5 starts the program from nothing, and `tern run
+--no-reload` turns reloading off. What a reload does not keep or apply is listed in
+[ADR 019](decisions/019-hot-reload.md): for one, what the game built while running (in `ready()`, say) is not
+built again.
+
 ---
 
 ## 2. Application and screen

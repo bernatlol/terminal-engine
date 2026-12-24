@@ -235,7 +235,8 @@ Built in part.
 
 - A virtual file system: the project folder, mounted `.ternpak` archives and `res://` for built-in files.
 - A cache of shared assets.
-- **Hot reload** of pictures and sounds when their files change. Planned: the same for 3D models and scripts.
+- **Hot reload** of pictures, sounds and 3D models when their files change. Tern scripts are reloaded too, by
+  the binding, which keeps the state of the game (ADR 019).
 
 ### 5.7 te-scene: node tree and loop
 

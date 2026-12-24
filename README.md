@@ -50,7 +50,7 @@ Drag a PNG, JPEG, GIF, BMP or WebP onto `View picture.bat`. Animated GIFs move. 
 
 ## Write it in Tern
 
-Tern is the engine's own language, and it reads like Python. `tern run` runs scripts that print, such as [this one](scripts/readme/mandelbrot.tern), which draws the Mandelbrot set, and games that use the engine through `import te` ([the API](docs/API.md)). It has classes, exceptions, modules and a good part of Python's standard library, and `tern repl` is a prompt to try things at. `tern check` finds mistakes without running a script, and `play\Install VS Code extension.bat` brings colors and live errors to VS Code. Writing games in Tern is new: reload on save is not there yet.
+Tern is the engine's own language, and it reads like Python. `tern run` runs scripts that print, such as [this one](scripts/readme/mandelbrot.tern), which draws the Mandelbrot set, and games that use the engine through `import te` ([the API](docs/API.md)). It has classes, exceptions, modules and a good part of Python's standard library, and `tern repl` is a prompt to try things at. `tern check` finds mistakes without running a script, and `play\Install VS Code extension.bat` brings colors and live errors to VS Code. Save a file while its game runs and the change shows without starting again: the score, the positions and the rest of the game stay ([what does not](docs/decisions/019-hot-reload.md#consequences)).
 
 `tern new my-game` makes a project to start from (`--template 3d` for a 3D scene, `--template app` for a program with a list), and `tern run my-game` runs it. The games written in Tern are in [`examples/tern/`](examples/tern): each is one script, meant to be read and changed.
 
@@ -104,7 +104,7 @@ You can walk through the hall and the maze, play a platformer and a small shoote
 
 This is an early version, made for Windows. The newer parts have not been tried by hand there yet: see the [known limits](ROADMAP.md#known-limits).
 
-From Tern, web pages cannot be fetched yet, and editing a game does not change it while it runs. Video and the Python package are not there yet, and pages that need JavaScript do not work in the web browser. The [roadmap](ROADMAP.md) says what comes next.
+From Tern, web pages cannot be fetched yet. Video and the Python package are not there yet, and pages that need JavaScript do not work in the web browser. The [roadmap](ROADMAP.md) says what comes next.
 
 <br>
 
