@@ -1,7 +1,7 @@
 # A music player: the sample songs, or the files and folders named after the script. When a song
 # ends, the next one starts.
-# Run it with: python -m te run examples/tern/music
-# Your own:    python -m te run --allow files=C:\Music examples/tern/music C:\Music
+# Run it with: tern run examples/tern/music
+# Your own:    tern run --allow files=C:\Music examples/tern/music C:\Music
 # WAV, OGG, MP3 and FLAC files play as they are; other kinds need ffmpeg.
 import os.path
 import sys

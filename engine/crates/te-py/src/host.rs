@@ -782,7 +782,9 @@ impl ScriptHost for PyHost {
     }
 
     fn terminal_owned(&mut self, owned: bool) {
-        Python::attach(|py| {
+        // The engine may be on a daemon thread while the interpreter ends: then there are no
+        // streams left to move.
+        Python::try_attach(|py| {
             let told = runtime(py).and_then(|r| r.call_method1("terminal_owned", (owned,)));
             if let Err(error) = told {
                 lost(py, "terminal_owned", error);

@@ -386,9 +386,14 @@ What surrounds `te` is not the same, because CPython is not the engine's to chan
   and `os`; in Python those are not limited.
 - **Threads.** A Python program may start its own, and `te` belongs to the thread that used it first: from
   another one it raises `RuntimeError`.
+- **Processes.** A process forked after `te` was used (`os.fork`, or `multiprocessing` with `"fork"`) cannot
+  use it: it raises `RuntimeError`. A fork made inside a callback ends when the callback comes back.
 - **The watchdog** (`watchdog_ms`) and Ctrl+C typed while a callback goes on act between two instructions of
-  Python: a long call inside a C extension finishes first. The exception of the watchdog is a `BaseException`,
-  so `except Exception` does not catch it, but `finally` and a bare `except:` run.
+  Python. The exception of the watchdog is a `BaseException`, so `except Exception` does not catch it, but
+  `finally` and a bare `except:` run; it is raised again while the callback goes on. To a callback that waits
+  in one call (`time.sleep`, `Event.wait`) the watchdog sends `SIGINT` (Linux and macOS, on the main thread,
+  with Python's own handler). A callback that goes on 5 seconds past its time all the same ends the program,
+  with the terminal given back. Ctrl+C typed during such a wait is seen only when the wait ends.
 - **Starting it.** `python game.py` opens the window. `python -m te run game.py` takes the options of
   `tern run` (all but `--memory-limit`), such as `--headless --frames 120 --snapshot out`; without it,
   `random` is not seeded in a headless run.

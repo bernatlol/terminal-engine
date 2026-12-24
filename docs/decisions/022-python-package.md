@@ -41,7 +41,17 @@ are handled between bytecodes, and nothing can stop a running function from outs
   to the file descriptor is not caught.
 - A thread watches the callback that runs. After a tenth of a second it asks the main thread to look for a
   typed Ctrl+C (`Py_AddPendingCall`), and after `watchdog_ms` it raises `ScriptBlocked`, a `BaseException`, in
-  it. Both are delivered between bytecodes: a long call inside a C extension finishes first.
+  it. Both are delivered between bytecodes. While the callback goes on, the exception is sent again every
+  half second, so that a bare `except:` does not defeat it, and from the second time the main thread is also
+  sent a `SIGINT`, which ends a wait such as `time.sleep` (only on Unix, with Python's own handler); what
+  comes out then is raised as `ScriptBlocked`.
+- A second thread, which never takes the interpreter, gives up on a callback that goes on 5 seconds past its
+  time: it gives the terminal back and ends the process with status 1. This loses what the program had not
+  saved, and is preferred to a terminal left in raw mode that only `kill` ends.
+- The child of a fork has none of the engine's threads. If `te` had been used, the child gets a
+  `RuntimeError` from it, the engine is left as it is (not dropped), and the streams are the real ones again.
+- In the stubs, the classes that `te` hands out without naming are called `_Event`, `_Task`, `_Rect` and so
+  on, so that a type checker does not accept `te.Event`, which is not there when the program runs.
 - `python -m te run` takes the options of `tern run`, all but `--memory-limit`; a folder means its `main.py`. A program run as `python game.py` opens the terminal
   too; after F5 on the error screen it is read and run again in the same process.
 - There is no reload on save.

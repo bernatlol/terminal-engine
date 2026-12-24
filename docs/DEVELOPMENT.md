@@ -89,6 +89,8 @@ cargo build --manifest-path engine/Cargo.toml --release -p tern-cli
 python tests/conformance/run.py                  # the same programs in Tern and in Python
 ```
 
+One of the tests checks the type stubs with mypy, and is skipped where mypy is not installed.
+
 The tests of a real terminal (`test_terminal.py`) use pseudo terminals and run on Linux. After a change of
 the API or of `tern-lsp/src/reference.txt`, `python engine/crates/te-py/stubgen.py` writes the type stubs
 again from that reference.
