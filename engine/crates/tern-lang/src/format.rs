@@ -4,35 +4,150 @@
 //! What the author wrote is kept where the tree alone would lose it: comments, blank lines, the
 //! spelling of literals, and statements that span several lines.
 
-use std::fmt::Write;
+use std::fmt::{self, Write};
 
 use crate::ast::*;
+use crate::diagnostic::Diagnostic;
 use crate::lexer;
-use crate::parser::parse_syntax;
-use crate::token::Tok;
+use crate::parser::{parse, parse_syntax};
+use crate::token::{Kw, Op, Tok, Token};
 
 /// Formats a parsed module. Parsing the result gives a tree equal to `module`.
 pub fn format_module(module: &Module) -> String {
-    crate::stack::run(|| {
-        let mut formatter = Formatter {
-            module,
-            lines: Vec::new(),
-            used: vec![false; module.comments.len()],
-            next_comment: 0,
-            columns: Vec::new(),
-            last_level: 0,
-            block_start: true,
-            line_has_comment: false,
-            last_line: 0,
-        };
-        formatter.block(&module.body, 0);
-        formatter.flush_comments(u32::MAX, 0);
-        let mut out = formatter.lines.join("\n");
-        if !out.is_empty() {
-            out.push('\n');
+    crate::stack::run(|| write_module(module, Vec::new()))
+}
+
+/// Why [`format_source`] leaves a text as it is.
+#[derive(Clone, Debug)]
+pub enum FormatError {
+    /// It does not parse.
+    Syntax(Box<Diagnostic>),
+    /// The formatted text would not say what the author wrote. The reason completes the sentence
+    /// "formatting it would ...".
+    Unsafe(&'static str),
+}
+
+impl fmt::Display for FormatError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FormatError::Syntax(error) => write!(f, "{}: {}", error.kind, error.message),
+            FormatError::Unsafe(reason) => {
+                write!(f, "left as it is: formatting it would {reason}")
+            }
         }
-        out
-    })
+    }
+}
+
+impl std::error::Error for FormatError {}
+
+/// Formats the text of a file, or refuses. This is what writes over files of users.
+///
+/// Unlike [`format_module`], it also keeps the layout of headers and decorators that span several
+/// lines, and `else:` followed by an `if` stays as written. The result is then verified: the same
+/// tree, the same names and literals spelled the same and in the same order, every comment next to
+/// the same code, and nothing left to change on a second pass. A byte order mark and Windows line
+/// endings are kept.
+pub fn format_source(source: &str, filename: &str) -> Result<String, FormatError> {
+    let (mark, body) = match source.strip_prefix('\u{feff}') {
+        Some(body) => ("\u{feff}", body),
+        None => ("", source),
+    };
+    // Every kind of line break means the same, inside strings too.
+    let text = body.replace("\r\n", "\n").replace('\r', "\n");
+    let formatted = crate::stack::run(|| format_checked(&text, filename))?;
+    let formatted = if body.contains("\r\n") {
+        formatted.replace('\n', "\r\n")
+    } else {
+        formatted
+    };
+    Ok(format!("{mark}{formatted}"))
+}
+
+fn format_checked(text: &str, filename: &str) -> Result<String, FormatError> {
+    let syntax = |mut errors: Vec<Diagnostic>| FormatError::Syntax(Box::new(errors.remove(0)));
+    let module = parse(text, filename).map_err(syntax)?;
+    let formatted = write_module(&module, lexer::lex(text, filename).tokens);
+    let again = parse(&formatted, filename)
+        .map_err(|_| FormatError::Unsafe("give a file that does not parse"))?;
+    if again != module {
+        return Err(FormatError::Unsafe("change what the program does"));
+    }
+    let (words, comments) = contents(&module);
+    let (new_words, new_comments) = contents(&again);
+    if words != new_words {
+        return Err(FormatError::Unsafe("rewrite or reorder names or literals"));
+    }
+    if comments != new_comments {
+        return Err(FormatError::Unsafe("lose or move a comment"));
+    }
+    if write_module(&again, lexer::lex(&formatted, filename).tokens) != formatted {
+        return Err(FormatError::Unsafe(
+            "give a file that formats differently the next time",
+        ));
+    }
+    Ok(formatted)
+}
+
+/// Where a comment is: after how many words, whether on a line of its own, and what it says.
+type Placed<'m> = (usize, bool, &'m str);
+
+/// The names, keywords and literals of a file as they are spelled, and where its comments are
+/// among them.
+fn contents(module: &Module) -> (Vec<&str>, Vec<Placed<'_>>) {
+    let words: Vec<(u32, &str)> = lexer::lex(&module.source, &module.filename)
+        .tokens
+        .iter()
+        .filter(|t| {
+            matches!(
+                t.tok,
+                Tok::Name(_)
+                    | Tok::Kw(_)
+                    | Tok::Int(_)
+                    | Tok::Float(_)
+                    | Tok::Str(_)
+                    | Tok::FStringStart
+                    | Tok::FStringMiddle(_)
+                    | Tok::FStringEnd
+            )
+        })
+        .map(|t| {
+            let text = module.source.get(t.span.range()).unwrap_or_default();
+            (t.span.start, text)
+        })
+        .collect();
+    let comments = module
+        .comments
+        .iter()
+        .map(|c| {
+            let before = words.partition_point(|&(start, _)| start < c.span.start);
+            (before, c.own_line, c.text.as_str())
+        })
+        .collect();
+    (words.into_iter().map(|(_, text)| text).collect(), comments)
+}
+
+/// `tokens` are those of the source when the text is for a file, which keeps more of the layout,
+/// and none otherwise.
+fn write_module(module: &Module, tokens: Vec<Token>) -> String {
+    let mut formatter = Formatter {
+        module,
+        tokens,
+        lines: Vec::new(),
+        used: vec![false; module.comments.len()],
+        next_comment: 0,
+        columns: Vec::new(),
+        last_level: 0,
+        block_start: true,
+        line_has_comment: false,
+        last_line: 0,
+    };
+    formatter.block(&module.body, 0);
+    formatter.flush_comments(u32::MAX, 0);
+    let mut out = formatter.lines.join("\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out
 }
 
 // How tightly each form binds. A sub-expression is parenthesized when it binds less than its place
@@ -62,6 +177,8 @@ const INDENT: &str = "    ";
 
 struct Formatter<'m> {
     module: &'m Module,
+    /// The tokens of the source, when the text is for a file.
+    tokens: Vec<Token>,
     lines: Vec<String>,
     /// Comments already written.
     used: Vec<bool>,
@@ -157,11 +274,12 @@ impl Formatter<'_> {
             if self.used[index] {
                 continue;
             }
+            let gap = self.gap_before(comment, self.lines.last().map_or(0, |l| l.chars().count()));
             if !comment.own_line
                 && !self.line_has_comment
                 && let Some(last) = self.lines.last_mut()
             {
-                let _ = write!(last, "  {}", comment.text);
+                let _ = write!(last, "{:gap$}{}", "", comment.text);
                 self.line_has_comment = true;
                 continue;
             }
@@ -181,6 +299,21 @@ impl Formatter<'_> {
             self.push_line(own_level, &comment.text);
             self.line_has_comment = true;
         }
+    }
+
+    /// The blanks between a line of code and the comment at its end: two, or in a file as many as
+    /// keep a comment that was set further to the right in its column.
+    fn gap_before(&self, comment: &Comment, length: usize) -> usize {
+        if self.tokens.is_empty() {
+            return 2;
+        }
+        let before = &self.module.source[..comment.span.start as usize];
+        let line = &before[before.rfind('\n').map_or(0, |i| i + 1)..];
+        let code = line.trim_end_matches(' ');
+        if line.len() - code.len() <= 2 {
+            return 2;
+        }
+        line.chars().count().saturating_sub(length).max(2)
     }
 
     /// Writes a line of code that comes from the source position `at`.
@@ -227,9 +360,63 @@ impl Formatter<'_> {
 
     /// A header line and its indented body.
     fn suite(&mut self, level: usize, at: Span, header: &str, body: &[Stmt]) {
-        self.line(level, at, header);
+        match self.header_as_written(at) {
+            Some(end) => self.copy(level, at, end),
+            None => self.line(level, at, header),
+        }
         self.block_start = true;
         self.block(body, level + 1);
+    }
+
+    /// The index of the first token at or after a position of the source.
+    fn token_at(&self, start: u32) -> usize {
+        let mut at = self.tokens.partition_point(|t| t.span.start < start);
+        // At column 0, the end of a block starts where the next line does.
+        while matches!(
+            self.tokens.get(at).map(|t| &t.tok),
+            Some(Tok::Indent | Tok::Dedent)
+        ) {
+            at += 1;
+        }
+        at
+    }
+
+    /// Where the header that starts at `at` ends, when it has to be copied: it spans several
+    /// lines and the text is for a file.
+    fn header_as_written(&self, at: Span) -> Option<u32> {
+        let mut depth = 0u32;
+        let mut lambdas = 0u32;
+        for token in &self.tokens[self.token_at(at.start)..] {
+            match token.tok {
+                Tok::Op(Op::LParen | Op::LBracket | Op::LBrace) => depth += 1,
+                Tok::Op(Op::RParen | Op::RBracket | Op::RBrace) => depth = depth.saturating_sub(1),
+                Tok::Kw(Kw::Lambda) if depth == 0 => lambdas += 1,
+                Tok::Op(Op::Colon) if depth == 0 && lambdas > 0 => lambdas -= 1,
+                Tok::Op(Op::Colon) if depth == 0 => {
+                    let text = self
+                        .module
+                        .source
+                        .get(at.start as usize..token.span.end as usize);
+                    return text?.contains('\n').then_some(token.span.end);
+                }
+                Tok::Newline | Tok::End | Tok::Error => return None,
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// Writes the source from `at` to `end` with its own layout, at another indentation.
+    fn copy(&mut self, level: usize, at: Span, end: u32) {
+        let span = Span { end, ..at };
+        let mut lines = self.reindented(span, level);
+        if lines.is_empty() {
+            return;
+        }
+        let first = lines.remove(0);
+        self.line(level, at, &first);
+        self.lines.append(&mut lines);
+        self.use_comments(span);
     }
 
     fn else_suite(&mut self, level: usize, previous: &[Stmt], keyword: &str, body: &[Stmt]) {
@@ -253,6 +440,7 @@ impl Formatter<'_> {
                         body: next_body,
                         orelse: next_orelse,
                     } = &next.kind
+                    && self.may_be_elif(next.span)
                 {
                     let header = format!("elif {}:", self.expr(test, NAMED));
                     self.suite(level, next.span, &header, next_body);
@@ -357,11 +545,38 @@ impl Formatter<'_> {
         }
     }
 
+    /// In a file, an `else` with an `if` in it is not turned into an `elif`.
+    fn may_be_elif(&self, at: Span) -> bool {
+        self.tokens
+            .get(self.token_at(at.start))
+            .is_none_or(|t| t.tok == Tok::Kw(Kw::Elif))
+    }
+
     fn decorators(&mut self, level: usize, decorators: &[Expr]) {
         for decorator in decorators {
-            let text = format!("@{}", self.expr(decorator, NAMED));
-            self.line(level, decorator.span, &text);
+            match self.decorator_as_written(decorator.span) {
+                Some((at, end)) => self.copy(level, at, end),
+                None => {
+                    let text = format!("@{}", self.expr(decorator, NAMED));
+                    self.line(level, decorator.span, &text);
+                }
+            }
         }
+    }
+
+    /// From the `@` to the end of the line of a decorator that spans several lines.
+    fn decorator_as_written(&self, expression: Span) -> Option<(Span, u32)> {
+        let before = self.tokens.get(..self.token_at(expression.start))?;
+        let first = before.iter().rposition(|t| t.tok == Tok::Op(Op::At))?;
+        let at = self.tokens[first].span;
+        let end = self.tokens[first..]
+            .iter()
+            .take_while(|t| !matches!(t.tok, Tok::Newline | Tok::End))
+            .last()?
+            .span
+            .end;
+        let text = self.module.source.get(at.start as usize..end as usize)?;
+        text.contains('\n').then_some((at, end))
     }
 
     fn simple_statement(&mut self, s: &Stmt, level: usize) {
@@ -431,12 +646,22 @@ impl Formatter<'_> {
                 module,
                 names,
                 level,
-            } => format!(
-                "from {}{} import {}",
-                ".".repeat(*level as usize),
-                module.as_deref().unwrap_or_default(),
-                aliases(names)
-            ),
+            } => {
+                let mut names = aliases(names);
+                let written = &self.tokens[self.token_at(s.span.start)..];
+                let in_parentheses = written
+                    .iter()
+                    .take_while(|t| t.span.end <= s.span.end)
+                    .any(|t| t.tok == Tok::Op(Op::LParen));
+                if in_parentheses {
+                    names = format!("({names})");
+                }
+                format!(
+                    "from {}{} import {names}",
+                    ".".repeat(*level as usize),
+                    module.as_deref().unwrap_or_default(),
+                )
+            }
             StmtKind::Global(names) => format!("global {}", names.join(", ")),
             StmtKind::Nonlocal(names) => format!("nonlocal {}", names.join(", ")),
             // Compound statements are handled by `statement`.
@@ -463,6 +688,15 @@ impl Formatter<'_> {
         if parsed.body.len() != 1 || parsed.body[0] != *s {
             return None;
         }
+        Some(self.reindented(s.span, level))
+    }
+
+    /// The lines of a piece of the source, moved to the indentation of `level`.
+    fn reindented(&self, span: Span, level: usize) -> Vec<String> {
+        let source = &self.module.source;
+        let Some(text) = source.get(span.range()) else {
+            return Vec::new();
+        };
         // Lines that start inside a string are part of its value and must not move.
         // Only the outermost ones are kept, so they are in order.
         let mut strings = Vec::new();
@@ -482,12 +716,9 @@ impl Formatter<'_> {
             }
         }
 
-        let before = &source[..s.span.start as usize];
+        let before = &source[..span.start as usize];
         let line_start = before.rfind(['\n', '\r']).map_or(0, |i| i + 1);
-        let old_indent = source[line_start..]
-            .chars()
-            .take_while(|&c| c == ' ' || c == '\t')
-            .count();
+        let old = blanks(&source[line_start..]);
         let new_indent = level * INDENT.len();
 
         let mut lines = Vec::new();
@@ -499,18 +730,22 @@ impl Formatter<'_> {
             if offset == 0 || in_string {
                 lines.push(line.to_string());
             } else {
-                let code = line.trim_start_matches([' ', '\t']);
-                let width = line.len() - code.len();
+                let indent = blanks(line);
+                let code = &line[indent.len()..];
                 if code.is_empty() {
                     lines.push(String::new());
                 } else {
-                    let width = (width + new_indent).saturating_sub(old_indent);
+                    // What goes past the indentation of the statement is kept past the new one.
+                    let width = match indent.strip_prefix(old) {
+                        Some(past) => new_indent + columns(past),
+                        None => (columns(indent) + new_indent).saturating_sub(columns(old)),
+                    };
                     lines.push(format!("{}{code}", " ".repeat(width)));
                 }
             }
             offset += piece.len();
         }
-        Some(lines)
+        lines
     }
 
     // ----- Expressions -----
@@ -546,11 +781,56 @@ impl Formatter<'_> {
             NAMED => required != NAMED,
             _ => level < required,
         };
-        if parenthesize {
+        if parenthesize
+            || (self.in_parentheses(e) && !matches!(level, ATOM if text.starts_with('(')))
+        {
             format!("({text})")
         } else {
             text
         }
+    }
+
+    /// Whether the author of a file put parentheses around this expression.
+    fn in_parentheses(&self, e: &Expr) -> bool {
+        let tokens = &self.tokens;
+        if tokens.is_empty() || e.span.end <= e.span.start {
+            return false;
+        }
+        let first = self.token_at(e.span.start);
+        let after = first
+            + tokens[first..]
+                .iter()
+                .take_while(|t| t.span.end <= e.span.end)
+                .count();
+        if after == first {
+            return false;
+        }
+        let open = |at: usize| tokens.get(at).is_some_and(|t| t.tok == Tok::Op(Op::LParen));
+        let close = |at: usize| tokens.get(at).is_some_and(|t| t.tok == Tok::Op(Op::RParen));
+        // Parentheses that group, not those of a call.
+        let groups = |at: usize| {
+            !at.checked_sub(1).is_some_and(|before| {
+                matches!(
+                    tokens[before].tok,
+                    Tok::Name(_)
+                        | Tok::Str(_)
+                        | Tok::FStringEnd
+                        | Tok::Op(Op::RParen | Op::RBracket | Op::RBrace)
+                )
+            })
+        };
+        // The span holds the pair itself.
+        if open(first) && close(after - 1) {
+            let mut depth = 0i32;
+            let closes_at = (first..after).find(|&at| {
+                depth += i32::from(open(at)) - i32::from(close(at));
+                depth == 0
+            });
+            if closes_at == Some(after - 1) {
+                return groups(first);
+            }
+        }
+        first > 0 && open(first - 1) && close(after) && groups(first - 1)
     }
 
     /// The source of a literal, if it still means the same as the node.
@@ -722,7 +1002,9 @@ impl Formatter<'_> {
             ExprKind::Subscript { value, index } => {
                 let value = self.expr(value, ATOM);
                 let index = match &index.kind {
-                    ExprKind::Tuple(items) if !items.is_empty() => self.elements(items),
+                    ExprKind::Tuple(items) if !items.is_empty() && !self.in_parentheses(index) => {
+                        self.elements(items)
+                    }
                     ExprKind::Slice { .. } => self.render(index),
                     _ => self.expr(index, TEST),
                 };
@@ -756,18 +1038,25 @@ impl Formatter<'_> {
                 }
                 let mut parts = Vec::new();
                 for argument in args {
-                    parts.push(match &argument.kind {
+                    let text = match &argument.kind {
                         ExprKind::Starred(value) => format!("*{}", self.expr(value, TEST)),
                         _ => self.expr(argument, TEST),
-                    });
+                    };
+                    parts.push((argument.span.start, text));
                 }
                 for keyword in keywords {
                     let value = self.expr(&keyword.value, TEST);
-                    parts.push(match &keyword.name {
+                    let text = match &keyword.name {
                         Some(name) => format!("{name}={value}"),
                         None => format!("**{value}"),
-                    });
+                    };
+                    parts.push((keyword.span.start, text));
                 }
+                // In a file, `f(a=1, *rest)` stays as written. Else the positional ones come first.
+                if !self.tokens.is_empty() {
+                    parts.sort_by_key(|&(start, _)| start);
+                }
+                let parts: Vec<String> = parts.into_iter().map(|(_, text)| text).collect();
                 format!("{func}({})", parts.join(", "))
             }
             ExprKind::Await(value) => format!("await {}", self.expr(value, ATOM)),
@@ -885,6 +1174,19 @@ impl Formatter<'_> {
             }
         }
     }
+}
+
+/// The spaces and tabs that a line starts with.
+fn blanks(line: &str) -> &str {
+    &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
+}
+
+/// How many spaces stand for this indentation: a tab is one level of it.
+fn columns(blanks: &str) -> usize {
+    blanks
+        .chars()
+        .map(|c| if c == '\t' { INDENT.len() } else { 1 })
+        .sum()
 }
 
 fn aliases(names: &[Alias]) -> String {

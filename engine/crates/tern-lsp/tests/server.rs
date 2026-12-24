@@ -92,7 +92,7 @@ fn a_session_from_start_to_exit() {
         completion(2, 1, 3),
         change("x=1\n"),
         formatting.clone(),
-        request(3, "textDocument/hover", json!({})),
+        request(3, "textDocument/rename", json!({})),
         request(4, "shutdown", Value::Null),
         notify("exit", Value::Null),
     ]);

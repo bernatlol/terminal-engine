@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use tern_lsp::{check, format_source};
+use tern_lsp::{check, check_in, format_source};
 
 fn found(source: &str) -> Vec<String> {
     check(source, "t.tern")
@@ -262,4 +262,131 @@ fn the_scripts_of_the_repository_have_no_type_errors() {
         }
     }
     assert!(checked > 100, "only {checked} scripts");
+}
+
+/// A folder with these files, made anew.
+fn project(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("check-{name}"));
+    let _ = std::fs::remove_dir_all(&folder);
+    for (file, text) in files {
+        let path = folder.join(file);
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
+        std::fs::write(path, text).expect("a file");
+    }
+    folder
+}
+
+fn found_in(folder: &Path, source: &str) -> Vec<String> {
+    check_in(source, "main.tern", Some(folder))
+        .into_iter()
+        .map(|p| p.message)
+        .collect()
+}
+
+#[test]
+fn a_name_that_a_module_binds_inside_any_statement_can_be_imported() {
+    let module = "\
+import sys
+if len(sys.argv) > 5:
+    A = 1
+else:
+    B = 2
+try:
+    import math as C
+except ImportError:
+    C = None
+else:
+    D = 1
+finally:
+    E = 1
+for F in range(2):
+    G = F
+while True:
+    H = 1
+    break
+with open(__file__) as I:
+    J = 1
+if (K := 5) > 1:
+    pass
+L, (M, *N) = 1, (2, 3, 4)
+if True: O = 1; P = 2
+try:
+    raise ValueError()
+except ValueError as Q:
+    R = 1
+def f():
+    global S
+    S = 1
+f()
+[y for y in [1] if (T := y)]
+if True: from math import pi as U
+if True:
+    import os.path
+    from math import (
+        tau as V,
+    )
+X: int = 1
+for Y in [1]: Z = Y
+class W:
+    inner = 1
+def g(p=(AA := 1)):
+    local = lambda: (BB := 1)
+    other = 1
+later: int
+";
+    let folder = project("bound", &[("m.tern", module)]);
+    let names = "A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z, \
+                 AA, f, g, os, sys";
+    assert_eq!(
+        found_in(&folder, &format!("from m import {names}\n")),
+        [""; 0]
+    );
+    // What only exists inside a function, a class, a lambda or a comprehension does not.
+    for name in ["inner", "local", "BB", "other", "later", "y", "p"] {
+        assert_eq!(
+            found_in(&folder, &format!("from m import {name}\n")),
+            [format!("cannot import name '{name}' from 'm'")]
+        );
+    }
+}
+
+#[test]
+fn what_the_project_gives_to_te_is_not_reported() {
+    let folder = project(
+        "attributes",
+        &[
+            (
+                "setup.tern",
+                "import te as engine\nengine.score, engine.lives = 0, 3\n",
+            ),
+            ("parts/__init__.tern", ""),
+            (
+                "parts/deep.tern",
+                "import te\nfor te.level in [1]:\n    pass\n",
+            ),
+            (
+                "other.tern",
+                "class A:\n    def f(self):\n        self.widht = 1\n",
+            ),
+        ],
+    );
+    let source = "import te\nte.a, (te.b, *te.c) = 1, (2, 3)\nprint(te.a, te.b, te.c)\n\
+                  print(te.score, te.lives, te.level)\nfrom te import score\n";
+    assert_eq!(found_in(&folder, source), [""; 0]);
+    // What no file gives it is still found.
+    assert_eq!(
+        found_in(&folder, "import te\nprint(te.widht)\n"),
+        ["module 'te' has no attribute 'widht'"]
+    );
+}
+
+#[test]
+fn a_method_can_read_the_name_of_its_class() {
+    let source = "class K:\n    def f(self):\n        def g():\n            return __class__\n        \
+                  return g()\n";
+    assert_eq!(found(source), [""; 0]);
+    assert_eq!(
+        found("def f():\n    return __class__\n"),
+        ["2 name '__class__' is not defined"]
+    );
 }

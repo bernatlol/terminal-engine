@@ -10,8 +10,9 @@ one day to the next.
   `--headless --snapshot out` runs it without a terminal and writes what it would show. Scripts have the 2D
   nodes, tile maps, physics and the widgets of `te.ui` too.
 - **`tern new`** makes a project to start from: a 2D game, a 3D scene or a program with a list.
-- **Six examples written in Tern**, each with its launcher in `play`: pong, snake, breakout, a ghost maze in
-  3D, a spinning cube and a picture viewer.
+- **Ten examples written in Tern**, each with its launcher in `play`: pong, snake, breakout, a ghost maze in
+  3D, a spinning cube, a picture viewer, a platformer, a first-person shooter, a game with an options menu and
+  a notes app that saves by itself.
 - **A full web browser.** `tern web --full` (or `play\Full web browser.bat`) shows Edge or Chrome inside the
   terminal: sites with JavaScript and videos, with clicks, typing, tabs and an address bar, and nothing kept
   afterwards.
@@ -33,8 +34,10 @@ one day to the next.
 - **Tern modules and standard library.** `import` of your own files and packages, and `math`, `random`,
   `json`, `re`, `collections`, `itertools`, `dataclasses`, `os` and others as in Python. `tern repl` is a
   prompt with history and completion, Ctrl+C stops a script that loops, and its memory is limited.
-- **Tools for Tern.** `tern check` finds mistakes without running a script, `tern lsp` serves editors, and
-  there is a VS Code extension.
+- **Tools for Tern.** `tern check` finds mistakes without running a script, `tern fmt` tidies files without
+  touching what they say, `tern doc` explains every name of `te`, `tern lsp` serves editors (errors,
+  completion, hover, go to definition, formatting), and there is a VS Code extension. On Windows,
+  `.tern` files can be set to run on a double click.
 - **`tern doctor`** tells you what your terminal can show.
 - **On Linux** the terminal is also given back when the program is ended by a signal or suspended.
 
