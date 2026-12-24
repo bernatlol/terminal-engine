@@ -16,7 +16,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::bytecode::{Program, Suspends};
+use crate::bytecode::{CodeKind, Program, Suspends};
 
 use super::error::{ExcKind, PyError, TraceEntry, VmResult, error, type_error};
 use super::generator::{Input, Step};
@@ -408,6 +408,47 @@ impl Vm {
             e.interrupted = Some(code);
         }
         e
+    }
+
+    /// Where the running script is, as the innermost line a traceback would show, for a native
+    /// function to remember with something that runs later. `None` when no script is running.
+    pub fn call_site(&self) -> Option<TraceEntry> {
+        let mut line = None;
+        for (at, frame) in self.frames.iter().enumerate().rev() {
+            if frame.code.hidden {
+                continue;
+            }
+            let ip = match self.frames.get(at + 1) {
+                Some(_) => frame.ip,
+                None => self.ip,
+            };
+            let here = frame
+                .code
+                .spans
+                .get(ip.saturating_sub(1))
+                .map_or(0, |s| s.line);
+            // A comprehension shows as the function around it, at the line in it.
+            let line = *line.get_or_insert(here);
+            if frame.code.kind != CodeKind::Comprehension {
+                return Some(TraceEntry {
+                    source: frame.code.source.clone(),
+                    line,
+                    name: frame.code.name.clone(),
+                });
+            }
+        }
+        None
+    }
+
+    /// The error with a place of [`Vm::call_site`] in its traceback, as the caller of everything in
+    /// it: what led to the error without being on the stack when it happened.
+    pub fn add_call_site(&mut self, error: &ScriptError, site: TraceEntry) -> ScriptError {
+        let added = self.guarded(|vm| -> VmResult<()> {
+            let mut e = vm.reraise(error);
+            vm.add_trace(&mut e, site);
+            Err(e)
+        });
+        added.expect_err("it always fails")
     }
 
     /// Calls a value with positional and keyword arguments.

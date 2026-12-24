@@ -115,7 +115,7 @@ impl Vm {
         false
     }
 
-    fn add_trace(&mut self, e: &mut PyError, entry: TraceEntry) {
+    pub(super) fn add_trace(&mut self, e: &mut PyError, entry: TraceEntry) {
         match self.instance_mut(e.value).and_then(|i| i.exc.as_mut()) {
             Some(exception) => {
                 exception.traceback.push(entry);

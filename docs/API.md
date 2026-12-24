@@ -140,7 +140,8 @@ Nodes: method `input(self, ev)` with `ev.type` (`"key"`, `"mouse"`, `"wheel"`, `
 `te.after(s, fn)`, `te.every(s, fn)` (returns a `Timer` with `.cancel()`),
 `te.spawn(coro)` (returns a `Task` with `.cancel()` and `.done`),
 awaitables: `await te.wait(s)`, `await te.next_frame()`, `await te.until(fn)`, `await signal`,
-`await te.tween(obj, "prop", to, dur, ease="quad_out")`.
+`await te.tween(obj, "prop", to, dur, ease="quad_out")`. An attribute that holds a whole number and takes
+no other, such as a widget's `width` or `gap` or a sprite's `frame`, gets the values rounded.
 
 ## 7. Math
 
@@ -271,7 +272,8 @@ A constructor takes what the widget is mostly made of by position (`Panel(title)
 `Label(text)`, `Button(text)`, `Checkbox(text)`, `TextInput(value)`, `TextArea(value)`, `Slider(min, max)`,
 `ProgressBar(value)`, `Grid(columns)`, `List(items)`, `Menu(items)`, `Table(columns, rows)`, `ImageView(image)`
 and `WebView(url)`), and any property or function of the widget by name; those that hold others take
-`children`. A class of the script that derives from a widget can define `on_click` and the others as methods.
+`children`. A class of the script that derives from a widget can define `on_click` and the others as methods
+(`super().on_click()` does nothing there).
 Properties that are lists or tuples (`items`, `rows`, `columns`, `padding`) are read as new copies, so change
 them by assigning them: `notes.items = notes.items + [text]`.
 
@@ -289,7 +291,7 @@ is disabled.
 | `TextInput` | `value` (also `text`), `placeholder`, `password`, `on_change(value)`, `on_submit(value)`. |
 | `TextArea` | `value` (also `text`), `placeholder`, `wrap`, `on_change(value)`. |
 | `Checkbox` | `text`, `checked` (also `value`), `shortcut`, `on_change(value)`. |
-| `Slider` | `value`, `min` (0), `max` (100), `step`, `on_change(value)`. |
+| `Slider` | `value`, `min` (0), `max` (100), `step`, `on_change(value)`. Making one with `max` below `min` is a `ValueError`. |
 | `ProgressBar` | `value`, from 0 to 1. |
 | `List` | `items`, `selected` (also `value`), `on_select(index)`, `on_activate(index)`. |
 | `Table` | `columns` (names), `rows`, `selected` (also `value`), `on_select(index)`, `on_activate(index)`. |
