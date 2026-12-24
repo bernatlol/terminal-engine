@@ -146,6 +146,7 @@ impl Vm {
     }
 
     fn compile_pattern(&mut self, pattern: &str, flags: i64) -> VmResult<Rc<Compiled>> {
+        self.work_bytes(pattern.len())?;
         let key = (pattern.to_string(), flags);
         if let Some(compiled) = self.patterns.get(&key) {
             return Ok(compiled.clone());
@@ -358,6 +359,7 @@ impl Vm {
         if !template.contains('\\') {
             return Ok(vec![Piece::Text(template.to_string())]);
         }
+        self.work_bytes(template.len())?;
         let chars: Vec<char> = template.chars().collect();
         let groups = compiled.names.len();
         let mut pieces = Vec::new();
@@ -1242,6 +1244,7 @@ fn escape(vm: &mut Vm, mut args: Args) -> R {
         )));
     };
     vm.check_memory(text.len() * 2)?;
+    vm.work_bytes(text.len())?;
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         if "()[]{}?*+-|^$\\.&~# \t\n\r\u{b}\u{c}".contains(c) {

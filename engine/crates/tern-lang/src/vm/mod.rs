@@ -350,6 +350,7 @@ impl Vm {
     }
 
     fn write_out(&mut self, text: &str) -> VmResult<()> {
+        self.charge(text.len() / 64);
         self.out
             .write_all(text.as_bytes())
             .map_err(|e| Self::output_error(&e))

@@ -898,6 +898,7 @@ fn maketrans(vm: &mut Vm, args: Args) -> R {
             }
         };
         for (key, value) in entries {
+            vm.work(1)?;
             let key = match vm.heap.as_str(key) {
                 Some(text) => {
                     let mut chars = text.chars();

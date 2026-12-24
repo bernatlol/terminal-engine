@@ -1305,17 +1305,16 @@ fn namedtuple(vm: &mut Vm, mut args: Args) -> R {
     };
     let shown = |name: &str| super::super::repr::str_repr(name);
     if rename {
-        let mut seen: Vec<String> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         for (at, field) in fields.iter_mut().enumerate() {
-            if !is_identifier(field)
+            vm.work(1)?;
+            let new = seen.insert(field.clone());
+            if !new
+                || !is_identifier(field)
                 || KEYWORDS.contains(&field.as_str())
                 || field.starts_with('_')
-                || seen.contains(field)
             {
-                seen.push(field.clone());
                 *field = format!("_{at}");
-            } else {
-                seen.push(field.clone());
             }
         }
     }
@@ -1333,14 +1332,16 @@ fn namedtuple(vm: &mut Vm, mut args: Args) -> R {
             )));
         }
     }
-    for (at, field) in fields.iter().enumerate() {
+    let mut seen = std::collections::HashSet::new();
+    for field in &fields {
+        vm.work(1)?;
         if field.starts_with('_') && !rename {
             return Err(value_error(format!(
                 "Field names cannot start with an underscore: {}",
                 shown(field)
             )));
         }
-        if fields[..at].contains(field) {
+        if !seen.insert(field) {
             return Err(value_error(format!(
                 "Encountered duplicate field name: {}",
                 shown(field)

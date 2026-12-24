@@ -706,12 +706,15 @@ impl Vm {
             Value::Int(i) => Ok(Value::Float(i as f64)),
             Value::Bool(b) => Ok(Value::Float(f64::from(u8::from(b)))),
             _ => match self.text(value) {
-                Some(text) => parse_float(&text).map(Value::Float).ok_or_else(|| {
-                    value_error(format!(
-                        "could not convert string to float: {}",
-                        str_repr(&text)
-                    ))
-                }),
+                Some(text) => {
+                    self.work_bytes(text.len())?;
+                    parse_float(&text).map(Value::Float).ok_or_else(|| {
+                        value_error(format!(
+                            "could not convert string to float: {}",
+                            str_repr(&text)
+                        ))
+                    })
+                }
                 None => Err(type_error(format!(
                     "float() argument must be a string or a real number, not '{}'",
                     self.type_name(value)

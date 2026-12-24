@@ -96,6 +96,7 @@ impl Vm {
     }
 
     pub(super) fn write_err(&mut self, text: &str) -> VmResult<()> {
+        self.charge(text.len() / 64);
         // What was printed before comes first.
         let _ = self.out.flush();
         self.err

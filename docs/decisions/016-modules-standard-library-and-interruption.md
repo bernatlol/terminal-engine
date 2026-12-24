@@ -72,6 +72,8 @@ Known differences from CPython:
 - `|` makes a union of the forms of `typing` (`Optional[str] | None`), but not of two classes: `int | None`
   and `list[int]` raise `TypeError` when an annotation that has them is evaluated.
 - `deque`, `Counter`, `defaultdict` and `OrderedDict` cannot be subclassed.
+- Annotations are evaluated with the globals of their module: in a `dataclass` inside a function, a type
+  or an alias of `ClassVar` that is local to the function is not seen.
 - There is no `typing.NamedTuple`, no `Flag` or `StrEnum`, no `slots` or `InitVar` in `dataclass`, and no
   `functools.cached_property` or `cmp_to_key`.
 - A script cannot catch the interruption of its host, where CPython's `KeyboardInterrupt` can be caught,
