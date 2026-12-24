@@ -12,7 +12,9 @@ use te_api::math::vec::VecRef;
 use te_api::math::{Op, Operand, Ray, Rect, Vector, color_from_name, color_repr, funcs, mat, quat};
 use te_api::{DMat4, DQuat, DVec3, Rgba, TargetKey};
 
-use crate::convert::{self, bind, given, integer, number, number_or, raise, rectangle, type_error};
+use crate::convert::{
+    self, bind, given, integer, number, number_or, raise, read_only, rectangle, type_error,
+};
 use crate::engine::shared;
 use crate::pinned::Pinned;
 
@@ -26,18 +28,18 @@ enum Store {
 }
 
 /// What `vec2`, `vec3` and `vec4` are.
-#[pyclass(subclass, frozen, name = "vector", module = "te")]
+#[pyclass(subclass, frozen, name = "vector")]
 pub(crate) struct PyVec(Store);
 
 // SAFETY: the `Cell` of an owned vector is only touched with the interpreter held, and a view is
 // pinned to its thread.
 unsafe impl Sync for PyVec {}
 
-#[pyclass(frozen, extends = PyVec, name = "vec2", module = "te")]
+#[pyclass(frozen, extends = PyVec, name = "vec2")]
 struct Vec2;
-#[pyclass(frozen, extends = PyVec, name = "vec3", module = "te")]
+#[pyclass(frozen, extends = PyVec, name = "vec3")]
 struct Vec3;
-#[pyclass(frozen, extends = PyVec, name = "vec4", module = "te")]
+#[pyclass(frozen, extends = PyVec, name = "vec4")]
 struct Vec4;
 
 impl PyVec {
@@ -465,7 +467,7 @@ impl Vec4 {
 
 // ----- quat -----
 
-#[pyclass(frozen, name = "quat", module = "te")]
+#[pyclass(frozen, name = "quat")]
 pub(crate) struct PyQuat(pub DQuat);
 
 /// The rotation of a `quat` object.
@@ -584,11 +586,27 @@ impl PyQuat {
     fn w(&self) -> f64 {
         self.0.w
     }
+    #[setter]
+    fn set_x(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("x", "quat"))
+    }
+    #[setter]
+    fn set_y(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("y", "quat"))
+    }
+    #[setter]
+    fn set_z(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("z", "quat"))
+    }
+    #[setter]
+    fn set_w(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("w", "quat"))
+    }
 }
 
 // ----- mat4 -----
 
-#[pyclass(frozen, name = "mat4", module = "te")]
+#[pyclass(frozen, name = "mat4")]
 pub(crate) struct PyMat(pub DMat4);
 
 #[pymethods]
@@ -676,7 +694,7 @@ impl PyMat {
 
 // ----- color -----
 
-#[pyclass(frozen, name = "color", module = "te")]
+#[pyclass(frozen, name = "color")]
 pub(crate) struct PyColor(pub Rgba);
 
 #[pymethods]
@@ -760,11 +778,31 @@ impl PyColor {
         let rgb = DVec3::new(f64::from(c.r), f64::from(c.g), f64::from(c.b));
         PyVec::owned(py, Vector::V3(rgb))
     }
+    #[setter]
+    fn set_r(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("r", "color"))
+    }
+    #[setter]
+    fn set_g(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("g", "color"))
+    }
+    #[setter]
+    fn set_b(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("b", "color"))
+    }
+    #[setter]
+    fn set_a(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("a", "color"))
+    }
+    #[setter]
+    fn set_rgb(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("rgb", "color"))
+    }
 }
 
 // ----- rect -----
 
-#[pyclass(frozen, name = "rect", module = "te")]
+#[pyclass(frozen, name = "rect")]
 pub(crate) struct PyRect(pub Rect);
 
 #[pymethods]
@@ -832,11 +870,27 @@ impl PyRect {
     fn h(&self) -> f64 {
         self.0.h
     }
+    #[setter]
+    fn set_x(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("x", "rect"))
+    }
+    #[setter]
+    fn set_y(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("y", "rect"))
+    }
+    #[setter]
+    fn set_w(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("w", "rect"))
+    }
+    #[setter]
+    fn set_h(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("h", "rect"))
+    }
 }
 
 // ----- Ray -----
 
-#[pyclass(frozen, name = "Ray", module = "te")]
+#[pyclass(frozen, name = "Ray")]
 pub(crate) struct PyRay(pub Ray);
 
 #[pymethods]
@@ -884,6 +938,14 @@ impl PyRay {
     }
     fn __deepcopy__(slf: Py<Self>, _memo: &Bound<'_, PyAny>) -> Py<Self> {
         slf
+    }
+    #[setter]
+    fn set_origin(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("origin", "Ray"))
+    }
+    #[setter]
+    fn set_direction(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("direction", "Ray"))
     }
 }
 
@@ -991,6 +1053,26 @@ fn color_constants() -> Vec<(&'static str, PyColor)> {
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let py = m.py();
+    // The names of the types are the bare ones, as messages say them in Tern; the module is told
+    // apart.
+    for class in [
+        py.get_type::<PyVec>(),
+        py.get_type::<Vec2>(),
+        py.get_type::<Vec3>(),
+        py.get_type::<Vec4>(),
+        py.get_type::<PyQuat>(),
+        py.get_type::<PyMat>(),
+        py.get_type::<PyColor>(),
+        py.get_type::<PyRect>(),
+        py.get_type::<PyRay>(),
+    ] {
+        // Assigning its name leaves the type without the module in it, which is what messages
+        // print.
+        let name = class.name()?;
+        class.setattr("__name__", name)?;
+        class.setattr("__module__", "te")?;
+    }
     m.add_class::<PyVec>()?;
     m.add_class::<Vec2>()?;
     m.add_class::<Vec3>()?;

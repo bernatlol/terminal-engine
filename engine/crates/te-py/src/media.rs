@@ -17,7 +17,7 @@ use te_api::{DVec2, Rgba, debug};
 
 use crate::convert::{
     self, bind, color, given, integer, number, number_or, optional_color, optional_number,
-    optional_string, raise, rectangle, string, truth_or, type_error, value_error,
+    optional_string, raise, read_only, rectangle, string, truth_or, type_error, value_error,
 };
 use crate::engine::shared;
 use crate::pinned::Pinned;
@@ -212,6 +212,14 @@ impl PyImage {
     #[getter]
     fn height(&self) -> PyResult<u32> {
         Ok(self.0.get()?.height())
+    }
+    #[setter]
+    fn set_width(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("width", "Image"))
+    }
+    #[setter]
+    fn set_height(&self, _value: &Bound<'_, PyAny>) -> PyResult<()> {
+        Err(read_only("height", "Image"))
     }
 }
 

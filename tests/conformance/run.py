@@ -4,8 +4,8 @@ what they print and every picture they leave.
 
     python tests/conformance/run.py [--tern PATH] [--python PATH] [-k NAME]
 
-The programs are the scripts of `tests/engine/` (their source is valid Python, and is run as it
-is) and the examples of `examples/tern/`, each against the `main.py` next to its `main.tern`.
+The programs are the scripts of `tests/engine/` and of `cases/`, next to this file (their source
+is valid Python and valid Tern, and is run as it is), and the examples of `examples/tern/`, each against the `main.py` next to its `main.tern`.
 `--python` is an interpreter that has the package installed; `--tern` the `tern` binary.
 """
 
@@ -63,7 +63,7 @@ class Runner:
             "python": [str(python), "-I", "-m", "te", "run", "--headless"],
         }
 
-    def run(self, language, folder, script, args, data):
+    def run(self, language, folder, script, args, data, base):
         command = self.commands[language] + args + [script]
         environment = dict(os.environ, TERN_DATA_DIR=str(data), PYTHONUTF8="1")
         done = subprocess.run(
@@ -71,6 +71,8 @@ class Runner:
         )
         out = done.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
         err = done.stderr.decode("utf-8", "replace").replace("\r\n", "\n")
+        # Each language runs in a folder of its own: its path is not a difference.
+        out = out.replace(str(base), "<run>")
         return done.returncode, out, err
 
 
@@ -132,7 +134,7 @@ def script_case(runner, work, source_path):
         args = [a.replace("{out}", str(snapshot)) for a in options(main.read_text("utf-8"))]
         if "--frames" not in args:
             args += ["--frames", "20000"]
-        results.append(runner.run(language, folder, main.name, args, base / "data"))
+        results.append(runner.run(language, folder, main.name, args, base / "data", base))
         snapshots.append(snapshot)
     return compare(name, results, snapshots)
 
@@ -149,7 +151,7 @@ def example_case(runner, work, name, size):
         args += ["--keys", EXAMPLES[name]]
         if size:
             args += ["--size", size]
-        results.append(runner.run(language, project, main, args, base / "data"))
+        results.append(runner.run(language, project, main, args, base / "data", base))
         snapshots.append(snapshot)
     return compare(name, results, snapshots)
 
@@ -158,6 +160,8 @@ def cases():
     for path in sorted((ROOT / "tests" / "engine").iterdir()):
         if path.suffix == ".tern" or (path / "main.tern").is_file():
             yield path.stem, lambda r, w, p=path: script_case(r, w, p)
+    for path in sorted((Path(__file__).parent / "cases").glob("*.py")):
+        yield f"case {path.stem}", lambda r, w, p=path: script_case(r, w, p)
     for path in sorted((ROOT / "examples" / "tern").iterdir()):
         if (path / "main.tern").is_file():
             name = path.name

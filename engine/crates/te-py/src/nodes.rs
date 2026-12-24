@@ -1137,7 +1137,7 @@ fn grid_create(
     kwargs: &Bound<'_, PyDict>,
 ) -> PyResult<NodeRef> {
     let names = &["cells", "walls", "floor", "ceiling"];
-    let values = bind(args, Some(kwargs), "GridMap", names, 0, &["name"])?;
+    let values = bind(args, Some(kwargs), "GridMap", names, 1, &["name"])?;
     let name = optional_string(&values[4], "GridMap: name")?.unwrap_or_else(|| class.to_string());
     let rows = match &values[0] {
         Some(cells) if !cells.is_none() => convert::items(cells)?,

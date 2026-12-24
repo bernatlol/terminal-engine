@@ -159,7 +159,8 @@ def _of(get, name):
     return property(lambda self: get(name))
 
 
-class _Screen:
+# These classes are named as Tern names them, for the messages; `__all__` leaves them out.
+class Screen:
     __slots__ = ()
     width = _of(_core.screen_get, "width")
     height = _of(_core.screen_get, "height")
@@ -182,7 +183,7 @@ class _Screen:
     )
 
 
-class _Caps:
+class Caps:
     __slots__ = ()
     sixel = _of(_core.caps_get, "sixel")
     kitty = _of(_core.caps_get, "kitty")
@@ -191,7 +192,7 @@ class _Caps:
     glyphs = _of(_core.caps_get, "glyphs")
 
 
-class _Mouse:
+class Mouse:
     __slots__ = ()
     x = _of(_core.mouse_get, "x")
     y = _of(_core.mouse_get, "y")
@@ -206,13 +207,13 @@ class _Mouse:
     capture = staticmethod(_core.mouse_capture)
 
 
-class _Clipboard:
+class Clipboard:
     __slots__ = ()
     get = staticmethod(_core.clipboard_get)
     set = staticmethod(_core.clipboard_set)
 
 
-class _Gamepad:
+class Gamepad:
     __slots__ = ()
     axis = staticmethod(_core.gamepad_axis)
     down = staticmethod(_core.gamepad_down)
@@ -221,10 +222,10 @@ class _Gamepad:
 
 def gamepads(*args, **kwargs):
     _bind_arguments(args, kwargs, "te.gamepads", ())
-    return [_Gamepad() for _ in range(_core.gamepad_count())]
+    return [Gamepad() for _ in range(_core.gamepad_count())]
 
 
-class _Music:
+class Music:
     __slots__ = ()
     play = staticmethod(_core.music_play)
     stop = staticmethod(_core.music_stop)
@@ -234,11 +235,11 @@ class _Music:
     )
 
 
-screen = _Screen()
-caps = _Caps()
-mouse = _Mouse()
-clipboard = _Clipboard()
-music = _Music()
+screen = Screen()
+caps = Caps()
+mouse = Mouse()
+clipboard = Clipboard()
+music = Music()
 
 
 # ----- Submodules -----
@@ -302,6 +303,15 @@ from . import ui  # noqa: E402
 
 #: The values of `te.time`, `te.dt`, `te.frame` and `te.fps`, read each time.
 _COMPUTED = ("time", "dt", "frame", "fps")
+
+
+#: What `from te import *` gives: the names of the API.
+__all__ = sorted(
+    name
+    for name in globals()
+    if not name.startswith("_")
+    and name not in ("Screen", "Caps", "Mouse", "Clipboard", "Gamepad", "Music")
+)
 
 
 def __getattr__(name):

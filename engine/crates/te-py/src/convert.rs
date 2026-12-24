@@ -2,8 +2,9 @@
 //! exceptions. The messages are those of `tern-bind`, so that both languages say the same.
 
 use pyo3::exceptions::{
-    PyFileNotFoundError, PyIndexError, PyKeyboardInterrupt, PyNotImplementedError, PyOSError,
-    PyPermissionError, PyRuntimeError, PyTypeError, PyValueError, PyZeroDivisionError,
+    PyAttributeError, PyFileNotFoundError, PyIndexError, PyKeyboardInterrupt,
+    PyNotImplementedError, PyOSError, PyPermissionError, PyRuntimeError, PyTypeError, PyValueError,
+    PyZeroDivisionError,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
@@ -38,6 +39,13 @@ pub(crate) fn type_error(message: impl Into<String>) -> PyErr {
 
 pub(crate) fn value_error(message: impl Into<String>) -> PyErr {
     PyValueError::new_err(message.into())
+}
+
+/// The error of assigning to what can only be read.
+pub(crate) fn read_only(name: &str, class: &str) -> PyErr {
+    PyAttributeError::new_err(format!(
+        "property '{name}' of '{class}' object has no setter"
+    ))
 }
 
 /// The arguments of a call, one place per parameter; `None` for one that was left out.
