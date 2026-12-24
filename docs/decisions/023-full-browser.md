@@ -52,7 +52,8 @@ rules for a program that runs whatever a site sends.
 - **Sharp text.** Drawn with characters, the words of a page are too small to read, so they are read from the
   page (`DOMSnapshot.captureSnapshot`) and written with the terminal's characters over the picture, in their
   color over the color behind them. The cells a piece covers are cleared, and a piece that needs more room than
-  it has pushes what follows on its row. This is on unless `--no-sharp-text` or Alt+S turn it off. Only the
+  it has pushes what follows on its row; clicks and
+  hover on a written word go to where that word is on the page, not to what is under its cell. This is on unless `--no-sharp-text` or Alt+S turn it off. Only the
   page itself is read, not its frames, and it does not know what covers what: under a box drawn over the page,
   its words may show through. Passwords are written as dots.
 - **One column is 7 page pixels** and a row 14, about a letter of body text, so that lines of sharp text fit.

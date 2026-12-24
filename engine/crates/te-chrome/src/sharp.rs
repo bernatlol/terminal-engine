@@ -222,19 +222,33 @@ fn behind(image: &Framebuffer, view: (u32, u32), piece: &TextBox) -> Rgba {
         .map_or(Rgba::BLACK, |(_, &(_, color))| color)
 }
 
+/// The place of the page, in its pixels, that the character written on a cell of the screen came from.
+/// Cells that are not here show the place under them.
+pub(crate) type Places = HashMap<(u16, u16), (f64, f64)>;
+
 /// Writes the pieces over the page, each on the row of its middle. Those much taller than a row are
 /// left to the picture, which shows very large letters well enough. The cells a piece covers are
 /// cleared first, so that no parts of its drawn letters are left around the written ones.
 ///
 /// Letters of a page are not all as wide as a cell, so a piece may need more room than it has on the
-/// page: what follows it on the row then moves right. Only the edge of the screen cuts a line.
+/// page: what follows it on the row then moves right. Only the edge of the screen cuts a line. So that
+/// a click lands on what is under the pointer on the screen, the place of the page that each written
+/// cell came from is given back.
 pub(crate) fn draw(
     grid: &mut CellGrid,
     shape: Shape,
     texts: &[TextBox],
     depth: ColorDepth,
     image: &Framebuffer,
-) {
+) -> Places {
+    let mut places = Places::new();
+    // A place inside the page.
+    let inside = |x: f64, y: f64| {
+        (
+            x.clamp(0.0, f64::from(shape.view.0.max(1) - 1)),
+            y.clamp(0.0, f64::from(shape.view.1.max(1) - 1)),
+        )
+    };
     let across = f64::from(shape.view.0) / f64::from(shape.cols.max(1));
     let down = f64::from(shape.view.1) / f64::from(shape.rows.max(1));
     let mut rows: Vec<Vec<(&TextBox, Rgba)>> = vec![Vec::new(); usize::from(shape.rows)];
@@ -268,17 +282,31 @@ pub(crate) fn draw(
         let mut spaced = true;
         for (piece, back) in pieces {
             let mut col = (piece.x / across).round() as i64;
+            let middle = piece.y + piece.height / 2.0;
             if col <= free {
                 // A gap on the page stays one, unless a space of the text already keeps them apart.
                 let apart = piece.x - ended > across / 4.0;
                 col = free + i64::from(apart && !spaced && !piece.text.starts_with(' '));
+                // The cell left empty stands for the gap, wherever it was pushed to.
+                if col > free && free >= 0 && free < i64::from(shape.cols) {
+                    let gap = inside((ended + piece.x) / 2.0, middle);
+                    places.insert((free as u16, shape.top + row), gap);
+                }
             }
+            let total: u32 = piece.text.chars().map(|c| u32::from(char_width(c))).sum();
+            let mut before = 0;
             for c in piece.text.chars() {
                 let size = i64::from(char_width(c));
                 if col + size > i64::from(shape.cols) {
                     break;
                 }
                 if col >= 0 && size > 0 {
+                    // The character's own middle on the page.
+                    let part = (f64::from(before) + size as f64 / 2.0) / f64::from(total.max(1));
+                    let at = inside(piece.x + part * piece.width, middle);
+                    for cell in col..col + size {
+                        places.insert((cell as u16, shape.top + row), at);
+                    }
                     write(
                         grid,
                         (col as u16, shape.top + row),
@@ -289,12 +317,14 @@ pub(crate) fn draw(
                     );
                 }
                 col += size;
+                before += size as u32;
             }
             free = col;
             ended = piece.x + piece.width;
             spaced = piece.text.ends_with(' ');
         }
     }
+    places
 }
 
 /// One character of a page, in its color over what is behind.
@@ -365,6 +395,37 @@ mod tests {
             .map(|c| c.ch)
             .collect();
         assert_eq!(row, "narrow letters x tai");
+    }
+
+    #[test]
+    fn a_word_that_is_pushed_keeps_its_place_on_the_page() {
+        let shape = Shape {
+            top: 1,
+            cols: 40,
+            rows: 2,
+            view: (280, 28),
+            scale: 1.0,
+            frame: (80, 8),
+        };
+        let piece = |x, width, text: &str| TextBox {
+            x,
+            y: 0.0,
+            width,
+            height: 14.0,
+            text: text.into(),
+            color: Rgba::BLACK,
+        };
+        let mut grid = CellGrid::new(40, 3);
+        // Ten letters in the room of five cells, then a word after a gap: it moves five cells right.
+        let texts = [piece(0.0, 35.0, "narrowness"), piece(49.0, 28.0, "next")];
+        let white = Framebuffer::filled(280, 28, Rgba::WHITE);
+        let places = draw(&mut grid, shape, &texts, ColorDepth::TrueColor, &white);
+        // The last letter of the first word is over the middle of its own end.
+        assert_eq!(places[&(9, 1)], (33.25, 7.0));
+        // The gap, and the first letter of the second word.
+        assert_eq!(places[&(10, 1)], (42.0, 7.0));
+        assert_eq!(places[&(11, 1)], (52.5, 7.0));
+        assert_eq!(places.get(&(20, 1)), None);
     }
 
     #[test]

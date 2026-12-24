@@ -17,6 +17,8 @@ use te_gfx::encode::Mode;
 
 const PATIENCE: Duration = Duration::from_secs(30);
 const COLS: u16 = 100;
+/// Longer than the time in which two presses are a double click.
+const DOUBLE: Duration = Duration::from_millis(550);
 const ROWS: u16 = 33;
 
 /// Written past the capture of the test runner, so that a skipped test is seen.
@@ -76,6 +78,15 @@ a,#c,#d{position:absolute;left:0;width:300px;height:40px;display:block;backgroun
 <script>document.title='Form';
 addEventListener('scroll',()=>{if(scrollY>50)document.title='scrolled'});</script>"#;
 
+/// Links one after another in a font narrower than the cells: their words are pushed right.
+const LINKS: &str = r##"<!doctype html><meta charset=utf-8><title>links</title>
+<body style="font:12px Arial,sans-serif">
+<a href="#Privacy">Privacy Policy</a> <a href="#Terms">Terms of Service</a>
+<a href="#Cookies">Cookie Settings</a> <a href="#Access">Accessibility</a>
+<a href="#Thin">illlllllliiii</a> <a href="#Contact">Contact</a> <a href="#Careers">Careers</a>
+<br><a href="#Delete">Delete account</a> <a href="#Keep">Keep account</a>
+<script>onhashchange=()=>document.title='went to '+location.hash</script>"##;
+
 /// Serves the pages of the tests, a thread for each connection.
 fn server() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
@@ -95,6 +106,8 @@ fn server() -> String {
                 let path = request.split(' ').nth(1).unwrap_or("/");
                 let (kind, body) = if path == "/" {
                     ("text/html", FORM.to_string())
+                } else if path == "/links" {
+                    ("text/html", LINKS.to_string())
                 } else if let Some(query) = path.strip_prefix("/search?") {
                     let query: String = query
                         .chars()
@@ -173,6 +186,23 @@ fn screen(browser: &mut FullBrowser) -> String {
     let mut grid = CellGrid::new(COLS, ROWS);
     browser.draw(&mut grid);
     te_gfx::raster::to_text(&grid)
+}
+
+/// The cell where `text` starts on the screen, once it is there.
+fn find(browser: &mut FullBrowser, text: &str) -> (u16, u16) {
+    let start = Instant::now();
+    loop {
+        let shown = screen(browser);
+        let found = shown.lines().enumerate().skip(2).find_map(|(row, line)| {
+            let at = line.find(text)?;
+            Some((line[..at].chars().count() as u16, row as u16))
+        });
+        if let Some(found) = found {
+            return found;
+        }
+        assert!(start.elapsed() < PATIENCE, "no {text:?} in\n{shown}");
+        thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// The process numbers whose command line names `folder`.
@@ -445,4 +475,39 @@ fn a_program_that_is_not_there_leaves_nothing() {
         assert!(FullBrowser::launch(options, 80, 24).is_err());
     }
     assert_eq!(std::fs::read_dir(&temp).expect("the folder").count(), 0);
+}
+
+#[test]
+fn a_click_on_a_written_word_reaches_that_word() {
+    let temp = folder("words");
+    let Some(mut browser) = browser(&temp) else {
+        return;
+    };
+    let site = server();
+    browser.open(&format!("{site}/links"));
+    until(&mut browser, "the page", |b| {
+        b.title() == "links" && b.frame().is_some()
+    });
+    let links = [
+        ("Keep account", "Keep"),
+        ("Delete account", "Delete"),
+        ("Careers", "Careers"),
+        ("Contact", "Contact"),
+        ("Accessibility", "Access"),
+        ("Cookie Settings", "Cookies"),
+        ("Terms of Service", "Terms"),
+        ("Privacy Policy", "Privacy"),
+    ];
+    // Each word at its first and its last letter. Every click goes somewhere new.
+    for last in [false, true] {
+        for (words, name) in links {
+            let (col, row) = find(&mut browser, words);
+            let col = col + if last { words.len() as u16 - 1 } else { 0 };
+            mouse(&mut browser, col, row, MouseKind::Down(MouseButton::Left));
+            mouse(&mut browser, col, row, MouseKind::Up(MouseButton::Left));
+            let title = format!("went to #{name}");
+            until(&mut browser, &title, |b| b.title() == title);
+            thread::sleep(DOUBLE);
+        }
+    }
 }

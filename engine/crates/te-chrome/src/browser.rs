@@ -18,7 +18,7 @@ use crate::input::{self, Pointer};
 use crate::line::Line;
 use crate::process::{self, Process};
 use crate::profile;
-use crate::sharp::{self, TextBox};
+use crate::sharp::{self, Places, TextBox};
 use crate::view::{Drawn, Shape};
 
 /// How the name of a tab starts until the browser has made it.
@@ -175,6 +175,8 @@ pub struct FullBrowser {
     pub(crate) overlay: Overlay,
     pub(crate) message: Option<String>,
     pub(crate) drawn: Drawn,
+    /// Where the words last written on the screen are on the page, for the mouse.
+    pub(crate) places: Places,
     held: Option<MouseButton>,
     clicked: Option<(Instant, u16, u16, u8)>,
     /// Pictures of the page received.
@@ -266,6 +268,7 @@ impl FullBrowser {
             overlay: Overlay::None,
             message: None,
             drawn: Drawn::default(),
+            places: Places::new(),
             held: None,
             clicked: None,
             frames: 0,
@@ -562,6 +565,7 @@ impl FullBrowser {
             }
         }
         self.watch(self.active);
+        self.places.clear();
     }
 
     /// The size of the screen, in cells.
@@ -595,6 +599,7 @@ impl FullBrowser {
         }
         self.active = index;
         self.held = None;
+        self.places.clear();
         let target = self.tabs[index].target.clone();
         if !target.starts_with(NEW) {
             self.tell_browser("Target.activateTarget", json!({ "targetId": target }));
@@ -1092,6 +1097,10 @@ impl FullBrowser {
             .unwrap_or((0, shape.top, shape.cols, shape.rows));
         let inside = col >= left && col - left < cols && row >= top && row - top < rows;
         inside.then(|| {
+            // A word may be written away from where the page has it: it is that word that is meant.
+            if let Some(&place) = self.places.get(&(col, row)) {
+                return place;
+            }
             let at = |cell: u16, cells: u16, pixels: u32| {
                 (f64::from(cell) + 0.5) * f64::from(pixels) / f64::from(cells)
             };

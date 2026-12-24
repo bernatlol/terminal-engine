@@ -204,6 +204,7 @@ impl FullBrowser {
     pub fn draw(&mut self, grid: &mut CellGrid) -> Option<PictureArea> {
         self.set_size(grid.cols(), grid.rows());
         self.update();
+        self.places.clear();
         grid.clear();
         let shape = self.shape();
         if shape.top == 2 {
@@ -295,7 +296,7 @@ impl FullBrowser {
             }
         }
         if self.options.sharp_text {
-            sharp::draw(grid, shape, &tab.texts, self.options.colors, frame_of);
+            self.places = sharp::draw(grid, shape, &tab.texts, self.options.colors, frame_of);
         }
         None
     }
