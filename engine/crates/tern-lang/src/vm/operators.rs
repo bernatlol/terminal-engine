@@ -50,6 +50,19 @@ impl Vm {
         matches!(self.heap.object(value), Some(Object::Instance(_)))
     }
 
+    /// Whether a named tuple has a class that defines this comparison: plain ones compare as
+    /// tuples.
+    pub(super) fn compares_by_its_class(&self, op: CmpOp, value: Value) -> bool {
+        let Some(Object::Tuple(tuple)) = self.heap.object(value) else {
+            return false;
+        };
+        let (Some(class), Some((special, _))) = (tuple.class, comparison_specials(op)) else {
+            return false;
+        };
+        self.class_special(class, special).is_some()
+            || op == CmpOp::NotEq && self.class_special(class, Special::Eq).is_some()
+    }
+
     fn is_not_implemented(&self, value: Value) -> bool {
         value.identical(self.not_implemented)
     }
@@ -79,13 +92,37 @@ impl Vm {
         inplace: bool,
     ) -> VmResult<Option<Value>> {
         let Some((forward, reflected, augmented)) = binary_specials(op) else {
-            return Ok(None);
+            return match op {
+                BinOp::BitOr => self.union_of_forms(a, b),
+                _ => Ok(None),
+            };
         };
         // The methods can run code that drops the operands from wherever they were.
         let roots = self.root_all(&[a, b]);
         let result = self.ask_binary(a, b, forward, reflected, inplace.then_some(augmented), None);
         self.roots.truncate(roots);
         result
+    }
+
+    /// `|` of the forms of `typing`, such as `Optional[int] | None`, which their class answers
+    /// for in `__tern_or__`.
+    fn union_of_forms(&mut self, a: Value, b: Value) -> VmResult<Option<Value>> {
+        let Some(symbol) = self.symbols.lookup("__tern_or__") else {
+            return Ok(None);
+        };
+        for (object, other, reflected) in [(a, b, false), (b, a, true)] {
+            let method = self
+                .instance_class(object)
+                .and_then(|class| self.class_lookup(class, symbol));
+            if let Some(method) = method {
+                let roots = self.root_all(&[a, b, method]);
+                let result = self.call_value(method, &[object, other, Value::Bool(reflected)]);
+                self.roots.truncate(roots);
+                let result = result?;
+                return Ok((!self.is_not_implemented(result)).then_some(result));
+            }
+        }
+        Ok(None)
     }
 
     /// `pow(a, b, modulus)` by the special methods of `a` and `b`, asked as for `a ** b`. The
@@ -169,6 +206,11 @@ impl Vm {
         if let Some(result) = answer? {
             return Ok(result);
         }
+        // The members of an `IntEnum` compare as the integers they are.
+        let (x, y) = (self.unwrap_int(a), self.unwrap_int(b));
+        if !x.identical(a) || !y.identical(b) {
+            return self.compare_value(op, x, y);
+        }
         match op {
             CmpOp::Eq => Ok(Value::Bool(a.identical(b))),
             CmpOp::NotEq => Ok(Value::Bool(!a.identical(b))),
@@ -208,7 +250,7 @@ impl Vm {
         }
         match self.special(value, Special::Len) {
             Some(_) => Ok(self.length_of(value)? != 0),
-            None => Ok(true),
+            None => Ok(self.int_value(value) != Some(0)),
         }
     }
 

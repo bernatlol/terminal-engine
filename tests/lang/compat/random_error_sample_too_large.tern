@@ -1,0 +1,5 @@
+import random
+
+random.seed(1)
+print(len(random.sample([1, 2, 3], 3)))
+random.sample([1, 2, 3], 4)

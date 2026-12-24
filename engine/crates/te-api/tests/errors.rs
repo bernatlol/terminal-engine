@@ -307,7 +307,7 @@ impl Backend for CtrlC {
 }
 
 #[test]
-fn ctrl_c_closes_a_game_and_an_error_screen_raises_its_error() {
+fn ctrl_c_closes_a_game_and_an_error_screen_with_keyboard_interrupt() {
     for broken in [false, true] {
         let typed = Rc::new(Cell::new(false));
         let flag = typed.clone();
@@ -332,7 +332,12 @@ fn ctrl_c_closes_a_game_and_an_error_screen_raises_its_error() {
         let mut host = MockHost::new();
         let update = failing(Rc::new(Cell::new(0)), Rc::new(Cell::new(broken)));
         let result = session::run(&shared, &mut host, update_only(update), quick());
-        assert_eq!(result.is_err(), broken, "{result:?}");
+        // A script that opens one window after another must be able to leave, from both.
+        let wanted = te_api::ErrorKind::KeyboardInterrupt;
+        assert!(
+            matches!(&result, Err(te_api::Error::Api(e)) if e.kind == wanted),
+            "broken: {broken}, {result:?}"
+        );
         assert!(!session::window_open(&shared));
     }
 }

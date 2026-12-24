@@ -1,0 +1,3 @@
+print("loading noisy as", __name__)
+loads = []
+loads.append(1)

@@ -1,0 +1,12 @@
+import time
+
+now = time.time()
+print(type(now).__name__, now > 1_600_000_000)
+a = time.monotonic()
+b = time.monotonic()
+print(type(a).__name__, b >= a)
+start = time.perf_counter()
+total = 0
+for i in range(1000):
+    total += i
+print(total, time.perf_counter() >= start)

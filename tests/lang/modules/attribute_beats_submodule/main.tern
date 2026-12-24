@@ -1,0 +1,6 @@
+from pkg import item, other
+
+print(item, other.__name__)
+import pkg.item
+
+print(pkg.item.VALUE)

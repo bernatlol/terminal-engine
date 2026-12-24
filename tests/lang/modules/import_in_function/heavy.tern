@@ -1,0 +1,5 @@
+print("heavy loaded")
+
+
+def square(n):
+    return n * n

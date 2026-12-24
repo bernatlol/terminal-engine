@@ -1,0 +1,12 @@
+from collections import namedtuple
+
+Item = namedtuple("Item", "name price qty")
+apple = Item("apple", 0.5, 10)
+print(apple)
+print(Item._fields)
+print(apple._asdict())
+cheaper = apple._replace(price=0.25)
+print(cheaper, apple.price)
+print(Item._make(["pear", 1.0, 2]))
+total = sum(i.price * i.qty for i in [apple, cheaper])
+print(total)

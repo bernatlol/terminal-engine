@@ -1,0 +1,12 @@
+from itertools import combinations
+
+print(list(combinations("abcd", 2)))
+print(list(combinations([1, 2, 3, 4, 5], 3)))
+print(list(combinations([1, 2], 0)))
+print(list(combinations([1, 2], 3)))
+pairs = [(a, b) for a, b in combinations([5, 1, 9, 3, 7], 2) if a + b == 10]
+print(pairs)
+try:
+    list(combinations([1], -1))
+except ValueError:
+    print("negative r: ValueError")

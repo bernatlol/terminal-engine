@@ -166,6 +166,8 @@ pub struct Composer {
     pub options: EncodeOptions,
     /// The real picture on the screen, and the pixels it was made from.
     shown: Option<(Picture, Framebuffer)>,
+    /// The cells of the grid that text has been written on in the frame being composed.
+    written: Vec<bool>,
 }
 
 impl Composer {
@@ -175,6 +177,7 @@ impl Composer {
             encoder: Encoder::new(),
             options,
             shown: None,
+            written: Vec::new(),
         }
     }
 
@@ -201,8 +204,11 @@ impl Composer {
                 self.shown = None;
                 self.encoder
                     .encode(&screen.canvas, screen.mode(), &self.options, grid);
+                self.written.clear();
+                let cells = usize::from(grid.cols()) * usize::from(grid.rows());
+                self.written.resize(cells, false);
                 for (col, row, text, style) in &screen.texts {
-                    put_over(grid, *col, *row, text, *style);
+                    put_over(grid, &mut self.written, *col, *row, text, *style);
                 }
             }
         }
@@ -483,12 +489,17 @@ fn behind(canvas: &Framebuffer, col: u16, row: u16, cell: (u16, u16)) -> Color {
 }
 
 /// Writes text over the picture. Where the style has a default background, each cell keeps the color
-/// behind it.
-fn put_over(grid: &mut CellGrid, col: u16, row: u16, text: &str, style: Style) {
-    if style.bg != Color::Default {
-        grid.put_text(col, row, text, style);
-        return;
-    }
+/// behind it: that of the picture, or the background of the text already there.
+fn put_over(
+    grid: &mut CellGrid,
+    written: &mut [bool],
+    col: u16,
+    row: u16,
+    text: &str,
+    style: Style,
+) {
+    let width = usize::from(grid.cols());
+    let at = |x: u16| usize::from(row) * width + usize::from(x);
     let mut x = col;
     let mut one = [0u8; 4];
     for ch in text.chars() {
@@ -499,13 +510,21 @@ fn put_over(grid: &mut CellGrid, col: u16, row: u16, text: &str, style: Style) {
         else {
             break;
         };
-        // A half block shows two colors: take the lower one, which is the cell's background.
-        let bg = if below == ' ' || below == '▀' {
+        let bg = if style.bg != Color::Default {
+            style.bg
+        } else if written.get(at(x)) == Some(&true) || below == ' ' || below == '▀' {
+            // A half block shows two colors: take the lower one, which is the cell's background.
             under.bg
         } else {
             under.fg
         };
-        x = grid.put_text(x, row, ch.encode_utf8(&mut one), Style { bg, ..style });
+        let next = grid.put_text(x, row, ch.encode_utf8(&mut one), Style { bg, ..style });
+        for x in x..next {
+            if let Some(cell) = written.get_mut(at(x)) {
+                *cell = true;
+            }
+        }
+        x = next;
     }
 }
 

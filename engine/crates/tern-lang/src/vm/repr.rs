@@ -1,12 +1,13 @@
 //! `repr()` and `str()` of every built-in value, character for character as CPython prints them.
 
 use super::Vm;
+use super::dict::DictKind;
 use super::error::{ExcKind, VmResult, error, type_error};
 use super::object::{Object, ViewKind};
 use super::ops::{DEPTH_LIMIT, check_length};
 use super::special::Special;
 use super::unicode::is_printable;
-use super::value::Value;
+use super::value::{ObjRef, Value};
 
 /// Containers that may be nested while printing one; deeper ones raise `RecursionError`.
 const NESTING_LIMIT: usize = DEPTH_LIMIT as usize;
@@ -129,6 +130,7 @@ impl Vm {
     }
 
     pub(super) fn repr_of(&mut self, value: Value) -> VmResult<String> {
+        self.work(1)?;
         Ok(match value {
             Value::Undefined => "<undefined>".into(),
             Value::None => "None".into(),
@@ -148,6 +150,7 @@ impl Vm {
                         Object::List(_) => "[...]".into(),
                         Object::Dict(_) => "{...}".into(),
                         Object::Tuple(_) => "(...)".into(),
+                        Object::Deque(_) => "[...]".into(),
                         _ => "...".into(),
                     });
                 }
@@ -179,12 +182,21 @@ impl Vm {
         let mut length = 0;
         for &item in items {
             let part = self.repr_of(item)?;
-            // The same long text many times over could not be held.
             length += part.len() + 2;
-            check_length(length)?;
+            self.check_text(length)?;
             parts.push(part);
         }
         Ok(parts.join(", "))
+    }
+
+    /// Fails when a text of this length, built of many parts, would be too long to hold: the same
+    /// long part many times over could be.
+    fn check_text(&mut self, length: usize) -> VmResult<()> {
+        check_length(length)?;
+        if length > 1 << 16 {
+            self.check_memory(length * 2)?;
+        }
+        Ok(())
     }
 
     /// `repr` of a list, read as it is at each step: printing an item can change it.
@@ -196,12 +208,55 @@ impl Vm {
             let part = self.repr_of(item);
             self.roots.truncate(roots);
             let part = part?;
-            // The same long text many times over could not be held.
+            length += part.len() + 2;
+            self.check_text(length)?;
+            parts.push(part);
+        }
+        Ok(format!("[{}]", parts.join(", ")))
+    }
+
+    /// `Point(x=1, y=2)`.
+    fn repr_named_tuple(&mut self, class: ObjRef, items: &[Value]) -> VmResult<String> {
+        let name = self.class(class).name.clone();
+        let fields = self.named_tuple_fields(class);
+        let roots = self.root_all(items);
+        let mut parts = Vec::with_capacity(items.len());
+        for (field, &item) in fields.iter().zip(items) {
+            match self.repr_of(item) {
+                Ok(text) => parts.push(format!("{field}={text}")),
+                Err(e) => {
+                    self.roots.truncate(roots);
+                    return Err(e);
+                }
+            }
+        }
+        self.roots.truncate(roots);
+        Ok(format!("{name}({})", parts.join(", ")))
+    }
+
+    /// A `Counter` shows its entries the most common first, or in order when the counts do not
+    /// compare.
+    fn repr_counter(&mut self, counter: Value) -> VmResult<String> {
+        let ordered = match self.most_common(counter) {
+            Ok(entries) => entries,
+            Err(e) if e.kind.is_a(ExcKind::TypeError) => self.dict(counter).iter().collect(),
+            Err(e) => return Err(e),
+        };
+        let roots = self.roots.len();
+        for &(key, value) in &ordered {
+            self.roots.extend([key, value]);
+        }
+        let mut parts = Vec::with_capacity(ordered.len());
+        let mut length = 0;
+        for (key, value) in ordered {
+            let key = self.repr_of(key)?;
+            let part = format!("{key}: {}", self.repr_of(value)?);
             length += part.len() + 2;
             check_length(length)?;
             parts.push(part);
         }
-        Ok(format!("[{}]", parts.join(", ")))
+        self.roots.truncate(roots);
+        Ok(format!("Counter({{{}}})", parts.join(", ")))
     }
 
     fn repr_dict(&mut self, dict: Value) -> VmResult<String> {
@@ -216,7 +271,7 @@ impl Vm {
             self.roots.truncate(roots);
             let part = part?;
             length += part.len() + 2;
-            check_length(length)?;
+            self.check_text(length)?;
             parts.push(part);
         }
         Ok(format!("{{{}}}", parts.join(", ")))
@@ -228,16 +283,47 @@ impl Vm {
         };
         Ok(match self.heap.get(r) {
             Object::Free => "<freed object>".into(),
-            Object::Str(s) => str_repr(&s.text()),
+            Object::Str(s) => {
+                let text = s.text();
+                self.check_memory(text.len().saturating_mul(2))?;
+                self.work_bytes(text.len())?;
+                str_repr(&text)
+            }
             Object::List(_) => self.repr_list(value)?,
-            Object::Tuple(items) => {
-                let items = items.to_vec();
-                match items.len() {
-                    1 => format!("({},)", self.repr_items(&items)?),
-                    _ => format!("({})", self.repr_items(&items)?),
+            Object::Tuple(tuple) => {
+                let (items, class) = (tuple.to_vec(), tuple.class);
+                match (class, items.len()) {
+                    (Some(class), _) => self.repr_named_tuple(class, &items)?,
+                    (None, 1) => format!("({},)", self.repr_items(&items)?),
+                    (None, _) => format!("({})", self.repr_items(&items)?),
                 }
             }
-            Object::Dict(_) => self.repr_dict(value)?,
+            Object::Dict(dict) => match dict.kind {
+                DictKind::Plain => self.repr_dict(value)?,
+                DictKind::Default(factory) => {
+                    let factory = match factory {
+                        Value::None => "None".to_string(),
+                        _ => self.repr_of(factory)?,
+                    };
+                    format!("defaultdict({factory}, {})", self.repr_dict(value)?)
+                }
+                DictKind::Ordered if dict.is_empty() => "OrderedDict()".into(),
+                DictKind::Ordered => format!("OrderedDict({})", self.repr_dict(value)?),
+                DictKind::Counter if dict.is_empty() => "Counter()".into(),
+                DictKind::Counter => self.repr_counter(value)?,
+            },
+            Object::Deque(deque) => {
+                let items: Vec<Value> = deque.items.iter().copied().collect();
+                let maxlen = deque.maxlen;
+                let items = self.repr_items(&items)?;
+                match maxlen {
+                    Some(maxlen) => format!("deque([{items}], maxlen={maxlen})"),
+                    None => format!("deque([{items}])"),
+                }
+            }
+            &Object::TupleGetter(at) => {
+                format!("_tuplegetter({at}, 'Alias for field number {at}')")
+            }
             Object::Set(set) => {
                 let frozen = set.frozen;
                 let items: Vec<Value> = set.iter().collect();
@@ -260,11 +346,20 @@ impl Vm {
                 format!("slice({})", self.repr_items(&parts)?)
             }
             Object::Cell(_) => format!("<cell at {:#x}>", Self::address(value)),
-            Object::Function(function) => format!(
-                "<function {} at {:#x}>",
-                function.code.qualname,
-                Self::address(value)
-            ),
+            Object::Function(function) => {
+                // `functools.wraps` gives a function the name of another.
+                let renamed = function.attributes.as_ref().and_then(|attributes| {
+                    attributes
+                        .iter()
+                        .find(|&(key, _)| {
+                            self.heap.as_str(key).is_some_and(|k| &*k == "__qualname__")
+                        })
+                        .and_then(|(_, name)| self.heap.as_str(name))
+                });
+                let name =
+                    renamed.map_or_else(|| function.code.qualname.to_string(), |n| n.to_string());
+                format!("<function {name} at {:#x}>", Self::address(value))
+            }
             &Object::BoundMethod { receiver, function } => {
                 if let Some(Object::Function(method)) = self.heap.object(function) {
                     let name = method.code.qualname.clone();
@@ -298,7 +393,18 @@ impl Vm {
                 }
             }
             Object::NotImplemented => "NotImplemented".into(),
-            Object::Module(module) => format!("<module '{}' (built-in)>", module.name),
+            Object::Module(module) => {
+                let file = module
+                    .script
+                    .and_then(|index| self.module_text(index, "__file__"));
+                match file {
+                    Some(file) if file.starts_with('<') => {
+                        format!("<module '{}' (frozen)>", module.name)
+                    }
+                    Some(file) => format!("<module '{}' from '{file}'>", module.name),
+                    None => format!("<module '{}' (built-in)>", module.name),
+                }
+            }
             &Object::MethodDescriptor { native, class, .. } => format!(
                 "<method '{}' of '{}' objects>",
                 native.name,
@@ -332,9 +438,13 @@ impl Vm {
                 let name = self.type_name(value);
                 format!("<{name} object at {:#x}>", Self::address(value))
             }
-            &Object::View { kind, .. } => {
+            &Object::View { kind, dict } => {
+                let ordered = matches!(self.dict_kind(Value::Obj(dict)), Some(DictKind::Ordered));
                 let items = self.sequence_items(value)?;
                 let name = match kind {
+                    ViewKind::Keys if ordered => "odict_keys",
+                    ViewKind::Values if ordered => "odict_values",
+                    ViewKind::Items if ordered => "odict_items",
                     ViewKind::Keys => "dict_keys",
                     ViewKind::Values => "dict_values",
                     ViewKind::Items => "dict_items",

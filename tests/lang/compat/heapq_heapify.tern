@@ -1,0 +1,13 @@
+import heapq
+
+data = [9, 4, 7, 1, 8, 2, 6, 3, 5, 0]
+print(heapq.heapify(data))
+print(data)
+print(heapq.heappushpop(data, -1), data)
+print(heapq.heappushpop(data, 10), data)
+print(heapq.heapreplace(data, -5), data)
+empty = []
+print(heapq.heappushpop(empty, 3), empty)
+letters = list("terminal")
+heapq.heapify(letters)
+print(letters)

@@ -1,0 +1,16 @@
+from itertools import islice, count
+
+print(list(islice("abcdefg", 3)))
+print(list(islice("abcdefg", 2, 5)))
+print(list(islice("abcdefg", 1, None, 2)))
+print(list(islice("abcdefg", None)))
+print(list(islice(count(), 5, 15, 3)))
+print(list(islice([1, 2], 10)), list(islice([1, 2], 5, 9)))
+numbers = iter(range(10))
+print(list(islice(numbers, 3)))
+print(list(islice(numbers, 3)))
+print(next(numbers))
+try:
+    islice("abc", -1)
+except ValueError:
+    print("negative stop: ValueError")

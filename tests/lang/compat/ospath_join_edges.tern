@@ -1,0 +1,8 @@
+from os import path
+
+print(path.join("a", "/b", "c"))
+print(path.join("a"), repr(path.join("")), path.join("a", "", "b"))
+print(path.split("a/b/"), path.split("/"), path.split("name"))
+print(path.splitext("dir.d/file"), path.splitext("a."), path.splitext("..rc"))
+print(path.normpath(""), path.normpath("./a//b/."), path.normpath("../x/.."))
+print(path.basename(""), repr(path.dirname("/a")))

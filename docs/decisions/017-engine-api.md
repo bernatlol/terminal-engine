@@ -156,12 +156,26 @@ tables of `docs/API.md` also leave many details open.
   `origin, direction`.
 - `GridMap`, above.
 
+## The Tern binding
+
+`tern-bind` is the module `te`, and `tern run` runs every script with it.
+
+| Point | Decision |
+|---|---|
+| A script without `te` | Behaves as before: arguments, streams, exit status, memory limit and Ctrl+C. |
+| `open`, `os` | Checked against the permissions only in a project with a `tern.toml`; a script on its own reaches what its user does. |
+| Vectors, `+=` and the like | Change the vector itself, so a property changed that way (`node.position += v`) moves. `q = p` then `p += v` changes both. |
+| `color.rgb` | A `vec3` of 0 to 255. |
+| `is_inside_tree` | A property, not a method. |
+| `te.tween` | Also has `.cancel()` and `.done`. |
+
 ## Not built yet
 
-Scripts cannot use `te` yet: there is no binding. In `te-api` itself, the permission question is only asked
-before the window opens (with it open the access is refused), network access is not asked about at all, hot
-reload has its call points but nothing reloads, and models are not loaded again when their files change. The
-`voxel` and `gpu` renderers and glTF do not exist, and `rumble` does nothing.
+2D and game node classes, shapes, physics queries, widgets, networking, the web and video answer
+`NotImplementedError` in Tern. `tern repl` does not have `te`. The permission question is only asked before the
+window opens (with it open the access is refused), network access is not asked about at all, hot reload has its
+call points but nothing reloads, and models are not loaded again when their files change. The `voxel` and `gpu`
+renderers and glTF do not exist, and `rumble` does nothing.
 
 ## Consequences
 

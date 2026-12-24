@@ -4,7 +4,9 @@
 > Single source (planned): the `te-api` crate. This document is the contract; names may be added, but
 > **not changed** without an ADR.
 >
-> **Not built yet:** scripts cannot use `te` today, and there is no Python package. Parts of it already exist
+> **Status:** Tern scripts can use `te` with `tern run`. What is not built raises `NotImplementedError`: 2D
+> and game nodes, shapes and physics (§8), `te.ui` (§10) and networking, web and video (§11). There is no
+> Python package yet. Parts of those exist
 > in the Rust crates (see the [roadmap](../ROADMAP.md)).
 
 Conventions:
@@ -64,7 +66,7 @@ class Player(Node3D):
 app = te.App(title="World", mode="mosaic")
 world = app.root
 world.add(DirectionalLight(direction=vec3(-1, -2, -1)))
-world.add(MeshInstance(Mesh.plane(50), Material(color=color("#3a5"))))
+world.add(MeshInstance(Mesh.plane(50), Material(color=color("#33aa55"))))
 world.add(MeshInstance(Mesh.load("assets/house.obj"), position=vec3(0, 0, -8)))
 world.add(Player(name="Player"))
 app.run()

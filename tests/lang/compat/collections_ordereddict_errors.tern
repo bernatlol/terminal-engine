@@ -1,0 +1,18 @@
+from collections import OrderedDict
+
+d = OrderedDict()
+try:
+    d.popitem()
+except KeyError as error:
+    print("popitem:", error)
+try:
+    d.move_to_end("zz")
+except KeyError as error:
+    print("move_to_end:", error)
+d["a"] = 1
+d["b"] = 2
+d["a"] = 3
+print(list(d.items()))
+del d["a"]
+d["a"] = 4
+print(list(d.keys()), list(d.values()))

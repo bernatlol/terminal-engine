@@ -1,0 +1,16 @@
+import json
+
+bad = ["", "{'a': 1}", "{\"a\" 1}", "[1 2]", "tru", "\"open", "{}{}", "01", "[1,\n2", "{\"a\": 1 \"b\": 2}"]
+for text in bad:
+    try:
+        json.loads(text)
+        print("accepted", repr(text))
+    except ValueError as e:
+        print(repr(text), "->", e)
+# The wording for a trailing comma changed between CPython versions: only the rejection is checked.
+for text in ["[1,]", "[1,\n2,\n]", "{\"a\": 1,}"]:
+    try:
+        json.loads(text)
+        print("accepted", repr(text))
+    except ValueError:
+        print("rejected", repr(text))

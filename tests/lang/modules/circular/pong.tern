@@ -1,0 +1,13 @@
+print("pong start")
+import ping
+
+print("ping has hit:", hasattr(ping, "hit"))
+
+
+def hit(n):
+    if n == 0:
+        return "pong wins"
+    return ping.hit(n - 1)
+
+
+print("pong end")

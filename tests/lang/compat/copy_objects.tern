@@ -1,0 +1,73 @@
+# Copies of bound methods, iterators, generators of random numbers, patterns and objects that say
+# what their state is.
+import copy, random, re, collections, itertools
+
+class A:
+    def m(self): return self.v
+class H:
+    def __init__(self, **kw): self.__dict__ if False else None; [setattr(self, k, v) for k, v in kw.items()]
+
+a = A(); a.v = [1, 2]
+h = H(f=a.m, a=a)
+g = copy.deepcopy(h)
+g.a.v.append(3)
+print(g.f(), h.f(), g.f.__self__ is g.a)
+print(copy.copy(a.m)())
+print(copy.deepcopy([a.m, a])[0]())
+print(copy.deepcopy([].append) is not None)
+l = [1]
+ap = copy.deepcopy((l.append, l))
+ap[0](2); print(l, ap[1])
+r = random.Random(5); r.random()
+s = copy.deepcopy(r); print(s.random() == r.random(), s is r)
+s2 = copy.copy(r); print(s2.random() == r.random(), s2 is r)
+r.gauss(0, 1); s3 = copy.deepcopy(r); print(s3.gauss(0, 1) == r.gauss(0, 1))
+p = re.compile("a+")
+q = copy.deepcopy(H(p=p)); print(q.p is p, q.p.match("aaa").group(), copy.copy(p) is p)
+m = p.match("aa")
+print(copy.copy(m) is m, copy.deepcopy(m) is m)
+it = iter([1, 2, 3, 4]); next(it)
+c = copy.deepcopy(it); print(list(c), list(it))
+it = iter([1, 2, 3]); next(it)
+c = copy.copy(it); print(next(c), list(it))
+data = [1, 2, 3]
+it = iter(data); next(it)
+pair = copy.deepcopy((data, it)); pair[0].append(9); print(list(pair[1]), list(it), data)
+for make in [lambda: iter((1, 2, 3)), lambda: iter("abc"), lambda: iter(range(3)), lambda: reversed([1, 2, 3]), lambda: iter({"a": 1, "b": 2}), lambda: iter({1, 2}), lambda: enumerate("ab"), lambda: zip([1], [2]), lambda: map(abs, [-1]), lambda: filter(None, [0, 1]), lambda: collections.deque([1, 2]).__iter__() if False else iter(collections.deque([1, 2])), lambda: iter({"a": 1}.values()), lambda: iter({"a": 1}.items()), lambda: reversed((1, 2)), lambda: reversed({"a": 1}), lambda: reversed("ab")]:
+    it = make()
+    try:
+        c = copy.deepcopy(it)
+        print(list(c), list(it))
+    except TypeError as e:
+        print("TypeError", e)
+
+class S:
+    def __init__(self): self.a = 1; self.b = [2]; self.skip = "x"
+    def __getstate__(self):
+        print("getstate")
+        return {"a": self.a, "b": self.b}
+    def __setstate__(self, state):
+        print("setstate", sorted(state))
+        self.a = state["a"]; self.b = state["b"]; self.skip = "restored"
+t = copy.deepcopy(S()); print(t.a, t.b, t.skip)
+u = copy.copy(S()); print(u.a, u.b, u.skip)
+class G:
+    def __init__(self): self.a = 1
+    def __getstate__(self): return {"z": 2}
+g = copy.copy(G()); print(hasattr(g, "a"), g.z)
+class E:
+    def __init__(self): self.a = 1
+    def __getstate__(self): return None
+    def __setstate__(self, s): print("never")
+print(hasattr(copy.copy(E()), "a"))
+class F:
+    def __init__(self): self.a = 1
+    def __getstate__(self): return {}
+    def __setstate__(self, s): print("called", s)
+copy.deepcopy(F())
+class Only:
+    def __setstate__(self, s): print("only", s); self.__dict__ if False else None
+o = Only(); o.q = 1; copy.copy(o)
+print(object.__getstate__(o) if False else "end")
+def fn(): return 1
+print(copy.deepcopy(fn) is fn, copy.deepcopy(len) is len, copy.deepcopy(int) is int, copy.deepcopy(range(3)))

@@ -1,0 +1,7 @@
+import random
+
+random.seed(51)
+for _ in range(6):
+    print(random.gauss(0, 1))
+print(random.gauss(100, 15))
+print(random.gauss(mu=-5, sigma=0.5))

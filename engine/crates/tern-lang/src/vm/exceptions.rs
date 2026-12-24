@@ -144,6 +144,9 @@ impl Vm {
             let subclass = match number {
                 2 => Some(ExcKind::FileNotFoundError),
                 1 | 13 => Some(ExcKind::PermissionError),
+                17 => Some(ExcKind::FileExistsError),
+                20 => Some(ExcKind::NotADirectoryError),
+                21 => Some(ExcKind::IsADirectoryError),
                 110 => Some(ExcKind::TimeoutError),
                 _ => None,
             };

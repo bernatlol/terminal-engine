@@ -1,0 +1,5 @@
+print("load", __name__)
+
+
+def clamp(v, lo, hi):
+    return max(lo, min(v, hi))

@@ -1,0 +1,8 @@
+from textwrap import indent, dedent
+
+text = "first\nsecond\n\nfourth\n"
+print(repr(indent(text, "> ")))
+print(repr(indent(text, "  ", lambda line: True)))
+print(repr(indent(text, "# ", predicate=lambda line: line.startswith("s"))))
+print(repr(indent("", "x")), repr(indent("no newline", "x")))
+print(indent(dedent("    a\n    b"), "| "))

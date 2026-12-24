@@ -14,11 +14,15 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
+ctrlc = "3"
+rustyline = "19.0.0"
 te-3d = { version = "0.0.1", path = "../te-3d" }
+te-api = { version = "0.0.1", path = "../te-api", features = ["device"] }
 te-core = { version = "0.0.1", path = "../te-core" }
 te-gfx = { version = "0.0.1", path = "../te-gfx" }
 te-term = { version = "0.0.1", path = "../te-term" }
 te-web = { version = "0.0.1", path = "../te-web" }
+tern-bind = { version = "0.0.1", path = "../tern-bind" }
 tern-lang = { version = "0.0.1", path = "../tern-lang" }
 tern-lsp = { version = "0.0.1", path = "../tern-lsp" }
 tracing = "0.1.44"

@@ -1,0 +1,16 @@
+import itertools
+
+it = itertools.permutations("ab")
+print(iter(it) is it)
+print(list(it))
+print(list(it))
+pairs = itertools.product("xy", [1])
+for first in pairs:
+    break
+print(first, list(pairs))
+evens = itertools.islice(itertools.count(0, 2), 4)
+print(2 in evens)
+print(list(evens))
+grouped = itertools.groupby([1, 1.0, True, 2, 2.0, 1])
+print([(key, list(group)) for key, group in grouped])
+print(next(grouped, "empty"))

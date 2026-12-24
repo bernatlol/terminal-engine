@@ -1,0 +1,14 @@
+name = "module"
+
+
+def who():
+    return name
+
+
+def apply(fn):
+    name = "local"
+    return fn(name)
+
+
+def missing():
+    return only_in_main

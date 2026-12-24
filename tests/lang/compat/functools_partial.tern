@@ -1,0 +1,15 @@
+from functools import partial
+
+def power(base, exponent):
+    return base ** exponent
+
+square = partial(power, exponent=2)
+two_to = partial(power, 2)
+print(square(7), two_to(10), square(base=9))
+print(square(3, exponent=3))
+binary = partial(int, base=2)
+print(binary("1010"))
+print(list(map(partial(max, 3), [1, 5, 2])))
+shout = partial(print, "say:", sep=" ", end="!\n")
+shout("hi")
+shout("a", "b", sep="+")

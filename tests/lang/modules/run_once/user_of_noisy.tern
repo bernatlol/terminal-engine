@@ -1,0 +1,4 @@
+print("loading user_of_noisy")
+import noisy
+
+noisy.loads.append(2)

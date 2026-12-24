@@ -4,7 +4,7 @@ use super::methods;
 use crate::ast::CmpOp;
 use crate::vm::Vm;
 use crate::vm::args::{expected, takes};
-use crate::vm::containers::{joined, position, reserve};
+use crate::vm::containers::{position, reserve};
 use crate::vm::error::{ExcKind, VmResult, error, overflow, type_error, value_error};
 use crate::vm::object::Object;
 use crate::vm::value::{Args, Value};
@@ -49,7 +49,7 @@ fn clear(vm: &mut Vm, args: Args) -> R {
 
 fn copy(vm: &mut Vm, args: Args) -> R {
     let list = receiver(vm, &args, "list.copy", 0, 0)?;
-    let items = joined(vm.list_items(list), &[])?;
+    let items = vm.sequence_items(list)?;
     Ok(vm.list(items))
 }
 
@@ -61,6 +61,7 @@ fn extend(vm: &mut Vm, args: Args) -> R {
 
 fn reverse(vm: &mut Vm, args: Args) -> R {
     let list = receiver(vm, &args, "list.reverse", 0, 0)?;
+    vm.work(vm.list_items(list).len() / 8)?;
     vm.list_mut(list).reverse();
     Ok(Value::None)
 }
@@ -90,6 +91,7 @@ fn insert(vm: &mut Vm, args: Args) -> R {
     } else {
         at.min(length)
     };
+    vm.work((length - at) as usize / 8)?;
     let items = vm.list_mut(list);
     reserve(items, 1)?;
     items.insert(at as usize, args.positional[2]);
@@ -115,6 +117,7 @@ fn pop(vm: &mut Vm, args: Args) -> R {
             .ok_or_else(|| error(ExcKind::IndexError, "pop index out of range"))?,
         None => length - 1,
     };
+    vm.work((length - at) / 8)?;
     Ok(vm.list_mut(list).remove(at))
 }
 
@@ -296,6 +299,7 @@ impl Vm {
     }
 
     fn sort_less(&mut self, a: Value, b: Value) -> VmResult<bool> {
+        self.work(1)?;
         if let (Value::Int(x), Value::Int(y)) = (a, b) {
             return Ok(x < y);
         }
@@ -317,6 +321,28 @@ impl Vm {
         result
     }
 
+    /// Sorts the items by the keys that go with them, as `sorted` does.
+    pub(in crate::vm) fn sort_by_keys(
+        &mut self,
+        items: Vec<Value>,
+        keys: Vec<Value>,
+        reverse: bool,
+    ) -> VmResult<Vec<Value>> {
+        let roots = self.roots.len();
+        self.roots.extend_from_slice(&items);
+        self.roots.extend_from_slice(&keys);
+        let mut pairs: Vec<(Value, Value)> = keys.into_iter().zip(items).collect();
+        if reverse {
+            pairs.reverse();
+        }
+        let result = self.sort_pairs(&mut pairs);
+        if reverse {
+            pairs.reverse();
+        }
+        self.roots.truncate(roots);
+        result.map(|()| pairs.into_iter().map(|(_, item)| item).collect())
+    }
+
     fn sort_rooted(
         &mut self,
         items: Vec<Value>,
@@ -328,6 +354,7 @@ impl Vm {
             Some(function) => {
                 let mut pairs = Vec::with_capacity(items.len());
                 for &item in &items {
+                    self.work(1)?;
                     let k = self.call_value(function, &[item])?;
                     self.roots.push(k);
                     pairs.push((k, item));

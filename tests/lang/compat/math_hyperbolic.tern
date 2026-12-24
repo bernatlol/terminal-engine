@@ -1,0 +1,9 @@
+import math
+
+for x in [0.0, 0.5, 1, -2.0]:
+    print(math.sinh(x), math.cosh(x), math.tanh(x))
+print(math.asinh(1.0), math.acosh(2.0), math.atanh(0.5))
+try:
+    math.acosh(0.5)
+except ValueError:
+    print("acosh below 1: ValueError")

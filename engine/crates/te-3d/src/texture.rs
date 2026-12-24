@@ -44,6 +44,14 @@ pub struct Texture {
 }
 
 impl Texture {
+    /// The bytes that the pixels of the texture take, smaller copies included.
+    pub fn bytes(&self) -> usize {
+        self.levels
+            .iter()
+            .map(|level| size_of_val(&level.pixels[..]))
+            .sum()
+    }
+
     /// A texture with the pixels of `image`. An empty image gives a single white pixel.
     pub fn new(image: &Framebuffer) -> Self {
         let level = if image.width() == 0 || image.height() == 0 {

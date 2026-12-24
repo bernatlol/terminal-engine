@@ -1,0 +1,16 @@
+import sys
+
+print("start")
+import noisy
+import user_of_noisy
+import noisy as again
+from noisy import loads
+
+
+def late():
+    import noisy
+    return noisy
+
+
+print(noisy.loads, loads is again.loads, late() is noisy)
+print("noisy" in sys.modules, sys.modules["noisy"] is noisy)

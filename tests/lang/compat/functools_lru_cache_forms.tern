@@ -1,0 +1,28 @@
+from functools import lru_cache
+
+@lru_cache
+def bare(n):
+    print("bare", n)
+    return n + 1
+
+@lru_cache()
+def empty_call(n):
+    print("empty_call", n)
+    return n + 2
+
+@lru_cache(maxsize=None)
+def unbounded(n):
+    print("unbounded", n)
+    return n + 3
+
+@lru_cache(maxsize=0)
+def never(n):
+    print("never", n)
+    return n + 4
+
+for f in (bare, empty_call, unbounded, never):
+    print(f(1), f(1))
+try:
+    bare([1])
+except TypeError:
+    print("unhashable argument: TypeError")

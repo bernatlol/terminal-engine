@@ -3,8 +3,8 @@
 > Name: **Tern**, extension `.tern` (see [DESIGN.md](DESIGN.md) §1).
 > This specification is **closed**: what does not appear here is not implemented without an ADR in
 > `docs/decisions/`.
-> Not all of it is built yet: modules, the standard library, the REPL and the `te` module are still
-> missing, and smaller parts that are not built are marked as planned (see the [roadmap](../ROADMAP.md)).
+> Not all of it is built yet: parts of the `te` module are still missing, and smaller parts that are not built are
+> marked as planned (see the [roadmap](../ROADMAP.md)).
 
 ## 1. Goal
 
@@ -45,7 +45,7 @@ Tern **is a subset of Python 3**, with the same behavior, plus a game runtime.
 | `range`, `slice`, `enumerate`, `zip`, `map`, `filter`, `reversed` | Lazy, as in Python. |
 | `function`, `method`, `builtin_function`, `type`, `module`, `generator`, `coroutine` | |
 | `object` | Base of all classes. |
-| `Exception` and its hierarchy | `BaseException` › `Exception` › `ArithmeticError` (`ZeroDivisionError`, `OverflowError`), `LookupError` (`IndexError`, `KeyError`), `ValueError`, `TypeError`, `NameError` (`UnboundLocalError`), `AttributeError`, `ImportError` (`ModuleNotFoundError`), `RuntimeError` (`RecursionError`, `NotImplementedError`), `StopIteration`, `StopAsyncIteration`, `AssertionError`, `OSError` (`FileNotFoundError`, `PermissionError`), `KeyboardInterrupt`, `SystemExit`, `GeneratorExit`, `TimeoutError`. |
+| `Exception` and its hierarchy | `BaseException` › `Exception` › `ArithmeticError` (`ZeroDivisionError`, `OverflowError`), `LookupError` (`IndexError`, `KeyError`), `ValueError`, `TypeError`, `NameError` (`UnboundLocalError`), `AttributeError`, `ImportError` (`ModuleNotFoundError`), `RuntimeError` (`RecursionError`, `NotImplementedError`), `StopIteration`, `StopAsyncIteration`, `AssertionError`, `OSError` (`FileNotFoundError`, `FileExistsError`, `IsADirectoryError`, `NotADirectoryError`, `PermissionError`), `SyntaxError` (`IndentationError`, `TabError`), `EOFError`, `MemoryError`, `KeyboardInterrupt`, `SystemExit`, `GeneratorExit`, `TimeoutError`. |
 
 The engine types (`vec2`, `vec3`, `color`, nodes…) live in the `te` module; they are not built-ins.
 
@@ -95,19 +95,21 @@ Python 3 precedence and associativity:
 ## 6. Classes and special methods
 
 Single inheritance; instance attributes go in a per-object dictionary (hidden *shapes* in the future
-to speed things up). A class derives from `object`, another class of the program or an exception class;
-the other built-in types cannot be subclassed. The built-in `NotImplemented` is there for the methods that
+to speed things up). A class derives from `object`, another class of the program, an exception class or the
+classes of the standard library made for it (a `namedtuple`, `Enum`, `IntEnum`, `random.Random`,
+`typing.Generic`, `typing.Protocol`); the other built-in types cannot be subclassed. The built-in `NotImplemented` is there for the methods that
 cannot answer. Special methods are looked up on the class, not on the object. Supported special methods
 (all others are ignored):
 
 `__init__`, `__new__` (only for native classes), `__repr__`, `__str__`, `__format__`, `__eq__`,
 `__ne__`, `__lt__`, `__le__`, `__gt__`, `__ge__`, `__hash__`, `__bool__`, `__len__`,
 `__getitem__`, `__setitem__`, `__delitem__`, `__contains__`, `__iter__`, `__next__`, `__call__`,
-`__getattr__` (not `__getattribute__`), `__setattr__`, `__enter__`, `__exit__`, `__aenter__`,
+`__getattr__` (not `__getattribute__`), `__setattr__`, `__delattr__`, `__enter__`, `__exit__`, `__aenter__`,
 `__aexit__`, `__aiter__`, `__anext__`, `__add__`,
 `__sub__`, `__mul__`, `__matmul__`, `__truediv__`, `__floordiv__`, `__mod__`, `__pow__`, `__neg__`,
 `__pos__`, `__abs__`, their `__r*__` and `__i*__` versions, `__await__` and `__init_subclass__`
-(optional).
+(optional). The functions of `math` and `float()` also ask `__float__` and `__index__`, and `floor`,
+`ceil` and `trunc` ask `__floor__`, `__ceil__` and `__trunc__`.
 
 Built-in decorators: `property` (with `.setter` and `.deleter`), `staticmethod`, `classmethod`.
 `dict` and `set` use `__hash__` and `__eq__`. There are no methods for the operators on bits, and
@@ -120,15 +122,20 @@ Built-in decorators: `property` (with `.setter` and `.deleter`), `staticmethod`,
 
 ## 7. Built-in functions
 
-`abs all any bin bool callable chr dict dir divmod enumerate filter float format frozenset getattr
-hasattr hash hex id input int isinstance issubclass iter len list map max min next object oct ord
-pow print range repr reversed round set setattr slice sorted str sum super tuple type zip`
-and `open` (subject to the `tern.toml` permissions).
+`abs all any bin bool callable chr delattr dict dir divmod enumerate filter float format frozenset
+getattr hasattr hash hex id input int isinstance issubclass iter len list map max min next object oct
+open ord pow print range repr reversed round set setattr slice sorted str sum super tuple type zip`
 
-Planned, not built yet: `dir`, `open` and the `tern.toml` permissions.
+Planned, not built yet: `dir`. In a project with a `tern.toml`, `tern run` lets `open` and `os` reach only
+what its `files` permission lists, `--allow files=PATH`, or what the user allows when asked (ADR 017). A
+script on its own reaches whatever the user who runs it can.
 
-`print` supports `sep`, `end` and `flush`. Planned: while the engine is drawing, `print` goes to the game's
-**debug console** (an overlay opened with F2) and to the log, never directly to the screen.
+`open` works with text files in UTF-8. There are no binary files (Tern has no `bytes`) and no other
+encodings: asking for one raises `NotImplementedError`.
+
+`print` supports `sep`, `end`, `flush` and `file`. While the engine has the terminal, `print` goes to the game's
+**debug console** (an overlay opened with F2) and to the log, never directly to the screen, and `input()`
+raises `RuntimeError`.
 
 ## 8. Coroutines and execution model
 
@@ -154,38 +161,50 @@ Planned, not built yet: `dir`, `open` and the `tern.toml` permissions.
 
 ## 9. Modules and importing
 
-> Planned, not built yet: `import` does not work yet.
-
-- Search order: script folder → project root (`tern.toml`) → `packages/` → stdlib → native
-  modules (`te`).
-- Packages: a folder with `__init__.tern`.
-- Each module is executed only once (cached in `sys.modules`).
-- Hot reload runs the module again and **replaces the code** of existing functions and classes,
-  keeping instances and marked global state. The details are not settled yet.
+- Search order: script folder → project root (the closest folder with a `tern.toml`, from the script's
+  folder upwards) → its `packages/` → stdlib → native modules (`te`). `sys`, `math`, `time`,
+  `itertools` and `__future__` are built in, as in CPython: no file takes their place. A file may take
+  the name of another module of the stdlib, and the program then imports it; the modules of the stdlib
+  still import their own.
+- A module is a file `name.tern`; a package is a folder with `__init__.tern`. A folder without it is not
+  a package. Capital letters count, also on systems whose file names ignore them.
+- `import a.b`, `import a as b`, `from a import b`, and relative imports inside a package.
+- Each module is executed only once (cached in `sys.modules`). One that fails leaves `sys.modules`, and a
+  circular import finds the names that are set by then, with CPython's message when one is not.
+- A module has `__name__`, `__file__`, `__package__` and `__doc__`, a package `__path__` too. The script
+  that was run is `__main__`. A file that does not parse raises `SyntaxError`.
+- There is no `sys.path`. The submodules of a package are looked for in the folder it was loaded from:
+  changing its `__path__` does not change that, as it would let a script run files outside the folders
+  that the host set.
+- Planned: hot reload, which runs a module again and **replaces the code** of existing functions and
+  classes, keeping instances and marked global state. The details are not settled yet.
 
 ## 10. Standard library (Python-compatible subset)
 
-> Planned, not built yet: none of these modules can be imported.
+What a module has here behaves like CPython 3.14. A module has the names of this table, and not the rest
+of CPython's.
 
 | Module | Contents |
 |---|---|
 | `math` | constants and functions of Python's `math` (`sqrt`, `sin`, `floor`, `isclose`, `pi`, `tau`, `inf`…). |
-| `random` | `random`, `randint`, `randrange`, `uniform`, `choice`, `choices`, `shuffle`, `sample`, `seed`, `gauss`. **The same generator (Mersenne Twister) as Python**, so that the same seed gives the same numbers. |
-| `time` | `time`, `perf_counter`, `monotonic`, `sleep` (in games, `te.wait` is recommended). |
-| `json` | `loads`, `dumps` (with `indent` and `sort_keys`), `load`, `dump`. |
-| `re` | `match`, `search`, `findall`, `finditer`, `sub`, `split`, `compile`, `fullmatch` and named groups. Rust `regex` engine: no backreferences or *lookaround* (documented). |
-| `string` | constants (`ascii_letters`, `digits`…). |
+| `random` | `random`, `randint`, `randrange`, `uniform`, `choice`, `choices`, `shuffle`, `sample`, `seed`, `gauss`, `getrandbits` and the `Random` class. No other distributions. **The same generator (Mersenne Twister) as Python**, so that the same seed gives the same numbers. |
+| `time` | `time`, `perf_counter`, `monotonic` (and their `_ns` forms), `sleep` (in games, `te.wait` will be better). |
+| `json` | `loads`, `dumps`, `load`, `dump`, with `indent`, `sort_keys`, `separators`, `ensure_ascii`, `default` and the hooks of the decoder. No `cls=`. |
+| `re` | `match`, `search`, `fullmatch`, `findall`, `finditer`, `sub`, `subn`, `split`, `compile`, `escape`, the flags, match objects and named groups. Rust `regex` engine: **no backreferences, lookaround, possessive repeats or atomic groups** (`PatternError`). |
+| `string` | constants (`ascii_letters`, `digits`…) and `capwords`. No `Template` or `Formatter`. |
 | `collections` | `deque`, `Counter`, `defaultdict`, `namedtuple`, `OrderedDict`. |
 | `itertools` | `count`, `cycle`, `repeat`, `chain`, `islice`, `product`, `permutations`, `combinations`, `groupby`, `accumulate`, `zip_longest`. |
 | `functools` | `partial`, `reduce`, `lru_cache`, `cache`, `wraps`, `total_ordering`. |
-| `dataclasses` | `dataclass`, `field`. |
+| `dataclasses` | `dataclass`, `field`, `fields`, `asdict`, `astuple`, `replace`, `is_dataclass`. No `slots` or `InitVar`. |
 | `enum` | `Enum`, `IntEnum`, `auto`. |
-| `typing` | empty names (`List`, `Optional`, `Any`…) so that annotations do not fail. |
-| `os` / `os.path` | `listdir`, `path.join`, `path.exists`, `getcwd`, `makedirs`… (subject to permissions). |
-| `sys` | `argv`, `exit`, `version`, `modules`, `platform`. |
+| `typing` | the names that annotations use (`List`, `Optional`, `Any`, `TypeVar`, `Generic`, `Protocol`…). No `NamedTuple` or `TypedDict`. |
+| `os` / `os.path` | files and folders (`listdir`, `mkdir`, `makedirs`, `remove`, `rename`, `getcwd`, `environ`…) and paths (`join`, `exists`, `splitext`, `relpath`…). |
+| `sys` | `argv`, `exit`, `version`, `version_info`, `modules`, `platform`, `stdin`, `stdout`, `stderr` (the last three can be replaced), `maxsize`. |
 | `copy` | `copy`, `deepcopy`. |
 | `heapq`, `bisect` | complete. |
-| `textwrap` | `wrap`, `fill`, `dedent`, `indent`. |
+| `textwrap` | `wrap`, `fill`, `shorten`, `dedent`, `indent`, `TextWrapper`. |
+
+`__future__` can be imported, with no effect.
 
 ## 11. Implementation
 
@@ -200,8 +219,8 @@ Planned, not built yet: `dir`, `open` and the `tern.toml` permissions.
   instructions are stack-based and similar to CPython's (`LoadFast`, `StoreAttr`, `Call`, `ForIter`…).
   Every instruction, with its operands and stack effect, is documented in
   `engine/crates/tern-lang/OPCODES.md`. The design is recorded in `docs/decisions/007-tern-vm-design.md`.
-  Not compiled yet: `import`. Asynchronous generators (`yield` inside `async def`,
-  and a generator expression that awaits) are not part of Tern (ADR 010). Each gives a
+  Asynchronous generators (`yield` inside `async def`,
+  and a generator expression that awaits) are not part of Tern (ADR 010): they give a
   `NotImplementedError` at compile time.
 - **VM**: frame stack, exception handler table by instruction range, iteration protocol and calls with
   keyword arguments.
@@ -223,18 +242,32 @@ Planned, not built yet: `dir`, `open` and the `tern.toml` permissions.
 - **Errors**: traceback in Python's format (`Traceback (most recent call last):` …, without the
   `^^^^` marker lines and with no traceback objects, ADR 010) and, planned, a version with the
   source underlined in the game's error overlay.
-- **Interruption**: a hook of the host, asked every so many backward jumps, calls and items of native loops
-  (Ctrl+C and *watchdog*). The error it raises is seen by no `except`, `finally` or `with`.
+- **Standard library**: native code (`vm/stdlib/`), with parts written in Tern whose frames do not show in
+  tracebacks (ADR 016).
+- **Interruption**: a hook of the host, asked every so many steps (backward jumps, calls and items of native
+  loops; native work over a whole string or container counts in proportion to its size), and during
+  `time.sleep` and `input` (Ctrl+C and *watchdog*). The error it raises is seen by no `except`,
+  `finally` or `with`. A single operation on data that is already in memory, such as one regular expression
+  search, is not cut in the middle: the script stops when it ends. In `tern run` and `tern repl`, Ctrl+C shows a `KeyboardInterrupt` traceback; the
+  script exits with 130, the prompt goes on.
+- **Memory limit**: the host sets how much the objects of a script may take, 1 GB in `tern run` and
+  `tern repl` (`--memory-limit`). Going over it raises `MemoryError`, which the script can catch once to let
+  things go: what it keeps may grow to a quarter more than the limit, and past that the `MemoryError` is seen
+  by no `except`, `finally` or `with` and ends the run (at the prompt, the entry). The script is told again
+  only after it has been back under seven eighths of the limit. The limit is an estimate of the heap, not of
+  the whole process, and it is looked at between instructions and by the native loops that build much, so
+  the heap can pass it by a margin before the script hears.
+- **Prompt** (`tern repl`): entries of one or more lines, the value of an expression shown and kept in `_`,
+  history (`~/.tern_history`, or the file in `TERN_HISTORY`) and completion with Tab. `exit()` and `quit()`
+  end it.
 - **Performance**: inline caches for attributes and methods (`vm/cache.rs`), string *interning* of constants
   and attribute names, direct indexing and iteration of lists and tuples, and a fast path for `int` in
   operators.
 
 ## 12. Complete example
 
-> Planned, not built yet: this example does not run today.
-
 ```python
-# snake.tern — will run with: tern run snake.tern
+# snake.tern — run it with: tern run snake.tern
 import te
 from te import vec2, color
 import random

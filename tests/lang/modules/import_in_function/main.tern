@@ -1,0 +1,14 @@
+def use(n):
+    from heavy import square
+    return square(n)
+
+
+def never():
+    import no_such_module_zz
+
+
+print("before")
+if len("x") == 1:
+    print(use(3))
+    print(use(4))
+print(callable(never))

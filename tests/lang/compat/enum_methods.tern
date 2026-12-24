@@ -1,0 +1,31 @@
+from enum import Enum
+
+
+class Direction(Enum):
+    UP = (0, -1)
+    DOWN = (0, 1)
+    LEFT = (-1, 0)
+    RIGHT = (1, 0)
+
+    def move(self, x, y):
+        dx, dy = self.value
+        return x + dx, y + dy
+
+    def opposite(self):
+        dx, dy = self.value
+        return Direction((-dx, -dy))
+
+    @property
+    def vertical(self):
+        return self.value[0] == 0
+
+    def __str__(self):
+        return self.name.lower()
+
+
+x, y = 5, 5
+for d in [Direction.UP, Direction.LEFT, Direction.LEFT]:
+    x, y = d.move(x, y)
+print(x, y)
+for d in Direction:
+    print(d, d.opposite(), d.vertical)

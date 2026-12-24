@@ -1,0 +1,22 @@
+# tern run: --keys "3:space,6:+right,12:-right" --frames 20 --size 40x12 --snapshot {out}
+import te
+
+x = 4.0
+log = []
+
+def update(dt):
+    global x
+    x += te.axis("left", "right") * 60 * dt
+    if te.key_pressed("space"):
+        log.append("space at " + str(te.frame))
+    if te.key_released("right"):
+        log.append("right released at " + str(te.frame))
+
+def draw():
+    te.cls()
+    te.circfill(x, 14, 5, te.color("gold"))
+    te.text(1, 0, "Hello terminal")
+
+te.run(update, draw, title="Demo", mode="half", fps=60)
+print(log, x)
+print(te.frame, round(te.time, 3), te.screen.cols, te.screen.rows, te.screen.width, te.screen.height, te.screen.mode)

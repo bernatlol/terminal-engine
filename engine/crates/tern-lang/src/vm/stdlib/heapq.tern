@@ -1,0 +1,59 @@
+"""Heaps: the functions that compare are native; those that walk several iterables are here."""
+
+
+def merge(*iterables, key=None, reverse=False):
+    """The items of sorted iterables, in order, without reading them all at once."""
+    if reverse:
+        push, pop, replace, make = heappush_max, heappop_max, heapreplace_max, heapify_max
+        direction = -1
+    else:
+        push, pop, replace, make = heappush, heappop, heapreplace, heapify
+        direction = 1
+    heap = []
+    for order, iterable in enumerate(iterables):
+        iterator = iter(iterable)
+        for value in iterator:
+            first = value if key is None else key(value)
+            heap.append([first, order * direction, value, iterator])
+            break
+    make(heap)
+    while len(heap) > 1:
+        entry = heap[0]
+        yield entry[2]
+        iterator = entry[3]
+        for value in iterator:
+            entry[0] = value if key is None else key(value)
+            entry[2] = value
+            replace(heap, entry)
+            break
+        else:
+            pop(heap)
+    if heap:
+        yield heap[0][2]
+        yield from heap[0][3]
+
+
+def nsmallest(n, iterable, key=None):
+    """The `n` smallest items, the smallest first: `sorted(iterable, key=key)[:n]`."""
+    if n == 1:
+        items = iter(iterable)
+        sentinel = object()
+        if key is None:
+            result = min(items, default=sentinel)
+        else:
+            result = min(items, default=sentinel, key=key)
+        return [] if result is sentinel else [result]
+    return sorted(iterable, key=key)[:max(n, 0)]
+
+
+def nlargest(n, iterable, key=None):
+    """The `n` largest items, the largest first: `sorted(iterable, key=key, reverse=True)[:n]`."""
+    if n == 1:
+        items = iter(iterable)
+        sentinel = object()
+        if key is None:
+            result = max(items, default=sentinel)
+        else:
+            result = max(items, default=sentinel, key=key)
+        return [] if result is sentinel else [result]
+    return sorted(iterable, key=key, reverse=True)[:max(n, 0)]

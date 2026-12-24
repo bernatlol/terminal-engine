@@ -200,6 +200,20 @@ impl tracing::Subscriber for AtTheEnd {
     }
 }
 
+/// Leaves the calling thread with as little room for signals as a processor with large registers leaves
+/// of the stack that the standard library makes: too little for one signal on top of another.
+fn tighten_the_signal_stack() {
+    let memory = Box::leak(vec![0u8; 7168].into_boxed_slice());
+    let stack = libc::stack_t {
+        ss_sp: memory.as_mut_ptr().cast(),
+        ss_flags: 0,
+        ss_size: memory.len(),
+    };
+    // SAFETY: the memory lives as long as the program.
+    let set = unsafe { libc::sigaltstack(&stack, std::ptr::null_mut()) };
+    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+}
+
 /// Not a test of its own: does nothing unless another test starts it inside a terminal.
 #[test]
 fn program_in_the_terminal() {
@@ -212,6 +226,9 @@ fn program_in_the_terminal() {
     if scenario.starts_with("shell") {
         pretend_shell(&scenario);
         return;
+    }
+    if scenario == "overflow" {
+        tighten_the_signal_stack();
     }
     let options = RunOptions {
         fps: 60,

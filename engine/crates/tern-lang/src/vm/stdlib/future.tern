@@ -1,0 +1,11 @@
+"""What `from __future__ import ...` asks for is already how Tern works."""
+
+annotations = None
+division = None
+print_function = None
+unicode_literals = None
+absolute_import = None
+generator_stop = None
+with_statement = None
+nested_scopes = None
+generators = None

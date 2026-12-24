@@ -107,6 +107,8 @@ pub struct RunStats {
     pub avg_output_ms: f64,
     /// Longest time between the start of two frames, in milliseconds.
     pub max_interval_ms: f64,
+    /// Ctrl+C ended the loop.
+    pub interrupted: bool,
 }
 
 /// Runs `app` on `backend` until it asks to quit, Ctrl+C arrives, or a limit is reached.
@@ -130,6 +132,7 @@ pub fn run<B: Backend, A: App>(
     let mut cpu_max = Duration::ZERO;
     let mut output_total = Duration::ZERO;
     let mut interval_max = Duration::ZERO;
+    let mut interrupted = false;
     let mut last_bytes = 0usize;
     let (mut last_diff, mut last_output) = (Duration::ZERO, Duration::ZERO);
 
@@ -143,6 +146,7 @@ pub fn run<B: Backend, A: App>(
         // Pending input before drawing.
         let mut quit = false;
         while let Some(ev) = backend.poll_event(Duration::ZERO)? {
+            interrupted |= is_ctrl_c(&ev);
             if handle(app, &ev) == Control::Quit {
                 quit = true;
                 break;
@@ -219,7 +223,7 @@ pub fn run<B: Backend, A: App>(
                 // We were very late: we do not try to catch up with a burst of frames.
                 deadline = now;
             }
-            if wait_until(backend, app, deadline)? == Control::Quit {
+            if wait_until(backend, app, deadline, &mut interrupted)? == Control::Quit {
                 break;
             }
         }
@@ -236,15 +240,21 @@ pub fn run<B: Backend, A: App>(
         max_cpu_ms: cpu_max.as_secs_f64() * 1000.0,
         avg_output_ms: output_total.as_secs_f64() * 1000.0 / n,
         max_interval_ms: interval_max.as_secs_f64() * 1000.0,
+        interrupted,
     })
 }
 
 /// Handles one event. Ctrl+C always quits, even if the application ignores it.
 fn handle<A: App>(app: &mut A, ev: &Event) -> Control {
-    match ev {
-        Event::Key(k) if k.is_ctrl_c() => Control::Quit,
-        _ => app.event(ev),
+    if is_ctrl_c(ev) {
+        Control::Quit
+    } else {
+        app.event(ev)
     }
+}
+
+fn is_ctrl_c(ev: &Event) -> bool {
+    matches!(ev, Event::Key(k) if k.is_ctrl_c())
 }
 
 /// Waits until `deadline`, handling the input that arrives in the meantime.
@@ -255,9 +265,11 @@ fn wait_until<B: Backend, A: App>(
     backend: &mut B,
     app: &mut A,
     deadline: Instant,
+    interrupted: &mut bool,
 ) -> io::Result<Control> {
     loop {
         while let Some(ev) = backend.poll_event(Duration::ZERO)? {
+            *interrupted |= is_ctrl_c(&ev);
             if handle(app, &ev) == Control::Quit {
                 return Ok(Control::Quit);
             }
@@ -320,6 +332,7 @@ mod tests {
         let mut app = Counter { last: None };
         let stats = run(&mut backend, &mut app, options(100)).unwrap();
         assert_eq!(stats.frames, 0);
+        assert!(stats.interrupted);
     }
 
     /// Writes over the screen by itself on its second frame and asks for a repaint.

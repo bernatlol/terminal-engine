@@ -64,9 +64,13 @@ impl Vm {
             let base = frame.base;
             let locals = frame.code.slot_names.len();
             let line = frame.code.spans.get(at).map_or(0, |s| s.line);
+            // The frames of the standard library do not show.
+            if frame.code.hidden {
+                e.inlined_line = None;
+                e.reraise = false;
             // The frames of comprehensions do not show; the line of the innermost one does, as
             // in CPython, where they are inlined.
-            if frame.code.kind == CodeKind::Comprehension {
+            } else if frame.code.kind == CodeKind::Comprehension {
                 e.inlined_line.get_or_insert(line);
                 // Raised again by its `async for`, it is still new to the frame around.
                 e.reraise = false;
@@ -83,7 +87,7 @@ impl Vm {
                 e.reraise = false;
             }
             if let Some(handler) = handler
-                && e.interrupted.is_none()
+                && !e.passes_handlers()
             {
                 let exception = self.materialize(e);
                 let top = base + locals + handler.depth as usize;
@@ -583,9 +587,16 @@ impl Vm {
                         for &part in &self.stack[first..] {
                             if let Some(s) = self.heap.as_str(part) {
                                 check_length(text.len() + s.len())?;
+                                // A step is 64 bytes, as in `Vm::work_bytes`.
+                                self.heap.charge(s.len() / 64);
                                 text.push_str(&s);
+                                if text.len() > 1 << 16 && self.heap.too_big(text.len()) {
+                                    self.heap.pending.set(true);
+                                    return Err(Self::memory_error());
+                                }
                             }
                         }
+                        self.check_memory(text.len())?;
                         self.stack.truncate(first);
                         let text = self.string(text);
                         self.push(text);
@@ -629,6 +640,19 @@ impl Vm {
                         *self.stack.last_mut().expect("the built-in") = value;
                     }
 
+                    Instr::ImportName { name, level, top } => {
+                        let value =
+                            self.import_statement(module, &code.names[name as usize], level, top)?;
+                        self.push(value);
+                    }
+                    Instr::ImportFrom(name) => {
+                        let value = self.import_from(self.top(), &code.names[name as usize])?;
+                        self.push(value);
+                    }
+                    Instr::PrintExpr => {
+                        self.print_expression(self.top())?;
+                        self.pop();
+                    }
                     Instr::MakeFunction(child) => {
                         let function = self.make_function(&code.children[child as usize], module);
                         self.push(function);
@@ -909,9 +933,17 @@ impl Vm {
         }
     }
 
+    /// Whether the recursion limit is reached. The frames of the standard library do not count,
+    /// as the functions of CPython written in C do not, but there is a limit on all of them too.
+    #[cold]
+    fn too_many_frames(&self) -> bool {
+        self.frames.len() >= 4 * super::RECURSION_LIMIT
+            || self.frames.iter().filter(|f| !f.code.hidden).count() >= super::RECURSION_LIMIT
+    }
+
     /// Adds a frame for code whose locals are already on the stack from `base`.
     pub(super) fn enter(&mut self, frame: Frame) -> VmResult<()> {
-        if self.frames.len() >= super::RECURSION_LIMIT {
+        if self.frames.len() >= super::RECURSION_LIMIT && self.too_many_frames() {
             return Err(error(
                 ExcKind::RecursionError,
                 "maximum recursion depth exceeded",

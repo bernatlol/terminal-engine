@@ -1,0 +1,19 @@
+from collections import defaultdict
+
+def factory():
+    print("factory")
+    return 0
+
+d = defaultdict(factory)
+print(d.get("a"), "a" in d, d.pop("a", "gone"), len(d))
+d["b"] += 1
+print(dict(d))
+copy = d.copy()
+copy["c"] += 2
+print(dict(copy), dict(d))
+print(d == {"b": 1}, d != copy)
+print(d.setdefault("e", 5), d["e"])
+try:
+    d.pop("nope")
+except KeyError as error:
+    print("KeyError:", error)

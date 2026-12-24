@@ -1,0 +1,207 @@
+"""Enumerations: `Enum`, `IntEnum` and `auto`."""
+
+_missing = object()
+
+
+class auto:
+    """The next value of an enumeration."""
+
+    def __init__(self, value=_missing):
+        self.value = value
+
+
+class EnumType:
+    """The class of an enumeration: what calling it, walking it and indexing it do."""
+
+    def __call__(cls, value):
+        if type(value) is cls:
+            return value
+        try:
+            member = cls._value2member_map_.get(value, _missing)
+        except TypeError:
+            member = _missing
+        if member is not _missing:
+            return member
+        for member in cls._member_map_.values():
+            if member._value_ == value:
+                return member
+        hook = getattr(cls, "_missing_", None)
+        if hook is not None:
+            member = hook(value)
+            if member is not None:
+                return member
+        raise ValueError(f"{value!r} is not a valid {cls.__qualname__}")
+
+    def __iter__(cls):
+        return iter([cls._member_map_[name] for name in cls._member_names_])
+
+    def __reversed__(cls):
+        return reversed(list(cls))
+
+    def __len__(cls):
+        return len(cls._member_names_)
+
+    def __getitem__(cls, name):
+        return cls._member_map_[name]
+
+    def __contains__(cls, value):
+        if isinstance(value, cls):
+            return True
+        for member in cls._member_map_.values():
+            if member._value_ == value:
+                return True
+        return False
+
+    def __bool__(cls):
+        return True
+
+    def __repr__(cls):
+        return f"<enum {cls.__name__!r}>"
+
+    def __setattr__(cls, name, value):
+        if name in _own(cls, "_member_map_", ()):
+            raise AttributeError(f"cannot reassign member {name!r}")
+        _setattr(cls, name, value)
+
+    def __delattr__(cls, name):
+        if name in _own(cls, "_member_map_", ()):
+            raise AttributeError(f"{cls.__name__!r} cannot delete member {name!r}.")
+        object.__delattr__(cls, name)
+
+
+_add_base(EnumType, type)
+
+_function = type(lambda: 0)
+_descriptors = (_function, property, staticmethod, classmethod, type(len))
+
+
+def _is_reserved(name):
+    """Names like `__init__` and `_order_`, which are not members."""
+    return len(name) > 2 and name.startswith("_") and name.endswith("_")
+
+
+def _next_value(cls, name, last_values):
+    generate = getattr(cls, "_generate_next_value_", None)
+    if generate is not None:
+        return generate(name, 1, len(last_values), list(last_values))
+    if not last_values:
+        return 1
+    try:
+        return max(last_values) + 1
+    except TypeError:
+        raise TypeError("unable to sort non-numeric values") from None
+
+
+def _process(cls):
+    """Turns what the body of an enumeration left in its class into its members."""
+    ancestors = _mro(cls)[1:]
+    for base in ancestors:
+        if _own(base, "_member_names_"):
+            raise TypeError(f"<enum {cls.__name__!r}> cannot extend {base!r}")
+    is_int = int in ancestors
+    init = None
+    for base in _mro(cls):
+        if base is Enum:
+            break
+        init = _own(base, "__init__")
+        if init is not None:
+            break
+    # Each name that the body assigns twice, with its first value when that is a constant.
+    duplicates = {entry[0]: entry[1:] for entry in _own(cls, "__tern_duplicates__", ())}
+    names = []
+    members = {}
+    by_value = {}
+    last_values = []
+    for name, value in _namespace(cls):
+        if _is_reserved(name) or isinstance(value, _descriptors) or isinstance(value, type):
+            continue
+        if name in duplicates:
+            first = duplicates[name]
+            raise TypeError(f"{name!r} already defined as {(first[0] if first else value)!r}")
+        if isinstance(value, auto):
+            if value.value is _missing:
+                value.value = _next_value(cls, name, last_values)
+            value = value.value
+        elif isinstance(value, tuple):
+            value = tuple([_next_value(cls, name, last_values) if isinstance(v, auto) else v
+                           for v in value])
+        args = value if isinstance(value, tuple) else (value,)
+        if is_int:
+            value = int(*args)
+        member = _new(cls)
+        _setattr(member, "_value_", value)
+        _setattr(member, "_name_", name)
+        if init is not None:
+            init(member, *args)
+        value = member._value_
+        if is_int:
+            _set_int(member, value)
+        for other in names:
+            if members[other]._value_ == value:
+                member = members[other]
+                break
+        else:
+            names.append(name)
+        members[name] = member
+        try:
+            by_value.setdefault(value, member)
+        except TypeError:
+            pass
+        _setattr(cls, name, member)
+        last_values.append(value)
+    _setattr(cls, "_member_names_", names)
+    _setattr(cls, "_member_map_", members)
+    _setattr(cls, "_value2member_map_", by_value)
+    _setattr(cls, "__members__", members)
+
+
+class Enum:
+    """A set of named values, each the only object for its value."""
+
+    def __init_subclass__(cls):
+        _process(cls)
+
+    @property
+    def name(self):
+        return self._name_
+
+    @property
+    def value(self):
+        return self._value_
+
+    def __repr__(self):
+        return f"<{type(self).__name__}.{self._name_}: {self._value_!r}>"
+
+    def __str__(self):
+        return f"{type(self).__name__}.{self._name_}"
+
+    def __format__(self, spec):
+        return format(str(self), spec)
+
+    def __hash__(self):
+        return hash(self._name_)
+
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+_set_meta(Enum, EnumType)
+
+
+class IntEnum(Enum):
+    """An enumeration whose members are integers."""
+
+    def __str__(self):
+        return str(self._value_)
+
+    def __format__(self, spec):
+        return format(self._value_, spec)
+
+    def __hash__(self):
+        return hash(self._value_)
+
+
+_add_base(IntEnum, int)

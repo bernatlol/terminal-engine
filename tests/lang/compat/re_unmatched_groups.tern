@@ -1,0 +1,10 @@
+import re
+
+print(re.sub(r"(a)|b", r"[\1]", "abab"))
+print(re.sub(r"(?P<x>a)|b", r"<\g<x>>", "ba"))
+print(re.split(r"(x)|,", "a,bxc"))
+print(re.findall(r"(a)?(b)?", "ab-b"))
+m = re.match(r"(?P<a>x)?(?P<b>y)", "y")
+print(m.groupdict(), m.groupdict("none"), m.start("a"), m.end("a"), m.span("a"), m["a"])
+repeated = re.match(r"(\w,)+", "a,b,c,")
+print(repeated.group(0), repeated.group(1))

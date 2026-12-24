@@ -1,0 +1,11 @@
+import os
+
+missing = os.path.join("no_such_folder_zz", "no_such_file_zz.txt")
+print(os.path.exists(missing), os.path.isfile(missing), os.path.isdir(missing))
+print(os.path.exists("."), os.path.isdir("."), os.path.isfile("."))
+cwd = os.getcwd()
+print(type(cwd).__name__, os.path.isdir(cwd), os.path.isabs(cwd))
+print(os.path.abspath(".") == cwd, os.path.isabs("relative/x"))
+print(os.path.normpath("a/./b/../c") == os.path.join("a", "c"))
+entries = os.listdir(".")
+print(type(entries).__name__, all([isinstance(e, str) for e in entries]))

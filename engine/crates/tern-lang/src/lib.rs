@@ -1,8 +1,8 @@
 //! Tern language: lexer, parser, compiler, VM and GC. No engine dependencies.
 //!
-//! The front end (lexer, parser, checks and formatter), the compiler and the virtual machine are
-//! implemented. The compiler does not take imports yet, and asynchronous generators are not part of
-//! Tern (see `ROADMAP.md` and `docs/LANGUAGE.md`).
+//! The front end (lexer, parser, checks and formatter), the compiler, the virtual machine with
+//! `import` and the part of the standard library of `docs/LANGUAGE.md` are implemented.
+//! Asynchronous generators are not part of Tern (see `ROADMAP.md` and `docs/LANGUAGE.md`).
 //!
 //! ```
 //! let source = "x = 1 + 2 * 3\n";
@@ -28,6 +28,7 @@ mod dump;
 mod format;
 mod lexer;
 mod parser;
+mod prompt;
 mod stack;
 mod token;
 mod vm;
@@ -43,9 +44,10 @@ pub use diagnostic::{Diagnostic, DiagnosticKind};
 pub use dump::dump_module;
 pub use format::format_module;
 pub use parser::parse;
+pub use prompt::needs_more;
 pub use vm::{
-    Args, BindHook, ClassSpec, Construct, ErrorClass, ErrorFrame, ExcKind, Handle, HostValue,
-    InterruptHook, MemoryStats, ModuleId, ModuleSpec, Native, NativeFn, ObjRef, PropertySpec,
-    PyError, Resume, SCRIPT_STACK_SIZE, ScriptError, SharedBuffer, TraceEntry, Value, Vm, VmResult,
-    WeakHandle,
+    Access, Args, BindHook, ClassSpec, Construct, EnvironmentHook, ErrorClass, ErrorFrame, ExcKind,
+    Handle, HostValue, InputReader, InterruptHook, MemoryStats, ModuleId, ModuleSpec, Native,
+    NativeFn, ObjRef, PermissionHook, PropertySpec, PyError, Resume, SCRIPT_STACK_SIZE,
+    ScriptError, SharedBuffer, TraceEntry, Value, Vm, VmResult, WeakHandle,
 };

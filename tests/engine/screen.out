@@ -1,0 +1,5 @@
+120 40 120 80 half
+truecolor none None 1.0
+False False True True {'quadrants': True, 'sextants': True, 'braille': True, 'octants': False}
+braille 240 160 bayer4 16 [color(0, 0, 0, 255), color(255, 255, 255, 255)]
+30 10 quadrant 256

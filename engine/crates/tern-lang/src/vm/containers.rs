@@ -4,6 +4,7 @@ use crate::ast::BinOp;
 
 use super::Vm;
 use super::dict::Dict;
+use super::dict::DictKind;
 use super::error::{ExcKind, VmResult, error, overflow, type_error, value_error};
 use super::hash::HashError;
 use super::object::{Iter, Object, PyStr, Range, ViewKind};
@@ -700,6 +701,7 @@ impl Vm {
         let roots = self.root_all(&[set]);
         self.roots.extend(keys.iter().map(|&(_, key)| key));
         for (hash, key) in keys {
+            self.work(1)?;
             if !self.set_discard(set, hash, key)? {
                 self.set_insert(set, hash, key)?;
             }
@@ -762,6 +764,7 @@ impl Vm {
         if set.identical(source) || incoming == 0 {
             return Ok(());
         }
+        self.work(incoming)?;
         self.set_reserve_merge(set, incoming);
         // An empty table takes the slots as they are, when the two have the same shape.
         if self.set(set).takes_layout_of(self.set(source)) {
@@ -952,7 +955,7 @@ impl Vm {
 
     /// Fails at once when the iterable is a range, or an iterator over one, with more items than a
     /// container may hold: taking them one by one would fill the memory first.
-    pub(super) fn check_range_length(&self, iterable: Value) -> VmResult<()> {
+    pub(super) fn check_range_length(&mut self, iterable: Value) -> VmResult<()> {
         let length = match self.heap.object(iterable) {
             Some(Object::Range(range)) => range.len(),
             Some(&Object::Iter(Iter::Range { left, .. })) => left,
@@ -961,15 +964,23 @@ impl Vm {
         if length > MAX_ITEMS {
             return Err(error(ExcKind::MemoryError, "the range is too long"));
         }
-        Ok(())
+        self.check_memory((length as usize).saturating_mul(size_of::<Value>()))
     }
 
     /// The items of any iterable, in order. The result is not rooted: store it, or root it, before
     /// calling back into Tern.
     pub(super) fn sequence_items(&mut self, iterable: Value) -> VmResult<Vec<Value>> {
         match self.heap.object(iterable) {
-            Some(Object::List(items)) => return joined(items, &[]),
-            Some(Object::Tuple(items)) => return joined(items, &[]),
+            Some(Object::List(_) | Object::Tuple(_)) => {
+                let length = self.sequence_len(iterable);
+                self.check_memory(length * size_of::<Value>())?;
+                self.work(length)?;
+                return match self.heap.object(iterable) {
+                    Some(Object::List(items)) => joined(items, &[]),
+                    Some(Object::Tuple(items)) => joined(items, &[]),
+                    _ => unreachable!("a list or a tuple"),
+                };
+            }
             _ => self.check_range_length(iterable)?,
         }
         let iterator = self.iterator(iterable)?;
@@ -1019,6 +1030,9 @@ impl Vm {
                 break;
             };
             self.roots.push(item);
+            if self.roots.len().is_multiple_of(4096) {
+                self.check_memory(self.roots.len() * size_of::<Value>())?;
+            }
             if self.roots.len() as u64 > MAX_ITEMS {
                 return Err(error(ExcKind::MemoryError, "the iterable is too long"));
             }
@@ -1091,6 +1105,9 @@ impl Vm {
     }
 
     pub(super) fn is_iterable(&self, value: Value) -> bool {
+        if matches!(self.heap.object(value), Some(Object::Class(c)) if c.meta.is_some()) {
+            return true;
+        }
         if self.is_instance(value) {
             return match self.special(value, Special::Iter) {
                 Some(method) => !matches!(method, Value::None),
@@ -1111,6 +1128,7 @@ impl Vm {
                     | Object::Range(_)
                     | Object::Iter(_)
                     | Object::View { .. }
+                    | Object::Deque(_)
             )
         )
     }
@@ -1209,6 +1227,7 @@ impl Vm {
         match index {
             Value::Int(i) => Ok(i),
             Value::Bool(b) => Ok(i64::from(b)),
+            _ if let Some(i) = self.int_value(index) => Ok(i),
             _ if container == "string" => Err(type_error(format!(
                 "string indices must be integers, not '{}'",
                 self.type_name(index)
@@ -1238,6 +1257,25 @@ impl Vm {
         ))
     }
 
+    /// What `d[key]` gives for a key that the dictionary has not.
+    fn missing_item(&mut self, dict: Value, key: Value) -> VmResult<Value> {
+        match self.dict_kind(dict) {
+            Some(DictKind::Counter) => Ok(Value::Int(0)),
+            Some(DictKind::Default(factory)) if !matches!(factory, Value::None) => {
+                let roots = self.root_all(&[dict, key, factory]);
+                let value = self.call_value(factory, &[]);
+                let result = value.and_then(|value| {
+                    self.roots.push(value);
+                    self.dict_set(dict, key, value)?;
+                    Ok(value)
+                });
+                self.roots.truncate(roots);
+                result
+            }
+            _ => Err(self.key_error(key)),
+        }
+    }
+
     pub(super) fn get_item(&mut self, object: Value, index: Value) -> VmResult<Value> {
         let Value::Obj(r) = object else {
             return Err(self.not_subscriptable(object));
@@ -1247,6 +1285,8 @@ impl Vm {
             Object::List(items) => match slice {
                 Some(parts) => {
                     let items = sliced(items, &parts)?;
+                    self.check_memory(items.len() * size_of::<Value>())?;
+                    self.work(items.len())?;
                     self.list(items)
                 }
                 None => {
@@ -1258,6 +1298,8 @@ impl Vm {
             Object::Tuple(items) => match slice {
                 Some(parts) => {
                     let items = sliced(items, &parts)?;
+                    self.check_memory(items.len() * size_of::<Value>())?;
+                    self.work(items.len())?;
                     self.tuple(items)
                 }
                 None => {
@@ -1270,6 +1312,8 @@ impl Vm {
                 Some(parts) => {
                     let selected = slice_range(&parts, s.chars)?;
                     let text = s.slice(selected.start, selected.step, selected.count);
+                    self.check_memory(text.len())?;
+                    self.work_bytes(text.len())?;
                     self.str_value(PyStr::new(text.into()))
                 }
                 None => {
@@ -1300,9 +1344,13 @@ impl Vm {
             }
             Object::Dict(_) => match self.dict_get(object, index)? {
                 Some(value) => value,
-                None => return Err(self.key_error(index)),
+                None => self.missing_item(object, index)?,
             },
             Object::Instance(_) => self.instance_get_item(object, index)?,
+            Object::Deque(_) => self.deque_get(object, index)?,
+            Object::Class(class) if class.meta.is_some() => {
+                self.instance_get_item(object, index)?
+            }
             _ => return Err(self.not_subscriptable(object)),
         })
     }
@@ -1333,6 +1381,7 @@ impl Vm {
                 Ok(())
             }
             Some(Object::Dict(_)) => self.dict_set(object, index, value),
+            Some(Object::Deque(_)) => self.deque_set(object, index, value),
             Some(Object::Instance(_)) => self.instance_set_item(object, index, value),
             _ => Err(type_error(format!(
                 "'{}' object does not support item assignment",
@@ -1352,6 +1401,7 @@ impl Vm {
         // are found afterwards, as CPython does.
         let new = self.sequence_items(value)?;
         let selected = slice_range(&parts, self.list_items(list).len())?;
+        self.work(self.list_items(list).len())?;
         if selected.step == 1 {
             check_length(self.list_items(list).len() - selected.count + new.len())?;
             reserve(
@@ -1382,6 +1432,7 @@ impl Vm {
         match self.heap.object(object) {
             Some(Object::List(items)) => {
                 let length = items.len();
+                self.work(length / 8)?;
                 if let Some(parts) = self.slice_parts(index) {
                     let selected = slice_range(&parts, length)?;
                     let mut removed = vec![false; length];
@@ -1401,8 +1452,11 @@ impl Vm {
             }
             Some(Object::Dict(_)) => match self.dict_remove(object, index)? {
                 Some(_) => Ok(()),
+                // `del` of a missing count of a `Counter` does nothing.
+                None if matches!(self.dict_kind(object), Some(DictKind::Counter)) => Ok(()),
                 None => Err(self.key_error(index)),
             },
+            Some(Object::Deque(_)) => self.deque_delete(object, index),
             Some(Object::Instance(_)) => self.instance_delete_item(object, index),
             _ => {
                 // CPython words it by the path it takes: a number as the index of something with

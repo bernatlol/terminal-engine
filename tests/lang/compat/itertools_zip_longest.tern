@@ -1,0 +1,10 @@
+import itertools
+
+print(list(itertools.zip_longest([1, 2, 3], "a")))
+print(list(itertools.zip_longest("ab", "cdef", fillvalue="-")))
+print(list(itertools.zip_longest([1], [2, 3], [4, 5, 6], fillvalue=0)))
+print(list(itertools.zip_longest()), list(itertools.zip_longest([], [])))
+left = ["name", "hp", "mana"]
+right = ["Tern", "100"]
+for key, value in itertools.zip_longest(left, right, fillvalue="?"):
+    print(f"{key:>5}: {value}")

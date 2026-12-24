@@ -1,0 +1,4 @@
+import math
+
+print("start")
+math.does_not_exist(1)

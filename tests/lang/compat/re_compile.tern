@@ -1,0 +1,11 @@
+import re
+
+word = re.compile(r"[a-z]+")
+print(word.findall("one 2 three"))
+print(word.match("abc123").group(), word.match("123abc"))
+print(word.search("123abc").span())
+print(word.fullmatch("abc") is not None, word.fullmatch("abc1"))
+print(word.sub("_", "one 2 three"))
+print(word.split("1a2b3"))
+print([m.group() for m in word.finditer("aa bb")])
+print(word.pattern)

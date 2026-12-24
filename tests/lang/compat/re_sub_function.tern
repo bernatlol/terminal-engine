@@ -1,0 +1,13 @@
+import re
+
+
+def double(m):
+    return str(int(m.group()) * 2)
+
+
+print(re.sub(r"\d+", double, "1 apple, 20 pears"))
+print(re.sub(r"[aeiou]", lambda m: m.group().upper(), "terminal engine"))
+print(re.sub(r"\{(\w+)\}", lambda m: {"who": "Bo"}.get(m[1], "?"), "hi {who} {what}"))
+calls = []
+re.sub(r"\w", lambda m: calls.append(m.span()) or "", "ab c")
+print(calls)

@@ -1,0 +1,16 @@
+import present
+
+try:
+    import absent_module_zz
+except ModuleNotFoundError as e:
+    print(e)
+try:
+    from absent_module_zz import thing
+except ImportError as e:
+    print(type(e).__name__, e)
+try:
+    from present import nothing
+except ImportError as e:
+    print(type(e).__name__)
+print(present.x)
+import present.sub

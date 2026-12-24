@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use te_audio::synth::Voice as Instrument;
 use te_audio::{Adsr, Audio, BusName, PlayOptions, Wave};
@@ -258,6 +259,13 @@ impl Sound {
             source,
             path: path.into(),
         })
+    }
+
+    /// The bytes of the decoded samples and what tells one copy of them from another: sounds loaded
+    /// from one file share one.
+    pub fn memory(&self) -> (usize, usize) {
+        let sound = self.source.get();
+        (sound.bytes(), Arc::as_ptr(&sound) as usize)
     }
 
     /// The path it was loaded from, as the script gave it.

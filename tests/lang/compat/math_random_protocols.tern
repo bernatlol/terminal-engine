@@ -1,0 +1,43 @@
+# The methods of an object that say what number it is, and subclasses of Random, whose own
+# random() or getrandbits() every draw goes through.
+import math, random
+class F:
+    def __float__(self): return 2.25
+class I:
+    def __index__(self): return 7
+class Fl:
+    def __floor__(self): return "floor"
+    def __ceil__(self): return "ceil"
+    def __trunc__(self): return "trunc"
+class B:
+    def __float__(self): return 1
+def t(f):
+    try: print(repr(f()))
+    except Exception as e: print(type(e).__name__, e)
+for name in ["sqrt", "sin", "floor", "ceil", "trunc", "fabs", "isnan", "exp", "log2", "degrees"]:
+    for x in [F(), I(), Fl(), B()]:
+        if name == "trunc" and not isinstance(x, Fl): continue
+        t(lambda: getattr(math, name)(x))
+t(lambda: math.pow(F(), I())); t(lambda: math.hypot(F(), I())); t(lambda: math.fsum([F(), I()])); t(lambda: math.dist([F()], [I()]))
+t(lambda: math.log(F(), I())); t(lambda: math.atan2(I(), F())); t(lambda: math.isclose(F(), F()))
+for f in [math.factorial, math.isqrt, math.gcd, math.lcm]:
+    t(lambda: f(I()))
+t(lambda: math.comb(I(), I())); t(lambda: math.perm(I())); t(lambda: math.ldexp(F(), 3)); t(lambda: math.prod([I()], start=2) if False else 1)
+t(lambda: float(F())); t(lambda: float(I())); t(lambda: float(B()))
+t(lambda: random.seed(-9223372036854775807 - 1)); t(lambda: random.random())
+class R(random.Random):
+    def random(self): return 0.5
+r = R(1)
+print(r.random(), r.uniform(0, 10), r.choice("abc"), r.randint(1, 10), r.randrange(100), r.sample("abcd", 2), r.choices("ab", k=2), r.gauss(0, 1))
+x = list(range(10)); r.shuffle(x); print(x)
+class S(random.Random):
+    def random(self):
+        self.n = getattr(self, "n", 0) + 1
+        return (self.n % 7) / 7
+s = S(3)
+print([s.randint(0, 100) for i in range(8)], s.sample(range(50), 10), s.choices("abc", weights=[1,2,3], k=5))
+class G(random.Random):
+    def getrandbits(self, k): return 1
+    def random(self): return 0.9
+g = G(2)
+print(g.randrange(10), g.choice("abc"), g.uniform(0, 1))

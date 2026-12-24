@@ -1,0 +1,21 @@
+import heapq
+
+queue = []
+heapq.heappush(queue, (1, {"id": 1}))
+try:
+    heapq.heappush(queue, (1, {"id": 2}))
+except TypeError as e:
+    print("TypeError:", e)
+for bad in [(1, 2), "abc", None]:
+    try:
+        heapq.heappush(bad, 1)
+    except TypeError:
+        print("not a list:", repr(bad))
+try:
+    heapq.heappop([])
+except IndexError as e:
+    print("IndexError:", e)
+try:
+    heapq.heapreplace([], 1)
+except IndexError as e:
+    print("IndexError:", e)

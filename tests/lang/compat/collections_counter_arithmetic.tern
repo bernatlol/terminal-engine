@@ -1,0 +1,11 @@
+from collections import Counter
+
+a = Counter(x=4, y=2, z=0)
+b = Counter(x=1, y=5, w=3)
+print(a + b)
+print(a - b)
+print(a | b)
+print(a & b)
+print(+Counter(p=-1, q=2))
+print(-Counter(p=-1, q=2))
+print(Counter("aab") == Counter("aba"), Counter("aab") == Counter("ab"))

@@ -1,0 +1,149 @@
+from dataclasses import dataclass, field, fields, asdict, astuple, replace, is_dataclass, FrozenInstanceError
+from enum import Enum, IntEnum, auto
+from typing import ClassVar, List, Optional
+import copy
+
+
+@dataclass
+class Item:
+    name: str
+    qty: int = 1
+    tags: List[str] = field(default_factory=list)
+    kind: ClassVar[str] = "item"
+
+
+@dataclass(order=True, frozen=True)
+class Pos:
+    x: int = 0
+    y: int = 0
+
+
+@dataclass(kw_only=True)
+class Named:
+    a: int = 1
+    b: int
+
+
+@dataclass
+class Child(Item):
+    extra: Optional[int] = None
+
+
+i = Item("apple", 3)
+print(i, Item.kind, i.kind)
+print([f.name for f in fields(i)], [f.type for f in fields(i)][:2])
+print(asdict(i), astuple(i), replace(i, qty=10), is_dataclass(i), is_dataclass(Item), is_dataclass(3))
+print(Item.__annotations__ == {"name": str, "qty": int, "tags": List[str], "kind": ClassVar[str]})
+print(Named(b=2), Child("c", extra=5), Child.__doc__ is not None)
+p = Pos(1, 2)
+print(p < Pos(2, 0), p == Pos(1, 2), sorted([Pos(3), p, Pos(0, 5)]), hash(p) == hash(Pos(1, 2)))
+try:
+    p.x = 3
+except FrozenInstanceError as e:
+    print(e, isinstance(e, AttributeError))
+print(copy.copy(i) == i, copy.copy(i).tags is i.tags, copy.deepcopy(i).tags is i.tags, copy.deepcopy(p) == p)
+nest = {"a": [Item("x", tags=["t"])], "b": (1, [2])}
+dn = copy.deepcopy(nest)
+dn["a"][0].tags.append("u")
+dn["b"][1].append(3)
+print(nest, dn)
+for bad in [lambda: Item(), lambda: Item(1, 2, 3, 4), lambda: Item("a", nope=1), lambda: Named(1, 2),
+            lambda: fields(3), lambda: asdict(3)]:
+    try:
+        bad()
+    except TypeError as e:
+        print(e)
+
+
+@dataclass
+class WithInit:
+    a: int
+
+    def __init__(self, a):
+        self.a = a * 2
+
+
+print(WithInit(4))
+
+
+@dataclass
+class Post:
+    a: int
+    b: int = field(init=False, default=7)
+    c: list = field(init=False, default_factory=list)
+
+    def __post_init__(self):
+        self.c.append(self.a)
+
+
+print(Post(3), Post(3).b)
+
+
+class Color(Enum):
+    RED = auto()
+    GREEN = auto()
+    BLUE = 10
+
+    def describe(self):
+        return f"{self.name.title()} is {self.value}"
+
+    @classmethod
+    def favorite(cls):
+        return cls.BLUE
+
+    @staticmethod
+    def parse(text):
+        return Color[text.upper()]
+
+
+class Planet(Enum):
+    MERCURY = (3.3e23, 2.4397e6)
+    EARTH = (5.97e24, 6.37814e6)
+
+    def __init__(self, mass, radius):
+        self.mass = mass
+        self.radius = radius
+
+    @property
+    def gravity(self):
+        return 6.673e-11 * self.mass / (self.radius * self.radius)
+
+
+print(list(Color), len(Color), Color.favorite(), Color.parse("red"), Color.RED.describe())
+print(Planet.EARTH.gravity > 9, Planet.MERCURY.mass, Planet((3.3e23, 2.4397e6)))
+print(Color.RED in Color, 1 in Color, 99 in Color, Color(10), Color["GREEN"], Color.__members__["RED"])
+print(Color, type(Color).__name__, Color.__name__, isinstance(Color.RED, Enum), repr(Color.RED), str(Color.RED))
+seen = {Color.RED: "r", Color.BLUE: "b"}
+print(seen[Color(1)], Color.GREEN in seen, sorted(c.value for c in Color), max(Color, key=lambda c: c.value))
+
+
+class Num(IntEnum):
+    ONE = 1
+    TWO = 2
+    FIVE = 5
+
+
+print(Num.ONE + Num.TWO, Num.FIVE - 1, Num.TWO * 3, Num.FIVE / 2, Num.FIVE // 2, Num.FIVE % 3, -Num.TWO, abs(Num.ONE))
+print(Num.FIVE > 3, Num.ONE == 1, 1 == Num.ONE, Num.TWO != 2, Num.ONE < Num.TWO <= 2, sum(Num), sorted([Num.FIVE, 0, Num.ONE]))
+print(list(range(Num.FIVE))[Num.TWO], [0, 1, 2][Num.ONE], f"{Num.FIVE:03}", "%d items" % Num.TWO, str(Num.ONE), repr(Num.ONE))
+print(int(Num.FIVE), float(Num.TWO), round(Num.FIVE / 2), Num.ONE & 3, Num.FIVE | Num.TWO, bool(Num.ONE), divmod(Num.FIVE, Num.TWO))
+
+
+class Mode(Enum):
+    A = "a"
+    B = "b"
+
+    def __str__(self):
+        return self.value
+
+
+print(Mode.A, [Mode.B], f"{Mode.B}", Mode("b"), copy.deepcopy([Mode.A])[0] is Mode.A)
+for bad in [lambda: Color(99), lambda: Color["nope"], lambda: Color.RED < Color.GREEN, lambda: Color.RED + 1]:
+    try:
+        bad()
+    except Exception as e:
+        print(type(e).__name__, e)
+try:
+    Color.RED = 3
+except AttributeError as e:
+    print(e)

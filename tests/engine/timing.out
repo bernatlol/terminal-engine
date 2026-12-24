@@ -1,0 +1,20 @@
+ready Enemy 3
+after 1
+every 0.05
+signal Enemy
+second
+exit Enemy
+died: Enemy True 3
+every 0.1
+waited 0.117
+until 13 done
+halfway 5.0 False
+tweened vec2(10.0, 20.0) True
+(1, 'two')
+None
+closed
+True True False None
+a 1
+5
+True
+True 0.033

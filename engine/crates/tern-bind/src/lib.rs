@@ -1,3 +1,64 @@
-//! Exposes te-api to the Tern language (module te).
+//! The Tern module `te`: the engine's API (`docs/API.md`) over [`te_api`].
 //!
-//! Nothing here yet: this part is planned (see `ROADMAP.md` and `docs/DESIGN.md`).
+//! This crate only converts: values of scripts to Rust and back, errors of the engine to
+//! exceptions, and the engine's calls into scripts ([`host`]). What a function does is in `te-api`.
+//!
+//! Each area of the API has a file with its classes and functions and a `register` of its own.
+//! [`run_script`] runs a program as `tern run` does; [`register`] adds `te` to a machine of the
+//! caller's.
+
+mod app;
+mod audio;
+mod context;
+mod convert;
+mod debug;
+mod draw;
+mod fs;
+mod host;
+mod image;
+mod input;
+mod later;
+mod math;
+mod memory;
+mod mesh;
+mod node;
+mod node3d;
+mod print;
+mod run;
+mod screen;
+mod text;
+mod time;
+
+use te_api::Shared;
+use tern_lang::{ModuleSpec, Vm};
+
+pub use run::{Machine, RunRequest, run_script};
+
+static TE: ModuleSpec = ModuleSpec {
+    name: "te",
+    functions: &[],
+    computed: time::COMPUTED,
+};
+
+/// Adds the module `te` over an engine to a machine. It takes the machine's host state.
+pub fn register(vm: &mut Vm, shared: Shared) {
+    let ctx = context::Ctx::new(shared);
+    vm.set_host(ctx.clone());
+    ctx.load_prelude(vm);
+    let te = context::module(vm, &TE);
+    math::register(vm, &te);
+    time::register(vm, &te);
+    node::register(vm, &te);
+    app::register(vm, &te);
+    screen::register(vm, &te);
+    draw::register(vm, &te);
+    text::register(vm, &te);
+    input::register(vm, &te);
+    image::register(vm, &te);
+    node3d::register(vm, &te);
+    mesh::register(vm, &te);
+    audio::register(vm, &te);
+    fs::register(vm, &te);
+    debug::register(vm, &te);
+    later::register(vm, &te);
+}

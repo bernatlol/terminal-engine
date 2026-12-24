@@ -1,0 +1,40 @@
+Ship b True True None
+True True True True None
+['Ship', 'b'] ['b']
+False True False
+Node.add: the node already has a parent
+ready Ship
+ready b
+-- step 1
+['Ship', 'b'] True
+fixed_update Ship
+update Ship
+draw Ship
+draw b
+-- step 2
+fixed_update Ship
+fixed_update b
+update Ship
+update b
+and fast
+draw Ship
+-- step 3
+exit b
+None True
+fixed_update Ship
+update Ship
+exit Ship
+-- step 4
+[] None Ship
+ready late
+fixed_update late
+replaced
+draw late
+-- step 5
+fixed_update late
+replaced
+draw late
+-- step 6
+exit late
+Node 3 True
+many made

@@ -18,8 +18,8 @@ An engine that turns any terminal into a full platform:
 
 Today the engine draws pictures, 2D and 3D, plays sound and has widgets, all usable from Rust, and has the
 light browser (`tern web`); Tern runs as a language on its own. The API that joins the engine and Tern is being
-built in Rust (`te-api`, ADR 017); no script can reach it yet, and the full browser mode, video, networking and
-Python are not built.
+built in Rust (`te-api`, ADR 017), and Tern scripts use most of it as `import te`; the full browser mode, video,
+networking and Python are not built.
 
 ### Beyond ASCII
 
@@ -87,9 +87,9 @@ engine/           Cargo workspace
     te-net        networking (empty)
     te-web        light browser
     te-media      video and audio with ffmpeg (empty)
-    te-api        facade: the public API in neutral Rust types (not reachable from scripts yet)
+    te-api        facade: the public API in neutral Rust types
     tern-lang     the Tern language: lexer, parser, compiler, VM, GC (no engine dependencies)
-    tern-bind     exposes te-api to Tern (empty)
+    tern-bind     exposes te-api to Tern, as the module te
     te-py         exposes te-api to Python (empty)
     tern-cli      the `tern` command
     tern-lsp      language server
@@ -239,7 +239,8 @@ Built in part.
 
 ### 5.7 te-scene: node tree and loop
 
-Built for Rust; not yet reachable from scripts.
+Built. Scripts reach the loop, the nodes, the 3D nodes and coroutines through `te`, not yet the 2D and game
+nodes.
 
 - Nodes in an arena with generational identifiers, so that no script can hold a dangling one.
 - Node types: `Node2D`, `Node3D`, `Camera2D`, `Camera3D`, `Sprite`, `AnimatedSprite`, `Label`, `MeshInstance`,
@@ -295,7 +296,7 @@ Planned: asynchronous HTTP for scripts, WebSocket, TCP and UDP, and multiplayer 
 ### 5.13 te-api, tern-bind and te-py: one API, two languages
 
 [API.md](API.md) is the contract they follow. `te-api` exists in part
-([ADR 017](decisions/017-engine-api.md)); `tern-bind` and `te-py` are planned.
+([ADR 017](decisions/017-engine-api.md)), and `tern-bind` over it; `te-py` is planned.
 
 - `te-api` defines the whole public API with neutral Rust types (handles, vectors, enums).
 - `tern-bind` exposes it as the `te` module of Tern.
@@ -306,7 +307,7 @@ Planned: asynchronous HTTP for scripts, WebSocket, TCP and UDP, and multiplayer 
 
 ### 5.14 Security and permissions
 
-Planned (the `files` entry is already checked by `te-api`, ADR 017). Scripts may come from other people, so access is to be granted by capability, declared in
+Planned (the `files` entry is already checked, ADR 017). Scripts may come from other people, so access is to be granted by capability, declared in
 `tern.toml`:
 
 ```toml
@@ -324,13 +325,15 @@ interrupts an `update` that takes too long and shows the traceback instead of ha
 must also cover what a model names: `Mesh.load` follows absolute paths and `..` in its material and texture
 names (it already refuses network paths, ADR 006).
 
-**Today there are no permissions, no watchdog and no memory limit**: run only scripts you trust.
+**Today there are no permissions and no watchdog**: run only scripts you trust. What exists is what they
+will be built on: a program that embeds Tern can refuse the paths of `open` and `os` and interrupt a
+script, `tern run` and `tern repl` stop on Ctrl+C, and the memory of a script is limited.
 
 ### 5.15 Tools
 
-- Built: `tern doctor`, `view`, `run`, `web`, `check` and `lsp` (diagnostics, completion and formatting), and
-  the VS Code extension with its grammar.
-- Planned: `new`, `repl`, `fmt`, `test`, `build`, `serve`, `doc`, `add`, `remove` and `home`;
+- Built: `tern doctor`, `view`, `run`, `repl`, `web`, `check` and `lsp` (diagnostics, completion and formatting),
+  and the VS Code extension with its grammar.
+- Planned: `new`, `fmt`, `test`, `build`, `serve`, `doc`, `add`, `remove` and `home`;
   `tern run` without a terminal with snapshots; hover and go to definition in the language server.
 - `--snapshot` (in `tern view`, `tern web` and the examples) saves the screen as a PNG, with block characters drawn by
   their shape and text in a built-in bitmap font (ADR 004).

@@ -4,7 +4,7 @@ Colors for `.tern` files, live errors (syntax and undefined names), completion o
 `Format Document`. It is plain JavaScript with no dependencies: there is nothing to `npm install`.
 
 The completion of `te.` follows the planned scripting API (`docs/API.md` in the repository). Scripts
-cannot use `te` yet, and `tern run` rejects `import`.
+cannot use `te` yet: `tern run` finds no module of that name.
 
 ## Install
 

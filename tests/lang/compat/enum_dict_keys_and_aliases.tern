@@ -1,0 +1,16 @@
+from enum import Enum
+
+
+class Key(Enum):
+    ENTER = 13
+    RETURN = 13
+    ESC = 27
+
+
+print(Key.RETURN, Key.RETURN is Key.ENTER, Key["RETURN"].name)
+print(len(Key), [k.name for k in Key])
+bindings = {Key.ENTER: "ok", Key.ESC: "back"}
+print(bindings[Key.RETURN], bindings[Key(27)])
+print(Key.ESC in bindings, Key.ESC in Key)
+for k, v in bindings.items():
+    print(k, v)

@@ -25,6 +25,8 @@ pub enum ErrorKind {
     Os,
     /// `NotImplementedError`.
     NotImplemented,
+    /// `KeyboardInterrupt`: Ctrl+C closed the window.
+    KeyboardInterrupt,
 }
 
 impl ErrorKind {
@@ -40,6 +42,7 @@ impl ErrorKind {
             ErrorKind::FileNotFound => "FileNotFoundError",
             ErrorKind::Os => "OSError",
             ErrorKind::NotImplemented => "NotImplementedError",
+            ErrorKind::KeyboardInterrupt => "KeyboardInterrupt",
         }
     }
 }
@@ -59,6 +62,11 @@ impl ApiError {
             kind,
             message: message.into(),
         }
+    }
+
+    /// What `te.run` raises when Ctrl+C closed its window.
+    pub fn keyboard_interrupt() -> Self {
+        Self::new(ErrorKind::KeyboardInterrupt, "")
     }
 
     /// A `TypeError`.

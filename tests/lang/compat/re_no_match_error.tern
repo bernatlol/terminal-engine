@@ -1,0 +1,6 @@
+import re
+
+line = "no digits here"
+m = re.search(r"\d+", line)
+print(m is None)
+print(m.group())

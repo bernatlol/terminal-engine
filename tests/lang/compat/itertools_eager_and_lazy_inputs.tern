@@ -1,0 +1,19 @@
+from itertools import product, combinations, cycle, chain
+
+def noisy(name, n):
+    for i in range(n):
+        print("pull", name, i)
+        yield i
+
+p = product(noisy("p", 2), noisy("q", 2))
+print("product built")
+print(next(p))
+c = combinations(noisy("c", 3), 2)
+print("combinations built")
+print(next(c))
+y = cycle(noisy("y", 2))
+print("cycle built")
+print([next(y) for _ in range(5)])
+h = chain(noisy("h", 2))
+print("chain built")
+print(next(h))

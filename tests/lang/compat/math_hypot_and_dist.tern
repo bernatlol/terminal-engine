@@ -1,0 +1,10 @@
+import math
+
+print(math.hypot(3, 4), math.hypot(-5, 12), math.hypot())
+print(math.hypot(2, 3, 6), math.hypot(-7))
+print(math.dist((0, 0), (3, 4)), math.dist([1, 2, 3], [3, 5, 9]))
+print(math.hypot(1e200, 1e200) > 1e200)
+try:
+    math.dist((1, 2), (1, 2, 3))
+except ValueError:
+    print("different dimensions: ValueError")

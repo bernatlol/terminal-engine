@@ -1,0 +1,99 @@
+import random, math, sys, os, os.path, time
+from os import path
+
+random.seed(1234)
+print([random.randrange(-50, 50, 7) for _ in range(5)], [random.randint(-10**12, 10**12) for _ in range(3)])
+print([random.randrange(10**18) for _ in range(3)], random.getrandbits(1), random.getrandbits(40), random.getrandbits(63), random.getrandbits(0))
+print(random.choices("abc", weights=[1, 2, 3], k=10), random.choices("abc", cum_weights=[5, 5, 6], k=8), random.choices(range(5)))
+print(random.sample(range(100), 10), random.sample("hello", 5), random.sample([1, 2], counts=[30, 40], k=8))
+r = random.Random("text seed")
+s = random.Random(3.5)
+t = random.Random(-7)
+print(r.random(), s.random(), t.random(), r.gauss(), r.gauss(10, 2), r.uniform(1, 2), r.choice([1, 2, 3]))
+x = list(range(20))
+r.shuffle(x)
+print(x)
+
+
+class Loaded(random.Random):
+    def roll(self):
+        return self.randint(1, 6)
+
+
+print([Loaded(5).roll() for _ in range(3)])
+random.seed("")
+print(random.random())
+random.seed("Año ☃" * 40)
+print(random.random())
+random.seed(2**62)
+print(random.random())
+random.seed(0.0)
+print(random.random())
+random.seed(float("nan") if False else 1e300)
+print(random.random())
+random.seed(True)
+print(random.random())
+for bad in [lambda: random.seed([1]), lambda: random.randrange(0), lambda: random.randrange(5, 5), lambda: random.randint(3, 1),
+            lambda: random.randrange(1, 10, 0), lambda: random.randrange(1.5), lambda: random.choice([]),
+            lambda: random.sample({1, 2}, 1), lambda: random.choices("ab", [0, 0]), lambda: random.getrandbits(-1),
+            lambda: random.randrange(1, step=2), lambda: random.choices("ab", [1]), lambda: random.choices("ab", 3)]:
+    try:
+        bad()
+    except Exception as e:
+        print(type(e).__name__, e)
+
+print(math.fsum([0.1] * 10), sum([0.1] * 10), math.prod([1, 2, 3, 4]), math.prod([1.5, 2], start=3))
+print(math.dist((0, 0), (3, 4)), math.hypot(1e200, 1e200), math.hypot(), math.hypot(-3), math.sumprod([1, 2, 3], [4, 5, 6]), math.sumprod([0.1] * 10, [0.1] * 10))
+print(math.isqrt(10**18 + 5), math.comb(60, 30), math.perm(10, 3), math.factorial(20), math.gcd(), math.gcd(-12, 18, 24), math.lcm(4, 6, 10), math.lcm())
+print(math.ldexp(0.5, 4), math.frexp(8.0), math.frexp(-5e-324), math.modf(-2.5), math.modf(float("inf")), math.ulp(1.0), math.ulp(0.0), math.nextafter(1, 2), math.nextafter(0, -1), math.nextafter(1, 10, steps=5), math.nextafter(-1e-323, 1, steps=10**18))
+print(math.floor(-0.5), math.ceil(-0.5), math.trunc(-1.7), math.floor(True), math.fmod(-7, 3), math.remainder(7, 2), math.remainder(5, 2), -7 % 3, math.copysign(0, -1))
+print(math.pow(2, -2), math.pow(float("inf"), 0), math.pow(-float("inf"), 3), math.pow(1, float("nan")), math.pow(0.5, float("inf")), math.log(8, 2), math.log(10**18), math.log1p(1e-10), math.expm1(1e-10), math.cbrt(27.5), math.exp2(10))
+print(math.sin(1), math.cos(2), math.tan(3), math.atan2(-1, -1), math.acos(0.5), math.asin(-1), math.atanh(0.5), math.acosh(2), math.asinh(-3), math.degrees(math.pi), math.radians(180))
+
+print(sys.argv[0].endswith(".tern") or sys.argv[0].endswith(".py"), sys.argv[1:], sys.maxsize, sys.version_info >= (3, 8), sys.version_info.major)
+print("hello", "there", sep="-", file=sys.stdout)
+sys.stdout.write("written\n")
+print(sys.stdout.write(""), "os" in sys.modules, sys.modules["os.path"] is os.path, path is os.path)
+
+
+class Capture:
+    def __init__(self):
+        self.parts = []
+
+    def write(self, text):
+        self.parts.append(text)
+
+    def flush(self):
+        self.parts.append("<flush>")
+
+
+cap = Capture()
+old = sys.stdout
+sys.stdout = cap
+print(1, 2, 3, sep="+", end="!\n", flush=True)
+sys.stdout = old
+print(cap.parts)
+cap2 = Capture()
+print("a", "b", file=cap2)
+print(cap2.parts)
+sys.stdout = None
+print("silent")
+sys.stdout = sys.__stdout__
+print("back", file=None)
+sys.stderr.write("to the error stream\n")
+print("to stderr too", file=sys.stderr)
+
+for code in [None, 0, 3, "message"]:
+    try:
+        sys.exit(code)
+    except SystemExit as e:
+        print(repr(e), e.code)
+try:
+    exit_info = sys.exit()
+except BaseException as e:
+    print(type(e).__name__)
+
+t0 = time.perf_counter()
+time.sleep(0.02)
+print(time.perf_counter() - t0 >= 0.015, time.time_ns() > 10**18, time.monotonic_ns() >= 0)
+print(os.getenv("DOES_NOT_EXIST_ZZ"), os.getenv("DOES_NOT_EXIST_ZZ", "d"), "PATH" in os.environ, os.sep == path.sep, os.name in ("posix", "nt"))

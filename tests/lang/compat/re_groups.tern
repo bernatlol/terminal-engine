@@ -1,0 +1,14 @@
+import re
+
+m = re.search(r"(\d{4})-(\d\d)-(\d\d)", "date: 2026-03-09 end")
+print(m.group(), m.group(0), m.group(1), m.group(2, 3))
+print(m.groups())
+print(m[0], m[1], m[3])
+print(m.start(), m.end(), m.span(), m.start(1), m.end(3), m.span(2))
+opt = re.match(r"(a)(b)?(c*)", "a")
+print(opt.groups(), opt.group(2), opt.span(2), repr(opt.group(3)))
+print(opt.groups("?"))
+try:
+    m.group(4)
+except IndexError as e:
+    print("IndexError:", e)

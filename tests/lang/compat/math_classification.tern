@@ -1,0 +1,6 @@
+import math
+
+values = [0.0, -1.5, 3, math.inf, -math.inf, math.nan, float("inf"), float("-nan")]
+for v in values:
+    print(v, math.isfinite(v), math.isinf(v), math.isnan(v))
+print(math.fabs(-3), math.fabs(2.5), math.fabs(-0.0))

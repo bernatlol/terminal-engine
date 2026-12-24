@@ -18,13 +18,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::bytecode::{Program, Suspends};
 
-use super::code::SourceFile;
 use super::error::{ExcKind, PyError, TraceEntry, VmResult, error, type_error};
 use super::generator::{Input, Step};
 use super::native::{ClassSpec, ModuleSpec};
 use super::object::Object;
 use super::value::{ObjRef, Value};
-use super::{Frame, ModuleData, Ret, Vm};
+use super::{Frame, Ret, Vm};
 
 /// The place of a handle in a table of the machine. Dropping it gives the place back.
 #[derive(Debug)]
@@ -154,6 +153,8 @@ pub struct ScriptError {
     pub class: ErrorClass,
     /// The exception object, to raise it again with [`Vm::reraise`].
     pub exception: Option<Handle>,
+    /// A `MemoryError` that no handler of the script may see, also when it is raised again.
+    pub(super) fatal: bool,
 }
 
 impl fmt::Display for ScriptError {
@@ -198,11 +199,6 @@ pub struct MemoryStats {
 
 /// Asked from time to time whether the script has to stop: a code to stop it with, or `None`.
 pub type InterruptHook = Box<dyn FnMut() -> Option<u32>>;
-
-pub(super) struct Interrupter {
-    every: u32,
-    hook: InterruptHook,
-}
 
 impl Vm {
     // ----- Values -----
@@ -311,6 +307,7 @@ impl Vm {
         if self.frames.is_empty() && self.native_depth == 0 {
             self.heap.eq_overflow.set(false);
             self.heap.out_of_memory.set(false);
+            self.heap.meter.take();
         }
     }
 
@@ -345,6 +342,10 @@ impl Vm {
         self.outer_handled.truncate(outer);
         self.handled = handled;
         self.ip = ip;
+        // The script is over: its files are written, as when CPython ends.
+        if self.frames.is_empty() {
+            self.flush_written_files();
+        }
         match result {
             Ok(result) => result,
             Err(payload) => panic::resume_unwind(payload),
@@ -387,6 +388,7 @@ impl Vm {
             frames,
             class,
             exception: Some(Handle(self.handles.insert(exception))),
+            fatal: e.fatal,
         }
     }
 
@@ -401,6 +403,7 @@ impl Vm {
             None => super::error::error(ExcKind::RuntimeError, error.message.clone()),
         };
         e.in_context = true;
+        e.fatal = error.fatal;
         if let ErrorClass::Interrupted(code) = error.class {
             e.interrupted = Some(code);
         }
@@ -644,7 +647,7 @@ impl Vm {
             let r = vm.driven(coroutine)?;
             vm.roots.push(Value::Obj(r));
             let mut thrown = vm.reraise(error);
-            let step = if thrown.interrupted.is_some() {
+            let step = if thrown.passes_handlers() {
                 vm.resume_generator(r, Input::Throw(thrown))?
             } else {
                 let exception = vm.materialize(&mut thrown);
@@ -679,27 +682,22 @@ impl Vm {
         filename: &str,
         source: &str,
     ) -> ModuleId {
-        let source = Rc::new(SourceFile::new(filename, source));
-        let code = self.load(&program.code, &source);
-        let names: Vec<Rc<str>> = program.globals.iter().map(|n| n.as_str().into()).collect();
-        let fallback = names
-            .iter()
-            .map(|n| self.builtins.get(&**n).copied().unwrap_or_default())
-            .collect();
-        let mut values = vec![Value::Undefined; names.len()];
-        if let Some(slot) = names.iter().position(|n| &**n == "__name__") {
-            values[slot] = self.intern(name);
-        }
-        let module = self.modules.len() as u32;
-        self.modules.push(ModuleData {
-            names,
-            values,
-            fallback,
-            code,
-        });
+        let module = self.load_module_data(program, name, filename, source, false);
+        let index = self.module_index(module);
+        self.modules[index as usize].pinned = true;
+        let object = self.modules[index as usize].object;
+        self.register_loaded(name, object);
+        let file = self.string(filename);
+        self.set_module_global(index, "__file__", file);
+        let package = self.string("");
+        self.set_module_global(index, "__package__", package);
+        module
+    }
+
+    pub(super) fn module_id(&self, index: u32) -> ModuleId {
         ModuleId {
             machine: self.number,
-            index: module,
+            index,
         }
     }
 
@@ -749,26 +747,16 @@ impl Vm {
 
     /// The value of a global of a module, if it is set.
     pub fn global(&mut self, module: ModuleId, name: &str) -> Option<HostValue> {
-        let data = &self.modules[self.module_index(module) as usize];
-        let at = data.names.iter().position(|n| &**n == name)?;
-        let value = data.values[at];
-        (!value.is_undefined()).then(|| self.to_host(value))
+        let index = self.module_index(module);
+        let value = self.module_global(index, name)?;
+        Some(self.to_host(value))
     }
 
     /// Sets a global of a module, a new one too.
     pub fn set_global(&mut self, module: ModuleId, name: &str, value: &HostValue) {
         let value = self.to_value(value);
-        let fallback = self.builtins.get(name).copied().unwrap_or_default();
-        let index = self.module_index(module) as usize;
-        let data = &mut self.modules[index];
-        match data.names.iter().position(|n| &**n == name) {
-            Some(at) => data.values[at] = value,
-            None => {
-                data.names.push(name.into());
-                data.values.push(value);
-                data.fallback.push(fallback);
-            }
-        }
+        let index = self.module_index(module);
+        self.set_module_global(index, name, value);
     }
 
     // ----- What the host adds -----
@@ -776,14 +764,7 @@ impl Vm {
     /// Adds a built-in name, which every module sees.
     pub fn define_builtin(&mut self, name: &'static str, value: &HostValue) {
         let value = self.to_value(value);
-        self.builtins.insert(name, value);
-        for data in &mut self.modules {
-            for (at, global) in data.names.iter().enumerate() {
-                if &**global == name {
-                    data.fallback[at] = value;
-                }
-            }
-        }
+        self.set_builtin(name, value);
     }
 
     /// Makes a native module, found by its name with [`Vm::module`].
@@ -877,40 +858,73 @@ impl Vm {
 
     // ----- Interrupting -----
 
-    /// Asks `hook` whether to stop, every `every` backward jumps, calls and items of native loops.
+    /// Asks `hook` whether to stop, every `every` steps: backward jumps, calls and items of the
+    /// loops of native code, which counts its work over a whole string or container in proportion.
     /// When it gives a code the script stops with an error that no `except` or `finally` sees.
     pub fn set_interrupt_hook(&mut self, every: u32, hook: InterruptHook) {
-        let every = every.max(1);
-        self.ticks = every;
-        self.interrupter = Some(Interrupter { every, hook });
+        self.heap.meter.set(every, hook);
     }
 
     pub fn clear_interrupt_hook(&mut self) {
-        self.interrupter = None;
-        self.ticks = u32::MAX;
+        self.heap.meter.clear();
+    }
+
+    /// Asks the hook now: for what waits, such as `time.sleep` and `input`.
+    pub(super) fn check_interrupt(&mut self) -> VmResult<()> {
+        if self.heap.meter.has_hook() {
+            self.heap.meter.due();
+            self.tick()?;
+        }
+        Ok(())
+    }
+
+    /// Sets a built-in name, which every module sees.
+    pub(super) fn set_builtin(&mut self, name: &'static str, value: Value) {
+        self.builtins.insert(name, value);
+        for data in &mut self.modules {
+            if let Some(&at) = data.index.get(name) {
+                data.fallback[at as usize] = value;
+            }
+        }
     }
 
     /// Counts one step of a loop or one call.
     #[inline]
     pub(super) fn tick(&mut self) -> VmResult<()> {
-        self.ticks -= 1;
-        if self.ticks == 0 {
-            return self.poll_interrupt();
+        if self.heap.meter.count(1) {
+            return Err(self.interrupted());
         }
         Ok(())
     }
 
-    #[cold]
-    fn poll_interrupt(&mut self) -> VmResult<()> {
-        let Some(interrupter) = &mut self.interrupter else {
-            self.ticks = u32::MAX;
-            return Ok(());
-        };
-        self.ticks = interrupter.every;
-        match (interrupter.hook)() {
-            Some(code) => Err(PyError::interrupt(code)),
-            None => Ok(()),
+    /// Counts `steps` of a loop of native code, or of work that it does over a whole container at
+    /// once. It also stops a loop that builds more than the limit of memory has room for.
+    #[inline]
+    pub(super) fn work(&mut self, steps: usize) -> VmResult<()> {
+        if self.heap.runaway {
+            return Err(Self::memory_error());
         }
+        if self.heap.meter.count(steps) {
+            return Err(self.interrupted());
+        }
+        Ok(())
+    }
+
+    /// [`Vm::work`] over text: a step is 64 bytes.
+    #[inline]
+    pub(super) fn work_bytes(&mut self, bytes: usize) -> VmResult<()> {
+        self.work(bytes / 64)
+    }
+
+    /// Counts work where no error can be raised: a stop waits for the next step or instruction.
+    #[inline]
+    pub(super) fn charge(&self, steps: usize) {
+        self.heap.charge(steps);
+    }
+
+    #[cold]
+    fn interrupted(&mut self) -> Box<PyError> {
+        PyError::interrupt(self.heap.meter.take().unwrap_or_default())
     }
 }
 

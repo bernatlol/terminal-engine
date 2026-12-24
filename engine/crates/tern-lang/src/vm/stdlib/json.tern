@@ -1,0 +1,60 @@
+"""JSON text to values and back, as CPython's `json` does it."""
+
+
+class JSONDecodeError(ValueError):
+    """What `loads` raises for text that is not JSON."""
+
+    def __init__(self, msg, doc, pos):
+        lineno = doc.count("\n", 0, pos) + 1
+        colno = pos - doc.rfind("\n", 0, pos)
+        ValueError.__init__(self, f"{msg}: line {lineno} column {colno} (char {pos})")
+        self.msg = msg
+        self.doc = doc
+        self.pos = pos
+        self.lineno = lineno
+        self.colno = colno
+
+
+JSONDecodeError.__module__ = "json.decoder"
+
+
+def loads(s, *, object_hook=None, parse_float=None, parse_int=None, parse_constant=None,
+          object_pairs_hook=None, strict=True):
+    if not isinstance(s, str):
+        raise TypeError(f"the JSON object must be str, bytes or bytearray, "
+                        f"not {type(s).__name__}")
+    if s.startswith("\ufeff"):
+        raise JSONDecodeError("Unexpected UTF-8 BOM (decode using utf-8-sig)", s, 0)
+    message, result = _decode(s, strict, object_hook, object_pairs_hook, parse_float,
+                              parse_int, parse_constant)
+    if message is None:
+        return result
+    raise JSONDecodeError(message, s, result)
+
+
+def load(fp, *, object_hook=None, parse_float=None, parse_int=None, parse_constant=None,
+         object_pairs_hook=None, strict=True):
+    return loads(fp.read(), object_hook=object_hook, parse_float=parse_float,
+                 parse_int=parse_int, parse_constant=parse_constant,
+                 object_pairs_hook=object_pairs_hook, strict=strict)
+
+
+def dumps(obj, *, skipkeys=False, ensure_ascii=True, check_circular=True, allow_nan=True,
+          indent=None, separators=None, default=None, sort_keys=False):
+    if indent is not None and not isinstance(indent, str):
+        indent = " " * indent
+    if separators is not None:
+        item_separator, key_separator = separators
+    elif indent is not None:
+        item_separator, key_separator = ",", ": "
+    else:
+        item_separator, key_separator = ", ", ": "
+    return _encode(obj, skipkeys, ensure_ascii, check_circular, allow_nan, indent,
+                   item_separator, key_separator, default, sort_keys)
+
+
+def dump(obj, fp, *, skipkeys=False, ensure_ascii=True, check_circular=True, allow_nan=True,
+         indent=None, separators=None, default=None, sort_keys=False):
+    fp.write(dumps(obj, skipkeys=skipkeys, ensure_ascii=ensure_ascii,
+                   check_circular=check_circular, allow_nan=allow_nan, indent=indent,
+                   separators=separators, default=default, sort_keys=sort_keys))

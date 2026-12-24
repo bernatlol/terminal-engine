@@ -1,0 +1,7 @@
+import re
+
+print(re.findall(r"x*", "axxb"))
+print(re.sub(r"x*", "-", "abxd"))
+print(re.split(r"x*", "axbc"))
+print([m.span() for m in re.finditer(r"\d*", "a12b")])
+print(re.sub(r"", ".", "abc"))

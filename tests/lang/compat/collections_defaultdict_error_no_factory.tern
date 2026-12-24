@@ -1,0 +1,5 @@
+from collections import defaultdict
+
+d = defaultdict(None, {"a": 1})
+print(d["a"], len(d))
+print(d["missing"])

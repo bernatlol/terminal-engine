@@ -22,6 +22,7 @@ specials! {
     InitSubclass = "__init_subclass__",
     GetAttr = "__getattr__",
     SetAttr = "__setattr__",
+    DelAttr = "__delattr__",
     Call = "__call__",
     Repr = "__repr__",
     Str = "__str__",
@@ -91,10 +92,13 @@ impl Vm {
         self.class_lookup(class, self.special_names[special as usize])
     }
 
-    /// The class of a value that is an instance of a class.
+    /// The class of a value that is an instance of a class: an object, a named tuple or a class
+    /// that has a class of its own.
     pub(super) fn instance_class(&self, value: Value) -> Option<ObjRef> {
         match self.heap.object(value) {
             Some(Object::Instance(instance)) => Some(instance.class),
+            Some(Object::Tuple(tuple)) => tuple.class,
+            Some(Object::Class(class)) => class.meta,
             _ => None,
         }
     }

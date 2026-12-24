@@ -1,0 +1,10 @@
+import string
+
+print(string.ascii_lowercase)
+print(string.ascii_uppercase)
+print(string.ascii_letters)
+print(string.digits, string.hexdigits, string.octdigits)
+print(string.punctuation)
+print(repr(string.whitespace))
+print(len(string.printable), repr(string.printable[-10:]))
+print(string.ascii_letters == string.ascii_lowercase + string.ascii_uppercase)

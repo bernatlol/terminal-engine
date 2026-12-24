@@ -1,0 +1,11 @@
+from collections import deque
+
+recent = deque(maxlen=3)
+for i in range(6):
+    recent.append(i)
+    print(recent)
+recent.appendleft(100)
+print(recent, recent.maxlen)
+print(deque(range(10), maxlen=4))
+print(deque([1, 2], maxlen=0))
+print(deque([1, 2]).maxlen)

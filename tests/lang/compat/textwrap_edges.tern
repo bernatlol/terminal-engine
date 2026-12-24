@@ -1,0 +1,10 @@
+import textwrap
+
+print(repr(textwrap.dedent("    a\n\n        b\n  \n    c\n")))
+print(repr(textwrap.dedent("   \n\t\n")))
+print(textwrap.wrap("abcdef", 4, initial_indent="----"))
+print(textwrap.wrap("ab cd", 1))
+print(textwrap.wrap("  leading and trailing  ", 10))
+print(textwrap.wrap("one.  Two.   Three.", 30))
+print(repr(textwrap.fill("x " * 12, 5)))
+print(repr(textwrap.indent("a\n  \nb\r\nc", "+")))

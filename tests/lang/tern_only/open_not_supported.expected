@@ -1,2 +1,0 @@
-before
---- error: NameError: name 'open' is not defined

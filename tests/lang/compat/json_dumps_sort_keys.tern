@@ -1,0 +1,8 @@
+import json
+
+data = {"pear": 1, "apple": {"z": 1, "a": 2}, "Zed": 3, "mango": [{"b": 0, "a": 0}]}
+print(json.dumps(data))
+print(json.dumps(data, sort_keys=True))
+print(json.dumps(data, sort_keys=True, indent=1))
+print(json.dumps({10: "a", 9: "b", 1: "c"}, sort_keys=True))
+print(list(data))

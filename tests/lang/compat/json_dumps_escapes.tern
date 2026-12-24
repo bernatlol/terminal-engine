@@ -1,0 +1,8 @@
+import json
+
+print(json.dumps("tab\there\nnew\rret\bback\fform"))
+print(json.dumps("back\\slash / slash"))
+print(json.dumps("\x00\x01\x1f\x7f"))
+print(json.dumps("café ñ €"))
+print(json.dumps("\U0001F600"))
+print(json.dumps({"ü": "日本"}))

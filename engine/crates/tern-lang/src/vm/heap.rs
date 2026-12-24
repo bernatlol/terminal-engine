@@ -14,6 +14,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use super::ModuleData;
+use super::dict::DictKind;
+use super::meter::Meter;
 use super::object::{Iter, Object, PyStr, Text};
 use super::value::{ObjRef, Value};
 
@@ -47,6 +50,22 @@ pub struct Heap {
     collections: u64,
     /// How deep the equality of keys is in nested containers.
     pub(crate) eq_depth: Cell<u32>,
+    /// The most bytes the objects may take, or 0 for no limit.
+    limit: usize,
+    /// A script that went over the limit was told: it is not told again until it is well under.
+    told: bool,
+    /// Native code that does not let the collector run has allocated past the ceiling.
+    pub(crate) runaway: bool,
+    /// The steps of the script, and the hook of the host that may stop it.
+    pub(crate) meter: Meter,
+}
+
+/// How far over its limit of memory a script is.
+pub(crate) enum Over {
+    /// Over it: the script is told, and has a quarter of the limit more to do something.
+    Limit,
+    /// Over that too: the script cannot go on.
+    Ceiling,
 }
 
 fn object_size(object: &Object) -> usize {
@@ -54,6 +73,7 @@ fn object_size(object: &Object) -> usize {
         Object::Str(s) => s.held_bytes(),
         Object::List(items) => items.capacity() * size_of::<Value>(),
         Object::Tuple(items) => items.len() * size_of::<Value>(),
+        Object::Deque(deque) => deque.items.capacity() * size_of::<Value>(),
         Object::Dict(dict) => dict.size_in_bytes(),
         Object::Set(set) => set.size_in_bytes(),
         Object::Class(class) => size_of_val(&**class) + class.attrs.size_in_bytes(),
@@ -82,6 +102,75 @@ impl Heap {
             threshold: MIN_THRESHOLD,
             ..Heap::default()
         }
+    }
+
+    /// Bounds the memory of the objects; `None` removes the bound.
+    pub fn set_limit(&mut self, limit: Option<usize>) {
+        self.limit = limit.map_or(0, |limit| limit.max(1));
+        self.told = false;
+        self.runaway = false;
+        self.threshold = self.next_threshold(self.live_bytes);
+        self.pending.set(true);
+    }
+
+    /// The most that may survive a collection: the limit and a quarter of it.
+    fn ceiling(&self) -> usize {
+        self.limit.saturating_add(self.limit / 4)
+    }
+
+    /// How many bytes may be allocated before the next collection: with a limit, no more than
+    /// what is left of it, but never so little that collecting is all the program does.
+    fn next_threshold(&self, live: usize) -> usize {
+        let threshold = live.max(MIN_THRESHOLD);
+        match self.limit {
+            0 => threshold,
+            limit => threshold.min(limit.saturating_sub(live).max(limit / 16).max(1)),
+        }
+    }
+
+    /// Whether the objects that survived a collection are more than the limit allows, and the
+    /// script has to hear of it.
+    pub fn over_limit(&mut self) -> Option<Over> {
+        let limit = self.limit;
+        if limit == 0 {
+            return None;
+        }
+        if self.live_bytes <= limit {
+            if self.live_bytes <= limit - limit / 8 {
+                self.told = false;
+            }
+            return None;
+        }
+        // Handling the error takes some memory too: a quarter more is allowed for it. A script
+        // that has not heard yet is told first, however far a list or a dictionary that grows
+        // by doubling took it at once.
+        if !std::mem::replace(&mut self.told, true) {
+            return Some(Over::Limit);
+        }
+        (self.live_bytes > self.ceiling()).then_some(Over::Ceiling)
+    }
+
+    /// Whether one allocation of `bytes` more would go over the limit. Small ones are left to the
+    /// collector to count.
+    pub fn too_big(&self, bytes: usize) -> bool {
+        self.limit != 0
+            && bytes > self.limit / 16
+            && bytes.saturating_add(self.live_bytes) > self.limit
+    }
+
+    /// Counts work of native code. True when the script is to stop, which happens before its next
+    /// instruction.
+    #[inline]
+    pub(crate) fn charge(&self, steps: usize) -> bool {
+        let stop = self.meter.count(steps);
+        if stop {
+            self.pending.set(true);
+        }
+        stop
+    }
+
+    pub(crate) fn stress(&self) -> bool {
+        self.stress
     }
 
     pub fn set_stress(&mut self, stress: bool) {
@@ -122,7 +211,7 @@ impl Heap {
         };
         self.live += 1;
         if self.stress || self.allocated >= self.threshold {
-            self.pending.set(true);
+            self.collection_due();
         }
         match self.free.pop() {
             Some(slot) => {
@@ -152,7 +241,18 @@ impl Heap {
     pub fn grew(&mut self, bytes: usize) {
         self.allocated = self.allocated.saturating_add(bytes);
         if self.allocated >= self.threshold {
-            self.pending.set(true);
+            self.collection_due();
+        }
+    }
+
+    fn collection_due(&mut self) {
+        self.pending.set(true);
+        // Native code that allocates on and on is stopped by its own loops, which look at this.
+        if self.limit != 0
+            && self.allocated > self.limit / 8
+            && self.live_bytes.saturating_add(self.allocated) > self.ceiling()
+        {
+            self.runaway = true;
         }
     }
 
@@ -171,6 +271,7 @@ impl Heap {
         let (text, taken) = PyStr::concat(x, y);
         let value = self.value(Object::Str(text));
         self.grew(taken);
+        self.charge(taken / 64);
         value
     }
 
@@ -247,8 +348,9 @@ impl Heap {
         }
     }
 
-    /// Marks everything reachable from the objects in `work`, without recursion.
-    pub(crate) fn trace(&mut self, work: &mut Vec<ObjRef>) {
+    /// Marks everything reachable from the objects in `work`, without recursion. The globals of
+    /// `modules` are reached through their objects and through the functions of their code.
+    pub(super) fn trace(&mut self, work: &mut Vec<ObjRef>, modules: &[ModuleData]) {
         let Heap { objects, marks, .. } = self;
         while let Some(r) = work.pop() {
             let mut visit = |value: Value| {
@@ -266,6 +368,9 @@ impl Heap {
                 Object::Class(class) => {
                     class.mro.iter().for_each(|&c| visit(Value::Obj(c)));
                     class.attrs.values().for_each(&mut visit);
+                    if let Some(meta) = class.meta {
+                        visit(Value::Obj(meta));
+                    }
                 }
                 Object::Instance(instance) => {
                     visit(Value::Obj(instance.class));
@@ -280,15 +385,28 @@ impl Heap {
                     }
                 }
                 Object::List(items) => items.iter().for_each(|&v| visit(v)),
-                Object::Tuple(items) => items.iter().for_each(|&v| visit(v)),
-                Object::Dict(dict) => dict.iter().for_each(|(k, v)| {
-                    visit(k);
-                    visit(v);
-                }),
+                Object::Tuple(items) => {
+                    items.iter().for_each(|&v| visit(v));
+                    if let Some(class) = items.class {
+                        visit(Value::Obj(class));
+                    }
+                }
+                Object::Dict(dict) => {
+                    dict.iter().for_each(|(k, v)| {
+                        visit(k);
+                        visit(v);
+                    });
+                    if let DictKind::Default(factory) = dict.kind {
+                        visit(factory);
+                    }
+                }
+                Object::Deque(deque) => deque.items.iter().for_each(|&v| visit(v)),
+                Object::TupleGetter(_) => {}
                 Object::Set(set) => set.iter().for_each(visit),
                 Object::Slice(parts) => parts.iter().for_each(|&v| visit(v)),
                 Object::Cell(value) => visit(*value),
                 Object::Function(function) => {
+                    visit(modules[function.module as usize].object);
                     function.defaults.iter().for_each(|&v| visit(v));
                     function.kwdefaults.iter().for_each(|&v| visit(v));
                     function.closure.iter().for_each(|&c| visit(Value::Obj(c)));
@@ -318,9 +436,18 @@ impl Heap {
                 }
                 Object::NotImplemented => {}
                 Object::MethodDescriptor { class, .. } => visit(Value::Obj(*class)),
-                Object::Module(module) => module.attrs.values().for_each(&mut visit),
+                Object::Module(module) => {
+                    module.attrs.values().for_each(&mut visit);
+                    if let Some(index) = module.script {
+                        modules[index as usize]
+                            .values
+                            .iter()
+                            .for_each(|&v| visit(v));
+                    }
+                }
                 Object::CoroutineWrapper(coroutine) => visit(Value::Obj(*coroutine)),
                 Object::Generator(generator) => {
+                    visit(modules[generator.module as usize].object);
                     visit(generator.function);
                     visit(generator.handled);
                     generator.saved.iter().for_each(|&v| visit(v));
@@ -339,6 +466,7 @@ impl Heap {
                         visit(Value::Obj(*dict));
                     }
                     Iter::Set { set, .. } => visit(Value::Obj(*set)),
+                    Iter::Deque { deque, .. } => visit(Value::Obj(*deque)),
                     Iter::Enumerate { inner, .. } => visit(*inner),
                     Iter::Zip { inners, .. } => inners.iter().for_each(|&v| visit(v)),
                     Iter::Map {
@@ -383,7 +511,8 @@ impl Heap {
         self.live = live;
         self.live_bytes = bytes;
         self.allocated = 0;
-        self.threshold = bytes.max(MIN_THRESHOLD);
+        self.runaway = false;
+        self.threshold = self.next_threshold(bytes);
         self.pending.set(false);
         self.collections += 1;
     }

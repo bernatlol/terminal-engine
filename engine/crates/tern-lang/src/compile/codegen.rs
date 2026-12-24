@@ -239,6 +239,9 @@ pub(super) struct Compiler<'a> {
     emitted: usize,
     /// `finally` clauses being copied for a `return`, `break` or `continue`, one inside another.
     inlined: usize,
+    /// The expression statements of the module show their value.
+    pub interactive: bool,
+    source: String,
 }
 
 fn error<T>(span: Span, message: impl Into<String>) -> CResult<T> {
@@ -302,6 +305,8 @@ impl<'a> Compiler<'a> {
             newlines,
             emitted: 0,
             inlined: 0,
+            interactive: false,
+            source: source.to_string(),
             table,
             globals,
             unit: Unit::new(None, "<module>", "<module>".into(), CodeKind::Module),
@@ -310,6 +315,7 @@ impl<'a> Compiler<'a> {
     }
 
     pub fn module(&mut self, module: &'a Module) -> CResult<CodeObject> {
+        self.unit.code.doc = docstring(&module.body);
         self.statements(&module.body)?;
         let span = module.body.last().map(|s| s.span).unwrap_or_default();
         self.emit(Instr::LoadNone, span);
@@ -493,7 +499,11 @@ impl<'a> Compiler<'a> {
         match &stmt.kind {
             StmtKind::Expr(e) => {
                 self.expression(e)?;
-                self.emit(Instr::PopTop, span);
+                if self.interactive && self.outer.is_empty() {
+                    self.emit(Instr::PrintExpr, span);
+                } else {
+                    self.emit(Instr::PopTop, span);
+                }
             }
             StmtKind::Assign { targets, value } => {
                 self.expression(value)?;
@@ -684,8 +694,46 @@ impl<'a> Compiler<'a> {
                     self.try_finally(body, handlers, orelse, finalbody, span)?;
                 }
             }
-            StmtKind::Import(_) | StmtKind::ImportFrom { .. } => {
-                return not_yet(span, "'import' is");
+            StmtKind::Import(names) => {
+                for alias in names {
+                    let name = self.name_index(&alias.name);
+                    let top = alias.asname.is_none();
+                    self.emit(
+                        Instr::ImportName {
+                            name,
+                            level: 0,
+                            top,
+                        },
+                        span,
+                    );
+                    let bound = match &alias.asname {
+                        Some(asname) => asname,
+                        None => alias.name.split('.').next().unwrap_or(&alias.name),
+                    };
+                    self.store_name(bound, span);
+                }
+            }
+            StmtKind::ImportFrom {
+                module,
+                names,
+                level,
+            } => {
+                let name = self.name_index(module.as_deref().unwrap_or(""));
+                let level = u16::try_from(*level).unwrap_or(u16::MAX);
+                self.emit(
+                    Instr::ImportName {
+                        name,
+                        level,
+                        top: false,
+                    },
+                    span,
+                );
+                for alias in names {
+                    let name = self.name_index(&alias.name);
+                    self.emit(Instr::ImportFrom(name), span);
+                    self.store_name(alias.asname.as_ref().unwrap_or(&alias.name), span);
+                }
+                self.emit(Instr::PopTop, span);
             }
             StmtKind::ClassDef(def) => self.class(stmt, def)?,
         }
@@ -1385,6 +1433,7 @@ impl<'a> Compiler<'a> {
                 set(c, "__doc__");
             }
             c.statements(&def.body)?;
+            c.class_record(def, span)?;
             // The cell of `__class__`, for the class to be put in it.
             let end = def.body.last().map_or(span, |s| s.span);
             match c.unit.slots.get("__class__") {
@@ -1410,6 +1459,78 @@ impl<'a> Compiler<'a> {
             self.emit(Instr::Call(1), decorator.span);
         }
         self.store_name(&def.name, span);
+        Ok(())
+    }
+
+    /// What `dataclass` and `enum` need to know about a class body beyond its namespace: the
+    /// annotated names, each with the text of its annotation (which is not evaluated), and the
+    /// names that are assigned twice.
+    fn class_record(&mut self, def: &'a ClassDef, span: Span) -> CResult<()> {
+        let mut annotated: Vec<(&str, String)> = Vec::new();
+        // Each name with what it was first given.
+        let mut assigned: Vec<(&str, Option<&Expr>)> = Vec::new();
+        let mut twice: Vec<(&str, Option<&Expr>)> = Vec::new();
+        for stmt in &def.body {
+            let mut given = None;
+            let targets: &'a [Expr] = match &stmt.kind {
+                StmtKind::Assign { targets, value } => {
+                    given = Some(value);
+                    targets
+                }
+                StmtKind::AnnAssign {
+                    target,
+                    annotation,
+                    value,
+                    simple,
+                } => {
+                    if let (true, ExprKind::Name(name)) = (*simple, &target.kind) {
+                        let range = annotation.span.start as usize..annotation.span.end as usize;
+                        let text = self.source.get(range).unwrap_or_default();
+                        annotated.push((name, text.to_string()));
+                    }
+                    given = value.as_ref();
+                    if value.is_some() {
+                        std::slice::from_ref(target)
+                    } else {
+                        &[]
+                    }
+                }
+                _ => &[],
+            };
+            for target in targets {
+                if let ExprKind::Name(name) = &target.kind {
+                    let constant = given.filter(|e| matches!(e.kind, ExprKind::Constant(_)));
+                    match assigned.iter().find(|(known, _)| *known == name.as_str()) {
+                        Some(&(_, first)) => twice.push((name, first)),
+                        None => assigned.push((name, constant)),
+                    }
+                }
+            }
+        }
+        if !annotated.is_empty() {
+            let count = u16::try_from(annotated.len()).unwrap_or(u16::MAX);
+            for (name, text) in annotated.iter().take(count.into()) {
+                self.string(name, span);
+                self.string(text, span);
+                self.emit(Instr::BuildTuple(2), span);
+            }
+            self.emit(Instr::BuildTuple(count.into()), span);
+            let slot = self.globals.slot("__tern_annotated__");
+            self.emit(Instr::StoreName(slot), span);
+        }
+        if !twice.is_empty() {
+            let count = u16::try_from(twice.len()).unwrap_or(u16::MAX);
+            for &(name, first) in twice.iter().take(count.into()) {
+                self.string(name, span);
+                if let Some(first) = first {
+                    self.expression(first)?;
+                }
+                self.emit(Instr::BuildTuple(1 + u32::from(first.is_some())), span);
+            }
+            self.emit(Instr::BuildTuple(count.into()), span);
+            let slot = self.globals.slot("__tern_duplicates__");
+            self.emit(Instr::StoreName(slot), span);
+        }
         Ok(())
     }
 

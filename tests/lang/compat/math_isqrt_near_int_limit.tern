@@ -1,0 +1,17 @@
+import math
+
+root = 3037000499
+square = root * root
+print(square)
+print(math.isqrt(square - 1), math.isqrt(square), math.isqrt(square + 1))
+for n in [2 ** 52, 2 ** 53 - 1, 10 ** 18 - 1]:
+    r = math.isqrt(n)
+    print(n, r, r * r <= n)
+try:
+    math.isqrt(-1)
+except ValueError:
+    print("negative isqrt: ValueError")
+try:
+    math.factorial(2.0)
+except TypeError:
+    print("float factorial: TypeError")

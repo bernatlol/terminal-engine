@@ -1,0 +1,15 @@
+from string import ascii_lowercase, ascii_uppercase
+
+def rotate(text, shift):
+    result = []
+    for ch in text:
+        for alphabet in (ascii_lowercase, ascii_uppercase):
+            if ch in alphabet:
+                ch = alphabet[(alphabet.index(ch) + shift) % len(alphabet)]
+                break
+        result.append(ch)
+    return "".join(result)
+
+secret = rotate("Hello, Tern World! 123", 3)
+print(secret)
+print(rotate(secret, -3))

@@ -1,0 +1,15 @@
+import random
+
+random.seed(3)
+try:
+    random.choices([1, 2, 3], weights=[1, 2])
+except ValueError:
+    print("wrong number of weights: ValueError")
+try:
+    random.choices([1, 2], weights=[1, 1], cum_weights=[1, 2])
+except TypeError:
+    print("both weights: TypeError")
+try:
+    random.choices([1, 2], weights=[0, 0])
+except ValueError:
+    print("zero total: ValueError")

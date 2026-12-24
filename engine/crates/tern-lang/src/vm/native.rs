@@ -104,6 +104,7 @@ impl Vm {
             name: spec.name.into(),
             attrs,
             computed: spec.computed,
+            script: None,
         })));
         self.native_modules.push((spec.name, module));
         module
@@ -131,6 +132,7 @@ impl Vm {
             layout: Layout::Native(id),
             mro: Box::default(),
             attrs: Attrs::default(),
+            meta: None,
         })));
         let descriptor = |vm: &mut Vm, native: &'static Native, arguments: Option<u8>| {
             vm.heap.value(Object::MethodDescriptor {
@@ -270,6 +272,12 @@ impl Vm {
 
     /// `module.name`.
     pub(super) fn module_attribute(&mut self, module: Value, name: &str) -> VmResult<Value> {
+        if let Some(index) = self.module_object(module).and_then(|data| data.script) {
+            return match self.module_global(index, name) {
+                Some(value) => Ok(value),
+                None => Err(self.no_module_attribute(module, name)),
+            };
+        }
         let found = self.module_object(module).and_then(|data| {
             if let Some(native) = data.computed.iter().find(|n| n.name == name) {
                 return Some(Ok(native));
@@ -290,11 +298,20 @@ impl Vm {
     }
 
     fn no_module_attribute(&self, module: Value, name: &str) -> Box<super::PyError> {
-        let of = self.module_object(module).map_or("?", |m| &*m.name);
-        let mut e = error(
-            ExcKind::AttributeError,
-            format!("module '{of}' has no attribute '{name}'"),
-        );
+        let data = self.module_object(module);
+        let of = data.map_or("?", |m| &*m.name);
+        let initializing = data
+            .and_then(|m| m.script)
+            .filter(|&index| self.modules[index as usize].initializing);
+        let message = match initializing {
+            Some(index) => format!(
+                "partially initialized module '{of}' from '{}' has no attribute '{name}' \
+                 (most likely due to a circular import)",
+                self.module_text(index, "__file__").unwrap_or_default()
+            ),
+            None => format!("module '{of}' has no attribute '{name}'"),
+        };
+        let mut e = error(ExcKind::AttributeError, message);
         e.missing = Some(Box::new(super::error::Missing {
             name: name.into(),
             object: Some(module),
@@ -316,6 +333,16 @@ impl Vm {
                 ExcKind::AttributeError,
                 format!("attribute '{name}' of module '{}' is read-only", data.name),
             ));
+        }
+        if let Some(index) = self.module_object(module).and_then(|data| data.script) {
+            match value {
+                Some(value) => self.set_module_global(index, name, value),
+                None if self.module_global(index, name).is_some() => {
+                    self.set_module_global(index, name, Value::Undefined);
+                }
+                None => return Err(self.no_module_attribute(module, name)),
+            }
+            return Ok(());
         }
         let symbol = self.symbols.intern(name);
         let Value::Obj(r) = module else {

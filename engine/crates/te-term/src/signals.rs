@@ -181,6 +181,57 @@ pub(crate) fn install() -> io::Result<()> {
     Ok(())
 }
 
+/// Room for two signals, one on top of the other, and their handlers.
+const SIGNAL_STACK: usize = 128 * 1024;
+
+/// Gives the calling thread a larger alternate signal stack, if it has a smaller one. A stack overflow is
+/// handled on that stack, and the `abort()` that follows runs `on_abort` on top of it: the one the
+/// standard library makes has no room for both where saving the processor's registers takes a few
+/// kilobytes each time, and the program would crash with the terminal still set up.
+pub(crate) fn widen_signal_stack() {
+    // SAFETY: all zeros is a valid `stack_t`, and with no new stack this only reads the present one.
+    let present = unsafe {
+        let mut present: libc::stack_t = std::mem::zeroed();
+        if libc::sigaltstack(std::ptr::null(), &mut present) != 0 {
+            return;
+        }
+        present
+    };
+    // A thread without one is left as it is: somebody may want it that way.
+    if present.ss_flags & libc::SS_DISABLE != 0 || present.ss_size >= SIGNAL_STACK {
+        return;
+    }
+    // SAFETY: a fresh private mapping with a guard page under the part handed to the kernel. It is never
+    // freed, since a signal may use it for as long as the thread lives: once for each thread that opens a
+    // terminal.
+    unsafe {
+        let Ok(page) = usize::try_from(libc::sysconf(libc::_SC_PAGESIZE)) else {
+            return;
+        };
+        let whole = libc::mmap(
+            std::ptr::null_mut(),
+            SIGNAL_STACK + page,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANON,
+            -1,
+            0,
+        );
+        if whole == libc::MAP_FAILED {
+            return;
+        }
+        let stack = libc::stack_t {
+            ss_sp: whole.cast::<u8>().add(page).cast(),
+            ss_flags: 0,
+            ss_size: SIGNAL_STACK,
+        };
+        if libc::mprotect(whole, page, libc::PROT_NONE) != 0
+            || libc::sigaltstack(&stack, std::ptr::null_mut()) != 0
+        {
+            libc::munmap(whole, SIGNAL_STACK + page);
+        }
+    }
+}
+
 /// Call before changing anything in the terminal. In the background of a shell it stops the program here,
 /// as happens to any program that sets a terminal up, until it is brought to the foreground.
 ///

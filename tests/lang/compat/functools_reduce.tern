@@ -1,0 +1,13 @@
+from functools import reduce
+
+def add(a, b):
+    print("add", a, b)
+    return a + b
+
+print(reduce(add, [1, 2, 3, 4]))
+print(reduce(add, [1, 2], 10))
+print(reduce(add, [], 5))
+print(reduce(add, [42]))
+print(reduce(lambda acc, ch: ch + acc, "tern", ""))
+print(reduce(lambda a, b: a * b, range(1, 8)))
+print(reduce(lambda d, k: {**d, k: len(k)}, ["aa", "b"], {}))

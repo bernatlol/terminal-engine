@@ -1,0 +1,8 @@
+import json
+
+print(json.dumps(None), json.dumps(True), json.dumps(False))
+print(json.dumps(0), json.dumps(-42), json.dumps(9223372036854775807))
+print(json.dumps(1.0), json.dumps(-0.0), json.dumps(0.1), json.dumps(1e16), json.dumps(1.5e-7))
+print(json.dumps(float("inf")), json.dumps(float("-inf")), json.dumps(float("nan")))
+print(json.dumps(""), json.dumps("plain"), json.dumps('say "hi"'))
+print(json.dumps([]), json.dumps({}), json.dumps(()))

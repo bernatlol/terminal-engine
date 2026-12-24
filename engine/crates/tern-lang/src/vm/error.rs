@@ -61,6 +61,12 @@ exceptions! {
     TimeoutError: Some(OSError),
     EOFError: Some(Exception),
     MemoryError: Some(Exception),
+    SyntaxError: Some(Exception),
+    IndentationError: Some(SyntaxError),
+    TabError: Some(IndentationError),
+    FileExistsError: Some(OSError),
+    IsADirectoryError: Some(OSError),
+    NotADirectoryError: Some(OSError),
 }
 
 /// One line of a traceback.
@@ -122,6 +128,9 @@ pub struct PyError {
     pub(super) status: Option<i32>,
     /// The code of an interruption by the host: no handler sees it.
     pub(super) interrupted: Option<u32>,
+    /// A `MemoryError` that no `except` or `finally` sees: what the script keeps is far over its
+    /// limit, so it cannot go on.
+    pub(super) fatal: bool,
 }
 
 impl PyError {
@@ -142,6 +151,20 @@ impl PyError {
         let mut e = error(ExcKind::KeyboardInterrupt, "");
         e.interrupted = Some(code);
         e
+    }
+
+    pub(super) fn out_of_memory_for_good() -> Box<PyError> {
+        let mut e = error(
+            ExcKind::MemoryError,
+            "what the script keeps is far over its limit of memory",
+        );
+        e.fatal = true;
+        e
+    }
+
+    /// Whether no `except`, `finally` or `with` of the script sees the error.
+    pub(super) fn passes_handlers(&self) -> bool {
+        self.fatal || self.interrupted.is_some()
     }
 
     /// The status that the process should exit with when this is an uncaught `SystemExit` or
@@ -176,6 +199,7 @@ pub fn error(kind: ExcKind, message: impl Into<String>) -> Box<PyError> {
         report: None,
         status: None,
         interrupted: None,
+        fatal: false,
     })
 }
 

@@ -1,0 +1,12 @@
+import heapq
+
+heap = []
+for n in [5, 1, 8, 1, 9, 2, 7]:
+    heapq.heappush(heap, n)
+    print(heap[0], end=" ")
+print()
+print(heap)
+out = []
+while heap:
+    out.append(heapq.heappop(heap))
+print(out)

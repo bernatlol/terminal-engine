@@ -1,0 +1,42 @@
+# Vectors, rotations, matrices, colors, rectangles and the functions on numbers.
+import te
+from te import vec2, vec3, vec4, quat, mat4, color
+
+p = vec2(1, 2)
+q = p
+p += vec2(1, 1)
+print(p, q is p, p * 2, 2 * p, p - 1, 10 - p, p / 2, -p, +p)
+print(p == vec2(2, 3), p != vec2(2, 3), p == 1, p.copy() is p)
+print(p.length_sq(), vec2(3, 4).length(), vec2(3, 4).normalized(), vec2(0, 0).normalized())
+print(p.x, p.y, p[0], p[-1], len(p), list(p), vec2(p))
+x, y = p
+p.x = 7
+p[1] = 8
+print(x, y, p, p.yx, p.xy)
+print(vec2(1, 0).rotated(te.rad(90)).distance(vec2(0, 1)) < 1e-9, vec2(0, 1).angle() == te.rad(90))
+print(vec2(1, 2).dot(vec2(3, 4)), vec2(0, 0).lerp(vec2(10, 20), 0.5))
+v = vec3(1, 2, 3)
+v -= vec3(1, 1, 1)
+v *= 2
+v /= 4
+print(v, v.xz, v.zyx, vec3(1, 0, 0).cross(vec3(0, 1, 0)), vec3(), vec3(v))
+print(vec4(1, 2, 3, 4) + 1, vec4(1, 2, 3, 4).w)
+
+turn = quat.from_euler(0, te.rad(90), 0)
+print((turn @ vec3(0, 0, -1)).distance(vec3(-1, 0, 0)) < 1e-9)
+print(quat() == quat(0, 0, 0, 1), quat(), quat.look_at(vec3(0, 0, -1)) == quat())
+print(quat().slerp(turn, 0.0) == quat(), (turn @ turn) == (turn * turn))
+moved = mat4.translation(vec3(1, 2, 3)) @ mat4.rotation(quat())
+print(moved @ vec3(1, 1, 1), moved.inverse() @ vec3(2, 3, 4), mat4() == mat4())
+print(mat4.perspective(1, 1, 0.1, 10) != mat4())
+
+tomato = color("tomato")
+print(tomato, tomato.r, tomato.g, tomato.b, tomato.a, tomato.rgb)
+print(color("#101418"), color("#10141880"), color(1, 2, 3), color(1, 2, 3, 4))
+print(te.BLACK.lerp(te.WHITE, 0.5), te.TRANSPARENT, len({te.RED, color(255, 0, 0)}))
+r = te.rect(1, 2, 10, 5)
+print(r, r.x, r.y, r.w, r.h, r.contains(vec2(1, 2)), r.contains((11, 2)), r.intersects((5, 5, 1, 1)))
+print(r == te.rect(1, 2, 10, 5), len({r, te.rect(1, 2, 10, 5)}))
+print(te.lerp(0, 10, 0.25), te.clamp(15, 0, 10), te.remap(5, 0, 10, 100, 200), te.smoothstep(0, 1, 0.5))
+print(te.deg(te.rad(45)), te.sign(-2.5), te.sign(0), te.approach(0, 10, 3), te.ease("quad_in", 0.5))
+print(te.noise(0.5, 0.25), te.noise(1.5), round(te.fbm(0.3, 0.7), 6), te.ease("linear", 0.3))

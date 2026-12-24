@@ -1,0 +1,11 @@
+import sys
+
+try:
+    import quitter
+except Exception:
+    print("not caught by Exception")
+except SystemExit as e:
+    print("exit requested:", e.code)
+print("quitter" in sys.modules)
+import quitter
+print("not reached")

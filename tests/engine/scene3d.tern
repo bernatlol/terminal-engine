@@ -1,0 +1,43 @@
+# tern run: --allow files=../../examples/assets --frames 6 --size 80x30 --snapshot {out}
+import te
+from te import (Node3D, Camera3D, MeshInstance, Mesh, Material, DirectionalLight, PointLight,
+                Environment, Billboard, vec3, color)
+
+class Player(Node3D):
+    def ready(self):
+        self.speed = 5.0
+        self.camera = self.add(Camera3D(position=vec3(0, 1.7, 0)))
+
+    def update(self, dt):
+        move = vec3(te.axis("a", "d"), 0, te.axis("w", "s"))
+        if move.length() > 0:
+            self.position += self.basis() @ move.normalized() * self.speed * dt
+        self.rotation.y -= te.mouse.dx * 0.003
+
+app = te.App(title="World", mode="half")
+world = app.root
+world.add(Environment(sky=(color("#2a4a8a"), color("#9ab8e0"), color("#404040")), ambient=color(60, 60, 60)))
+world.add(DirectionalLight(direction=vec3(-1, -2, -1)))
+world.add(MeshInstance(Mesh.plane(50), Material(color=color("#33aa55"))))
+world.add(MeshInstance(Mesh.load("../../examples/assets/house.obj"), position=vec3(-1, 0, -8)))
+box = world.add(MeshInstance(Mesh.cube(), Material(color=te.RED), position=vec3(2.5, 1, -5)))
+world.add(MeshInstance(Mesh.sphere(0.6, 16), Material(color=te.YELLOW, shading="flat"), position=vec3(-3, 1, -5)))
+world.add(Billboard(position=vec3(1.5, 3, -7), size=(1, 1) if False else te.vec2(1, 1), tint=te.WHITE))
+tri = Mesh.from_arrays([vec3(0, 0, 0), vec3(1, 0, 0), vec3(0, 1, 0)], [0, 1, 2])
+world.add(MeshInstance(tri, Material(color=te.CYAN, shading="unlit", double_sided=True), position=vec3(0.5, 0.2, -4)))
+player = world.add(Player(name="Player"))
+box.rotation.y = 0.6
+box.position.x -= 0.5
+box.material.color = color("#cc3030")
+
+def report():
+    print(player.name, player.camera.name, box.name, box.position, box.rotation)
+    print(player.camera.global_position, box.scale, box.material.color, box.material.shading)
+    print(player.camera.fov, player.camera.current, player.camera.renderer, player.camera.size)
+    origin, direction = player.camera.screen_to_ray(40, 30)
+    print(origin, round(direction.length(), 6), direction.z < -0.9)
+    print(len(world.find_all(MeshInstance)), world.find("Player").name, box.forward().x < 0)
+    print(box.right().length() > 0.99, box.up(), (box.basis() @ vec3(0, 1, 0)).y)
+
+te.after(0.05, report)
+app.run()
