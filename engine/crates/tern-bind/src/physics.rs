@@ -16,7 +16,7 @@ use crate::convert::{
 };
 use crate::host::{TernHost, held as object_of};
 use crate::math::new_vector;
-use crate::node::{node_of, this};
+use crate::node::{UNNAMED, node_of, this};
 use crate::node2d::{PLACE, give, given, signal};
 use crate::node3d::{NODE, PLACE as PLACE3, assign, init, view};
 
@@ -108,6 +108,11 @@ fn capsule_init(vm: &mut Vm, args: Args) -> VmResult<Value> {
     keep_shape(vm, &args, shape)
 }
 
+/// `copy.copy` and `copy.deepcopy` of a shape, which cannot change: the shape itself.
+fn itself(_vm: &mut Vm, args: Args) -> VmResult<Value> {
+    Ok(args.positional[0])
+}
+
 fn shape_repr(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let shape = shape_of(vm, args.positional[0], "self")?;
     let text = match shape {
@@ -124,7 +129,12 @@ macro_rules! shape_class {
     ($static:ident, $name:literal, $init:ident) => {
         static $static: ClassSpec = ClassSpec {
             construct: Construct::Payload(|_| Ok(Box::new(Shape(None)))),
-            methods: &[method!("__init__", $init), method!("__repr__", shape_repr)],
+            methods: &[
+                method!("__init__", $init),
+                method!("__repr__", shape_repr),
+                method!("__copy__", itself),
+                method!("__deepcopy__", itself),
+            ],
             ..ClassSpec::new($name)
         };
     };
@@ -139,7 +149,7 @@ shape_class!(CAPSULE, "Capsule", capsule_init);
 // ----- Bodies and areas -----
 
 fn payload(vm: &mut Vm, class: PhysicsClass) -> VmResult<Box<dyn Any>> {
-    let handle = physics::create(&ctx(vm).shared, class, class.name(), None);
+    let handle = physics::create(&ctx(vm).shared, class, class.name(), Some(UNNAMED));
     Ok(Box::new(handle))
 }
 

@@ -131,3 +131,8 @@ fn every_widget() {
         "2:x,3:tab,5:space,6:tab,7:down,8:enter,10:tab,11:down,12:enter,13:tab,14:right,20:f1";
     script("widgets", 30, Some(keys), Some((60, 24)));
 }
+
+#[test]
+fn names_copies_and_signals() {
+    script("details", 2000, None, None);
+}

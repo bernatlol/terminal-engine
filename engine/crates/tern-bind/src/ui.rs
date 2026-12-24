@@ -24,7 +24,7 @@ use crate::host::{TernHost, held as object_of};
 use crate::image::{new_image, optional_image};
 use crate::math::{ColorObject, new_color};
 use crate::memory::{self, Kind};
-use crate::node::{node_of, this};
+use crate::node::{UNNAMED, node_of, this};
 use crate::node3d::{NODE, init};
 
 macro_rules! method {
@@ -372,7 +372,7 @@ const COMMON: [&str; 18] = [
 ];
 
 fn payload(vm: &mut Vm, kind: WidgetClass) -> VmResult<Box<dyn Any>> {
-    let handle = ui::create(&ctx(vm).shared, kind, kind.name(), None);
+    let handle = ui::create(&ctx(vm).shared, kind, kind.name(), Some(UNNAMED));
     Ok(Box::new(handle))
 }
 
@@ -684,6 +684,13 @@ fn add_tab(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let values = args.bind("Tabs.add_tab", 1, &["title", "widget"], 2, &[])?;
     let title = string(vm, values[0], "Tabs.add_tab: title")?;
     let page = node_of(vm, values[1], "Tabs.add_tab: widget")?;
+    // As `add` does for a page whose `__init__` gave it no name.
+    if te_api::node::name(&ctx(vm).shared, page) == UNNAMED {
+        let page = vm.to_host(values[1]);
+        let class = vm.class_name(&page);
+        let id = node_of(vm, values[1], "Tabs.add_tab: widget")?;
+        te_api::node::set_name(&ctx(vm).shared, id, &class);
+    }
     let tabs_object = Obj::new(vm.to_host(args.positional[0]));
     let page_object = Obj::new(vm.to_host(values[1]));
     let shared = ctx(vm).shared.clone();

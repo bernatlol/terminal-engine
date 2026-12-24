@@ -67,7 +67,7 @@ impl Launch {
                 let backend = CrosstermBackend::enter()?;
                 Ok((Box::new(backend) as Box<dyn Backend>, caps))
             }),
-            asker: Box::new(permissions::StdinAsker),
+            asker: Box::new(permissions::StdinAsker::default()),
             hooks: None,
         }
     }

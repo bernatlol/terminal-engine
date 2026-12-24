@@ -268,6 +268,29 @@ pub(crate) fn advance(shared: &Shared) {
     shared.with(|e| e.input.input.advance());
 }
 
+/// Before the drawing callbacks: "pressed" and the like are now since the last drawn frame.
+pub(crate) fn begin_draw(shared: &Shared) {
+    shared.with(|e| e.input.input.begin_frame_view());
+}
+
+/// After them.
+pub(crate) fn end_draw(shared: &Shared) {
+    shared.with(|e| e.input.input.end_frame_view());
+}
+
+/// Lets go of everything and forgets what happened, for a step and for a frame.
+pub(crate) fn forget(input: &mut Input) {
+    input.release_all();
+    input.advance();
+    input.begin_frame_view();
+    input.end_frame_view();
+}
+
+/// Without release events a key is let go when it stops repeating. Once per frame of real time.
+pub(crate) fn expire(shared: &Shared, now: Instant) {
+    shared.with(|e| e.input.input.expire(now));
+}
+
 fn key(function: &str, name: &str) -> ApiResult<Key> {
     Key::from_name(name)
         .ok_or_else(|| ApiError::value(format!("{function}: unknown key: {name:?}")))

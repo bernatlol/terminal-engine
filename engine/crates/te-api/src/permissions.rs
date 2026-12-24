@@ -18,8 +18,12 @@
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
+use std::fmt;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Component, Path, PathBuf};
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::time::Duration;
 
 use crate::config::CliOptions;
 use crate::engine::Shared;
@@ -159,18 +163,82 @@ pub(crate) fn chosen(path: &Path) -> Vec<String> {
 pub trait Asker {
     /// The answer, or `None` if there is nobody to ask.
     fn ask(&mut self, question: &Question) -> Option<Answer>;
+
+    /// Gives the way to know that Ctrl+C arrived while waiting for an answer: `taken` says
+    /// whether it did since it was last asked.
+    fn watch_interrupts(&mut self, _taken: Rc<dyn Fn() -> bool>) {}
+
+    /// Whether Ctrl+C ended the last question, which [`Asker::ask`] then answered with `None`.
+    fn interrupted(&mut self) -> bool {
+        false
+    }
 }
 
 /// Asks on the terminal, if the program has one for input and for output.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct StdinAsker;
+#[derive(Clone, Default)]
+pub struct StdinAsker {
+    taken: Option<Rc<dyn Fn() -> bool>>,
+    interrupted: bool,
+}
+
+impl fmt::Debug for StdinAsker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("StdinAsker")
+    }
+}
+
+/// How often Ctrl+C is looked for while an answer is waited for.
+const ASK_POLL: Duration = Duration::from_millis(50);
+
+/// A line of standard input, or `None` at its end.
+fn line() -> Option<String> {
+    let mut line = String::new();
+    let read = io::stdin().lock().read_line(&mut line).ok()?;
+    (read > 0).then_some(line)
+}
+
+impl StdinAsker {
+    /// [`line`], given up on when Ctrl+C arrives. Reading does not return for a signal, so it is
+    /// done on a thread of its own, which is left waiting then.
+    fn answer_line(&mut self) -> Option<String> {
+        let Some(taken) = self.taken.clone() else {
+            return line();
+        };
+        let (send, receive) = mpsc::channel();
+        std::thread::spawn(move || send.send(line()));
+        loop {
+            let received = receive.recv_timeout(ASK_POLL);
+            // On Windows Ctrl+C also ends the read, a moment before it is known of.
+            if matches!(received, Ok(None)) {
+                std::thread::sleep(ASK_POLL);
+            }
+            if taken() {
+                self.interrupted = true;
+                return None;
+            }
+            match received {
+                Ok(line) => return line,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+            }
+        }
+    }
+}
 
 impl Asker for StdinAsker {
+    fn watch_interrupts(&mut self, taken: Rc<dyn Fn() -> bool>) {
+        self.taken = Some(taken);
+    }
+
+    fn interrupted(&mut self) -> bool {
+        std::mem::take(&mut self.interrupted)
+    }
+
     fn ask(&mut self, question: &Question) -> Option<Answer> {
         if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
             return None;
         }
-        let mut err = io::stderr().lock();
+        let mut err = io::stderr();
         loop {
             write!(
                 err,
@@ -179,10 +247,7 @@ impl Asker for StdinAsker {
             )
             .ok()?;
             err.flush().ok()?;
-            let mut line = String::new();
-            if io::stdin().lock().read_line(&mut line).ok()? == 0 {
-                return None;
-            }
+            let line = self.answer_line()?;
             if let Some(answer) = parse_answer(&line) {
                 return Some(answer);
             }
@@ -479,6 +544,13 @@ impl State {
         }
     }
 
+    /// Tells the asker how to know of Ctrl+C.
+    pub(crate) fn watch_interrupts(&mut self, taken: Rc<dyn Fn() -> bool>) {
+        if let Some(asker) = &mut self.asker {
+            asker.watch_interrupts(taken);
+        }
+    }
+
     /// The `PermissionError` for a refused access, which says how to allow it.
     fn refusal(&self, function: &str, path: &Path, window_open: bool) -> ApiError {
         let entry = match path.strip_prefix(&self.root) {
@@ -627,6 +699,7 @@ pub fn check(shared: &Shared, function: &str, path: &str, access: Access) -> Api
     if shared.with(|e| e.options.headless || e.session.headless) {
         return Err(refused(shared));
     }
+    let mut interrupted = false;
     let answer = {
         // The time the user takes to answer is not the program's.
         let _not_counted = crate::watchdog::watchdog(shared).pause();
@@ -636,12 +709,24 @@ pub fn check(shared: &Shared, function: &str, path: &str, access: Access) -> Api
             // Out of the engine while it waits for the user.
             let mut asker = shared.with(|e| e.permissions.asker.take());
             let answer = asker.as_mut().and_then(|asker| asker.ask(&question));
+            interrupted = asker.as_mut().is_some_and(|asker| asker.interrupted());
             shared.with(|e| e.permissions.asker = asker);
             answer
         }
     };
+    // Ctrl+C at the question is a no, and stops the program.
+    let answer = if interrupted {
+        Some(Answer::No)
+    } else {
+        answer
+    };
     if let Some(answer) = answer {
         shared.with(|e| e.permissions.answered(&question, answer));
+    }
+    if interrupted {
+        // The question is left on a line of its own.
+        let _ = writeln!(io::stderr());
+        return Err(ApiError::keyboard_interrupt());
     }
     match answer {
         Some(Answer::Once | Answer::Always) => Ok(resolved),

@@ -35,11 +35,19 @@ tables of `docs/API.md` also leave many details open.
 - Each step: interface events, `input(ev)` of nodes; unless the app is paused, due timers, tweens, tasks,
   `fixed_update`, physics, `update` of nodes and the engine's own node behaviour; then the `update` of
   `te.run`; queued nodes leave the tree; "pressed" and "released" start over.
+- The drawing callbacks have their own "pressed", "released", typed text, mouse movement and wheel, since the
+  last drawn frame: with `fps` at or under `fixed_hz` every frame runs a step first, and a menu drawn from
+  `draw` alone would see no key.
 - Headless runs use virtual time: after `k` frames exactly `floor(k * fixed_hz / fps)` steps have run. They
   never sleep, their screen is 120 × 40 unless `size` says otherwise, and their terminal has every glyph but
   octants, so their pictures do not depend on the machine.
-- A script error on a terminal stops the game and shows the traceback over the last picture, until the file
-  is saved, F5 restarts or Esc quits; `te.run` then raises it. Headless, `te.run` raises it at once.
+- A script error on a terminal stops the game and shows the traceback over the last picture, until F5
+  restarts or Esc quits; `te.run` then raises it. With a language that can reload, saving the file is a third
+  way out, and only then does the screen offer it (Tern cannot yet). Headless, `te.run` raises it at once.
+- Ctrl+C closes the window from the game and from the error screen, and `te.run` raises `KeyboardInterrupt`.
+  A signal sent from outside is seen once per frame.
+- After F5 the terminal is the game's while the file is read again: if it does not compile, or fails before
+  opening a window, the same screen shows that and waits.
 - For F5, `te.run` raises an interruption that the program cannot catch, keeping the terminal open; whoever
   runs the script then resets the engine (`Shared::restart`) and runs it again with a new machine. The
   console, the permissions given and the command line stay.
@@ -68,7 +76,8 @@ tables of `docs/API.md` also leave many details open.
 - "Once" lasts until the program ends; "always" is remembered for that project in
   `~/.tern/permissions.toml` (`files` for reading and writing, `read` for reading), which no program may
   write. If that file cannot be read it is left as it is. A refusal is not asked again in the same run.
-  Headless runs ask nothing. The time the user takes to answer does not count for the watchdog.
+  Headless runs ask nothing. The time the user takes to answer does not count for the watchdog. Ctrl+C at
+  the question is a no, and stops the program with `KeyboardInterrupt`.
 - `te.save` writes JSON to `~/.tern/saves/<name>-<hash of the project's path>/<key>.json`, whole or not at
   all. A key has 1 to 64 letters, digits, `_` or `-`, and is not a device name of Windows. `TERN_DATA_DIR`
   replaces `~/.tern`.
@@ -175,6 +184,8 @@ tables of `docs/API.md` also leave many details open.
 | Functions of widgets as methods | A method called `on_click` (or another of the widget's) of a class of the script is what the widget calls; a class with an `__init__` of its own must call `super().__init__()`. |
 | `te.ui` | An object, so that assigning `ui.theme` reaches the engine. It is entered in `sys.modules`, so that `import te.ui` and `from te.ui import Button` work. |
 | `te.Timer` and `te.after` | Both are called `Timer`: the node, and the handle of `te.after` with `.cancel()`. |
+| Memory limit | The pixels of images, the arrays of meshes, the samples of sounds and the cells of grid maps count, a shared file once. What a node, a material or a sprite sheet uses stays, and counts, while it uses it. |
+| Reading back a picture, mesh or material | `material`, `texture`, `mesh` and the pictures of `sky` give the object that was assigned, not a copy. |
 
 ## Not built yet
 

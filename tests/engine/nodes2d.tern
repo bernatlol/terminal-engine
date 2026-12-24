@@ -1,6 +1,8 @@
 # tern run: --allow files=../../examples/assets --size 60x20 --mode half --frames 40 --snapshot {out}
 # The 2D nodes, game nodes and physics as scripts use them: properties, objects read back as they
 # were given, subclasses, signals, queries and errors.
+import copy
+
 import te
 from te import (AnimatedSprite, Area, Area3D, AudioSource, Body, Body3D, Camera2D, Image, Label,
                 Node2D, Particles, Sound, SpriteSheet, Sprite, TileMap, Timer, color, shapes, vec2,
@@ -158,6 +160,21 @@ print(type(lone.image).__name__, lone.image is lone.image, lone.image is not she
 print(moving.animations["go"][0] is moving.animations["go"][0], moving.animations["go"][1])
 print(type(ground.tileset).__name__, ground.tileset is ground.tileset, type(heard.sound).__name__)
 print(wall.shape, type(view.image).__name__, view.image.get(0, 0))
+
+# A class of the script that does not call its base still names its nodes, and shapes copy.
+class Silent(Body):
+    def __init__(self):
+        pass
+
+
+class Quiet(te.ui.Label):
+    def __init__(self):
+        pass
+
+
+quiet = te.ui.VBox(children=[Quiet()], visible=False)
+print(Silent().name, world.add(Silent()).name, quiet.children[0].name, quiet.find("Quiet").name)
+print(copy.copy(crate.shape), copy.deepcopy([ball.shape]))
 
 n = 0
 

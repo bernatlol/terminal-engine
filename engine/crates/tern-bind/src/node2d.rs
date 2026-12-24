@@ -28,7 +28,7 @@ use crate::convert::{
 };
 use crate::image::{new_image, sheet_of};
 use crate::math::{ColorObject, new_color};
-use crate::node::this;
+use crate::node::{UNNAMED, this};
 use crate::node3d::{NODE, assign, init, view};
 
 // ----- The objects a node was given -----
@@ -161,7 +161,7 @@ constructor!(
 constructor!(timer_init, ["wait_time"], NODE, ["wait_time", "one_shot"]);
 
 fn payload(vm: &mut Vm, kind: Kind2D) -> VmResult<Box<dyn Any>> {
-    let handle = node2d::create(&ctx(vm).shared, kind, kind.name(), None);
+    let handle = node2d::create(&ctx(vm).shared, kind, kind.name(), Some(UNNAMED));
     Ok(Box::new(handle))
 }
 

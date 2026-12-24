@@ -169,6 +169,7 @@ scripts! {
     options_menu: "menu",
     notes_list: "notes",
     every_widget: "widgets",
+    names_copies_and_signals: "details",
 }
 
 /// The code block that follows a heading of a document.
@@ -381,4 +382,96 @@ fn a_folder_runs_its_main_script() {
     let args = ["game", "--frames", "x"].map(str::to_string);
     let output = tern(&work, &work.join("data"), &args);
     assert_eq!(succeeded("folder", &output), "['--frames', 'x'] 33\n");
+}
+
+/// A press is seen once by `update` and once by `draw`, with fewer, as many and more frames than
+/// steps.
+#[test]
+fn presses_are_seen_once_in_update_and_once_in_draw() {
+    for fps in [20, 60, 144] {
+        let work = scratch(&format!("draw-input-{fps}"));
+        let source = format!(
+            "import te\n\
+             seen = []\n\
+             def note(where):\n\
+             \x20   if te.key_pressed('enter'): seen.append(where + ' enter')\n\
+             \x20   if te.mouse.pressed('left'): seen.append(where + ' click')\n\
+             \x20   if te.text_input(): seen.append(where + ' ' + te.text_input())\n\
+             def update(dt):\n\
+             \x20   note('update')\n\
+             def draw():\n\
+             \x20   note('draw')\n\
+             te.run(update, draw, fps={fps})\n\
+             print(sorted(seen))\n"
+        );
+        std::fs::write(work.join("main.tern"), source).expect("the script");
+        let args = [
+            "--frames",
+            "60",
+            "--keys",
+            "5:enter,20:x,30:click@3,3,40:enter",
+            "main.tern",
+        ]
+        .map(str::to_string);
+        let output = tern(&work, &work.join("data"), &args);
+        assert_eq!(
+            succeeded("draw-input", &output),
+            "['draw click', 'draw enter', 'draw enter', 'draw x', 'update click', \
+             'update enter', 'update enter', 'update x']\n",
+            "fps {fps}"
+        );
+    }
+}
+
+/// Connecting and disconnecting takes the same time however many connections there are.
+#[test]
+fn a_signal_takes_many_connections() {
+    let work = scratch("many-connections");
+    let source = "import te\n\
+        signal = te.Signal()\n\
+        class Listener:\n\
+        \x20   def hear(self):\n\
+        \x20       pass\n\
+        listeners = [Listener() for n in range(30000)]\n\
+        for listener in listeners:\n\
+        \x20   signal.connect(listener.hear)\n\
+        for listener in listeners:\n\
+        \x20   signal.disconnect(listener.hear)\n\
+        print('done')\n";
+    std::fs::write(work.join("main.tern"), source).expect("the script");
+    let started = std::time::Instant::now();
+    let output = tern(&work, &work.join("data"), &["main.tern".to_string()]);
+    assert_eq!(succeeded("many-connections", &output), "done\n");
+    // A second or two; looking at each connection to make the next takes many minutes.
+    let took = started.elapsed();
+    assert!(took.as_secs() < 90, "{took:?}");
+}
+
+/// Every program of the API document is one that Tern reads.
+#[test]
+fn every_code_block_of_the_api_parses() {
+    let document = std::fs::read_to_string(repository().join("docs/API.md")).expect("the document");
+    let document = document.replace("\r\n", "\n");
+    let blocks: Vec<&str> = document
+        .split("```python\n")
+        .skip(1)
+        .map(|rest| rest.split_once("```").expect("its end").0)
+        .collect();
+    assert!(blocks.len() >= 3, "{}", blocks.len());
+    let work = scratch("api-blocks");
+    for (at, block) in blocks.iter().enumerate() {
+        let file = work.join(format!("block{at}.tern"));
+        std::fs::write(&file, block).expect("the script");
+        let output = Command::new(env!("CARGO_BIN_EXE_tern"))
+            .arg("check")
+            .arg(&file)
+            .output()
+            .expect("tern runs");
+        assert!(
+            output.status.success(),
+            "block {at}:\n{}{}",
+            text(&output.stdout),
+            text(&output.stderr)
+        );
+    }
 }

@@ -1,5 +1,6 @@
 //! The clock, timers, tasks, the awaitables, tweens and signals (`docs/API.md` §6).
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use te_api::time::{self, SignalHandle, TaskId, TimerId, TweenId};
@@ -298,17 +299,27 @@ static TWEEN: ClassSpec = ClassSpec {
 
 // ----- Signals -----
 
-/// The payload of a signal: its place among what tasks wait for, and its connections in order. The
-/// object keeps the functions alive, so that the collector sees them.
+/// The payload of a signal: its place among what tasks wait for, and which connections it has. The
+/// functions are in a dictionary of the language that the signal object keeps, by the number of the
+/// connection and so in their order: the collector sees them, and one is found and taken out
+/// without going through the others.
 struct Signal {
     handle: Rc<SignalHandle>,
-    slots: Vec<WeakHandle>,
+    /// The dictionary, made by the first connection.
+    functions: Option<WeakHandle>,
+    /// The connections by the `hash` of their function, which tells most others apart without
+    /// comparing them; `None` for those that cannot be hashed.
+    by_hash: HashMap<Option<i64>, Vec<u64>>,
+    /// Connections made, to number them.
+    made: u64,
 }
 
 fn new_signal(vm: &mut Vm) -> Signal {
     Signal {
         handle: time::new_signal(&ctx(vm).shared),
-        slots: Vec::new(),
+        functions: None,
+        by_hash: HashMap::new(),
+        made: 0,
     }
 }
 
@@ -318,16 +329,54 @@ fn bind_signal(vm: &mut Vm, _class_attribute: Value, _instance: Value) -> VmResu
     Ok(object(vm, "Signal", signal))
 }
 
-/// Where a function is among the connections.
-fn find_slot(vm: &mut Vm, signal: Value, function: &HostValue) -> VmResult<Option<usize>> {
-    let slots = vm.receiver::<Signal>(signal, "Signal")?.slots.clone();
-    for (at, slot) in slots.iter().enumerate() {
-        let Some(slot) = vm.upgrade(slot) else {
+/// The dictionary of the functions of a signal, if it ever had one.
+fn functions_of(vm: &mut Vm, signal: Value) -> VmResult<Option<HostValue>> {
+    let weak = vm.receiver::<Signal>(signal, "Signal")?.functions.clone();
+    Ok(weak
+        .and_then(|weak| vm.upgrade(&weak))
+        .map(HostValue::Object))
+}
+
+/// A method of a dictionary.
+fn of_dict(vm: &mut Vm, dict: &HostValue, method: &str, args: &[HostValue]) -> VmResult<HostValue> {
+    vm.invoke_method(dict, method, args)
+        .map_err(|e| vm.reraise(&e))
+}
+
+/// The connection of a function, as its number and the hash it is filed under. It runs the
+/// `__eq__` of the program, which may connect and disconnect meanwhile.
+fn find_connection(
+    vm: &mut Vm,
+    signal: Value,
+    function: &HostValue,
+    hash: Option<i64>,
+) -> VmResult<Option<(u64, Option<i64>)>> {
+    let Some(functions) = functions_of(vm, signal)? else {
+        return Ok(None);
+    };
+    let by_hash = &vm.receiver::<Signal>(signal, "Signal")?.by_hash;
+    let filed = |key: Option<i64>| {
+        by_hash
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .map(move |&id| (id, key))
+    };
+    let mut candidates: Vec<(u64, Option<i64>)> = match hash {
+        Some(_) => filed(hash).chain(filed(None)).collect(),
+        // One without a hash may be equal to any.
+        None => by_hash.keys().flat_map(|&key| filed(key)).collect(),
+    };
+    // The first connected first, as a list would be searched.
+    candidates.sort_unstable_by_key(|&(id, _)| id);
+    for (id, key) in candidates {
+        let connected = of_dict(vm, &functions, "get", &[HostValue::Int(id as i64)])?;
+        if matches!(connected, HostValue::None) {
             continue;
-        };
-        let equal = vm.are_equal(&HostValue::Object(slot), function);
+        }
+        let equal = vm.are_equal(&connected, function);
         if equal.map_err(|e| vm.reraise(&e))? {
-            return Ok(Some(at));
+            return Ok(Some((id, key)));
         }
     }
     Ok(None)
@@ -338,16 +387,28 @@ fn connect(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let signal = args.positional[0];
     function(vm, values[0], "Signal.connect: fn")?;
     let slot = vm.to_host(values[0]);
-    if find_slot(vm, signal, &slot)?.is_some() {
+    let hash = ctx(vm).hash(vm, values[0])?;
+    if find_connection(vm, signal, &slot, hash)?.is_some() {
         return Ok(Value::None);
     }
-    let owner = vm.to_host(signal);
-    vm.keep(&owner, &slot).map_err(|e| vm.reraise(&e))?;
-    let HostValue::Object(handle) = &slot else {
-        return Err(type_error("Signal.connect: fn must be callable"));
+    let functions = match functions_of(vm, signal)? {
+        Some(functions) => functions,
+        None => {
+            let functions = vm.new_dict_of(&[]).map_err(|e| vm.reraise(&e))?;
+            let owner = vm.to_host(signal);
+            vm.keep(&owner, &functions).map_err(|e| vm.reraise(&e))?;
+            if let HostValue::Object(handle) = &functions {
+                let weak = vm.downgrade(handle);
+                vm.receiver::<Signal>(signal, "connect")?.functions = Some(weak);
+            }
+            functions
+        }
     };
-    let weak = vm.downgrade(handle);
-    vm.receiver::<Signal>(signal, "connect")?.slots.push(weak);
+    let this = vm.receiver::<Signal>(signal, "connect")?;
+    this.made += 1;
+    let id = this.made;
+    this.by_hash.entry(hash).or_default().push(id);
+    ctx(vm).store(vm, &functions, HostValue::Int(id as i64), slot)?;
     Ok(Value::None)
 }
 
@@ -355,16 +416,21 @@ fn disconnect(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let values = args.bind("Signal.disconnect", 1, &["fn"], 1, &[])?;
     let signal = args.positional[0];
     let slot = vm.to_host(values[0]);
-    let Some(at) = find_slot(vm, signal, &slot)? else {
+    let hash = ctx(vm).hash(vm, values[0])?;
+    let Some((id, key)) = find_connection(vm, signal, &slot, hash)? else {
         return Ok(Value::None);
     };
-    let weak = vm
-        .receiver::<Signal>(signal, "disconnect")?
-        .slots
-        .remove(at);
-    if let Some(stored) = vm.upgrade(&weak) {
-        let owner = vm.to_host(signal);
-        vm.unkeep(&owner, &HostValue::Object(stored));
+    let by_hash = &mut vm.receiver::<Signal>(signal, "disconnect")?.by_hash;
+    if let Some(ids) = by_hash.get_mut(&key) {
+        ids.retain(|&other| other != id);
+        if ids.is_empty() {
+            by_hash.remove(&key);
+        }
+    }
+    if let Some(functions) = functions_of(vm, signal)? {
+        // Comparing may have disconnected it already.
+        let gone = [HostValue::Int(id as i64), HostValue::None];
+        of_dict(vm, &functions, "pop", &gone)?;
     }
     Ok(Value::None)
 }
@@ -373,14 +439,18 @@ fn emit(vm: &mut Vm, args: Args) -> VmResult<Value> {
     if !args.keywords.is_empty() {
         return Err(type_error("Signal.emit() takes no keyword arguments"));
     }
-    let signal = vm.receiver::<Signal>(args.positional[0], "emit")?;
-    let (id, slots) = (signal.handle.id(), signal.slots.clone());
+    let id = vm
+        .receiver::<Signal>(args.positional[0], "emit")?
+        .handle
+        .id();
     // Those connected now: what connects or disconnects meanwhile counts from the next time. Held,
     // so that one that disconnects another does not free it.
-    let slots: Vec<_> = slots.iter().filter_map(|slot| vm.upgrade(slot)).collect();
+    let slots = functions_of(vm, args.positional[0])?
+        .and_then(|functions| vm.dict_entries(&functions))
+        .unwrap_or_default();
     let values = &args.positional[1..];
-    for slot in slots {
-        let function = vm.object_value(&slot);
+    for (_, slot) in slots {
+        let function = vm.to_value(&slot);
         let result = vm.call_from_native(function, values)?;
         if matches!(result, Value::Obj(_)) {
             let result = vm.to_host(result);

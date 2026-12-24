@@ -12,8 +12,9 @@
 //!    cells, the text goes over them, then the UI and the engine's overlays.
 //! 5. Changed files are reloaded, between frames only.
 //!
-//! An error in a script stops the game and shows it over the last picture until the file is saved
-//! (hot reload), F5 restarts or Esc quits. Headless, it ends the run at once.
+//! An error in a script stops the game and shows it over the last picture until F5 restarts or Esc
+//! quits, or, with a host that can reload, until the file is saved. Headless, it ends the run at
+//! once.
 
 use std::cell::RefCell;
 use std::io;
@@ -153,7 +154,11 @@ pub fn window_open(shared: &Shared) -> bool {
 /// terminal of a game it is a key). `taken` says whether it did since it was last asked. A window
 /// asks once per frame, so that one with no script code to interrupt closes too.
 pub fn on_ctrl_c_signal(shared: &Shared, taken: impl Fn() -> bool + 'static) {
-    let old = shared.with(|e| e.session.signal.replace(Rc::new(taken)));
+    let taken: Signal = Rc::new(taken);
+    let old = shared.with(|e| {
+        e.permissions.watch_interrupts(taken.clone());
+        e.session.signal.replace(taken)
+    });
     drop(old);
 }
 
@@ -343,8 +348,7 @@ impl<'a> Session<'a> {
             tracing::error!("{}", error.traceback);
             // The releases that come while the error is shown are not seen.
             self.shared.with(|e| {
-                e.input.input.release_all();
-                e.input.input.advance();
+                input::forget(&mut e.input.input);
                 e.input.events.clear();
             });
             self.errored = Some(Box::new(error));
@@ -496,13 +500,16 @@ impl<'a> Session<'a> {
         shared.with(|e| e.time.dt = frame_dt);
         ui::layout(shared);
         render3d::draw(shared);
-        node::draw(shared, host)?;
-        if let Some(draw) = &self.callbacks.draw
+        input::begin_draw(shared);
+        let mut drawn = node::draw(shared, host);
+        if drawn.is_ok()
+            && let Some(draw) = &self.callbacks.draw
             && !app::quitting(shared)
         {
-            host.call(draw, &[])?;
+            drawn = host.call(draw, &[]);
         }
-        Ok(())
+        input::end_draw(shared);
+        drawn
     }
 
     /// Fits the screen to the terminal and tells the program if it changed size.
@@ -606,6 +613,10 @@ impl<'a> Session<'a> {
         }
         audio::frame(&self.shared, dt);
         input::frame(&self.shared);
+        // A headless run has all its releases, and no clock of its own.
+        if let Timing::Real { .. } = timing {
+            input::expire(&self.shared, Instant::now());
+        }
         if self.errored.is_none() {
             let (cols, rows) = (grid.cols(), grid.rows());
             let played = self.play(timing, cols, rows, graphics);
@@ -621,7 +632,15 @@ impl<'a> Session<'a> {
             if (self.frozen.cols(), self.frozen.rows()) != (grid.cols(), grid.rows()) {
                 self.frozen.resize(grid.cols(), grid.rows());
             }
-            error_overlay::draw(&self.shared, grid, &self.frozen, error, self.scroll);
+            let reloads = self.host.reloads();
+            error_overlay::draw(
+                &self.shared,
+                grid,
+                &self.frozen,
+                error,
+                self.scroll,
+                reloads,
+            );
             console::overlay(&self.shared, grid);
         }
         time::end_frame(&self.shared);
@@ -646,7 +665,7 @@ impl<'a> Session<'a> {
         );
         if shown {
             let behind = grid.clone();
-            error_overlay::draw(&self.shared, grid, &behind, error, 0);
+            error_overlay::draw(&self.shared, grid, &behind, error, 0, self.host.reloads());
         }
         shown
     }
@@ -742,8 +761,8 @@ fn prepare(shared: &Shared, config: &RunConfig) -> Result<Option<SharedBackend>>
     };
     shared.with(|e| {
         // Nothing is held from a window before.
-        e.input.input.release_all();
-        e.input.input.advance();
+        // Nor is it pressed: what closed that window is not news to this one.
+        input::forget(&mut e.input.input);
         e.input.input.set_release_events(releases);
         e.session.waiting.clear();
         e.screen.open(config, caps, graphics);
@@ -870,8 +889,7 @@ pub fn show_error(
     };
     tracing::error!("{}", error.traceback);
     let config = shared.with(|e| {
-        e.input.input.release_all();
-        e.input.input.advance();
+        input::forget(&mut e.input.input);
         e.input.events.clear();
         e.session.waiting.clear();
         e.session.redraw = true;

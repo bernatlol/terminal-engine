@@ -163,6 +163,16 @@ fn copy(vm: &mut Vm, args: Args) -> VmResult<Value> {
     Ok(new_vector(vm, value))
 }
 
+/// `copy.copy` and `copy.deepcopy` of a value that cannot change: the value itself.
+fn itself(_vm: &mut Vm, args: Args) -> VmResult<Value> {
+    Ok(args.positional[0])
+}
+
+/// `copy.deepcopy(v)`: a vector of its own, with nothing in it to copy in turn.
+fn deepcopy(vm: &mut Vm, args: Args) -> VmResult<Value> {
+    copy(vm, args)
+}
+
 fn eq(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let value = this(vm, &args)?;
     Ok(match operand(vm, args.positional[1])? {
@@ -244,14 +254,14 @@ fn other_vector(vm: &mut Vm, value: Value, method: &str) -> VmResult<Vector> {
 
 fn dot(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let value = this(vm, &args)?;
-    let values = args.bind("dot", 1, &["other"], 1, &[])?;
+    let values = args.bind("dot", 1, &["o"], 1, &[])?;
     let other = other_vector(vm, values[0], "dot")?;
     float(value.dot(other).map_err(raise)?)
 }
 
 fn cross(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let value = this(vm, &args)?;
-    let values = args.bind("cross", 1, &["other"], 1, &[])?;
+    let values = args.bind("cross", 1, &["o"], 1, &[])?;
     let other = other_vector(vm, values[0], "cross")?;
     let result = value.cross(other).map_err(raise)?;
     Ok(new_vector(vm, result))
@@ -259,14 +269,14 @@ fn cross(vm: &mut Vm, args: Args) -> VmResult<Value> {
 
 fn distance(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let value = this(vm, &args)?;
-    let values = args.bind("distance", 1, &["other"], 1, &[])?;
+    let values = args.bind("distance", 1, &["o"], 1, &[])?;
     let other = other_vector(vm, values[0], "distance")?;
     float(value.distance(other).map_err(raise)?)
 }
 
 fn lerp_vector(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let value = this(vm, &args)?;
-    let values = args.bind("lerp", 1, &["other", "t"], 2, &[])?;
+    let values = args.bind("lerp", 1, &["o", "t"], 2, &[])?;
     let other = other_vector(vm, values[0], "lerp")?;
     let t = number(vm, values[1], "lerp: t")?;
     let result = value.lerp(other, t).map_err(raise)?;
@@ -280,8 +290,8 @@ fn angle(vm: &mut Vm, args: Args) -> VmResult<Value> {
 
 fn rotated(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let value = this(vm, &args)?;
-    let values = args.bind("rotated", 1, &["angle"], 1, &[])?;
-    let angle = number(vm, values[0], "rotated: angle")?;
+    let values = args.bind("rotated", 1, &["a"], 1, &[])?;
+    let angle = number(vm, values[0], "rotated: a")?;
     let result = value.rotated(angle).map_err(raise)?;
     Ok(new_vector(vm, result))
 }
@@ -347,6 +357,8 @@ macro_rules! vector_methods {
             native!("__setitem__", setitem),
             native!("__getattr__", swizzle),
             native!("copy", copy),
+            native!("__copy__", copy),
+            native!("__deepcopy__", deepcopy),
             native!("length", length),
             native!("length_sq", length_sq),
             native!("normalized", normalized),
@@ -440,8 +452,8 @@ fn quat_look_at(vm: &mut Vm, args: Args) -> VmResult<Value> {
 
 fn quat_slerp(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let a = quat_this(vm, &args)?;
-    let values = args.bind("slerp", 1, &["other", "t"], 2, &[])?;
-    let b = quat_of(vm, values[0], "slerp: other")?;
+    let values = args.bind("slerp", 1, &["o", "t"], 2, &[])?;
+    let b = quat_of(vm, values[0], "slerp: o")?;
     let t = number(vm, values[1], "slerp: t")?;
     Ok(new_quat(vm, quat::slerp(a, b, t)))
 }
@@ -493,6 +505,8 @@ static QUAT: ClassSpec = ClassSpec {
         native!("__mul__", quat_apply),
         native!("__eq__", quat_eq),
         native!("__repr__", quat_repr),
+        native!("__copy__", itself),
+        native!("__deepcopy__", itself),
         native!("slerp", quat_slerp),
     ],
     static_methods: &[
@@ -583,6 +597,8 @@ static MAT4: ClassSpec = ClassSpec {
         native!("__init__", mat_init),
         native!("__matmul__", mat_apply),
         native!("__eq__", mat_eq),
+        native!("__copy__", itself),
+        native!("__deepcopy__", itself),
         native!("__repr__", mat_repr),
         native!("inverse", mat_inverse),
     ],
@@ -649,8 +665,8 @@ fn color_repr_of(vm: &mut Vm, args: Args) -> VmResult<Value> {
 
 fn color_mix(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let c = color_this(vm, &args)?;
-    let values = args.bind("lerp", 1, &["other", "t"], 2, &[])?;
-    let other = color(vm, values[0], "lerp: other")?;
+    let values = args.bind("lerp", 1, &["o", "t"], 2, &[])?;
+    let other = color(vm, values[0], "lerp: o")?;
     let t = number(vm, values[1], "lerp: t")?;
     Ok(new_color(vm, color_lerp(c, other, t)))
 }
@@ -680,6 +696,8 @@ static COLOR: ClassSpec = ClassSpec {
         native!("__eq__", color_eq),
         native!("__hash__", color_hash),
         native!("__repr__", color_repr_of),
+        native!("__copy__", itself),
+        native!("__deepcopy__", itself),
         native!("lerp", color_mix),
     ],
     properties: &[
@@ -757,6 +775,8 @@ static RECT: ClassSpec = ClassSpec {
         native!("__eq__", rect_eq),
         native!("__hash__", rect_hash),
         native!("__repr__", rect_repr),
+        native!("__copy__", itself),
+        native!("__deepcopy__", itself),
         native!("contains", rect_contains),
         native!("intersects", rect_intersects),
     ],
@@ -805,6 +825,8 @@ fn ray_len(vm: &mut Vm, args: Args) -> VmResult<Value> {
 static RAY: ClassSpec = ClassSpec {
     methods: &[
         native!("__getitem__", ray_item),
+        native!("__copy__", itself),
+        native!("__deepcopy__", itself),
         native!("__len__", ray_len),
         native!("at", ray_at),
     ],

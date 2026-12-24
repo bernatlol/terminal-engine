@@ -14,27 +14,34 @@ pub(crate) fn event_object(vm: &mut Vm, event: Rc<InputEvent>) -> Value {
     object(vm, "Event", event)
 }
 
-/// A function of one name that answers yes or no.
+/// A function of one name that answers yes or no. The parameter has the name of `docs/API.md`.
 macro_rules! question {
-    ($function:ident, $call:path, $what:literal, $skip:literal) => {
+    ($function:ident, $call:path, $what:literal, $skip:literal, $parameter:literal) => {
         fn $function(vm: &mut Vm, args: Args) -> VmResult<Value> {
-            let values = args.bind($what, $skip, &["name"], 1, &[])?;
+            let values = args.bind($what, $skip, &[$parameter], 1, &[])?;
             let name = string(vm, values[0], $what)?;
             Ok(Value::Bool($call(&ctx(vm).shared, &name).map_err(raise)?))
         }
     };
 }
 
-question!(key_down, input::key_down, "te.key_down", 0);
-question!(key_pressed, input::key_pressed, "te.key_pressed", 0);
-question!(key_released, input::key_released, "te.key_released", 0);
-question!(mouse_down, input::mouse_down, "te.mouse.down", 1);
-question!(mouse_pressed, input::mouse_pressed, "te.mouse.pressed", 1);
+question!(key_down, input::key_down, "te.key_down", 0, "k");
+question!(key_pressed, input::key_pressed, "te.key_pressed", 0, "k");
+question!(key_released, input::key_released, "te.key_released", 0, "k");
+question!(mouse_down, input::mouse_down, "te.mouse.down", 1, "b");
+question!(
+    mouse_pressed,
+    input::mouse_pressed,
+    "te.mouse.pressed",
+    1,
+    "b"
+);
 question!(
     mouse_released,
     input::mouse_released,
     "te.mouse.released",
-    1
+    1,
+    "b"
 );
 
 macro_rules! action {
@@ -184,8 +191,8 @@ fn pad_axis(vm: &mut Vm, args: Args) -> VmResult<Value> {
 }
 
 fn pad_down(vm: &mut Vm, args: Args) -> VmResult<Value> {
-    let values = args.bind("Gamepad.down", 1, &["button"], 1, &[])?;
-    let name = string(vm, values[0], "Gamepad.down: button")?;
+    let values = args.bind("Gamepad.down", 1, &["btn"], 1, &[])?;
+    let name = string(vm, values[0], "Gamepad.down: btn")?;
     let down = input::gamepad_down(&ctx(vm).shared, &name).map_err(raise)?;
     Ok(Value::Bool(down))
 }
