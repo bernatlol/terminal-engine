@@ -610,7 +610,7 @@ fn wav() -> Vec<u8> {
 fn an_audio_source_plays_its_sound() {
     let folder = Folder::new("source");
     folder.write("boom.wav", wav());
-    let mut world = World::in_project(Project::bare(folder.path().to_path_buf()), 8);
+    let mut world = World::in_project(Project::bare(folder.path()), 8);
     let shared = world.shared.clone();
     let (object, source) = world.add(Kind2D::AudioSource, "source", None);
     // Without a sound there is nothing to hear.
