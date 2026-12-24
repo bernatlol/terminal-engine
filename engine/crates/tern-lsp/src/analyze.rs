@@ -2,9 +2,11 @@
 //! that nothing defines and the literals that do not fit their annotation.
 
 use std::fmt::Write;
+use std::path::Path;
 
 use tern_lang::{Diagnostic, DiagnosticKind, Span};
 
+use crate::imports;
 use crate::names;
 use crate::text::LineIndex;
 use crate::types;
@@ -84,6 +86,12 @@ impl From<&Diagnostic> for Problem {
 /// compiler does not run yet (`NotImplementedError`) are not reported, because the file itself is
 /// right.
 pub fn check(source: &str, filename: &str) -> Vec<Problem> {
+    check_in(source, filename, None)
+}
+
+/// The same for a file of this folder: the modules of the project that it imports are then looked
+/// for too.
+pub fn check_in(source: &str, filename: &str, folder: Option<&Path>) -> Vec<Problem> {
     let module = match tern_lang::parse(source, filename) {
         Ok(module) => module,
         Err(errors) => return errors.iter().map(Problem::from).collect(),
@@ -96,6 +104,7 @@ pub fn check(source: &str, filename: &str) -> Vec<Problem> {
     }
     problems.extend(names::undefined_names(&module));
     problems.extend(types::mismatched_types(&module, source));
+    problems.extend(imports::wrong_names(&module, source, folder));
     problems.sort_by_key(|p| p.span.start);
     problems
 }

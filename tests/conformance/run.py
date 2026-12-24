@@ -23,7 +23,11 @@ ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = {
     "breakout": "2:space,10:space,20:+right,50:-right,60:+left,90:-left",
     "cube": "2:space,10:space,20:f,30:+left,50:-left,60:4,80:+w,90:-w",
+    "fps": "2:space,10:+w,50:-w,60:+left,70:-left,80:space,90:m,100:r",
     "maze": "2:space,10:+up,50:-up,50:+left,70:-left,80:m,90:m,100:n",
+    "notes": "2:ctrl+n,5:a,10:enter,12:b,30:esc,40:ctrl+d,50:right,60:enter",
+    "options": "2:space,10:+left,30:-left,40:esc,50:up,60:up,70:space,80:esc",
+    "platformer": "2:space,10:+d,40:space,90:-d,100:r",
     "pong": "2:2,10:+w,10:+up,40:-w,60:-up,80:p,90:p",
     "snake": "2:space,20:down,40:right,60:up,80:p,90:p",
     "viewer": "2:right,10:+,20:+d,40:-d,50:c,60:x,70:2,80:left,90:0",

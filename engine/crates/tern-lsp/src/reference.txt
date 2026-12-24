@@ -1,0 +1,603 @@
+# The reference of the module te: what `tern doc`, completion and hover in editors show.
+#
+# One entry per line: the declaration, " :: ", one sentence. docs/API.md is the contract and explains
+# behaviour; this file has a line for every name. The tests of tern-lsp check it against the names of
+# te-api, against docs/API.md and against what a script finds at run time.
+#
+#   section Title                    starts a group of entries
+#   module te.name                   a namespace or a single object
+#   class te.Name(params) < Base     a class scripts can use by name
+#   class Name                       a class of values that only the engine makes
+#   te.name(params) -> Type          a function
+#   te.name -> Type                  a value
+#   Name.member(params) -> Type      a method of the objects of a class
+#   static Name.member(params)       a function called on the class itself
+#   Name.member -> Type              a property
+#
+# `name=value` in the parentheses: left out, or given that value, the call works. `name=...`: it may
+# be left out, and what that means is not a value to write. Both are tried by the tests.
+
+section Application and screen
+module te :: The engine: drawing, text, input, time, nodes, 3D, audio, files and interface.
+te.run(update=None, draw=None, *, title="", mode="auto", fps=60, colors="auto", size=None, fixed_hz=60, headless=False) :: Opens the window and calls update(dt) and draw() until it is closed.
+te.quit() :: Closes the window after the current frame.
+te.on_resize(fn) :: Calls fn when the terminal changes size.
+class te.App(title="", mode="auto", fps=60, colors="auto", fixed_hz=60, headless=False) :: A program built as a tree of nodes under app.root.
+App.root -> te.Node :: The top node of the tree.
+App.paused -> bool :: Whether the nodes stop being updated.
+App.run() :: Opens the window and runs the tree until it is closed.
+App.quit() :: Closes the window of this app.
+module te.screen :: The window: its size, mode, colors and dithering.
+te.screen.width -> int :: Width of the drawing area in pixels.
+te.screen.height -> int :: Height of the drawing area in pixels.
+te.screen.cols -> int :: Width in terminal cells.
+te.screen.rows -> int :: Height in terminal cells.
+te.screen.mode -> str :: The drawing mode in use, such as "half", "mosaic" or "pixel".
+te.screen.set_mode(m) :: Changes the drawing mode: "auto", "ascii", "half", "quadrant", "sextant", "braille", "octant", "mosaic" or "pixel".
+te.screen.pixel_aspect -> float :: How wide a pixel is compared with its height.
+te.screen.colors -> str :: The colors used: "truecolor", "256", "16" or "mono".
+te.screen.dither -> str :: Dithering: "none", "bayer4", "bayer8" or "fs".
+te.screen.palette -> list :: The colors everything is reduced to, or None for all of them.
+module te.caps :: What was detected about the terminal (read only).
+te.caps.sixel -> bool :: Whether the terminal shows Sixel pictures.
+te.caps.kitty -> bool :: Whether the terminal has the kitty protocols.
+te.caps.truecolor -> bool :: Whether the terminal shows 24-bit color.
+te.caps.key_release -> bool :: Whether the terminal says when a key is let go.
+te.caps.glyphs :: The block and braille glyphs the font can draw.
+
+section Drawing (pixels)
+te.cls(c=te.BLACK) :: Fills the whole screen with a color.
+te.pset(x, y, c) :: Sets one pixel.
+te.pget(x, y) -> color :: The color of a pixel.
+te.line(x0, y0, x1, y1, c, aa=False) :: Draws a line, smoothed when aa is true.
+te.rect(x, y, w, h, c=...) -> rect :: Draws the outline of a rectangle; without a color, makes a rectangle value.
+te.rectfill(x, y, w, h, c) :: Draws a filled rectangle.
+te.circ(x, y, r, c) :: Draws the outline of a circle.
+te.circfill(x, y, r, c) :: Draws a filled circle.
+te.ellipse(x, y, rx, ry, c) :: Draws the outline of an ellipse.
+te.tri(x0, y0, x1, y1, x2, y2, c) :: Draws the outline of a triangle.
+te.trifill(x0, y0, x1, y1, x2, y2, c) :: Draws a filled triangle.
+te.poly(points, c, fill=False) :: Draws a polygon through a list of points.
+te.image(img, x, y, *, w=None, h=None, rot=0, flip_x=False, flip_y=False, alpha=1.0, src=None) :: Draws an image, optionally scaled, turned, mirrored or only a part of it.
+te.sprite(sheet, index, x, y, *, w=None, h=None, rot=0, flip_x=False, flip_y=False, alpha=1.0, src=None) :: Draws one frame of a sprite sheet.
+te.pixel_text(x, y, s, c, font=None, scale=1) :: Writes text made of pixels, with the built-in font or a BDF file.
+te.clip(x=..., y=..., w=..., h=...) :: Limits drawing to a rectangle, given all four; without arguments lifts the limit.
+te.camera2d(x, y) :: Offsets all immediate drawing.
+
+section Images
+class te.Image :: A picture in memory, made with Image.load, Image.new or Image.from_frame.
+static Image.load(path) -> te.Image :: Reads a picture file.
+static Image.new(w, h, c) -> te.Image :: Makes a picture filled with one color.
+static Image.from_frame() -> te.Image :: Takes a picture of what is on the screen.
+Image.width -> int :: Width in pixels.
+Image.height -> int :: Height in pixels.
+Image.get(x, y) -> color :: The color of a pixel.
+Image.set(x, y, c) :: Sets one pixel.
+Image.crop(x, y, w, h) -> te.Image :: A copy of a part of the picture.
+Image.scaled(w, h, smooth=True) -> te.Image :: A copy with another size.
+Image.save(path) :: Writes the picture to a file.
+class te.SpriteSheet(img, frame_w, frame_h) :: A picture cut into frames of the same size.
+
+section Text (cells)
+te.text(col, row, s, fg=te.WHITE, bg=None, bold=False, italic=False, underline=False, blink=False) :: Writes sharp text in terminal cells.
+te.box(col, row, w, h, style="single", fg=te.WHITE, bg=None, title=None) :: Draws a frame in cells: "single", "double", "round" or "heavy".
+te.fill_cells(col, row, w, h, ch=" ", fg=te.WHITE, bg=None) :: Fills a rectangle of cells.
+te.text_width(s) -> int :: How many cells a text takes.
+
+section Input
+te.key_down(k) -> bool :: Whether a key is held, such as "a", "space", "up" or "esc".
+te.key_pressed(k) -> bool :: Whether a key was pressed since the last step.
+te.key_released(k) -> bool :: Whether a key was let go since the last step.
+te.axis(neg, pos) -> float :: -1, 0 or 1 from two keys, or the analog value of a gamepad.
+te.bind(action, keys) :: Gives a name to one or more keys or gamepad buttons.
+te.action_down(a) -> bool :: Whether an action is held.
+te.action_pressed(a) -> bool :: Whether an action was pressed since the last step.
+te.action_released(a) -> bool :: Whether an action was let go since the last step.
+te.text_input() -> str :: The text typed this frame.
+module te.mouse :: The mouse: where it is, its buttons and its wheel.
+te.mouse.x -> float :: Column of the mouse in pixels.
+te.mouse.y -> float :: Row of the mouse in pixels.
+te.mouse.col -> int :: Column of the mouse in cells.
+te.mouse.row -> int :: Row of the mouse in cells.
+te.mouse.dx -> float :: Horizontal movement since the last step.
+te.mouse.dy -> float :: Vertical movement since the last step.
+te.mouse.wheel -> int :: Wheel movement since the last step.
+te.mouse.down(b) -> bool :: Whether a button is held: "left", "right" or "middle".
+te.mouse.pressed(b) -> bool :: Whether a button was pressed since the last step.
+te.mouse.released(b) -> bool :: Whether a button was let go since the last step.
+te.mouse.capture(on) :: Asks for relative mouse movement, where the terminal allows it.
+te.gamepads() -> list :: The gamepads that are connected.
+class Gamepad :: A gamepad, from te.gamepads().
+Gamepad.axis(name) -> float :: An axis: "lx", "ly", "rx" or "ry".
+Gamepad.down(btn) -> bool :: Whether a button is held: "a", "b", "x", "y", "lb", "rb", "start" and the others.
+Gamepad.rumble() :: Makes the gamepad vibrate.
+module te.clipboard :: The clipboard of the system.
+te.clipboard.get() -> str :: The text of the clipboard.
+te.clipboard.set(s) :: Puts a text in the clipboard.
+class Event :: What the input method of a node receives.
+Event.type -> str :: "key", "mouse", "wheel", "text", "resize" or "paste".
+Event.key -> str :: The key, for a key event.
+Event.pressed -> bool :: Whether it was pressed or let go.
+Event.x -> float :: Column of the mouse in pixels.
+Event.y -> float :: Row of the mouse in pixels.
+Event.col -> int :: Column of the mouse in cells.
+Event.row -> int :: Row of the mouse in cells.
+Event.button -> str :: The mouse button.
+Event.wheel -> int :: Wheel movement.
+Event.text -> str :: The text typed or pasted.
+Event.consume() :: Keeps the event from the nodes after this one.
+
+section Time and coroutines
+te.time -> float :: Seconds since the program started.
+te.dt -> float :: Seconds of the current step.
+te.frame -> int :: Number of the current frame.
+te.fps -> float :: Frames per second being drawn.
+te.after(s, fn) -> TimerHandle :: Calls fn once after s seconds.
+te.every(s, fn) -> TimerHandle :: Calls fn every s seconds.
+te.spawn(coro) -> Task :: Runs a coroutine alongside the program.
+te.wait(s) :: Awaitable: resumes after s seconds.
+te.next_frame() :: Awaitable: resumes at the next frame.
+te.until(fn) :: Awaitable: resumes when fn() is true.
+te.tween(obj, prop, to, dur, ease="quad_out") -> Tween :: Changes a property smoothly; it can be awaited.
+class TimerHandle :: What te.after and te.every return.
+TimerHandle.cancel() :: Stops the timer.
+class Task :: A running coroutine, from te.spawn.
+Task.cancel() :: Stops the coroutine.
+Task.done -> bool :: Whether it has ended.
+class Tween :: A change in progress, from te.tween.
+Tween.cancel() :: Stops the change where it is.
+Tween.done -> bool :: Whether it has ended.
+class te.Signal() :: An event that functions can listen to.
+Signal.connect(fn) :: Calls fn each time the signal is emitted.
+Signal.disconnect(fn) :: Stops calling fn.
+Signal.emit(*args) :: Calls every connected function.
+
+section Math
+class te.vec2(x=..., y=...) :: A vector of two numbers: te.vec2(x, y), te.vec2(v), or te.vec2() for zero.
+vec2.x -> float :: First component.
+vec2.y -> float :: Second component.
+vec2.xy -> te.vec2 :: A copy of the two components.
+vec2.length() -> float :: Length of the vector.
+vec2.length_sq() -> float :: Length squared, cheaper to compare.
+vec2.normalized() -> te.vec2 :: The same direction with length 1.
+vec2.dot(o) -> float :: Dot product.
+vec2.distance(o) -> float :: Distance to another point.
+vec2.lerp(o, t) -> te.vec2 :: A point between this and o.
+vec2.angle() -> float :: Angle in radians.
+vec2.rotated(a) -> te.vec2 :: Turned by an angle in radians.
+vec2.copy() -> te.vec2 :: An independent copy.
+class te.vec3(x=..., y=..., z=...) :: A vector of three numbers: te.vec3(x, y, z), te.vec3(v), or te.vec3() for zero.
+vec3.x -> float :: First component.
+vec3.y -> float :: Second component.
+vec3.z -> float :: Third component.
+vec3.xy -> te.vec2 :: The first two components.
+vec3.xz -> te.vec2 :: The first and third components.
+vec3.length() -> float :: Length of the vector.
+vec3.length_sq() -> float :: Length squared, cheaper to compare.
+vec3.normalized() -> te.vec3 :: The same direction with length 1.
+vec3.dot(o) -> float :: Dot product.
+vec3.cross(o) -> te.vec3 :: Cross product.
+vec3.distance(o) -> float :: Distance to another point.
+vec3.lerp(o, t) -> te.vec3 :: A point between this and o.
+vec3.copy() -> te.vec3 :: An independent copy.
+class te.vec4(x=..., y=..., z=..., w=...) :: A vector of four numbers: te.vec4(x, y, z, w), te.vec4(v), or te.vec4() for zero.
+vec4.x -> float :: First component.
+vec4.y -> float :: Second component.
+vec4.z -> float :: Third component.
+vec4.w -> float :: Fourth component.
+vec4.length() -> float :: Length of the vector.
+vec4.length_sq() -> float :: Length squared, cheaper to compare.
+vec4.normalized() -> te.vec4 :: The same direction with length 1.
+vec4.dot(o) -> float :: Dot product.
+vec4.distance(o) -> float :: Distance to another point.
+vec4.lerp(o, t) -> te.vec4 :: A point between this and o.
+vec4.copy() -> te.vec4 :: An independent copy.
+class te.quat(x=..., y=..., z=..., w=...) :: A rotation in 3D: te.quat(x, y, z, w), or te.quat() for no rotation.
+quat.x -> float :: First component.
+quat.y -> float :: Second component.
+quat.z -> float :: Third component.
+quat.w -> float :: Fourth component.
+static quat.from_euler(x, y, z) -> te.quat :: A rotation from angles around the three axes.
+static quat.look_at(dir, up=None) -> te.quat :: A rotation that faces a direction.
+quat.slerp(o, t) -> te.quat :: A rotation between this one and o.
+class te.mat4() :: A 4 by 4 matrix.
+static mat4.perspective(fov_y, aspect, near, far) -> te.mat4 :: A perspective projection.
+static mat4.translation(v) -> te.mat4 :: A movement by a vector.
+static mat4.rotation(q) -> te.mat4 :: A rotation from a quaternion.
+mat4.inverse() -> te.mat4 :: The inverse matrix.
+class te.color(r, g=..., b=..., a=255) :: A color: te.color(r, g, b), or a name alone: te.color("tomato") or te.color("#rrggbb").
+color.r -> int :: Red, from 0 to 255.
+color.g -> int :: Green, from 0 to 255.
+color.b -> int :: Blue, from 0 to 255.
+color.a -> int :: Opacity, from 0 to 255.
+color.rgb -> te.vec3 :: Red, green and blue as a vector.
+color.lerp(o, t) -> color :: A color between this and o.
+class rect :: A rectangle, made with te.rect(x, y, w, h).
+rect.x -> float :: Left edge.
+rect.y -> float :: Top edge.
+rect.w -> float :: Width.
+rect.h -> float :: Height.
+rect.contains(p) -> bool :: Whether a point is inside.
+rect.intersects(r) -> bool :: Whether two rectangles overlap.
+class Ray :: A line from a point, from Camera3D.screen_to_ray.
+Ray.origin -> te.vec3 :: Where it starts.
+Ray.direction -> te.vec3 :: Where it goes.
+Ray.at(t) -> te.vec3 :: The point at distance t.
+te.BLACK -> color :: Black.
+te.WHITE -> color :: White.
+te.RED -> color :: Red.
+te.GREEN -> color :: Green.
+te.BLUE -> color :: Blue.
+te.YELLOW -> color :: Yellow.
+te.CYAN -> color :: Cyan.
+te.MAGENTA -> color :: Magenta.
+te.GRAY -> color :: Gray.
+te.ORANGE -> color :: Orange.
+te.PURPLE -> color :: Purple.
+te.TRANSPARENT -> color :: Fully transparent.
+te.lerp(a, b, t) -> float :: The number between a and b at t.
+te.clamp(x, low, high) -> float :: x limited to a range.
+te.remap(x, a, b, c, d) -> float :: Moves x from the range a..b to the range c..d.
+te.smoothstep(edge0, edge1, x) -> float :: A smooth step from 0 to 1 between the two edges.
+te.deg(r) -> float :: Radians to degrees.
+te.rad(d) -> float :: Degrees to radians.
+te.sign(x) -> int :: -1, 0 or 1.
+te.approach(value, target, step) -> float :: Moves a value towards a target by at most step.
+te.noise(x, y=0, z=0) -> float :: Smooth noise at a point.
+te.fbm(x, y=0, z=0, octaves=4, lacunarity=2.0, gain=0.5) -> float :: Noise with layers of detail.
+te.ease(name, t) -> float :: An easing curve by name at t.
+
+section Nodes
+class te.Node(name=None) :: The base of the scene tree; derive from it and define ready, update and draw.
+Node.name -> str :: Name, used by find.
+Node.parent -> te.Node :: The node that holds this one.
+Node.children -> list :: The nodes inside this one.
+Node.visible -> bool :: Whether it is drawn.
+Node.paused -> bool :: Whether it stops being updated.
+Node.add(n) -> te.Node :: Puts a node inside this one and returns it.
+Node.remove(n) :: Takes a child out.
+Node.find(path) -> te.Node :: A node by name, or by a path such as "A/B".
+Node.find_all(type) -> list :: Every node of a class below this one.
+Node.queue_free() :: Removes the node at the end of the step.
+Node.add_to_group(g) :: Adds the node to a named group.
+Node.is_inside_tree -> bool :: Whether it is part of a running tree.
+Node.ready() :: Define it to run code when the node enters the tree.
+Node.update(dt) :: Define it to run code every step.
+Node.fixed_update(dt) :: Define it to run code at a fixed rate.
+Node.draw() :: Define it to draw.
+Node.input(ev) :: Define it to receive input events.
+Node.exit() :: Define it to run code when the node leaves the tree.
+te.get_group(g) -> list :: The nodes of a group.
+
+section 2D nodes
+class te.Node2D(name=..., **properties) < te.Node :: A node with a place in 2D.
+Node2D.position -> te.vec2 :: Place relative to the parent.
+Node2D.rotation -> float :: Angle in radians.
+Node2D.scale -> te.vec2 :: Size factor.
+Node2D.z -> float :: Drawing order: higher covers lower.
+Node2D.global_position -> te.vec2 :: Place on the screen or in the world.
+class te.Sprite(image=None, **properties) < te.Node2D :: A node that shows a picture or a frame of a sprite sheet.
+Sprite.image -> te.Image :: The picture or the sprite sheet.
+Sprite.frame -> int :: Which frame of the sheet.
+Sprite.flip_x -> bool :: Mirrored left to right.
+Sprite.flip_y -> bool :: Mirrored top to bottom.
+Sprite.tint -> color :: Color the picture is multiplied by.
+Sprite.centered -> bool :: Whether the position is its middle.
+class te.AnimatedSprite(animations=..., **properties) < te.Node2D :: A sprite that plays named animations.
+AnimatedSprite.animations -> dict :: Name to (sheet, frames, frames per second).
+AnimatedSprite.play(name) :: Starts an animation.
+AnimatedSprite.finished -> te.Signal :: Emitted after each pass of an animation.
+AnimatedSprite.flip_x -> bool :: Mirrored left to right.
+AnimatedSprite.flip_y -> bool :: Mirrored top to bottom.
+AnimatedSprite.tint -> color :: Color the picture is multiplied by.
+AnimatedSprite.centered -> bool :: Whether the position is its middle.
+class te.Label(text="", **properties) < te.Node2D :: Text in the 2D world, in cells or in pixels.
+Label.text -> str :: What it says.
+Label.fg -> color :: Color of the text.
+Label.bg -> color :: Color behind the text.
+Label.align -> str :: "left", "center" or "right".
+Label.pixel_font :: True for text made of pixels, or the path of a BDF font.
+class te.TileMap(tileset=None, **properties) < te.Node2D :: A grid of tiles from a sprite sheet.
+TileMap.tileset -> te.SpriteSheet :: The tiles.
+TileMap.set(cx, cy, id) :: Puts a tile in a cell; None empties it.
+TileMap.get(cx, cy) -> int :: The tile of a cell.
+TileMap.solid_ids -> list :: The tiles that bodies collide with.
+TileMap.layer -> int :: Collision layers of the tiles.
+class te.Camera2D(name=..., **properties) < te.Node2D :: What of the 2D world is seen.
+Camera2D.zoom -> float :: Magnification.
+Camera2D.follow(node, smooth=0) :: Keeps a node in the middle; None stops.
+Camera2D.shake(amount, dur) :: Shakes the view for some seconds.
+class te.Particles(name=..., **properties) < te.Node2D :: Many small points that move and fade.
+Particles.amount -> int :: How many at once.
+Particles.lifetime -> float :: Seconds each one lasts.
+Particles.velocity -> te.vec2 :: Starting velocity.
+Particles.spread -> float :: How much the direction varies.
+Particles.gravity -> te.vec2 :: Acceleration.
+Particles.color_ramp -> list :: Colors over the life of a particle.
+Particles.emitting -> bool :: Whether new ones keep appearing.
+Particles.burst(n) :: Emits n at once.
+class te.AudioSource(sound=None, **properties) < te.Node :: A sound that belongs to the tree.
+AudioSource.sound -> te.Sound :: What it plays.
+AudioSource.volume -> float :: Loudness, 1 is normal.
+AudioSource.pitch -> float :: Speed and height, 1 is normal.
+AudioSource.loop -> bool :: Whether it starts again.
+AudioSource.spatial -> bool :: Whether its place changes how it sounds.
+AudioSource.play() :: Starts it.
+AudioSource.stop() :: Stops it.
+class te.Timer(wait_time=1, **properties) < te.Node :: A node that emits timeout after a time.
+Timer.wait_time -> float :: Seconds to wait.
+Timer.one_shot -> bool :: Whether it stops after the first time.
+Timer.start() :: Starts counting.
+Timer.stop() :: Stops counting.
+Timer.timeout -> te.Signal :: Emitted when the time is over.
+
+section 3D nodes
+class te.Node3D(name=..., **properties) < te.Node :: A node with a place in 3D; Y is up.
+Node3D.position -> te.vec3 :: Place relative to the parent.
+Node3D.rotation -> te.vec3 :: Angles in radians.
+Node3D.quaternion -> te.quat :: The same rotation as a quaternion.
+Node3D.scale -> te.vec3 :: Size factor.
+Node3D.global_position -> te.vec3 :: Place in the world.
+Node3D.look_at(target) :: Turns it towards a point.
+Node3D.forward() -> te.vec3 :: The direction it faces.
+Node3D.right() -> te.vec3 :: Its right direction.
+Node3D.up() -> te.vec3 :: Its up direction.
+Node3D.basis() -> te.mat4 :: Its rotation as a matrix.
+class te.Camera3D(name=..., **properties) < te.Node3D :: The eye of a 3D scene.
+Camera3D.fov -> float :: Field of view.
+Camera3D.near -> float :: Nearest distance drawn.
+Camera3D.far -> float :: Farthest distance drawn.
+Camera3D.current -> bool :: Whether the scene is seen through this camera.
+Camera3D.orthographic -> bool :: Without perspective.
+Camera3D.size -> float :: Height of the orthographic view.
+Camera3D.screen_to_ray(x, y) -> Ray :: The ray that goes through a point of the screen.
+Camera3D.renderer -> str :: "raster", "raycaster", "voxel" or "gpu".
+class te.MeshInstance(mesh=None, material=None, **properties) < te.Node3D :: A shape in the scene.
+MeshInstance.mesh -> te.Mesh :: The shape.
+MeshInstance.material -> te.Material :: How its surface looks.
+MeshInstance.cast_shadow -> bool :: Kept for later: there are no shadows yet.
+class te.DirectionalLight(name=..., **properties) < te.Node3D :: Light from one direction, like the sun.
+DirectionalLight.color -> color :: Color of the light.
+DirectionalLight.energy -> float :: Strength.
+DirectionalLight.direction -> te.vec3 :: Where the light goes.
+class te.PointLight(name=..., **properties) < te.Node3D :: Light from a point in all directions.
+PointLight.color -> color :: Color of the light.
+PointLight.energy -> float :: Strength.
+PointLight.range -> float :: How far it reaches.
+class te.SpotLight(name=..., **properties) < te.Node3D :: A cone of light.
+SpotLight.color -> color :: Color of the light.
+SpotLight.energy -> float :: Strength.
+SpotLight.range -> float :: How far it reaches.
+SpotLight.angle -> float :: Half angle of the cone in radians.
+SpotLight.direction -> te.vec3 :: Where the light goes.
+class te.AmbientLight(name=..., **properties) < te.Node3D :: Light that reaches everything.
+AmbientLight.color -> color :: Color of the light.
+AmbientLight.energy -> float :: Strength.
+class te.Billboard(name=..., **properties) < te.Node3D :: A flat picture that always faces the camera.
+Billboard.size -> te.vec2 :: Size in world units.
+Billboard.texture -> te.Image :: The picture.
+Billboard.tint -> color :: Color the picture is multiplied by.
+Billboard.upright -> bool :: Turns only around Y, like a tree.
+class te.Environment(name=..., **properties) < te.Node :: Sky, fog and ambient light of a scene.
+Environment.sky :: A color, a gradient or a cubemap.
+Environment.fog :: Color, start, end and density.
+Environment.ambient -> color :: Ambient light.
+class te.Mesh :: A 3D shape.
+static Mesh.cube(s=1) -> te.Mesh :: A cube.
+static Mesh.sphere(r=0.5, seg=24) -> te.Mesh :: A sphere.
+static Mesh.plane(s=1) -> te.Mesh :: A flat square.
+static Mesh.cylinder(r=0.5, h=1) -> te.Mesh :: A cylinder.
+static Mesh.load(path) -> te.Mesh :: Reads an OBJ or glTF model.
+static Mesh.from_arrays(vertices, indices, uvs=None, normals=None, colors=None) -> te.Mesh :: A shape from its points and triangles.
+class te.Material(color=None, texture=None, shading=None, emissive=None, double_sided=False, wireframe=False) :: How a surface looks.
+Material.color -> color :: Base color.
+Material.texture -> te.Image :: Picture on the surface.
+Material.shading -> str :: "unlit", "flat", "gouraud" or "phong".
+Material.emissive -> color :: Light the surface gives off.
+Material.double_sided -> bool :: Whether the back is drawn too.
+Material.wireframe -> bool :: Whether only the edges are drawn.
+class te.GridMap(cells, walls=None, floor=None, ceiling=None, *, name=None) < te.Node :: A map of blocks for the raycaster.
+GridMap.get(x, z) -> int :: The block of a cell.
+GridMap.set(x, z, value) :: Changes a cell.
+GridMap.slide(from, move, radius) -> te.vec3 :: A movement that slides along the walls.
+
+section Physics
+class te.Area(shape=None, **properties) < te.Node2D :: A 2D region that notices bodies.
+class te.Area3D(shape=None, **properties) < te.Node3D :: A 3D region that notices bodies.
+Area.shape :: A shape from te.shapes.
+Area.layer -> int :: The collision layers it is in.
+Area.mask -> int :: The collision layers it sees.
+Area.body_entered -> te.Signal :: Emitted with a body that enters.
+Area.body_exited -> te.Signal :: Emitted with a body that leaves.
+class te.Body(shape=None, **properties) < te.Node2D :: A 2D body that collides.
+class te.Body3D(shape=None, **properties) < te.Node3D :: A 3D body that collides.
+Body.shape :: A shape from te.shapes.
+Body.kind -> str :: "static", "kinematic" or "dynamic".
+Body.layer -> int :: The collision layers it is in.
+Body.mask -> int :: The collision layers it collides with.
+Body.velocity -> te.vec2 :: Speed.
+Body.move_and_slide() :: Moves by the velocity, sliding along what it meets.
+Body.on_floor -> bool :: Whether it stands on something.
+Body.on_wall -> bool :: Whether it touches a wall.
+Body.on_ceiling -> bool :: Whether it touches a ceiling.
+Area3D.shape :: A shape from te.shapes.
+Area3D.layer -> int :: The collision layers it is in.
+Area3D.mask -> int :: The collision layers it sees.
+Area3D.body_entered -> te.Signal :: Emitted with a body that enters.
+Area3D.body_exited -> te.Signal :: Emitted with a body that leaves.
+Body3D.shape :: A shape from te.shapes.
+Body3D.kind -> str :: "static", "kinematic" or "dynamic".
+Body3D.layer -> int :: The collision layers it is in.
+Body3D.mask -> int :: The collision layers it collides with.
+Body3D.velocity -> te.vec3 :: Speed.
+Body3D.move_and_slide() :: Moves by the velocity, sliding along what it meets.
+Body3D.on_floor -> bool :: Whether it stands on something.
+Body3D.on_wall -> bool :: Whether it touches a wall.
+Body3D.on_ceiling -> bool :: Whether it touches a ceiling.
+module te.shapes :: Collision shapes.
+class te.shapes.Rect(w, h) :: A 2D rectangle.
+class te.shapes.Circle(r) :: A 2D circle.
+class te.shapes.Box(size) :: A 3D box, with its size as a vec3.
+class te.shapes.Sphere(r) :: A 3D sphere.
+class te.shapes.Capsule(r, h) :: A capsule, in 2D or 3D, of total height h.
+module te.physics :: Questions about the physics world.
+te.physics.raycast(origin, dir, max_dist=None, mask=None, exclude=None) -> Hit :: The first thing a ray meets, or None.
+te.physics.overlap(shape, at, mask=None, exclude=None) -> list :: The bodies that a shape would touch.
+class Hit :: What a ray meets.
+Hit.node -> te.Node :: The node met.
+Hit.point :: Where.
+Hit.normal :: The direction out of the surface.
+Hit.distance -> float :: How far.
+
+section Audio
+class te.Sound :: A sound in memory.
+static Sound.load(path) -> te.Sound :: Reads a WAV, OGG, MP3 or FLAC file.
+Sound.play(volume=1, pitch=1, loop=False, pan=0) -> Voice :: Plays it.
+class Voice :: A sound that is playing.
+Voice.stop() :: Stops it.
+Voice.volume -> float :: Loudness.
+Voice.pitch -> float :: Speed and height.
+te.beep(freq=440, dur=0.1, wave="square", volume=0.5) :: A short tone.
+module te.music :: Background music.
+te.music.play(path, loop=True, fade=0.5) :: Starts a piece of music.
+te.music.stop(fade=0.5) :: Stops the music.
+te.music.volume -> float :: Loudness of the music.
+module te.synth :: Instruments made by the engine.
+class te.synth.Voice(wave, adsr=None) :: An instrument: "square", "saw", "triangle" or "noise".
+synth.Voice.play(freq, volume=1) -> Voice :: Plays a note.
+module te.audio :: Volume of groups of sounds.
+te.audio.bus(name) -> Bus :: The group "master", "music" or "sfx".
+class Bus :: A group of sounds.
+Bus.volume -> float :: Loudness of the group.
+
+section Interface (te.ui)
+module te.ui :: Widgets: panels, buttons, lists and the rest.
+class Widget < te.Node :: What every widget of te.ui has.
+ui.Widget.enabled -> bool :: Whether it answers the user.
+ui.Widget.focus() :: Gives it the keyboard.
+ui.Widget.focused -> bool :: Whether it has the keyboard.
+ui.Widget.grow -> float :: How much of the free space it takes.
+ui.Widget.width :: Width in cells or "50%".
+ui.Widget.height :: Height in cells or "50%".
+ui.Widget.min_width :: Smallest width.
+ui.Widget.min_height :: Smallest height.
+ui.Widget.max_width :: Largest width.
+ui.Widget.max_height :: Largest height.
+ui.Widget.padding :: Space inside, in cells.
+ui.Widget.margin :: Space outside, in cells.
+ui.Widget.gap -> int :: Space between children.
+ui.Widget.align -> str :: "start", "center", "end" or "stretch".
+ui.Widget.justify -> str :: Where the children go along the main direction.
+ui.Widget.align_self -> str :: Its own alignment.
+ui.Widget.color -> color :: Color of its text.
+ui.Widget.background -> color :: Color behind it.
+ui.Widget.border -> str :: "none", "single", "double", "round" or "heavy".
+ui.Widget.shadow -> bool :: Whether it casts a shadow.
+class te.ui.Panel(title="", **properties) < Widget :: A box with a title around other widgets.
+ui.Panel.title -> str :: The title.
+class te.ui.VBox(**properties) < Widget :: Places its children one below another.
+class te.ui.HBox(**properties) < Widget :: Places its children side by side.
+class te.ui.Grid(columns=2, **properties) < Widget :: Places its children in columns.
+ui.Grid.columns -> int :: How many columns.
+class te.ui.Label(text="", **properties) < Widget :: A piece of text.
+ui.Label.text -> str :: What it says.
+ui.Label.wrap -> bool :: Whether long lines are broken.
+ui.Label.text_align -> str :: "left", "center" or "right".
+class te.ui.Button(text="", **properties) < Widget :: A button.
+ui.Button.text -> str :: Its label.
+ui.Button.on_click() :: Called when it is pressed.
+ui.Button.shortcut -> str :: Keys that press it.
+class te.ui.TextInput(value="", **properties) < Widget :: One line of text to type.
+ui.TextInput.value -> str :: The text.
+ui.TextInput.text -> str :: The text, the same as value.
+ui.TextInput.placeholder -> str :: Shown while it is empty.
+ui.TextInput.password -> bool :: Hides what is typed.
+ui.TextInput.on_change(value) :: Called when the text changes.
+ui.TextInput.on_submit(value) :: Called on Enter.
+class te.ui.TextArea(value="", **properties) < Widget :: Several lines of text to type.
+ui.TextArea.value -> str :: The text.
+ui.TextArea.text -> str :: The text, the same as value.
+ui.TextArea.placeholder -> str :: Shown while it is empty.
+ui.TextArea.wrap -> bool :: Whether long lines are broken.
+ui.TextArea.on_change(value) :: Called when the text changes.
+class te.ui.Checkbox(text="", **properties) < Widget :: A box to tick.
+ui.Checkbox.text -> str :: Its label.
+ui.Checkbox.checked -> bool :: Whether it is ticked.
+ui.Checkbox.value -> bool :: Whether it is ticked, the same as checked.
+ui.Checkbox.shortcut -> str :: Keys that toggle it.
+ui.Checkbox.on_change(value) :: Called when it changes.
+class te.ui.Slider(min=0, max=100, **properties) < Widget :: A value chosen along a line.
+ui.Slider.value -> float :: The value.
+ui.Slider.min -> float :: Smallest value.
+ui.Slider.max -> float :: Largest value.
+ui.Slider.step -> float :: How much each key changes it.
+ui.Slider.on_change(value) :: Called when it changes.
+class te.ui.ProgressBar(value=0, **properties) < Widget :: A bar from 0 to 1.
+ui.ProgressBar.value -> float :: How full it is.
+class te.ui.List(items=..., **properties) < Widget :: A list to choose from.
+ui.List.items -> list :: The rows.
+ui.List.selected -> int :: The chosen row.
+ui.List.value -> int :: The chosen row, the same as selected.
+ui.List.on_select(index) :: Called when another row is chosen.
+ui.List.on_activate(index) :: Called on Enter or a click.
+class te.ui.Table(columns=..., rows=..., **properties) < Widget :: Rows and columns to choose from.
+ui.Table.columns -> list :: Names of the columns.
+ui.Table.rows -> list :: The rows.
+ui.Table.selected -> int :: The chosen row.
+ui.Table.value -> int :: The chosen row, the same as selected.
+ui.Table.on_select(index) :: Called when another row is chosen.
+ui.Table.on_activate(index) :: Called on Enter or a click.
+class te.ui.Tabs(**properties) < Widget :: Pages chosen by their title.
+ui.Tabs.add_tab(title, widget) :: Adds a page.
+ui.Tabs.selected -> int :: The page shown.
+ui.Tabs.value -> int :: The page shown, the same as selected.
+ui.Tabs.on_change(index) :: Called when another page is shown.
+class te.ui.ScrollView(**properties) < Widget :: A window onto something larger.
+class te.ui.ImageView(image=None, **properties) < Widget :: Shows a picture.
+ui.ImageView.image -> te.Image :: The picture.
+class te.ui.Dialog(title="", **properties) < Widget :: A box over everything that takes the input.
+ui.Dialog.title -> str :: The title.
+ui.Dialog.on_close() :: Called when it is closed.
+class te.ui.Menu(items=..., **properties) < Widget :: A list of choices that opens over the rest.
+ui.Menu.items -> list :: The labels, or (label, hint) pairs.
+ui.Menu.selected -> int :: The chosen row.
+ui.Menu.value -> int :: The chosen row, the same as selected.
+ui.Menu.on_activate(index) :: Called when a row is picked.
+ui.Menu.on_close() :: Called when it is closed.
+class te.ui.WebView(url="", **properties) < Widget :: A web page inside the interface; needs the network permission.
+ui.WebView.url -> str :: The address.
+ui.WebView.loading -> bool :: Whether it is still reading.
+ui.WebView.on_change(url) :: Called when the page changes.
+te.ui.theme -> str :: "dark", "light" or "mono".
+te.ui.auto_focus -> bool :: Whether a control takes the keyboard on its own.
+te.ui.shortcut(keys, fn) :: Calls fn when keys such as "ctrl+s" are pressed.
+te.ui.remove_shortcut(keys) :: Forgets a shortcut.
+
+section Files and saving
+module te.fs :: Files of the project, subject to permissions.
+te.fs.read_text(p) -> str :: The text of a file.
+te.fs.write_text(p, s) :: Writes a text file.
+te.fs.exists(p) -> bool :: Whether a file or folder exists.
+te.fs.list(p) -> list :: The names in a folder.
+te.save(key, obj) :: Stores JSON data in the data folder of the game.
+te.load(key, default=None) :: Reads data stored by te.save.
+
+section Debugging
+module te.debug :: Help to find errors.
+te.debug.overlay(on=True) :: Shows the statistics over the frame.
+te.debug.log(*args) :: Writes a line to the console of F2.
+te.debug.draw_line3d(a, b, c) :: Draws a line in the 3D scene.
+te.debug.watch(name, value) :: Shows a value in the F3 overlay.
+te.debug.snapshot(path) :: Saves what is on the screen as .png, .txt or .ans.
+
+section Networking, web and video (not built yet)
+module te.net :: Networking. Not built yet: its functions raise NotImplementedError.
+te.net.get(url, headers=None) :: Not built yet: raises NotImplementedError.
+te.net.post(url) :: Not built yet: raises NotImplementedError.
+te.net.websocket(url) :: Not built yet: raises NotImplementedError.
+class te.net.Server(port) :: Not built yet: raises NotImplementedError.
+class te.net.Client(host, port) :: Not built yet: raises NotImplementedError.
+module te.web :: The web. Not built yet in scripts: its functions raise NotImplementedError.
+te.web.open(url, full=False) :: Not built yet: raises NotImplementedError.
+module te.media :: Video. Not built yet: its functions raise NotImplementedError.
+class te.media.Video(path) :: Not built yet: raises NotImplementedError.

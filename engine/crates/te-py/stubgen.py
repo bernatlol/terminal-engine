@@ -3,372 +3,240 @@
 
     python engine/crates/te-py/stubgen.py [--check]
 
-Which names there are is read from the installed package (`pip install` of the wheel first), so the
-stubs cannot show what is not there; what each takes and gives is written here, once. A public name
-with no line here, or a line for a name that is gone, stops it. `--check` writes nothing and fails
-if the files are not what it would write.
+The names, their parameters, their results and the sentence of each come from the reference of `te`
+(`tern-lsp/src/reference.txt`), which `tern doc` and the editors read and whose tests compare it
+with the engine. Only the types of the parameters are written here. It needs the package installed
+(`pip install` of the wheel), and stops if a name of the reference is not in it. `--check` writes
+nothing and fails if the files are not what it would write.
 """
 
 import re
 import sys
-import types
 from pathlib import Path
 
 import te
 import te.ui
 
-OUT = Path(__file__).resolve().parent / "python" / "te"
-SUBMODULES = ("shapes", "physics", "synth", "audio", "fs", "debug", "net", "web", "media", "ui")
+HERE = Path(__file__).resolve().parent
+REFERENCE = HERE.parent / "tern-lsp" / "src" / "reference.txt"
+OUT = HERE / "python" / "te"
 
 VECTOR = "vec2 | vec3 | vec4"
 POINT = "vec2 | tuple[float, float] | list[float]"
-RECT = "RectValue | tuple[float, float, float, float]"
-NUMBER = "float"
 
-# ----- Functions: "module.name" -> (parameters, result) -----
-
-_PLACE = "x: float, y: float"
-_BOX = "x: float, y: float, w: float, h: float"
-_TRIANGLE = "x0: float, y0: float, x1: float, y1: float, x2: float, y2: float, c: color"
-_IMAGE = (
-    "w: float | None = None, h: float | None = None, rot: float = 0.0, flip_x: bool = False, "
-    "flip_y: bool = False, alpha: float = 1.0, src: " + RECT + " | None = None"
-)
-_STYLE = "fg: color = ..., bg: color | None = None"
-_KEY = "k: str"
-_ACTION = "a: str"
-
-FUNCTIONS = {
-    "te.run": (
-        "update: Callable[[float], object] | None = None, "
-        "draw: Callable[[], object] | None = None, *, title: str = '', mode: str = 'auto', "
-        "fps: int = 60, colors: str = 'auto', size: tuple[int, int] | None = None, "
-        "fixed_hz: int = 60, headless: bool = False",
-        "None",
-    ),
-    "te.quit": ("", "None"),
-    "te.on_resize": ("fn: Callable[[int, int], object] | None", "None"),
-    "te.cls": ("c: color = ...", "None"),
-    "te.pset": (_PLACE + ", c: color", "None"),
-    "te.pget": (_PLACE, "color"),
-    "te.line": ("x0: float, y0: float, x1: float, y1: float, c: color, aa: bool = False", "None"),
-    "te.rectfill": (_BOX + ", c: color", "None"),
-    "te.circ": ("x: float, y: float, r: float, c: color", "None"),
-    "te.circfill": ("x: float, y: float, r: float, c: color", "None"),
-    "te.ellipse": ("x: float, y: float, rx: float, ry: float, c: color", "None"),
-    "te.tri": (_TRIANGLE, "None"),
-    "te.trifill": (_TRIANGLE, "None"),
-    "te.poly": (f"points: Iterable[{POINT}], c: color, fill: bool = False", "None"),
-    "te.pixel_text": (
-        _PLACE + ", s: str, c: color, font: str | None = None, scale: int = 1",
-        "None",
-    ),
-    "te.clip": (
-        "x: float = ..., y: float = ..., w: float = ..., h: float = ...",
-        "None",
-    ),
-    "te.camera2d": (_PLACE, "None"),
-    "te.image": ("img: Image, x: float, y: float, *, " + _IMAGE, "None"),
-    "te.sprite": ("sheet: SpriteSheet, index: int, x: float, y: float, *, " + _IMAGE, "None"),
-    "te.text": (
-        "col: float, row: float, s: str, " + _STYLE + ", bold: bool = False, "
-        "italic: bool = False, underline: bool = False, blink: bool = False",
-        "None",
-    ),
-    "te.box": (
-        "col: float, row: float, w: float, h: float, style: str = 'single', "
-        + _STYLE
-        + ", title: str | None = None",
-        "None",
-    ),
-    "te.fill_cells": (
-        "col: float, row: float, w: float, h: float, ch: str = ' ', " + _STYLE,
-        "None",
-    ),
-    "te.text_width": ("s: str", "int"),
-    "te.key_down": (_KEY, "bool"),
-    "te.key_pressed": (_KEY, "bool"),
-    "te.key_released": (_KEY, "bool"),
-    "te.axis": ("neg: str, pos: str", "float"),
-    "te.bind": ("action: str, keys: str | Iterable[str]", "None"),
-    "te.action_down": (_ACTION, "bool"),
-    "te.action_pressed": (_ACTION, "bool"),
-    "te.action_released": (_ACTION, "bool"),
-    "te.text_input": ("", "str"),
-    "te.gamepads": ("", "list[Gamepad]"),
-    "te.get_group": ("g: str", "list[Node]"),
-    "te.after": ("s: float, fn: Callable[[], object]", "TimerHandle"),
-    "te.every": ("s: float, fn: Callable[[], object]", "TimerHandle"),
-    "te.spawn": ("coro: Coroutine[Any, Any, object]", "Task"),
-    "te.wait": ("s: float", "Awaitable[None]"),
-    "te.next_frame": ("", "Awaitable[None]"),
-    "te.until": ("fn: Callable[[], object]", "Awaitable[None]"),
-    "te.tween": (
-        "obj: object, prop: str, to: float | color | " + VECTOR + ", dur: float, "
-        "ease: str = 'quad_out'",
-        "Tween",
-    ),
-    "te.beep": (
-        "freq: float = 440.0, dur: float = 0.1, wave: str = 'square', volume: float = 0.5",
-        "None",
-    ),
-    "te.save": ("key: str, obj: object", "None"),
-    "te.load": ("key: str, default: object = None", "Any"),
-    "te.lerp": ("a: float, b: float, t: float", "float"),
-    "te.clamp": ("x: float, low: float, high: float", "float"),
-    "te.remap": ("x: float, a: float, b: float, c: float, d: float", "float"),
-    "te.smoothstep": ("edge0: float, edge1: float, x: float", "float"),
-    "te.deg": ("r: float", "float"),
-    "te.rad": ("d: float", "float"),
-    "te.sign": ("x: float", "int"),
-    "te.approach": ("value: float, target: float, step: float", "float"),
-    "te.noise": ("x: float, y: float = 0.0, z: float = 0.0", "float"),
-    "te.fbm": (
-        "x: float, y: float = 0.0, z: float = 0.0, octaves: int = 4, lacunarity: float = 2.0, "
-        "gain: float = 0.5",
+# The type of a parameter, by its name; `function.name` where one name means two things. What is not
+# here has no annotation.
+TYPES = {
+    **dict.fromkeys(
+        "x y z w h x0 y0 x1 y1 x2 y2 r rx ry col row a b d t dt rot alpha edge0 edge1 value low "
+        "high target step v lacunarity gain near far aspect fov_y freq dur volume pitch pan fade "
+        "smooth amount radius max_dist".split(),
         "float",
     ),
-    "te.ease": ("name: str, t: float", "float"),
-    "te.physics.raycast": (
-        "origin: vec2 | vec3, dir: vec2 | vec3, max_dist: float | None = None, "
-        "mask: int | None = None, exclude: Node | None = None",
-        "Hit | None",
+    **dict.fromkeys(
+        "scale index cx cy octaves seg mask frame_w frame_h fps fixed_hz n cols rows".split(), "int"
     ),
-    "te.physics.overlap": (
-        "shape: Shape, at: vec2 | vec3, mask: int | None = None, exclude: Node | None = None",
-        "list[Node]",
+    **dict.fromkeys(
+        "s text title mode colors key k neg pos action ease name path font g p url style ch "
+        "wave prop group host keys".split(),
+        "str",
     ),
-    "te.audio.bus": ("name: str", "Bus"),
-    "te.fs.read_text": ("p: str", "str"),
-    "te.fs.write_text": ("p: str, s: str", "None"),
-    "te.fs.exists": ("p: str", "bool"),
-    "te.fs.list": ("p: str", "list[str]"),
-    "te.debug.overlay": ("on: bool = True", "None"),
-    "te.debug.log": ("*args: object", "None"),
-    "te.debug.draw_line3d": ("a: vec3, b: vec3, c: color", "None"),
-    "te.debug.watch": ("name: str, value: object", "None"),
-    "te.debug.snapshot": ("path: str", "None"),
-    "te.net.get": ("url: str, headers: object = None", "NoReturn"),
-    "te.net.post": ("*args: object, **kwargs: object", "NoReturn"),
-    "te.net.websocket": ("url: str", "NoReturn"),
-    "te.net.Server": ("port: int", "NoReturn"),
-    "te.net.Client": ("host: str, port: int", "NoReturn"),
-    "te.web.open": ("url: str, full: bool = False", "NoReturn"),
-    "te.media.Video": ("path: str", "NoReturn"),
-    "te.ui.shortcut": ("keys: str, fn: Callable[[], object]", "None"),
-    "te.ui.remove_shortcut": ("keys: str", "None"),
+    **dict.fromkeys("bold italic underline blink flip_x flip_y aa fill on".split(), "bool"),
+    **dict.fromkeys("c fg bg emissive".split(), "color"),
+    "Mesh.cube.s": "float",
+    "Mesh.plane.s": "float",
+    "te.action_down.a": "str",
+    "te.action_pressed.a": "str",
+    "te.action_released.a": "str",
+    "te.save.obj": "object",
+    "te.run.update": "Callable[[float], object] | None",
+    "te.run.draw": "Callable[[], object] | None",
+    "te.run.size": "tuple[int, int] | None",
+    "te.run.headless": "bool",
+    "te.App.headless": "bool",
+    "te.on_resize.fn": "Callable[[int, int], object] | None",
+    "Signal.connect.fn": "Callable[..., object]",
+    "Signal.disconnect.fn": "Callable[..., object]",
+    "te.until.fn": "Callable[[], object]",
+    "te.after.fn": "Callable[[], object]",
+    "te.every.fn": "Callable[[], object]",
+    "te.ui.shortcut.fn": "Callable[[], object]",
+    "te.bind.keys": "str | Iterable[str]",
+    "te.spawn.coro": "Coroutine[Any, Any, object]",
+    "te.tween.to": f"float | color | {VECTOR}",
+    "te.tween.obj": "object",
+    "te.poly.points": f"Iterable[{POINT}]",
+    "te.image.img": "Image",
+    "te.image.src": "RectValue | tuple[float, float, float, float] | None",
+    "te.sprite.src": "RectValue | tuple[float, float, float, float] | None",
+    "te.sprite.sheet": "SpriteSheet",
+    "te.SpriteSheet.img": "Image",
+    "te.Material.color": "color | None",
+    "te.Material.texture": "Image | None",
+    "te.Material.shading": "str | None",
+    "te.color.r": "int | str",
+    "te.color.g": "int",
+    "te.color.b": "int",
+    "te.color.a": "int",
+    "te.mouse.down.b": "str",
+    "te.mouse.pressed.b": "str",
+    "te.mouse.released.b": "str",
+    "Gamepad.down.btn": "str",
+    "Gamepad.axis.name": "str",
+    "te.screen.set_mode.m": "str",
+    "te.ease.t": "float",
+    "te.save.key": "str",
+    "te.load.key": "str",
+    "te.debug.watch.value": "object",
+    "te.debug.log.args": "object",
+    "Signal.emit.args": "object",
+    "te.debug.draw_line3d.a": "vec3",
+    "te.debug.draw_line3d.b": "vec3",
+    "te.debug.draw_line3d.c": "color",
+    "te.fs.write_text.s": "str",
+    "te.Image.load.path": "str",
+    "Image.new.c": "color",
+    "rect.contains.p": POINT,
+    "rect.intersects.r": "RectValue | tuple[float, float, float, float]",
+    "color.lerp.o": "color",
+    "quat.slerp.o": "quat",
+    "vec3.cross.o": "vec3",
+    "vec2.dot.o": "vec2",
+    "vec3.dot.o": "vec3",
+    "vec4.dot.o": "vec4",
+    "vec2.distance.o": "vec2",
+    "vec3.distance.o": "vec3",
+    "vec4.distance.o": "vec4",
+    "vec2.lerp.o": "vec2",
+    "vec3.lerp.o": "vec3",
+    "vec4.lerp.o": "vec4",
+    "quat.look_at.dir": "vec3",
+    "quat.look_at.up": "vec3 | None",
+    "mat4.translation.v": "vec3",
+    "mat4.rotation.q": "quat",
+    "te.vec2.x": "float | vec2",
+    "te.vec3.x": "float | vec3",
+    "te.vec4.x": "float | vec4",
+    "te.Node.name": "str | None",
+    "Node.add.n": "_N",
+    "Node.remove.n": "Node",
+    "Node.find_all.type": "type[_N]",
+    "Node.input.ev": "Event",
+    "Node3D.look_at.target": "vec3",
+    "Camera2D.follow.node": "Node | None",
+    "TileMap.set.id": "int | None",
+    "GridMap.set.value": "int",
+    "GridMap.slide.from": "vec3",
+    "GridMap.slide.move": "vec3",
+    "te.GridMap.cells": "Iterable[str] | Iterable[Iterable[int]]",
+    "te.GridMap.walls": "Iterable[color | Image] | None",
+    "te.GridMap.floor": "color | Image | None",
+    "te.GridMap.ceiling": "color | Image | None",
+    "te.GridMap.name": "str | None",
+    "te.synth.Voice.adsr": "tuple[float, float, float, float] | None",
+    "te.shapes.Box.size": "vec3",
+    "te.physics.raycast.origin": "vec2 | vec3",
+    "te.physics.raycast.dir": "vec2 | vec3",
+    "te.physics.raycast.mask": "int | None",
+    "te.physics.raycast.max_dist": "float | None",
+    "te.physics.raycast.exclude": "Node | None",
+    "te.physics.overlap.shape": "Shape",
+    "te.physics.overlap.at": "vec2 | vec3",
+    "te.physics.overlap.mask": "int | None",
+    "te.physics.overlap.exclude": "Node | None",
+    "Mesh.from_arrays.vertices": "Iterable[vec3]",
+    "Mesh.from_arrays.indices": "Iterable[int]",
+    "Mesh.from_arrays.uvs": "Iterable[vec2] | None",
+    "Mesh.from_arrays.normals": "Iterable[vec3] | None",
+    "Mesh.from_arrays.colors": "Iterable[color] | None",
+    "Mesh.sphere.seg": "int",
+    "te.ui.TextInput.value": "str",
+    "te.ui.TextArea.value": "str",
+    "Image.new.w": "int",
+    "Image.new.h": "int",
+    "te.ui.Slider.min": "float",
+    "te.ui.Slider.max": "float",
+    "te.ui.ImageView.image": "Image | None",
+    "ui.Tabs.add_tab.widget": "_N",
 }
 
-# ----- Attributes: "Class.name" or "name" -> type; `!` for read only -----
-
-_OPERAND = f"{VECTOR} | float"
-
-ATTRIBUTES = {
-    # Vectors and values.
-    "x": "float",
-    "y": "float",
-    "z": "float",
-    "w": "float",
-    "quat.x": "float!",
-    "quat.y": "float!",
-    "quat.z": "float!",
-    "quat.w": "float!",
-    "color.r": "int!",
-    "color.g": "int!",
-    "color.b": "int!",
-    "color.a": "int!",
-    "color.rgb": "vec3!",
-    "RectValue.x": "float!",
-    "RectValue.y": "float!",
-    "RectValue.w": "float!",
-    "RectValue.h": "float!",
-    "Ray.origin": "vec3!",
-    "Ray.direction": "vec3!",
-    "Image.width": "int!",
-    "Image.height": "int!",
-    # Nodes.
-    "Node.name": "str",
-    "Node.parent": "Node | None!",
-    "Node.children": "list[Node]!",
-    "Node.visible": "bool",
-    "Node.paused": "bool",
-    "Node.is_inside_tree": "bool!",
-    "Node2D.position": "vec2",
-    "Node2D.global_position": "vec2",
-    "Node2D.scale": "vec2",
-    "Node2D.rotation": "float",
-    "Node2D.z": "float",
+# Results that the reference leaves out or writes for a reader: by name.
+RESULTS = {
+    "te.wait": "Awaitable[None]",
+    "te.next_frame": "Awaitable[None]",
+    "te.until": "Awaitable[None]",
+    "te.load": "Any",
+    "te.mouse.capture": "bool",
+    "te.gamepads": "list[Gamepad]",
+    "te.get_group": "list[Node]",
+    "te.screen.palette": "list[color] | None",
+    "te.caps.glyphs": "dict[str, bool | None]",
+    "te.fs.list": "builtins.list[str]",
+    "te.physics.overlap": "list[Node]",
+    "te.physics.raycast": "Hit | None",
+    "Node.parent": "Node | None",
+    "Node.children": "list[Node]",
+    "Node.add": "_N",
+    "Node.find": "Any",
+    "Node.find_all": "list[_N]",
     "Sprite.image": "Image | SpriteSheet | None",
-    "frame": "int",
-    "flip_x": "bool",
-    "flip_y": "bool",
-    "tint": "color",
-    "centered": "bool",
     "AnimatedSprite.animations": "dict[str, tuple[SpriteSheet, list[int], float]]",
-    "AnimatedSprite.finished": "Signal",
-    "Label.text": "str",
-    "Label.fg": "color",
     "Label.bg": "color | None",
-    "Label.align": "str",
     "Label.pixel_font": "bool | str",
     "TileMap.tileset": "SpriteSheet | None",
+    "TileMap.get": "int | None",
     "TileMap.solid_ids": "list[int]",
-    "TileMap.layer": "int",
-    "Camera2D.zoom": "float",
-    "Particles.amount": "int",
-    "Particles.lifetime": "float",
-    "Particles.velocity": "vec2",
-    "Particles.spread": "float",
-    "Particles.gravity": "vec2",
     "Particles.color_ramp": "list[color]",
-    "Particles.emitting": "bool",
     "AudioSource.sound": "Sound | None",
-    "AudioSource.volume": "float",
-    "AudioSource.pitch": "float",
-    "AudioSource.loop": "bool",
-    "AudioSource.spatial": "bool",
-    "Timer.wait_time": "float",
-    "Timer.one_shot": "bool",
-    "Timer.timeout": "Signal",
-    "Node3D.position": "vec3",
-    "Node3D.global_position": "vec3",
-    "Node3D.rotation": "vec3",
-    "Node3D.scale": "vec3",
-    "Node3D.quaternion": "quat",
-    "Camera3D.fov": "float",
-    "Camera3D.near": "float",
-    "Camera3D.far": "float",
-    "Camera3D.current": "bool",
-    "Camera3D.orthographic": "bool",
-    "Camera3D.size": "float",
-    "Camera3D.renderer": "str",
     "MeshInstance.mesh": "Mesh | None",
     "MeshInstance.material": "Material | None",
-    "MeshInstance.cast_shadow": "bool",
-    "DirectionalLight.color": "color",
-    "PointLight.color": "color",
-    "SpotLight.color": "color",
-    "AmbientLight.color": "color",
-    "energy": "float",
-    "range": "float",
-    "angle": "float",
-    "direction": "vec3",
-    "Billboard.size": "vec2",
     "Billboard.texture": "Image | None",
-    "Billboard.upright": "bool",
+    "Material.texture": "Image | None",
     "Environment.sky": "color | tuple[color, color, color] | tuple[Image, ...] | None",
     "Environment.fog": "dict[str, color | float] | None",
-    "Environment.ambient": "color",
-    "shape": "Shape | None",
-    "layer": "int",
-    "mask": "int",
-    "Body.kind": "str",
-    "Body3D.kind": "str",
-    "Body.velocity": "vec2",
-    "Body3D.velocity": "vec3",
-    "on_floor": "bool!",
-    "on_wall": "bool!",
-    "on_ceiling": "bool!",
-    "body_entered": "Signal",
-    "body_exited": "Signal",
-    "Hit.node": "Node",
+    "Area.shape": "Shape | None",
+    "Area3D.shape": "Shape | None",
+    "Body.shape": "Shape | None",
+    "Body3D.shape": "Shape | None",
     "Hit.point": "Any",
     "Hit.normal": "Any",
-    "Hit.distance": "float",
-    # Materials, sound and the objects of `te`.
-    "Material.color": "color",
-    "Material.texture": "Image | None",
-    "Material.shading": "str",
-    "Material.emissive": "color",
-    "Material.double_sided": "bool",
-    "Material.wireframe": "bool",
-    "Voice.volume": "float",
-    "Voice.pitch": "float",
-    "Bus.volume": "float",
-    "Music.volume": "float",
-    "Screen.width": "int!",
-    "Screen.height": "int!",
-    "Screen.cols": "int!",
-    "Screen.rows": "int!",
-    "Screen.mode": "str!",
-    "Screen.pixel_aspect": "float!",
-    "Screen.colors": "str",
-    "Screen.dither": "str",
-    "Screen.palette": "list[color] | None",
-    "Caps.sixel": "bool!",
-    "Caps.kitty": "bool!",
-    "Caps.truecolor": "bool!",
-    "Caps.key_release": "bool!",
-    "Caps.glyphs": "dict[str, bool | None]!",
-    "Mouse.x": "float!",
-    "Mouse.y": "float!",
-    "Mouse.col": "int!",
-    "Mouse.row": "int!",
-    "Mouse.dx": "float!",
-    "Mouse.dy": "float!",
-    "Mouse.wheel": "int!",
-    "Event.type": "str!",
-    "Event.key": "str | None!",
-    "Event.pressed": "bool | None!",
-    "Event.x": "float | None!",
-    "Event.y": "float | None!",
-    "Event.col": "int | None!",
-    "Event.row": "int | None!",
-    "Event.button": "str | None!",
-    "Event.wheel": "int | None!",
-    "Event.text": "str | None!",
-    "App.root": "Node!",
-    "App.paused": "bool",
-    "Task.done": "bool!",
-    "Tween.done": "bool!",
-    # Widgets.
-    "enabled": "bool",
-    "focused": "bool!",
-    "grow": "float",
-    "width": "int | str | None",
-    "height": "int | str | None",
-    "min_width": "int | str | None",
-    "min_height": "int | str | None",
-    "max_width": "int | str | None",
-    "max_height": "int | str | None",
-    "padding": "int | tuple[int, ...] | None",
-    "margin": "int | tuple[int, ...] | None",
-    "gap": "int",
-    "align": "str | None",
-    "justify": "str | None",
-    "align_self": "str | None",
-    "background": "color | None",
-    "border": "str | None",
-    "shadow": "bool",
-    "_Widget.color": "color | None",
-    "title": "str",
-    "columns": "int",
-    "Table.columns": "list[str]",
-    "text": "str",
-    "wrap": "bool",
-    "text_align": "str",
-    "shortcut": "str | None",
-    "TextInput.value": "str",
-    "TextArea.value": "str",
-    "Checkbox.value": "bool",
-    "Slider.value": "float",
-    "ProgressBar.value": "float",
-    "List.value": "int | None",
-    "Table.value": "int | None",
-    "Tabs.value": "int",
-    "Menu.value": "int",
-    "selected": "int | None",
-    "placeholder": "str",
-    "password": "bool",
-    "checked": "bool",
-    "min": "float",
-    "max": "float",
-    "step": "float",
-    "items": "list[Any]",
-    "rows": "list[list[str]]",
-    "ImageView.image": "Image | None",
-    "url": "str",
-    "loading": "bool!",
+    "Event.key": "str | None",
+    "Event.pressed": "bool | None",
+    "Event.x": "float | None",
+    "Event.y": "float | None",
+    "Event.col": "int | None",
+    "Event.row": "int | None",
+    "Event.button": "str | None",
+    "Event.wheel": "int | None",
+    "Event.text": "str | None",
+    "ui.ImageView.image": "Image | None",
+    "ui.List.items": "list[Any]",
+    "ui.Menu.items": "list[Any]",
+    "ui.Table.columns": "list[str]",
+    "ui.Table.rows": "list[list[str]]",
+    "ui.List.selected": "int | None",
+    "ui.List.value": "int | None",
+    "ui.Table.selected": "int | None",
+    "ui.Table.value": "int | None",
+    "ui.Widget.width": "int | str | None",
+    "ui.Widget.height": "int | str | None",
+    "ui.Widget.min_width": "int | str | None",
+    "ui.Widget.min_height": "int | str | None",
+    "ui.Widget.max_width": "int | str | None",
+    "ui.Widget.max_height": "int | str | None",
+    "ui.Widget.padding": "int | tuple[int, ...] | None",
+    "ui.Widget.margin": "int | tuple[int, ...] | None",
+    "ui.Widget.align": "str | None",
+    "ui.Widget.justify": "str | None",
+    "ui.Widget.align_self": "str | None",
+    "ui.Widget.color": "color | None",
+    "ui.Widget.background": "color | None",
+    "ui.Widget.border": "str | None",
+    "ui.Button.shortcut": "str | None",
+    "ui.Checkbox.shortcut": "str | None",
+}
+# What the reference writes as a method and is a function that a widget keeps.
+CALLBACKS = {
     "on_click": "Callable[[], object] | None",
     "on_change": "Callable[[Any], object] | None",
     "on_submit": "Callable[[str], object] | None",
@@ -376,324 +244,234 @@ ATTRIBUTES = {
     "on_activate": "Callable[[int], object] | None",
     "on_close": "Callable[[], object] | None",
 }
+READ_ONLY = set(
+    "quat.x quat.y quat.z quat.w color.r color.g color.b color.a color.rgb rect.x rect.y rect.w "
+    "rect.h Ray.origin Ray.direction Image.width Image.height Node.parent Node.children "
+    "Node.is_inside_tree on_floor on_wall on_ceiling Event.type Event.key Event.pressed Event.x "
+    "Event.y Event.col Event.row Event.button Event.wheel Event.text App.root Task.done Tween.done "
+    "ui.Widget.focused ui.WebView.loading te.screen.width te.screen.height te.screen.cols "
+    "te.screen.rows te.screen.mode te.screen.pixel_aspect te.caps.sixel te.caps.kitty "
+    "te.caps.truecolor te.caps.key_release te.caps.glyphs te.mouse.x te.mouse.y te.mouse.col "
+    "te.mouse.row te.mouse.dx te.mouse.dy te.mouse.wheel".split()
+)
 
-# ----- Methods: "Class.name" -> (parameters after self, result); `static ` before the name -----
+# Objects of `te` with members of their own, and the class the stubs give each.
+OBJECTS = {
+    "te.screen": "Screen",
+    "te.caps": "Caps",
+    "te.mouse": "Mouse",
+    "te.clipboard": "Clipboard",
+    "te.music": "Music",
+}
+SUBMODULES = ("shapes", "physics", "synth", "audio", "fs", "debug", "net", "web", "media", "ui")
 
-_ARITHMETIC = {
-    f"vector.__{name}__": (f"other: {_OPERAND}", "Self")
+# Classes that `te` hands out and does not name: for annotations only.
+UNNAMED = {
+    "Event", "TimerHandle", "Task", "Tween", "Ray", "rect", "Voice", "Bus",
+}
+
+_ARITHMETIC = [
+    f"    def __{name}__(self, other: {VECTOR} | float) -> Self: ..."
     for name in (
         "add", "radd", "sub", "rsub", "mul", "rmul", "truediv", "rtruediv",
         "iadd", "isub", "imul", "itruediv",
     )
+]
+# What a class can do that is not a name, which the reference does not list.
+OPERATORS = {
+    "vector": _ARITHMETIC
+    + [
+        "    def __neg__(self) -> Self: ...",
+        "    def __pos__(self) -> Self: ...",
+        "    def __len__(self) -> int: ...",
+        "    def __getitem__(self, index: int) -> float: ...",
+        "    def __setitem__(self, index: int, value: float) -> None: ...",
+        "    # The swizzles, such as `v.xy` and `v.xz`.",
+        "    def __getattr__(self, name: str) -> Any: ...",
+    ],
+    "quat": [
+        "    def __mul__(self, other: Any) -> Any: ...",
+        "    def __matmul__(self, other: Any) -> Any: ...",
+    ],
+    "mat4": ["    def __matmul__(self, other: Any) -> Any: ..."],
+    "Ray": [
+        "    def __len__(self) -> int: ...",
+        "    def __getitem__(self, index: int) -> vec3: ...",
+    ],
+    "Tween": ["    def __await__(self) -> Generator[Any, Any, None]: ..."],
+    "Signal": ["    def __await__(self) -> Generator[Any, Any, Any]: ..."],
 }
 
-_CONSTRUCTOR = {
-    "vec2": "x: float | vec2 = ..., y: float = ...",
-    "vec3": "x: float | vec3 = ..., y: float = ..., z: float = ...",
-    "vec4": "x: float | vec4 = ..., y: float = ..., z: float = ..., w: float = ...",
-    "quat": "x: float = ..., y: float = ..., z: float = ..., w: float = ...",
-    "mat4": "",
-    "color": "r: int | str, g: int = ..., b: int = ..., a: int = 255",
-    "SpriteSheet": "img: Image, frame_w: int, frame_h: int",
-    "Material": (
-        "color: color | None = None, texture: Image | None = None, shading: str | None = None, "
-        "emissive: color | None = None, double_sided: bool = False, wireframe: bool = False"
-    ),
-    "Synth": "wave: str, adsr: tuple[float, float, float, float] | None = None",
-    "Signal": "",
-    "App": (
-        "title: str = '', mode: str = 'auto', fps: int = 60, colors: str = 'auto', "
-        "fixed_hz: int = 60, headless: bool = False"
-    ),
-    "Node": "name: str | None = None",
-    "GridMap": (
-        "cells: Iterable[str] | Iterable[Iterable[int]], walls: Iterable[color | Image] = ..., "
-        "floor: color | Image | None = None, ceiling: color | Image | None = None, "
-        "name: str | None = None"
-    ),
-    "Rect": "w: float, h: float",
-    "Circle": "r: float",
-    "Box": "size: vec3",
-    "Sphere": "r: float",
-    "Capsule": "r: float, h: float",
-}
 
-METHODS = {
-    **_ARITHMETIC,
-    "vector.__neg__": ("", "Self"),
-    "vector.__pos__": ("", "Self"),
-    "vector.__len__": ("", "int"),
-    "vector.__getitem__": ("index: int", "float"),
-    "vector.__setitem__": ("index: int, value: float", "None"),
-    "vector.copy": ("", "Self"),
-    "vector.length": ("", "float"),
-    "vector.length_sq": ("", "float"),
-    "vector.normalized": ("", "Self"),
-    "vector.dot": ("o: Self", "float"),
-    "vector.distance": ("o: Self", "float"),
-    "vector.lerp": ("o: Self, t: float", "Self"),
-    "vec2.angle": ("", "float"),
-    "vec2.rotated": ("a: float", "vec2"),
-    "vec3.cross": ("o: vec3", "vec3"),
-    "quat.from_euler": ("static x: float, y: float, z: float", "quat"),
-    "quat.look_at": ("static dir: vec3, up: vec3 | None = None", "quat"),
-    "quat.slerp": ("o: quat, t: float", "quat"),
-    "quat.__matmul__": ("other: Any", "Any"),
-    "quat.__mul__": ("other: Any", "Any"),
-    "quat.__rmatmul__": ("other: Any", "Any"),
-    "quat.__rmul__": ("other: Any", "Any"),
-    "mat4.perspective": ("static fov_y: float, aspect: float, near: float, far: float", "mat4"),
-    "mat4.translation": ("static v: vec3", "mat4"),
-    "mat4.rotation": ("static q: quat", "mat4"),
-    "mat4.inverse": ("", "mat4"),
-    "mat4.__matmul__": ("other: Any", "Any"),
-    "mat4.__rmatmul__": ("other: Any", "Any"),
-    "color.lerp": ("o: color, t: float", "color"),
-    "RectValue.contains": (f"p: {POINT}", "bool"),
-    "RectValue.intersects": (f"r: {RECT}", "bool"),
-    "Ray.at": ("t: float", "vec3"),
-    "Ray.__getitem__": ("index: int", "vec3"),
-    "Ray.__len__": ("", "int"),
-    "Image.load": ("static path: str", "Image"),
-    "Image.new": ("static w: int, h: int, c: color", "Image"),
-    "Image.from_frame": ("static", "Image"),
-    "Image.get": ("x: int, y: int", "color"),
-    "Image.set": ("x: int, y: int, c: color", "None"),
-    "Image.crop": ("x: int, y: int, w: int, h: int", "Image"),
-    "Image.scaled": ("w: int, h: int, smooth: bool = True", "Image"),
-    "Image.save": ("path: str", "None"),
-    "Mesh.cube": ("static s: float = ...", "Mesh"),
-    "Mesh.sphere": ("static r: float = ..., seg: int = ...", "Mesh"),
-    "Mesh.plane": ("static s: float = ...", "Mesh"),
-    "Mesh.cylinder": ("static r: float = ..., h: float = ...", "Mesh"),
-    "Mesh.load": ("static path: str", "Mesh"),
-    "Mesh.from_arrays": (
-        "static vertices: Iterable[vec3], indices: Iterable[int], "
-        "uvs: Iterable[vec2] | None = None, normals: Iterable[vec3] | None = None, "
-        "colors: Iterable[color] | None = None",
-        "Mesh",
-    ),
-    "Sound.load": ("static path: str", "Sound"),
-    "Sound.play": (
-        "volume: float = 1.0, pitch: float = 1.0, loop: bool = False, pan: float = 0.0",
-        "Voice",
-    ),
-    "Voice.stop": ("", "None"),
-    "Synth.play": ("freq: float, volume: float = 1.0", "Voice"),
-    "Music.play": ("path: str, loop: bool = True, fade: float = 0.5", "None"),
-    "Music.stop": ("fade: float = 0.5", "None"),
-    "Screen.set_mode": ("m: str", "None"),
-    "Mouse.down": ("b: str", "bool"),
-    "Mouse.pressed": ("b: str", "bool"),
-    "Mouse.released": ("b: str", "bool"),
-    "Mouse.capture": ("on: bool", "bool"),
-    "Clipboard.get": ("", "str"),
-    "Clipboard.set": ("s: str", "None"),
-    "Gamepad.axis": ("name: str", "float"),
-    "Gamepad.down": ("btn: str", "bool"),
-    "Gamepad.rumble": ("*args: object", "None"),
-    "Event.consume": ("", "None"),
-    "TimerHandle.cancel": ("", "None"),
-    "Task.cancel": ("", "None"),
-    "Tween.cancel": ("", "None"),
-    "Tween.__await__": ("", "Generator[Any, Any, None]"),
-    "Signal.connect": ("fn: Callable[..., object]", "None"),
-    "Signal.disconnect": ("fn: Callable[..., object]", "None"),
-    "Signal.emit": ("*args: object", "None"),
-    "Signal.__await__": ("", "Generator[Any, Any, Any]"),
-    "App.run": ("", "None"),
-    "App.quit": ("", "None"),
-    "Node.add": ("n: _N", "_N"),
-    "Node.remove": ("n: Node", "None"),
-    "Node.find": ("path: str", "Any"),
-    "Node.find_all": ("type: type[_N]", "list[_N]"),
-    "Node.queue_free": ("", "None"),
-    "Node.add_to_group": ("g: str", "None"),
-    "Node.ready": ("", "None"),
-    "Node.update": ("dt: float", "None"),
-    "Node.fixed_update": ("dt: float", "None"),
-    "Node.draw": ("", "None"),
-    "Node.input": ("ev: Event", "None"),
-    "Node.exit": ("", "None"),
-    "AnimatedSprite.play": ("name: str", "None"),
-    "TileMap.set": ("cx: int, cy: int, id: int | None", "None"),
-    "TileMap.get": ("cx: int, cy: int", "int | None"),
-    "Camera2D.follow": ("node: Node | None, smooth: float = 0.0", "None"),
-    "Camera2D.shake": ("amount: float, dur: float", "None"),
-    "Particles.burst": ("n: int", "None"),
-    "AudioSource.play": ("", "None"),
-    "AudioSource.stop": ("", "None"),
-    "Timer.start": ("", "None"),
-    "Timer.stop": ("", "None"),
-    "Node3D.look_at": ("target: vec3", "None"),
-    "Node3D.forward": ("", "vec3"),
-    "Node3D.right": ("", "vec3"),
-    "Node3D.up": ("", "vec3"),
-    "Node3D.basis": ("", "mat4"),
-    "Camera3D.screen_to_ray": ("x: float, y: float", "Ray"),
-    "GridMap.get": ("x: int, z: int", "int"),
-    "GridMap.set": ("x: int, z: int, value: int", "None"),
-    "GridMap.slide": ("from_: vec3, move: vec3, radius: float", "vec3"),
-    "Body.move_and_slide": ("", "None"),
-    "Body3D.move_and_slide": ("", "None"),
-    "_Widget.focus": ("", "None"),
-    "Tabs.add_tab": ("title: str, widget: _N", "_N"),
-}
-
-# Classes of objects that `te` hands out, under the names the stubs give them.
-HANDED_OUT = {
-    "Screen": type(te.screen),
-    "Caps": type(te.caps),
-    "Mouse": type(te.mouse),
-    "Clipboard": type(te.clipboard),
-    "Gamepad": te.Gamepad,
-    "Music": type(te.music),
-    "Voice": te._core.Voice,
-    "Bus": te._core.Bus,
-    "Event": te._core.Event,
-    "TimerHandle": te._core.Timer,
-    "Task": te._core.Task,
-    "Tween": te._time.Tween,
-    "Ray": te._core.Ray,
-    "rect": type(te.rect(0, 0, 0, 0)),
-    "vector": te._core.vector,
-}
-OBJECTS = {
-    "screen": "Screen",
-    "caps": "Caps",
-    "mouse": "Mouse",
-    "clipboard": "Clipboard",
-    "music": "Music",
-}
-OPERATORS = (
-    "__add__", "__radd__", "__iadd__", "__sub__", "__rsub__", "__isub__", "__mul__", "__rmul__",
-    "__imul__", "__truediv__", "__rtruediv__", "__itruediv__", "__neg__", "__pos__", "__len__",
-    "__getitem__", "__setitem__", "__getattr__", "__matmul__", "__rmatmul__", "__await__",
-)
-
-used = set()
+class Entry:
+    def __init__(self, kind, name, params, base, result, static, doc):
+        self.kind, self.name, self.params = kind, name, params
+        self.base, self.result, self.static, self.doc = base, result, static, doc
+        self.owner, _, self.member = name.rpartition(".")
 
 
-def lookup(table, owner, name):
-    """The entry of a member: of the class that declares it, else of the name alone."""
-    for key in (f"{owner}.{name}", name):
-        if key in table:
-            used.add((id(table), key))
-            return table[key]
-    raise SystemExit(f"stubgen: there is no line for {owner}.{name}")
-
-
-def members(cls):
-    """The public names that a class declares itself, in an order that does not change between
-    builds."""
-    for name, value in sorted(cls.__dict__.items()):
-        if name.startswith("_") and name not in OPERATORS:
+def reference():
+    """The entries of the reference, as `tern-lsp` reads them."""
+    entries = []
+    for line in REFERENCE.read_text("utf-8").splitlines():
+        if not line or line.startswith(("#", "section ")) or " :: " not in line:
             continue
-        yield name, value
+        head, doc = line.split(" :: ", 1)
+        kind = static = None
+        for prefix in ("module ", "class ", "static "):
+            if head.startswith(prefix):
+                head = head[len(prefix) :]
+                if prefix == "static ":
+                    static = True
+                else:
+                    kind = prefix.strip()
+        found = re.match(r"([\w.]+)(\(.*\))?(.*)$", head)
+        name, params, rest = found.group(1), found.group(2), found.group(3).strip()
+        entries.append(
+            Entry(
+                kind or ("function" if params is not None else "value"),
+                name,
+                None if params is None else params[1:-1],
+                rest[2:] if rest.startswith("< ") else None,
+                rest[3:] if rest.startswith("-> ") else None,
+                bool(static),
+                doc,
+            )
+        )
+    return entries
 
 
-def signature(owner, name):
-    parameters, result = lookup(METHODS, owner, name)
-    if parameters == "static" or parameters.startswith("static "):
-        parameters = parameters[len("static ") :] if parameters != "static" else ""
-        return f"    @staticmethod\n    def {name}({parameters}) -> {result}: ..."
-    parameters = f"self, {parameters}" if parameters else "self"
-    return f"    def {name}({parameters}) -> {result}: ..."
+def split(params):
+    """The parameters of a declaration, minding the commas inside brackets."""
+    parts, depth, start = [], 0, 0
+    for at, char in enumerate(params):
+        depth += char in "([{"
+        depth -= char in ")]}"
+        if char == "," and not depth:
+            parts.append(params[start:at])
+            start = at + 1
+    parts.append(params[start:])
+    return [part.strip() for part in parts if part.strip()]
 
 
-def stub_class(name, cls, base):
-    out = [f"class {name}({base}):" if base else f"class {name}:"]
-    constructor = _CONSTRUCTOR.get(name)
-    if constructor is None and isinstance(cls, type) and issubclass(cls, te.Node):
-        constructor = node_constructor(name, cls)
-    if constructor is not None:
-        parameters = f"self, {constructor}" if constructor else "self"
-        out.append(f"    def __init__({parameters}) -> None: ...")
-    for member, value in members(cls):
-        if f"{name}.{member}" in METHODS:
-            out.append(signature(name, member))
+def parameters(key, params):
+    """The parameters of the function `key` with their types."""
+    out = []
+    for part in split(params or ""):
+        name, equals, default = part.partition("=")
+        if name == "**properties":
+            out.append("**properties: Any")
             continue
-        if member in OPERATORS:
-            out.append(signature(name, member))
+        stars = name[: len(name) - len(name.lstrip("*"))]
+        name = name.lstrip("*")
+        if not name:
+            out.append("*")
             continue
-        is_value = isinstance(value, (property, types.GetSetDescriptorType, te.Signal))
-        if not is_value:
-            out.append(signature(name, member))
-            continue
-        kind = lookup(ATTRIBUTES, name, member)
-        if kind.endswith("!"):
-            out.append(f"    @property\n    def {member}(self) -> {kind[:-1]}: ...")
+        # A default that is not a plain literal is left to the engine.
+        if not re.fullmatch(r"-?[\d.]+|True|False|None|\"[^\"]*\"", default):
+            default = "..."
+        kind = TYPES.get(f"{key}.{name}", TYPES.get(name))
+        if key in ("te.Node", "te.ui.Grid") and name in ("name", "columns"):
+            kind = TYPES.get(f"{key}.{name}", "int")
+        # `from` is a word of Python: it cannot be passed by name.
+        name = "from_" if name == "from" else name
+        if kind and default == "None" and "None" not in kind:
+            kind = f"{kind} | None"
+        text = stars + name + (f": {kind}" if kind else "")
+        if equals:
+            text += f" = {default}" if kind else f"={default}"
+        out.append(text)
+    return ", ".join(out)
+
+
+def result_type(key, written, otherwise):
+    if key in RESULTS:
+        return RESULTS[key]
+    if written is None:
+        return otherwise
+    written = written.removeprefix("te.")
+    return {"rect": "RectValue", "list": "list[Any]", "dict": "dict[str, Any]"}.get(written, written)
+
+
+def doc_line(doc, indent):
+    return f'{indent}"""{doc.replace(chr(92), chr(92) * 2)}"""'
+
+
+def planned(entry):
+    return "Not built yet" in entry.doc
+
+
+def function(entry, key, indent="", method=False, result=None):
+    text = parameters(key, entry.params)
+    if method and not entry.static:
+        text = f"self, {text}" if text else "self"
+    head = f"{indent}def {entry.member or entry.name}({text})"
+    lines = [f"{indent}@staticmethod"] if entry.static else []
+    if result is None:
+        result = "NoReturn" if planned(entry) else result_type(key, entry.result, "None")
+    lines.append(f"{head} -> {result}:")
+    lines.append(doc_line(entry.doc, indent + "    "))
+    return lines
+
+
+def attribute(entry, key, indent=""):
+    kind = result_type(key, entry.result, "Any")
+    if key in READ_ONLY or entry.member in READ_ONLY:
+        return [
+            f"{indent}@property",
+            f"{indent}def {entry.member}(self) -> {kind}:",
+            doc_line(entry.doc, indent + "    "),
+        ]
+    return [f"{indent}{entry.member}: {kind}", doc_line(entry.doc, indent)]
+
+
+def klass(name, entry, members, base=None, unnamed=False, final=False):
+    """One class with the members that the reference gives it."""
+    out = []
+    if unnamed:
+        out.append("@type_check_only")
+    if final:
+        out.append("@final")
+    out.append(f"class {name}({base}):" if base else f"class {name}:")
+    if entry is not None:
+        out.append(doc_line(entry.doc, "    "))
+    if entry is not None and entry.params is not None:
+        key = entry.name
+        text = parameters(key, entry.params)
+        if name in ("Panel", "VBox", "HBox", "Grid", "Tabs", "ScrollView", "Dialog"):
+            text = text.replace("**properties", "children: Iterable[Node] = ..., **properties")
+            if "*, " not in text:
+                text = text.replace("children:", "*, children:")
+        out.append(f"    def __init__(self, {text}) -> None: ..." if text
+                   else "    def __init__(self) -> None: ...")
+    for member in members:
+        key = member.name
+        if member.member in CALLBACKS and member.params is not None and name not in ("Node",):
+            out.append(f"    {member.member}: {CALLBACKS[member.member]}")
+            out.append(doc_line(member.doc, "    "))
+        elif member.params is None:
+            out += attribute(member, key, "    ")
         else:
-            out.append(f"    {member}: {kind}")
-    if name == "Hit":
-        out += [f"    {m}: {lookup(ATTRIBUTES, 'Hit', m)}" for m in
-                ("node", "point", "normal", "distance")]
-    if name == "vector":
-        # The swizzles, such as `v.xy` and `v.xz`.
-        out.append("    def __getattr__(self, name: str) -> Any: ...")
-    # A member called `color` hides the class of that name in the lines of its class.
-    if any(line.strip().startswith(("color:", "def color(")) for line in out):
-        out = [re.sub(r"(?<![\w.])color(?=$| \||\]|,|\))", "_color", line) for line in out]
-        out = [line.replace("    _color: ", "    color: ") for line in out]
-    if len(out) == 1:
-        out[0] += " ..."
-    return "\n".join(out)
+            out += function(member, key, "    ", method=True)
+    out += OPERATORS.get(name if name != "RectValue" else "rect", [])
+    return "\n".join(out) + "\n"
 
 
-def node_constructor(name, cls):
-    """The constructor of a node: what it takes by position, then any property by name."""
-    if cls.__module__ == "te.ui":
-        positional = cls._te_positional
-    else:
-        positional = {
-            "Sprite": ("image",),
-            "AnimatedSprite": ("animations",),
-            "Label": ("text",),
-            "TileMap": ("tileset",),
-            "AudioSource": ("sound",),
-            "Timer": ("wait_time",),
-            "MeshInstance": ("mesh", "material"),
-            "Area": ("shape",),
-            "Area3D": ("shape",),
-            "Body": ("shape",),
-            "Body3D": ("shape",),
-        }.get(name, ("name",))
-    parts = []
-    for given in positional:
-        kind = "str" if given == "name" else attribute_type(cls, given)
-        parts.append(f"{given}: {kind} = ...")
-    if cls._te_holds if hasattr(cls, "_te_holds") else False:
-        parts.append("*, children: Iterable[Node] = ...")
-    parts.append("**properties: Any")
-    return ", ".join(parts)
+# A member called `color` hides the class of that name in the lines of its class.
+def unhide(text):
+    if not re.search(r"^    (def )?color[:(]", text, re.M):
+        return text
+    lines = []
+    for line in text.split("\n"):
+        if '"""' not in line:
+            line = re.sub(r"(?<![\w.])color(?=$| \||\]|,|\))", "_color", line)
+            line = line.replace("def _color(", "def color(")
+        lines.append(line)
+    return "\n".join(lines)
 
 
-def attribute_type(cls, name):
-    for klass in cls.__mro__:
-        for key in (f"{klass.__name__}.{name}", name):
-            if key in ATTRIBUTES:
-                used.add((id(ATTRIBUTES), key))
-                return ATTRIBUTES[key].rstrip("!")
-    raise SystemExit(f"stubgen: there is no type for {cls.__name__}.{name}")
-
-
-_RECT_OR_OUTLINE = """@overload
-def rect(x: float, y: float, w: float, h: float) -> rect: ...
-@overload
-def rect(x: float, y: float, w: float, h: float, c: color) -> None: ..."""
-
-
-def function(module, name):
-    if (module, name) == ("te", "rect"):
-        # A value without a color, an outline with one. The class of the value is `RectValue`
-        # here, so that the function can have the name that both have at run time.
-        return _RECT_OR_OUTLINE.replace("-> rect:", "-> RectValue:")
-    parameters, result = FUNCTIONS[f"{module}.{name}"]
-    used.add((id(FUNCTIONS), f"{module}.{name}"))
-    return f"def {name}({parameters}) -> {result}: ..."
-
-
-HEADER = '''# Generated by engine/crates/te-py/stubgen.py: do not edit.
+HEADER = """# Generated by engine/crates/te-py/stubgen.py from the reference of te: do not edit.
+import builtins
 from typing import (
     Any,
     Awaitable,
@@ -709,147 +487,172 @@ from typing import (
 )
 
 from typing_extensions import Self
-'''
+"""
 
-ORDER = [
-    "vector", "vec2", "vec3", "vec4", "quat", "mat4", "color", "rect", "Ray", "Image",
-    "SpriteSheet", "Mesh", "Material", "Sound", "Voice", "Synth", "Bus", "Event", "TimerHandle",
-    "Task", "Tween", "Signal", "App", "Screen", "Caps", "Mouse", "Clipboard", "Gamepad", "Music",
-]
-
-
-def class_of(name):
-    if name in HANDED_OUT:
-        return HANDED_OUT[name]
-    if name == "Synth":
-        return te.synth.Voice
-    return getattr(te, name)
-
-
-# Types of what `te` hands out: they are for annotations, and are not names of `te`.
-_UNNAMED = (
-    "vector", "RectValue", "Ray", "Voice", "Synth", "Bus", "Event", "TimerHandle", "Task",
-    "Tween",
-)
-
-
-def main_stub():
-    nodes = [
-        value for value in vars(te).values() if isinstance(value, type) and issubclass(value, te.Node)
-    ]
-    nodes.sort(key=lambda cls: (len(cls.__mro__), cls.__name__))
-    shown = [HEADER, f"from . import {', '.join(f'{m} as {m}' for m in SUBMODULES)}", ""]
-    shown.append("from .shapes import Shape\n")
-    shown.append('_N = TypeVar("_N", bound="Node")\n')
-    classes = [(name, class_of(name)) for name in ORDER] + [(cls.__name__, cls) for cls in nodes]
-    for name, cls in classes:
-        base = None
-        name = "RectValue" if name == "rect" else name
-        if name in ("vec2", "vec3", "vec4"):
-            base = "vector"
-        elif isinstance(cls, type) and issubclass(cls, te.Node) and cls is not te.Node:
-            base = cls.__bases__[0].__name__
-        text = stub_class(name, cls, base) + "\n"
-        # Which classes cannot be derived from, and which `te` hands out but does not name.
-        if name != "vector" and not (isinstance(cls, type) and issubclass(cls, te.Node)):
-            if cls.__module__ != "te._time" and name not in ("App", "Signal"):
-                text = "@final\n" + text
-        if name in _UNNAMED:
-            text = "@type_check_only\n" + text
-        shown.append(text)
-        if name == "color":
-            shown.append("_color = color\n")
-    for name, value in vars(te).items():
-        if name.startswith("_"):
-            continue
-        if isinstance(value, type):
-            if value not in [cls for _, cls in classes]:
-                raise SystemExit(f"stubgen: the class te.{name} is not listed")
-        elif name in OBJECTS:
-            shown.append(f"{name}: {OBJECTS[name]}")
-        elif isinstance(value, te._core.color):
-            shown.append(f"{name}: color")
-        elif isinstance(value, types.ModuleType):
-            if name not in SUBMODULES and name != "annotations":
-                raise SystemExit(f"stubgen: the module te.{name} is not listed")
-        elif callable(value):
-            shown.append(function("te", name))
-    shown.append("")
-    for name in te._COMPUTED:
-        shown.append(f"{name}: {'int' if name == 'frame' else 'float'}")
-    return "\n".join(shown) + "\n"
-
-
-def sub_stub(module_name):
-    module = sys.modules[f"te.{module_name}"]
-    shown = [HEADER]
-    shown.append(
-        "from . import (\n    _color,\n    Bus,\n    Image,\n    Node,\n    Synth,\n    color,\n    mat4,\n"
-        "    vec2,\n    vec3,\n)\n"
-    )
-    shown.append('_N = TypeVar("_N", bound="Node")\n')
-    if module_name == "shapes":
-        shown.append("class Shape: ...\n")
-        for name in ("Rect", "Circle", "Box", "Sphere", "Capsule"):
-            parameters = _CONSTRUCTOR[name]
-            shown.append(
-                f"class {name}(Shape):\n    def __init__(self, {parameters}) -> None: ...\n"
-            )
-    elif module_name == "physics":
-        shown.append("from .shapes import Shape\n")
-        shown.append(stub_class("Hit", te._nodes.Hit, None) + "\n")
-        shown += [function("te.physics", n) for n in ("raycast", "overlap")]
-    elif module_name == "synth":
-        shown.append("Voice = Synth")
-    elif module_name == "ui":
-        widgets = [te.ui._Widget] + [
-            value
-            for value in vars(module).values()
-            if isinstance(value, type) and issubclass(value, te.ui._Widget)
-            and value is not te.ui._Widget
-        ]
-        for cls in widgets:
-            base = "Node" if cls is te.ui._Widget else "_Widget"
-            shown.append(stub_class(cls.__name__, cls, base) + "\n")
-        shown += [function("te.ui", n) for n in ("shortcut", "remove_shortcut")]
-        shown.append("theme: str\nauto_focus: bool")
-    else:
-        for name in vars(module):
-            if not name.startswith("_"):
-                shown.append(function(f"te.{module_name}", name))
-    text = "\n".join(shown) + "\n"
-    if module_name == "fs":
-        # `te.fs.list` hides the builtin.
-        text = text.replace("-> list[str]", "-> builtins.list[str]")
-        text = text.replace("from typing import (", "import builtins\nfrom typing import (")
-    return text
-
-
-#: The extension module and the private modules are not for type checkers to read into.
-_CORE = """# Generated by engine/crates/te-py/stubgen.py: do not edit.
+#: The extension module is not for type checkers to read into.
+CORE = """# Generated by engine/crates/te-py/stubgen.py: do not edit.
 from typing import Any
 
 def __getattr__(name: str) -> Any: ...
 """
 
+RECT = '''@overload
+def rect(x: float, y: float, w: float, h: float) -> RectValue:
+    """{doc}"""
+@overload
+def rect(x: float, y: float, w: float, h: float, c: color) -> None:
+    """{doc}"""'''
 
-def stubs():
-    out = {"__init__.pyi": main_stub(), "_core.pyi": _CORE}
-    for name in SUBMODULES:
-        out[f"{name}.pyi"] = sub_stub(name)
-    for table in (FUNCTIONS, ATTRIBUTES, METHODS):
-        unused = [key for key in table if (id(table), key) not in used]
-        # The operators of a vector are listed all at once.
-        unused = [key for key in unused if key not in _ARITHMETIC]
-        if unused:
-            raise SystemExit(f"stubgen: lines for names that are not there: {unused}")
-    return out
+
+class Stubs:
+    def __init__(self):
+        self.entries = reference()
+        self.members = {}
+        for entry in self.entries:
+            if entry.kind not in ("module", "class"):
+                owner = entry.owner
+                if not owner.startswith("te"):
+                    owner = self.full(owner)
+                self.members.setdefault(owner, []).append(entry)
+
+    def full(self, short):
+        """The full name of the class that the reference calls `short`."""
+        classes = {e.name for e in self.entries if e.kind == "class"}
+        for name in (f"te.{short}", short, short.rpartition(".")[2]):
+            if name in classes:
+                return name
+        raise SystemExit(f"stubgen: the reference has no class {short}")
+
+    def classes(self, module):
+        """The classes declared in `te` (`module` empty) or in a submodule."""
+        for entry in self.entries:
+            if entry.kind != "class":
+                continue
+            prefix, _, short = entry.name.rpartition(".")
+            if module == "ui" and entry.name == "Widget":
+                yield "_Widget", entry
+            elif module == "" and prefix in ("", "te") and entry.name != "Widget":
+                if entry.name == "Hit":
+                    continue
+                yield short, entry
+            elif module == "physics" and entry.name == "Hit":
+                yield short, entry
+            elif module and prefix == f"te.{module}":
+                yield short, entry
+
+    def main(self):
+        shown = [HEADER]
+        shown.append(f"from . import {', '.join(f'{m} as {m}' for m in SUBMODULES)}")
+        shown.append("from .shapes import Shape\nfrom .synth import Voice as Synth\n")
+        shown.append('_N = TypeVar("_N", bound="Node")\n')
+        shown.append("@type_check_only")
+        vectors = OPERATORS["vector"]
+        shown.append("\n".join(["class vector:", "    x: float", "    y: float", *vectors]) + "\n")
+        classes = list(self.classes(""))
+        # A class after the one it derives from.
+        classes.sort(key=lambda item: item[1].base is not None)
+        classes.sort(key=lambda item: self.depth(item[1]))
+        for name, entry in classes:
+            unnamed = entry.name in UNNAMED
+            base = entry.base.removeprefix("te.") if entry.base else None
+            members = self.members.get(entry.name, [])
+            shown_name = "RectValue" if name == "rect" else name
+            if name in ("vec2", "vec3", "vec4"):
+                base = "vector"
+                members = [m for m in members if m.member not in ("x", "y")]
+            final = base in (None, "vector") and name not in ("Node", "App", "Signal") or unnamed
+            text = klass(shown_name, entry, members, base, unnamed, final)
+            shown.append(unhide(text))
+            if name == "color":
+                shown.append("_color = color\n")
+        for full, name in OBJECTS.items():
+            text = klass(name, None, self.members.get(full, []))
+            module = next(e for e in self.entries if e.name == full)
+            text = text.replace(f"class {name}:\n", f'class {name}:\n    """{module.doc}"""\n')
+            shown.append(text)
+            shown.append(f"{full.removeprefix('te.')}: {name}\n")
+        for entry in self.members["te"]:
+            if entry.name == "te.rect":
+                shown.append(RECT.format(doc=entry.doc))
+            elif entry.params is None:
+                shown += attribute(entry, entry.name)
+            else:
+                shown += function(entry, entry.name)
+        return "\n".join(shown) + "\n"
+
+    def depth(self, entry):
+        depth = 0
+        while entry.base:
+            base = entry.base.removeprefix("te.")
+            found = [e for e in self.entries if e.kind == "class" and e.name in (entry.base, base)]
+            depth += 1
+            if not found:
+                break
+            entry = found[0]
+        return depth
+
+    def submodule(self, module):
+        shown = [HEADER]
+        shown.append(
+            "from . import (\n    Bus,\n    Image,\n    Node,\n    Voice as _Voice,\n    _color,\n"
+            "    color,\n    mat4,\n    vec2,\n    vec3,\n)\n"
+        )
+        shown.append('_N = TypeVar("_N", bound="Node")\n')
+        if module == "shapes":
+            shown.append("class Shape: ...\n")
+        if module == "physics":
+            shown.append("from .shapes import Shape\n")
+        for name, entry in self.classes(module):
+            members = self.members.get(entry.name, [])
+            base = "Shape" if module == "shapes" else None
+            if module == "ui":
+                base = "Node" if name == "_Widget" else "_Widget"
+            if planned(entry):
+                # What is not built is a function that says so, whatever it will be.
+                shown += function(entry, entry.name, result="NoReturn")
+                continue
+            text = klass(name, entry, members, base, final=module == "synth")
+            # In `te.synth` the name `Voice` is that of the instrument; a note is another class.
+            if module == "synth":
+                text = text.replace("-> Voice:", "-> _Voice:")
+            shown.append(unhide(text))
+        for entry in self.members.get(f"te.{module}", []):
+            if entry.params is None:
+                shown += attribute(entry, entry.name)
+            else:
+                shown += function(entry, entry.name)
+        return "\n".join(shown) + "\n"
+
+    def missing(self):
+        """The names of the reference that the installed package does not have."""
+        missing = []
+        for entry in self.entries:
+            parts = entry.name.split(".")
+            if parts[0] != "te" or entry.name in ("te.time", "te.dt", "te.frame", "te.fps"):
+                continue
+            found = te
+            for part in parts[1:]:
+                holder = found if isinstance(found, (type, type(te))) else type(found)
+                if not hasattr(holder, part):
+                    missing.append(entry.name)
+                    break
+                found = getattr(holder, part)
+        return missing
+
+    def files(self):
+        missing = self.missing()
+        if missing:
+            raise SystemExit(f"stubgen: not in the package: {', '.join(missing)}")
+        files = {"__init__.pyi": self.main(), "_core.pyi": CORE}
+        for module in SUBMODULES:
+            files[f"{module}.pyi"] = self.submodule(module)
+        return files
 
 
 def main():
     check = "--check" in sys.argv[1:]
     stale = []
-    for name, text in stubs().items():
+    for name, text in Stubs().files().items():
         path = OUT / name
         if check:
             if not path.is_file() or path.read_text("utf-8").replace("\r\n", "\n") != text:

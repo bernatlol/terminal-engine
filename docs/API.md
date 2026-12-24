@@ -16,7 +16,8 @@ Conventions:
   up and right-handed.
 - Angles in **radians** (with the helpers `te.deg()` and `te.rad()`).
 - Colors: `color("#rrggbb")`, `color("#rrggbbaa")`, `color(r, g, b, a=255)`, CSS names
-  (`color("tomato")`) and constants `te.WHITE`, `te.BLACK`…
+  (`color("tomato")`) and the constants `te.BLACK`, `te.WHITE`, `te.RED`, `te.GREEN`, `te.BLUE`, `te.YELLOW`,
+  `te.CYAN`, `te.MAGENTA`, `te.GRAY`, `te.ORANGE`, `te.PURPLE` and `te.TRANSPARENT`.
 - Vectors: **mutable** objects; assigning them to a property **copies** the values; reading a property
   gives the live object (`node.position.x += 1` works). For an independent copy, `.copy()`.
 - What the tables below leave open is decided in [ADR 017](decisions/017-engine-api.md).
@@ -133,7 +134,8 @@ once. A terminal that does not say when a key is let go (most, outside Windows a
 it "down" until its automatic repeat stops, and a second tap within that time is not a new press.
 
 Nodes: method `input(self, ev)` with `ev.type` (`"key"`, `"mouse"`, `"wheel"`, `"text"`, `"resize"`,
-`"paste"`), `ev.key`, `ev.pressed`, `ev.x`, `ev.y`… and `ev.consume()`.
+`"paste"`), `ev.key`, `ev.pressed`, `ev.x`, `ev.y`, `ev.col`, `ev.row`, `ev.button`, `ev.wheel`, `ev.text` and
+`ev.consume()`.
 
 ## 6. Time and coroutines
 
@@ -141,8 +143,9 @@ Nodes: method `input(self, ev)` with `ev.type` (`"key"`, `"mouse"`, `"wheel"`, `
 `te.after(s, fn)`, `te.every(s, fn)` (returns a `Timer` with `.cancel()`),
 `te.spawn(coro)` (returns a `Task` with `.cancel()` and `.done`),
 awaitables: `await te.wait(s)`, `await te.next_frame()`, `await te.until(fn)`, `await signal`,
-`await te.tween(obj, "prop", to, dur, ease="quad_out")`. An attribute that holds a whole number and takes
-no other, such as a widget's `width` or `gap` or a sprite's `frame`, gets the values rounded.
+`await te.tween(obj, "prop", to, dur, ease="quad_out")` (what it returns has `.cancel()` and `.done`). An
+attribute that holds a whole number and takes no other, such as a widget's `width` or `gap` or a sprite's
+`frame`, gets the values rounded.
 
 ## 7. Math
 
@@ -153,6 +156,7 @@ no other, such as a widget's `width` or `gap` or a sprite's `frame`, gets the va
 - Methods: `.length()`, `.length_sq()`, `.normalized()`, `.dot(o)`, `.cross(o)` (vec3),
   `.distance(o)`, `.lerp(o, t)`, `.angle()` (vec2), `.rotated(a)` (vec2), `.copy()`.
 - Read-only *swizzle* attributes: `v.xy`, `v.xz`, `c.rgb`.
+- `rect`: `.x`, `.y`, `.w`, `.h`, `.contains(point)`, `.intersects(rect)`.
 - `quat.from_euler(x, y, z)`, `quat.look_at(dir, up)`, `.slerp(o, t)`;
   `mat4.perspective(...)`, `mat4.translation(v)`, `mat4.rotation(q)`, `.inverse()`.
 - Functions: `lerp`, `clamp`, `remap`, `smoothstep`, `deg`, `rad`, `sign`, `approach`,

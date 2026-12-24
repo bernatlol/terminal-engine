@@ -51,14 +51,16 @@ are handled between bytecodes, and nothing can stop a running function from outs
 - `tests/conformance/run.py` runs each script in Tern and in CPython without a terminal and compares what they
   print and every picture, byte by byte. It takes the scripts of `tests/engine/`, probes of the whole API in
   `tests/conformance/cases/`, and every example, whose `main.py` sits next to its `main.tern`.
-- The type stubs are written by `engine/crates/te-py/stubgen.py` from the installed package and one table of
-  types; a name without a type, or a type without a name, stops it.
+- The type stubs are written by `engine/crates/te-py/stubgen.py` from the reference of `te` that `tern doc`
+  and the editors read (`tern-lsp/src/reference.txt`, ADR 021): names, parameters, defaults, results and one
+  sentence each. Only the types of the parameters are written in the generator, and it stops if a name of the
+  reference is not in the installed package.
 
 ## Consequences
 
 - A program that only uses the common syntax and `te` runs the same in both. What differs is the language and
   what surrounds it, listed in §14 of [API.md](../API.md).
-- A new name of the API has to be added to `tern-bind`, to the package and to the table of the stubs;
-  `engine/crates/te-py/tests/test_names.py` fails when the package or the stubs lack one.
+- A new name of the API has to be added to `tern-bind`, to `reference.txt` and to the package, and the stubs
+  written again; `engine/crates/te-py/tests/test_names.py` fails when the package or the stubs lack one.
 - Publishing to PyPI is not done. It needs wheels built on each system (on Linux in a `manylinux` image), and
   `LICENSE` and `NOTICE.md` inside them: neither maturin nor Cargo takes a file from outside the workspace.

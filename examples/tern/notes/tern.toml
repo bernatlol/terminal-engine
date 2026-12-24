@@ -1,0 +1,9 @@
+[project]
+name = "notes"
+version = "0.1.0"
+main = "main.tern"
+
+[window]
+title = "Notes"
+mode = "half"
+fps = 30

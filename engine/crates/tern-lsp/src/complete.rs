@@ -1,17 +1,25 @@
-//! Completion. After `te.` (or an alias of it) come the names of `docs/API.md`; elsewhere the words
-//! of the file, the built-ins and the keywords.
+//! Completion. After a dot come the members of what is before it, when the text says what that is:
+//! `te` and its parts, objects of the classes of `te`, of the file and the modules of the project.
+//! Elsewhere the words of the file, the built-ins and the keywords.
 //!
 //! It works on the text and not on the tree, because a file being typed rarely parses.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
+use crate::api::{Entry, EntryKind, api};
 use crate::names::BUILTINS;
+use crate::project;
+use crate::runtime;
+use crate::scan::{blank, chain_before, is_word};
+use crate::symbols::{Class, Symbols, Type, Value};
 use crate::text::LineIndex;
 
 /// What a completion is, which decides its icon in the editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompletionKind {
     Function,
+    Method,
     Class,
     Module,
     Property,
@@ -24,108 +32,25 @@ pub enum CompletionKind {
 pub struct Completion {
     pub label: String,
     pub kind: CompletionKind,
+    /// How it is declared, for the names of `te`.
+    pub detail: Option<String>,
+    pub documentation: Option<String>,
 }
 
-use CompletionKind::{Class, Constant, Function, Module, Property};
-
-type Group = (CompletionKind, &'static str);
-
-/// The members of each object of the `te` API, as `docs/API.md` names them. A test checks that
-/// every name here is in that document.
-pub(crate) const API: &[(&str, &[Group])] = &[
-    (
-        "te",
-        &[
-            (
-                Function,
-                "run quit on_resize cls pset pget line rect rectfill circ circfill ellipse tri \
-                 trifill poly image sprite pixel_text clip camera2d text box fill_cells \
-                 text_width key_down key_pressed key_released axis bind action_down \
-                 action_pressed action_released gamepads text_input after every spawn wait \
-                 next_frame until tween lerp clamp remap smoothstep deg rad sign approach noise \
-                 fbm ease get_group beep save load color vec2 vec3 vec4 quat mat4",
-            ),
-            (
-                Class,
-                "App Image SpriteSheet Node Node2D Sprite AnimatedSprite Label TileMap Camera2D \
-                 Node3D Camera3D MeshInstance Mesh Material DirectionalLight PointLight \
-                 SpotLight AmbientLight Billboard Environment Particles Area Area3D Body Body3D \
-                 AudioSource Timer Signal Sound",
-            ),
-            (
-                Module,
-                "ui shapes physics music synth audio net web media fs debug",
-            ),
-            (Property, "screen caps mouse clipboard time dt frame fps"),
-            (Constant, "WHITE BLACK"),
-        ],
-    ),
-    (
-        "te.screen",
-        &[
-            (
-                Property,
-                "width height cols rows mode pixel_aspect colors dither palette",
-            ),
-            (Function, "set_mode"),
-        ],
-    ),
-    (
-        "te.caps",
-        &[(Property, "sixel kitty truecolor key_release glyphs")],
-    ),
-    (
-        "te.mouse",
-        &[
-            (Property, "x y col row dx dy wheel"),
-            (Function, "down pressed released capture"),
-        ],
-    ),
-    ("te.clipboard", &[(Function, "get set")]),
-    (
-        "te.ui",
-        &[
-            (
-                Class,
-                "Panel VBox HBox Grid Label Button TextInput TextArea Checkbox Slider List Table \
-                 Tabs ScrollView ImageView ProgressBar Dialog Menu WebView",
-            ),
-            (Property, "theme"),
-        ],
-    ),
-    ("te.shapes", &[(Class, "Rect Circle Box Sphere Capsule")]),
-    ("te.physics", &[(Function, "raycast overlap")]),
-    ("te.music", &[(Function, "play stop"), (Property, "volume")]),
-    ("te.synth", &[(Class, "Voice")]),
-    ("te.audio", &[(Function, "bus")]),
-    (
-        "te.net",
-        &[(Function, "get post websocket"), (Class, "Server Client")],
-    ),
-    ("te.web", &[(Function, "open")]),
-    ("te.media", &[(Class, "Video")]),
-    ("te.fs", &[(Function, "read_text write_text exists list")]),
-    (
-        "te.debug",
-        &[(Function, "overlay log draw_line3d watch snapshot")],
-    ),
-    ("te.Image", &[(Function, "load new from_frame")]),
-    ("te.Sound", &[(Function, "load")]),
-    (
-        "te.Mesh",
-        &[(Function, "cube sphere plane cylinder load from_arrays")],
-    ),
-    ("te.quat", &[(Function, "from_euler look_at")]),
-    ("te.mat4", &[(Function, "perspective translation rotation")]),
-];
+impl Completion {
+    fn new(label: &str, kind: CompletionKind) -> Completion {
+        Completion {
+            label: label.to_string(),
+            kind,
+            detail: None,
+            documentation: None,
+        }
+    }
+}
 
 const KEYWORDS: &str = "False None True and as assert async await break class continue def del \
     elif else except finally for from global if import in is lambda nonlocal not or pass raise \
     return try while with yield";
-
-fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
 
 /// Whether the end of `text` is inside a comment or a string. It reads from the start of the file,
 /// because a docstring spans many lines.
@@ -188,36 +113,6 @@ fn in_comment_or_string(text: &str) -> bool {
     comment || string.is_some_and(|open| open.braces == 0)
 }
 
-/// The local names that stand for `te` or something in it: `(local name, full path)`.
-fn aliases(source: &str) -> Vec<(String, String)> {
-    let mut found = vec![("te".to_string(), "te".to_string())];
-    let pair = |item: &str| -> Option<(String, String)> {
-        let mut words = item.split_whitespace();
-        let name = words.next()?.to_string();
-        let local = match words.next() {
-            Some("as") => words.next()?.to_string(),
-            _ => name.clone(),
-        };
-        Some((name, local))
-    };
-    for line in statements(source) {
-        let line = line.as_str();
-        if let Some(rest) = line.strip_prefix("import ") {
-            for (name, local) in rest.split(',').filter_map(pair) {
-                if name == "te" {
-                    found.push((local, name));
-                }
-            }
-        } else if let Some((module, rest)) = from_te(line) {
-            let rest = rest.trim_matches(['(', ')', ' ']);
-            for (name, local) in rest.split(',').filter_map(pair) {
-                found.push((local, format!("{module}.{name}")));
-            }
-        }
-    }
-    found
-}
-
 /// The lines of the source without comments, with each import that goes on in parentheses or after
 /// a backslash joined into one.
 fn statements(source: &str) -> Vec<String> {
@@ -248,28 +143,180 @@ fn statements(source: &str) -> Vec<String> {
     found
 }
 
-/// `from te.ui import Button` gives `("te.ui", "Button")`.
-fn from_te(line: &str) -> Option<(&str, &str)> {
-    let (module, names) = line.strip_prefix("from ")?.split_once(" import ")?;
-    let module = module.trim();
-    (module == "te" || module.starts_with("te.")).then_some((module, names))
+fn of_entry(entry: &Entry) -> Completion {
+    let kind = match entry.kind {
+        EntryKind::Module => CompletionKind::Module,
+        EntryKind::Class => CompletionKind::Class,
+        EntryKind::Function
+            if api()
+                .owner(&entry.owner)
+                .is_some_and(|o| o.kind == EntryKind::Class) =>
+        {
+            CompletionKind::Method
+        }
+        EntryKind::Function => CompletionKind::Function,
+        EntryKind::Value if !entry.member.chars().any(char::is_lowercase) => {
+            CompletionKind::Constant
+        }
+        EntryKind::Value => CompletionKind::Property,
+    };
+    Completion {
+        label: entry.member.clone(),
+        kind,
+        detail: Some(entry.declaration()),
+        documentation: Some(entry.doc.clone()),
+    }
 }
 
-fn members(path: &str) -> Vec<Completion> {
-    API.iter()
-        .filter(|(owner, _)| *owner == path)
-        .flat_map(|(_, groups)| groups.iter())
-        .flat_map(|(kind, names)| {
-            names.split_whitespace().map(|name| Completion {
-                label: name.to_string(),
-                kind: *kind,
-            })
-        })
+fn te_members(owner: &str, is_static: Option<bool>) -> Vec<Completion> {
+    api()
+        .members(owner)
+        .into_iter()
+        .filter(|e| is_static.is_none_or(|wanted| e.is_static == wanted))
+        .map(of_entry)
         .collect()
+}
+
+fn kind_of(value: &Value) -> CompletionKind {
+    match value {
+        Value::Def(_) => CompletionKind::Function,
+        Value::Class(_) => CompletionKind::Class,
+        Value::Module(_) => CompletionKind::Module,
+        _ => CompletionKind::Variable,
+    }
+}
+
+/// The names that a file of the project defines at its top level.
+fn file_members(path: &Path) -> Vec<Completion> {
+    let Ok(source) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let symbols = Symbols::new(&source, path.parent());
+    let mut seen = BTreeSet::new();
+    symbols
+        .bindings
+        .iter()
+        .filter(|b| b.scope.is_empty() && !b.target.contains('.'))
+        .filter(|b| seen.insert(b.target.as_str()))
+        .map(|b| Completion::new(&b.target, kind_of(&b.value)))
+        .collect()
+}
+
+/// What can follow a dot after something of this type.
+fn members_of(symbols: &Symbols, of: &Type) -> Vec<Completion> {
+    match of {
+        Type::Module(owner) => te_members(owner, None),
+        Type::Class(Class::Api(class)) => te_members(class, Some(true)),
+        Type::Instance(Class::Api(class)) => te_members(class, Some(false)),
+        Type::Class(class) | Type::Instance(class) => {
+            let mut found = Vec::new();
+            class_members(symbols, class, &mut found, 0);
+            found
+        }
+        Type::File(path) => file_members(path),
+        Type::Std(module) => runtime::members(module)
+            .iter()
+            .map(|name| Completion::new(name, CompletionKind::Property))
+            .collect(),
+        Type::Builtin(name) => methods(name),
+        Type::Function(_) | Type::Def => Vec::new(),
+    }
+}
+
+fn methods(of: &str) -> Vec<Completion> {
+    runtime::members(of)
+        .iter()
+        .map(|name| Completion::new(name, CompletionKind::Method))
+        .collect()
+}
+
+/// What an object of a class of the project has: what the class and those it derives from give it.
+fn class_members(symbols: &Symbols, class: &Class, found: &mut Vec<Completion>, depth: u8) {
+    if depth > 8 {
+        return;
+    }
+    let mut add = |new: Completion| {
+        if !found.iter().any(|c| c.label == new.label) {
+            found.push(new);
+        }
+    };
+    match class {
+        Class::Api(name) => te_members(name, Some(false)).into_iter().for_each(add),
+        Class::User(line) => {
+            for binding in symbols.class_bindings(*line) {
+                let name = binding
+                    .target
+                    .strip_prefix("self.")
+                    .unwrap_or(&binding.target);
+                let kind = match binding.value {
+                    Value::Def(_) => CompletionKind::Method,
+                    _ => CompletionKind::Property,
+                };
+                add(Completion::new(name, kind));
+            }
+            if let Some(base) = symbols.base_of(*line, 0) {
+                class_members(symbols, &base, found, depth + 1);
+            }
+        }
+        Class::Other(file, line) => {
+            class_members(&file.symbols, &Class::User(*line), found, depth + 1);
+        }
+    }
+}
+
+/// The modules that `import` can name.
+fn modules(folder: Option<&Path>) -> Vec<Completion> {
+    let mut names: BTreeSet<String> = tern_lang::stdlib_modules().map(str::to_string).collect();
+    names.insert("te".to_string());
+    for root in folder.map(project::near).unwrap_or_default() {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let module = path.extension().is_some_and(|e| e == "tern")
+                || path.join("__init__.tern").is_file();
+            if module
+                && let Some(name) = path.file_stem().and_then(|s| s.to_str())
+                && name != "__init__"
+                && !name.contains('.')
+            {
+                names.insert(name.to_string());
+            }
+        }
+    }
+    names
+        .iter()
+        .map(|name| Completion::new(name, CompletionKind::Module))
+        .collect()
+}
+
+/// The source with the line of the cursor blanked: a line half typed must not change what the rest
+/// of the file means.
+fn without_line(source: &str, start: usize) -> String {
+    let end = source[start..]
+        .find(['\n', '\r'])
+        .map_or(source.len(), |at| start + at);
+    format!(
+        "{}{}{}",
+        &source[..start],
+        " ".repeat(end - start),
+        &source[end..]
+    )
 }
 
 /// What can be written at a position (line from 0, column in UTF-16 units).
 pub fn complete(source: &str, line: usize, column: usize) -> Vec<Completion> {
+    complete_in(source, line, column, None)
+}
+
+/// The same for a file of this folder, whose modules it then knows.
+pub fn complete_in(
+    source: &str,
+    line: usize,
+    column: usize,
+    folder: Option<&Path>,
+) -> Vec<Completion> {
     let index = LineIndex::new(source);
     let end = index.offset(source, line, column);
     let start = source[..end].rfind(['\n', '\r']).map_or(0, |i| i + 1);
@@ -278,35 +325,47 @@ pub fn complete(source: &str, line: usize, column: usize) -> Vec<Completion> {
         return Vec::new();
     }
     let partial = before.trim_end_matches(is_word);
+    let symbols = || Symbols::new(&without_line(source, start), folder);
     // The statement the cursor is in: an import may have begun some lines above.
-    if let Some((module, _)) = statements(&source[..end]).last().and_then(|s| from_te(s)) {
-        return members(module);
-    }
-    if let Some(mut rest) = partial.trim_end().strip_suffix('.') {
-        // The dotted chain to the left of the last dot.
-        let mut chain = Vec::new();
-        loop {
-            rest = rest.trim_end();
-            let head = rest.trim_end_matches(is_word);
-            chain.push(&rest[head.len()..]);
-            match head.trim_end().strip_suffix('.') {
-                Some(next) => rest = next,
-                None => break,
-            }
+    if let Some(statement) = statements(&source[..end]).last() {
+        // The blank after `import` was trimmed with the line.
+        let spaced = format!("{statement} ");
+        if let Some((module, _)) = spaced
+            .strip_prefix("from ")
+            .and_then(|rest| rest.split_once(" import "))
+        {
+            let symbols = symbols();
+            return match symbols.module(module.trim()) {
+                Some(found) => members_of(&symbols, &found),
+                None => Vec::new(),
+            };
         }
-        chain.reverse();
-        let root = chain[0];
-        let Some((_, path)) = aliases(source).into_iter().rev().find(|(l, _)| l == root) else {
-            return Vec::new();
-        };
-        let mut path = path;
-        for part in &chain[1..] {
-            path.push('.');
-            path.push_str(part);
+        let naming = spaced
+            .strip_prefix("import ")
+            .or_else(|| spaced.strip_prefix("from "));
+        if naming.is_some_and(|rest| !rest.trim_end().contains([' ', '.'])) {
+            return modules(folder);
         }
-        return members(&path);
     }
     let typed = &before[partial.len()..];
+    if partial.trim_end().ends_with('.') {
+        let blanked = blank(&source[..start + partial.trim_end().len()]);
+        let before_dot = blanked[..blanked.len() - 1].trim_end();
+        // After the quote of a string.
+        if before_dot.ends_with(['"', '\'']) {
+            return methods("str");
+        }
+        let Some((chain, _)) = chain_before(before_dot) else {
+            return Vec::new();
+        };
+        let symbols = symbols();
+        let indent = before.len() - before.trim_start().len();
+        let scope = symbols.scope_at(start, Some(indent));
+        return match symbols.resolve(&chain, &scope, end) {
+            Some(found) => members_of(&symbols, &found),
+            None => Vec::new(),
+        };
+    }
     if typed.starts_with(|c: char| c.is_ascii_digit()) {
         return Vec::new();
     }
@@ -328,18 +387,19 @@ pub fn complete(source: &str, line: usize, column: usize) -> Vec<Completion> {
         .into_iter()
         .filter(|w| !w.is_empty() && !w.starts_with(|c: char| c.is_ascii_digit()))
         .filter(|w| !keywords.contains(w))
-        .map(|w| Completion {
-            label: w.to_string(),
-            kind: if BUILTINS.contains(&w) {
-                Function
+        .map(|w| {
+            let kind = if BUILTINS.contains(&w) {
+                CompletionKind::Function
             } else {
                 CompletionKind::Variable
-            },
+            };
+            Completion::new(w, kind)
         })
-        .chain(keywords.iter().map(|w| Completion {
-            label: w.to_string(),
-            kind: CompletionKind::Keyword,
-        }))
+        .chain(
+            keywords
+                .iter()
+                .map(|w| Completion::new(w, CompletionKind::Keyword)),
+        )
         .collect()
 }
 
@@ -381,18 +441,21 @@ mod tests {
         assert!(after.contains(&"def".to_string()), "{after:?}");
     }
 
+    /// Classes of values that scripts get but cannot name.
+    const UNNAMED: &[&str] = &["Event", "Gamepad", "TimerHandle", "Widget", "Tween", "Bus"];
+
     #[test]
     fn every_api_name_is_in_the_api_document() {
         let document = include_str!("../../../../docs/API.md");
         let words: BTreeSet<&str> = document.split(|c| !is_word(c)).collect();
-        for (owner, groups) in API {
-            for part in owner.split('.') {
-                assert!(words.contains(part), "{owner} is not in docs/API.md");
-            }
-            for (_, names) in groups.iter() {
-                for name in names.split_whitespace() {
-                    assert!(words.contains(name), "{owner}.{name} is not in docs/API.md");
-                }
+        for entry in api().entries() {
+            // The names that only tell apart what the engine makes are not those of scripts.
+            let name = entry.name.as_str();
+            for part in name.split('.') {
+                assert!(
+                    words.contains(part) || UNNAMED.contains(&part),
+                    "{name}: {part} is not in docs/API.md"
+                );
             }
         }
     }

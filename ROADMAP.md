@@ -35,12 +35,13 @@ These work and pass the automated tests, but are not complete or have not been t
   also without a terminal with `--headless` and `--snapshot` ([ADR 017](docs/decisions/017-engine-api.md)).
   Missing: reload on save.
 - **Projects and examples in Tern**: `tern new` with templates for a 2D game, a 3D scene and a program with a
-  list, and pong, snake, breakout, a ghost maze, a spinning cube and a picture viewer in `examples/tern/`.
+  list, and pong, snake, breakout, a ghost maze, a spinning cube, a picture viewer, a platformer, a
+  first-person shooter, a game with an options menu and a notes app in `examples/tern/`.
 - **Light web browser**: `tern web`, and the web view of the widgets from Rust. Pages with their text, links,
   tables, forms and pictures; tabs, history, bookmarks, find and a reader mode. No JavaScript, no downloads or
   file uploads, and real pictures only one at a time on the whole screen.
-- **Tools for Tern**: `tern check`, the language server and the VS Code extension. Missing: `tern fmt` and
-  `tern doc` as commands, and opening `.tern` files with a double click.
+- **Tools for Tern**: `tern check`, `tern fmt`, `tern doc`, the language server, the VS Code extension and,
+  on Windows, running `.tern` files with a double click.
 
 ## Next
 
@@ -64,7 +65,7 @@ projects.
 
 - Made for Windows, with automated tests on Windows and Linux. The newer parts (3D and the model viewer,
   sound, widgets, the platformer and the shooter, real pictures, the web browser, `tern check`, the VS Code
-  extension and the examples written in Tern) have not been tried by hand on Windows yet: reports are welcome.
+  extension, the double click on `.tern` files and the examples written in Tern) have not been tried by hand on Windows yet: reports are welcome.
 - Most terminals on Linux do not say when a key is let go: there a tapped key counts as held for about half a
   second (and a second tap in that time is not noticed), which makes the paddles of pong and breakout move in
   long steps.

@@ -13,8 +13,9 @@ one day to the next.
   `python game.py` opens the window, `python -m te run` takes the options of `tern run`, and each example has
   its `main.py`. A test runs the same programs in Tern and in Python and compares every picture.
 - **`tern new`** makes a project to start from: a 2D game, a 3D scene or a program with a list.
-- **Six examples written in Tern**, each with its launcher in `play`: pong, snake, breakout, a ghost maze in
-  3D, a spinning cube and a picture viewer.
+- **Ten examples written in Tern**, each with its launcher in `play`: pong, snake, breakout, a ghost maze in
+  3D, a spinning cube, a picture viewer, a platformer, a first-person shooter, a game with an options menu and
+  a notes app that saves by itself.
 - **A light web browser.** `tern web` (or `play\Web browser.bat`) reads web pages in the terminal: links
   you choose by number, forms, pictures, tabs, history, bookmarks, find and a reader mode, with no
   JavaScript. Programs written in Rust can put it inside their menus.
@@ -33,8 +34,10 @@ one day to the next.
 - **Tern modules and standard library.** `import` of your own files and packages, and `math`, `random`,
   `json`, `re`, `collections`, `itertools`, `dataclasses`, `os` and others as in Python. `tern repl` is a
   prompt with history and completion, Ctrl+C stops a script that loops, and its memory is limited.
-- **Tools for Tern.** `tern check` finds mistakes without running a script, `tern lsp` serves editors, and
-  there is a VS Code extension.
+- **Tools for Tern.** `tern check` finds mistakes without running a script, `tern fmt` tidies files without
+  touching what they say, `tern doc` explains every name of `te`, `tern lsp` serves editors (errors,
+  completion, hover, go to definition, formatting), and there is a VS Code extension. On Windows,
+  `.tern` files can be set to run on a double click.
 - **`tern doctor`** tells you what your terminal can show.
 - **On Linux** the terminal is also given back when the program is ended by a signal or suspended.
 
