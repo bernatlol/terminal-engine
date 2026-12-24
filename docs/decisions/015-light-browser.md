@@ -23,7 +23,11 @@ an interface (`ui.WebView` in `docs/API.md`). Everything a server sends is untru
 - **Long menus fold.** A `<nav>` with more than 8 links becomes one line that opens on Enter. Without this, the
   menus of many sites fill the first screens. A closed `<details>` shows its summary and opens in the same way.
 - **A table of data that is a little too wide is squeezed**, and may then run off to the side, where the arrows
-  reach it. Tables that only arrange a page stack their cells instead.
+  reach it. Squeezing does not cut figures, words of up to 12 columns or text that keeps its shape: the cells
+  give up their padding first. Tables that only arrange a page stack their cells instead.
+- **Spacer pictures** that a sheet for a narrow screen shrinks keep at least two fifths of the width their
+  attribute asks for. In cells, the steps they were shrunk to round to the same column, and the depths of a
+  thread of replies could not be told apart.
 - **Colors** are those of the page, on a light canvas if it sets none. Text with a contrast under 4.5 against its
   background is drawn black or white instead. `c` switches to the colors of the terminal. All are reduced to what
   the terminal can show.
@@ -37,14 +41,22 @@ an interface (`ui.WebView` in `docs/API.md`). Everything a server sends is untru
 
 - **Everything is bounded**: addresses, redirects, time, sizes after decompression, nodes and depth of the
   document, style rules and work, table cells, rows, pictures, cookies and cache. The numbers are in
-  `te-web/src/limits.rs`.
+  `te-web/src/limits.rs`. Styling work counts the selectors tested, the rules passed over and the declarations
+  applied; past its limit the sheets of the page are not used.
 - **Its text reaches the screen only through the cell grid**, which holds no control characters.
 - **Addresses.** `http` and `https`. `file:` only when the user writes it, or follows a link to it in a local file
   or in the bookmarks and history, and never for a network share or a device: opening a share on Windows sends the
   user's credentials to its server. A path or an address of another kind is never searched for.
 - **The local network.** A public page cannot make the browser ask anything of this computer or a private
-  address: not for a style sheet or picture, a form or a redirect. With an HTTP proxy from the environment only
-  addresses written as numbers or `localhost` can be checked.
+  address: not for a style sheet or picture, a form or a redirect. With an HTTP proxy from the environment, of
+  what goes through it only addresses written as numbers or `localhost` can be checked; what `NO_PROXY` sends
+  direct is checked as without a proxy.
+- **Asking again is never freer.** An entry of a tab's history keeps the request as it was made: who asked for
+  it, how, what a form sent, whether it was held to public addresses and whether it had left its site. Reload,
+  back and forward to a page no longer kept and reopening a closed tab ask that way again, so a refused address
+  stays refused and `SameSite` cookies stay held back. A form answered with a redirect is not sent again. A
+  refused address cannot be bookmarked and the address bar does not start with it; writing it is the user's
+  choice.
 - **HTTPS is always verified** against the certificates of the system, with no way around it. What a secure page
   loads is loaded securely. The browser asks before it sends a password without encryption, sends a form from a
   secure page to an insecure one, or sends a form again. A redirect never takes what was posted on to another
@@ -61,6 +73,8 @@ an interface (`ui.WebView` in `docs/API.md`). Everything a server sends is untru
 - Bookmarks, history and the cookies that have a date of expiry are kept in `~/.tern/web/` (`bookmarks.toml`,
   `history.tsv`, `cookies.tsv`; readable only by their owner on Linux) and written at each change. `--private`
   and rendering to files keep and read nothing.
+- The history does not keep the answers to forms, nor an address that a form put a password in (sent with
+  `GET`); such an address cannot be bookmarked either.
 - The `User-Agent` says `Mozilla/5.0 (compatible; TerminalEngine/<version>; text browser)`.
 
 ### Inside an interface

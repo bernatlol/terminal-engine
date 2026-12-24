@@ -6,7 +6,7 @@ rem search, f numbers the links, ? lists every key and Q quits.
 set "PAGE="
 if not "%~1"=="" set "PAGE=%~1"
 if not "%~1"=="" if exist "%~f1" set "PAGE=%~f1"
-cd /d "%~dp0"
+cd /d "%~dp0.."
 echo Preparing Terminal Engine...
 set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"
 if not exist "%CARGO%" set "CARGO=cargo"
