@@ -711,6 +711,11 @@ fn key_by_kind(
     }
 }
 
+/// `__name__` and the like: what the machine and the body set anew, not state of the program.
+fn set_by_the_machine(name: &str) -> bool {
+    name.len() > 4 && name.starts_with("__") && name.ends_with("__")
+}
+
 /// Takes the shape of values, each object looked into once.
 #[derive(Default)]
 struct Builder {
@@ -787,7 +792,7 @@ impl Builder {
         let globals = vm.globals(module);
         globals
             .into_iter()
-            .filter(|(name, _)| !name.starts_with("__"))
+            .filter(|(name, _)| !set_by_the_machine(name))
             .map(|(name, value)| {
                 let shape = self.shape(vm, &value, 0);
                 (name, shape)
@@ -1049,7 +1054,7 @@ pub(crate) fn poll(
                 }
                 changed.contains(&m.file)
                     && (errored
-                        || std::fs::read_to_string(&m.file).is_ok_and(|now| now != m.source))
+                        || std::fs::read(&m.file).is_ok_and(|now| now != m.source.as_bytes()))
             })
             .map(|m| m.id)
             .collect()
@@ -1131,9 +1136,14 @@ fn reload_module(vm: &mut Vm, id: ModuleId) -> Result<Option<Reloaded>, Failed> 
             state.main == Some(id),
         )
     };
-    let Ok(source) = std::fs::read_to_string(&file) else {
+    let Ok(bytes) = std::fs::read(&file) else {
         return Ok(None);
     };
+    let source = String::from_utf8(bytes).map_err(|e| {
+        let at = e.utf8_error().valid_up_to();
+        let report = format!("error: {shown} is not valid UTF-8 (byte {at})\n");
+        (static_error(report, &shown, None), false)
+    })?;
     let mistake = |errors: &[tern_lang::Diagnostic]| {
         let report: String = errors.iter().map(|e| e.render(&source)).collect();
         let line = errors.first().map(|e| e.line);
@@ -1566,7 +1576,7 @@ impl Merge {
             }
         };
         for (name, new) in vm.globals(id) {
-            if name.starts_with("__") {
+            if set_by_the_machine(&name) {
                 continue;
             }
             let Some(old) = vm.snapshot_value(globals, &name) else {

@@ -186,11 +186,13 @@ import te
 SPEED = 1
 score = 0
 names = ['a']
+__seen = []
 def update(dt):
     global score
     score += SPEED
     names.append('b')
-    print(te.frame, score, SPEED, len(names))
+    __seen.append(1)
+    print(te.frame, score, SPEED, len(names), len(__seen))
 te.run(update)
 ";
     const V2: &str = "\
@@ -198,12 +200,14 @@ import te
 SPEED = 10
 score = 0
 names = ['a']
+__seen = []
 added = 'new'
 def update(dt):
     global score
     score += SPEED
     names.append('b')
-    print(te.frame, score, SPEED, len(names), added)
+    __seen.append(1)
+    print(te.frame, score, SPEED, len(names), len(__seen), added)
 te.run(update)
 ";
     play(
@@ -215,11 +219,11 @@ te.run(update)
             assert_eq!(
                 lines(printed),
                 [
-                    "0 1 1 2",
-                    "1 2 1 3",
-                    "2 3 1 4",
-                    "3 13 10 5 new",
-                    "4 23 10 6 new"
+                    "0 1 1 2 1",
+                    "1 2 1 3 2",
+                    "2 3 1 4 3",
+                    "3 13 10 5 4 new",
+                    "4 23 10 6 5 new"
                 ]
             );
         },
