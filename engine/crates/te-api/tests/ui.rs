@@ -1061,3 +1061,33 @@ fn an_address_from_a_program_reaches_this_computer_only_if_the_project_says_so()
     let allowed = "[permissions]\nnetwork = true\nlocal_network = true\n";
     assert!(knocks(60, allowed) > 0);
 }
+
+#[test]
+fn thousands_of_widgets_nested_in_one_another_do_not_slow_the_frames_down() {
+    let mut world = World::new(5);
+    let top = world.widget(C::VBox, "top", &[]);
+    world.show(&top);
+    let mut parent = top.clone();
+    let mut deep = None;
+    for depth in 1..6000 {
+        if depth == 20 {
+            let label = world.widget(C::Label, "label", &[(P::Text, s("near the top"))]);
+            world.put(&parent, &label);
+        }
+        let class = if depth == 5999 { C::Button } else { C::VBox };
+        let child = world.widget(class, "c", &[]);
+        world.put(&parent, &child);
+        if depth == 5999 {
+            deep = Some(child.clone());
+        }
+        parent = child;
+    }
+    let start = std::time::Instant::now();
+    world.run();
+    let took = start.elapsed();
+    assert!(world.text().contains("near the top"), "{}", world.text());
+    // It is not on the screen, so it cannot have the keyboard.
+    assert_eq!(world.get(&deep.unwrap(), P::Focused), V::Bool(false));
+    // Five frames: without the limit, tens of seconds in a build for tests.
+    assert!(took < std::time::Duration::from_secs(10), "{took:?}");
+}

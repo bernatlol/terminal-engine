@@ -132,6 +132,9 @@ const MOST_COLUMNS: usize = 1000;
 const MOST_SHORTCUTS: usize = 1024;
 /// Most things the user did that wait for the next step.
 const MOST_EVENTS: usize = 10_000;
+/// Most widgets inside one another that the interface is given: deeper ones would not be laid out
+/// anyway, and walking up from each of thousands of them would make every frame quadratic.
+const MOST_DEEP: usize = 64;
 
 /// The widgets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -627,6 +630,8 @@ pub(crate) struct State {
     wanted: Option<NodeId>,
     /// The clipboard of the program as the interface last saw it.
     clipboard: String,
+    /// Whether it has been said that widgets are nested too deeply.
+    cut: bool,
 }
 
 impl State {
@@ -707,13 +712,28 @@ fn arrange(e: &mut Engine) {
     let root = ui.root();
     let holders = std::iter::once((root, tree.root()))
         .chain(widgets.iter().map(|(&node, entry)| (entry.widget, node)));
+    let too_deep = |node: NodeId| {
+        std::iter::successors(tree.parent(node), |&above| tree.parent(above))
+            .filter(|above| widgets.contains_key(above))
+            .nth(MOST_DEEP - 2)
+            .is_some()
+    };
+    let mut cut = false;
     for (widget, node) in holders {
-        let children = inside(tree, widgets, node);
+        let mut children = inside(tree, widgets, node);
+        if !children.is_empty() && widgets.contains_key(&node) && too_deep(node) {
+            cut = true;
+            children.clear();
+        }
         wanted.push((
             widget,
             children.iter().map(|(id, _)| widgets[id].widget).collect(),
         ));
         shown.extend(children);
+    }
+    if cut && !state.cut {
+        state.cut = true;
+        tracing::warn!("widgets nested more than {MOST_DEEP} deep are not shown");
     }
     // Before anything moves, so that a hidden dialog does not open where it is put.
     for (&node, entry) in &mut state.widgets {

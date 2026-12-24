@@ -284,7 +284,7 @@ unless the user chose something in between.
 `"mono"`. With `ui.auto_focus = False` no control takes the keyboard until Tab or a click, so a game keeps its
 arrows.
 
-Sizes are in cells, and wide characters (CJK, most emoji) take two. Tab, Shift+Tab and the arrows move the
+Widgets more than 48 deep inside one another are not shown. Sizes are in cells, and wide characters (CJK, most emoji) take two. Tab, Shift+Tab and the arrows move the
 focus; Enter and Space press the focused control; the mouse hovers, clicks, drags and scrolls with the wheel;
 Esc closes a dialog (its `visible` becomes `false`), which takes all input while it is visible (ADR 014).
 
