@@ -342,6 +342,10 @@ impl Vm {
         self.outer_handled.truncate(outer);
         self.handled = handled;
         self.ip = ip;
+        // The script is over: its files are written, as when CPython ends.
+        if self.frames.is_empty() {
+            self.flush_written_files();
+        }
         match result {
             Ok(result) => result,
             Err(payload) => panic::resume_unwind(payload),

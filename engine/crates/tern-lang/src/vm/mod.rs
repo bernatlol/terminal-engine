@@ -235,6 +235,8 @@ pub struct Vm {
     random_seed: Option<u64>,
     /// What `open` and `os` ask before they touch a path.
     permissions: Option<stdlib::PermissionHook>,
+    /// Open files with text that is not yet written.
+    written_files: Vec<ObjRef>,
     /// Which variables of the environment `os.environ` has.
     environment_hook: Option<stdlib::EnvironmentHook>,
     /// The module `os`, once a script imported it: `os.getenv` reads its `environ`.
@@ -303,6 +305,7 @@ impl Vm {
             random_seed: None,
             permissions: None,
             environment_hook: None,
+            written_files: Vec::new(),
             os_module: Value::None,
             patterns: HashMap::new(),
             pattern_class: ObjRef(0),
@@ -454,6 +457,9 @@ impl Vm {
         }
         self.heap.trace(&mut work, &self.modules);
         self.free_dead_modules();
+        // A file that is about to be freed writes itself.
+        let heap = &self.heap;
+        self.written_files.retain(|&file| heap.is_marked(file));
         let heap = &self.heap;
         self.weak_handles.forget(|r| heap.is_marked(r));
         self.heap.sweep();

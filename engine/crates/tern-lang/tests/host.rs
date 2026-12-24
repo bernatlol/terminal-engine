@@ -408,6 +408,24 @@ fn the_host_says_which_variables_of_the_environment_scripts_see() {
     });
 }
 
+#[test]
+fn makedirs_asks_about_every_folder_it_makes() {
+    on_a_big_stack(|| {
+        let base = folder("host_makedirs", &[]);
+        let (mut vm, _) = machine();
+        let inner = base.join("a").join("b").join("c");
+        let refused = base.join("a");
+        vm.set_permission_hook(Box::new(move |path, _| path != refused));
+        let source = format!(
+            "import os\nos.makedirs('{}')\n",
+            inner.display().to_string().replace('\\', "/")
+        );
+        let error = run(&mut vm, &source).expect_err("refused");
+        assert!(error.starts_with("PermissionError"), "{error}");
+        assert!(!base.join("a").exists());
+    });
+}
+
 // ----- Memory -----
 
 #[test]

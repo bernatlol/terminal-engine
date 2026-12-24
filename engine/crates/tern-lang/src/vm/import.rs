@@ -286,6 +286,8 @@ impl Vm {
     /// Reads, compiles and runs a file of the program.
     fn load_source(&mut self, name: &str, file: &SourceModule) -> VmResult<Value> {
         let shown = file.path.display().to_string();
+        // A module that the script has just written is read whole.
+        self.flush_written_files();
         let source = match std::fs::read(&file.path) {
             Ok(bytes) => String::from_utf8(bytes).map_err(|_| {
                 error(

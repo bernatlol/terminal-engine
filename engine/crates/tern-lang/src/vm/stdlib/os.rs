@@ -130,6 +130,10 @@ fn makedirs(vm: &mut Vm, mut args: Args) -> R {
         missing.push(head.clone());
         at = head;
     }
+    // The host is asked about each one before any is made.
+    for folder in &missing {
+        vm.check_permission(folder, Access::Write)?;
+    }
     for folder in missing.iter().rev() {
         make_folder(vm, folder, true)?;
     }
@@ -186,7 +190,7 @@ fn rename_path(vm: &mut Vm, mut args: Args, name: &str, replace: bool) -> R {
         ));
     }
     if let Err(e) = fs::rename(from, to) {
-        return Err(vm.io_error(&e, from));
+        return Err(vm.io_error_of_two(&e, from, to));
     }
     Ok(Value::None)
 }
@@ -364,7 +368,7 @@ fn found(vm: &mut Vm, args: &mut Args, name: &str) -> VmResult<Option<fs::Metada
     args.by_name(name, &["path"], 1)?;
     let value = args.positional[0];
     // A number would be a file descriptor, which Tern has not.
-    if matches!(value, Value::Int(_) | Value::Bool(_)) {
+    if matches!(value, Value::Int(_) | Value::Bool(_)) || has_null(vm, value) {
         return Ok(None);
     }
     let path = vm.path_arg(value)?;
@@ -390,7 +394,16 @@ fn isdir(vm: &mut Vm, mut args: Args) -> R {
     ))
 }
 
+/// Whether a path has a null byte: nothing is there, so `os.path.exists` and its like say so.
+fn has_null(vm: &Vm, value: Value) -> bool {
+    vm.text(value).is_some_and(|path| path.contains('\0'))
+}
+
 fn islink(vm: &mut Vm, mut args: Args) -> R {
+    args.by_name("islink", &["path"], 1)?;
+    if has_null(vm, args.positional[0]) {
+        return Ok(Value::Bool(false));
+    }
     let path = one_path(vm, &mut args, "islink", "path")?;
     let link = vm.permitted(&path, Access::Read)
         && fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink());

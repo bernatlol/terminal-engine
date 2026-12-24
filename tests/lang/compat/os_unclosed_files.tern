@@ -1,0 +1,26 @@
+# A file that was not closed reads back whole, paths that cannot be, and the errors of rename.
+import os, sys
+
+base = "work_unclosed_zz"
+os.makedirs(base, exist_ok=True)
+def w():
+    f = open(os.path.join(base, "out.txt"), "w")
+    f.write("hello")
+w()
+print(repr(open(os.path.join(base, "out.txt")).read()))
+def x():
+    open(os.path.join(base, "x.txt"), "w").write("abc")
+    print(os.path.getsize(os.path.join(base, "x.txt")))
+x()
+open(os.path.join(base, "y.txt"), "w").write("line\n")
+print(os.listdir(base).count("y.txt"), open(os.path.join(base, "y.txt")).read(), end="")
+f = open(os.path.join(base, "z.txt"), "w"); f.write("1"); f.flush(); f.write("2"); f.close()
+print(open(os.path.join(base, "z.txt")).read())
+print(os.path.exists("\0"), os.path.isfile("x\0"), os.path.isdir("\0"), os.path.islink("\0"), os.path.lexists("a\0b"))
+try: os.rename("nope", "nope2")
+except OSError as e: print(e, e.filename, e.filename2)
+try: os.replace("nope", "nope2")
+except OSError as e: print(e)
+for name in os.listdir(base):
+    os.remove(os.path.join(base, name))
+os.rmdir(base)

@@ -64,6 +64,9 @@ Known differences from CPython:
 
 - A module has only the names of the table in LANGUAGE.md §10. What is missing raises `AttributeError`.
 - Files are UTF-8 text. There is no `bytes`, so no binary files.
+- What is written to a file that is not closed reaches the disk when the script next opens or looks at a
+  path or imports a file, when it ends, or when the collector frees the file: not, as in CPython, at the
+  moment its last reference goes.
 - `json` reads and writes only 64-bit integers (`OverflowError` beyond) and has no `cls=`.
 - Most of what `itertools` gives are generators, so their type and `repr` are not CPython's.
 - `|` makes a union of the forms of `typing` (`Optional[str] | None`), but not of two classes: `int | None`

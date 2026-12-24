@@ -98,8 +98,34 @@ impl Vm {
         self.os_error(number, &text, path, None)
     }
 
+    /// The error of an operation on two paths, which names both.
+    pub(crate) fn io_error_of_two(
+        &mut self,
+        e: &std::io::Error,
+        path: &str,
+        other: &str,
+    ) -> Box<PyError> {
+        let (number, text) = errno(e);
+        self.os_error(number, &text, path, Some(other))
+    }
+
+    /// Writes out what scripts wrote to files that are still open. CPython writes a file when its
+    /// last reference goes, which the collector here only finds later: so this is done before
+    /// anything looks at the files, and when the script ends.
+    pub(crate) fn flush_written_files(&mut self) {
+        for object in std::mem::take(&mut self.written_files) {
+            if let Some(file) = self.payload_mut::<TextFile>(Value::Obj(object)) {
+                file.listed = false;
+                // What cannot be written stays, and `close()` says why.
+                let _ = file.flush();
+            }
+        }
+    }
+
     /// Whether the host lets scripts do this with the path.
     pub(crate) fn permitted(&mut self, path: &str, access: Access) -> bool {
+        // Everything that looks at a path asks here first.
+        self.flush_written_files();
         match &mut self.permissions {
             Some(hook) => hook(Path::new(path), access),
             None => true,
@@ -187,6 +213,8 @@ struct TextFile {
     input: Vec<u8>,
     /// Written by the script and not yet in the file.
     output: Vec<u8>,
+    /// It is among the files that the machine has to write out.
+    listed: bool,
 }
 
 impl TextFile {
@@ -417,6 +445,12 @@ fn write_text(vm: &mut Vm, args: &Args, value: Value) -> VmResult<usize> {
             .extend_from_slice(text.replace('\n', newline).as_bytes()),
         None => file.output.extend_from_slice(text.as_bytes()),
     }
+    if !std::mem::replace(&mut file.listed, true)
+        && let Value::Obj(object) = args.get(0)
+    {
+        vm.written_files.push(object);
+    }
+    let file = open_file(vm, args)?;
     if file.output.len() >= 64 * 1024 {
         sync(vm, args)?;
     }
@@ -788,6 +822,7 @@ pub(in crate::vm) fn open(vm: &mut Vm, mut args: Args) -> R {
         newline,
         input: Vec::new(),
         output: Vec::new(),
+        listed: false,
     });
     vm.set_payload(object, payload);
     // The buffers that the file may fill count towards the next collection.
