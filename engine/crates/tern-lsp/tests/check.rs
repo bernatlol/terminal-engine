@@ -355,10 +355,19 @@ fn what_the_project_gives_to_te_is_not_reported() {
     let folder = project(
         "attributes",
         &[
-            ("setup.tern", "import te as engine\nengine.score, engine.lives = 0, 3\n"),
+            (
+                "setup.tern",
+                "import te as engine\nengine.score, engine.lives = 0, 3\n",
+            ),
             ("parts/__init__.tern", ""),
-            ("parts/deep.tern", "import te\nfor te.level in [1]:\n    pass\n"),
-            ("other.tern", "class A:\n    def f(self):\n        self.widht = 1\n"),
+            (
+                "parts/deep.tern",
+                "import te\nfor te.level in [1]:\n    pass\n",
+            ),
+            (
+                "other.tern",
+                "class A:\n    def f(self):\n        self.widht = 1\n",
+            ),
         ],
     );
     let source = "import te\nte.a, (te.b, *te.c) = 1, (2, 3)\nprint(te.a, te.b, te.c)\n\

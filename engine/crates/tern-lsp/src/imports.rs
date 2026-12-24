@@ -487,15 +487,14 @@ pub(crate) fn wrong_names(module: &Module, source: &str, folder: Option<&Path>) 
             });
             bound_names(node, &mut |name| *bindings.entry(name).or_insert(0) += 1);
             match node {
-                Node::Stmt(s) => match &s.kind {
-                    StmtKind::Import(names) => {
+                Node::Stmt(s) => {
+                    if let StmtKind::Import(names) = &s.kind {
                         for alias in names.iter().filter(|a| a.name == "te") {
                             let local = alias.asname.as_deref().unwrap_or("te");
                             *as_te.entry(local).or_insert(0) += 1;
                         }
                     }
-                    _ => {}
-                },
+                }
                 // `hasattr(te, "name")` asks before using.
                 Node::Expr(e) => {
                     if let ExprKind::Constant(tern_lang::Constant::Str(text)) = &e.kind

@@ -150,16 +150,12 @@ pub fn hover(source: &str, line: usize, column: usize, folder: Option<&Path>) ->
         }
     } else {
         let scope = symbols.scope_at(at.start, None);
-        let class_member = |class: &Class| {
-            match symbols.class_member(class, last.name, 0) {
-                Some((None, binding)) => describe_binding(source, &symbols, &binding),
-                Some((Some(file), binding)) => {
-                    describe_binding(&file.source, &file.symbols, &binding)
-                }
-                None => {
-                    let base = symbols.api_base(class)?;
-                    api().member(&base, last.name).map(describe_entry)
-                }
+        let class_member = |class: &Class| match symbols.class_member(class, last.name, 0) {
+            Some((None, binding)) => describe_binding(source, &symbols, &binding),
+            Some((Some(file), binding)) => describe_binding(&file.source, &file.symbols, &binding),
+            None => {
+                let base = symbols.api_base(class)?;
+                api().member(&base, last.name).map(describe_entry)
             }
         };
         match symbols.resolve(before, &scope, at.start)? {

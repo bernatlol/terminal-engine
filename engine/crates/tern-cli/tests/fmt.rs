@@ -77,10 +77,7 @@ fn a_folder_is_formatted_and_check_changes_nothing() {
     for left in [&other, &built, &hidden] {
         assert_eq!(read(left), b"x=1\n");
     }
-    assert_eq!(
-        fmt(&["--check"], &[&folder.0]),
-        (0, String::new(), skipped)
-    );
+    assert_eq!(fmt(&["--check"], &[&folder.0]), (0, String::new(), skipped));
     // Nothing else is left behind.
     assert_eq!(fs::read_dir(&folder.0).expect("listed").count(), 7);
     // Named, it is searched.
