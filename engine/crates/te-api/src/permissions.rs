@@ -465,6 +465,9 @@ impl State {
             .map(|store| remembered(store, &root))
             .unwrap_or_default();
         granted.write.extend(allowed);
+        // A share is found by its name and again by where the name led: once is enough.
+        networks.sort();
+        networks.dedup();
         State {
             root,
             networks,
