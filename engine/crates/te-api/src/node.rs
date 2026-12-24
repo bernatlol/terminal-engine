@@ -91,7 +91,7 @@ pub(crate) struct State {
 }
 
 /// Makes a detached node of a kind, for a script class called `class`; without a `name`, it is
-/// called like its class. Call [`bind`] once its script object exists.
+/// called like its class. [`add`] and [`crate::session::run_app`] tie it to its script object.
 pub fn create<K: NodeKind>(
     shared: &Shared,
     class: &str,
@@ -107,6 +107,8 @@ pub fn create<K: NodeKind>(
 }
 
 /// Tells the engine which script object a node has, and reads which virtual methods it defines.
+/// [`add`] does it; a binding needs it only for a node that is used before it is added anywhere (the
+/// root of a `te.App`).
 pub fn bind(shared: &Shared, host: &mut dyn ScriptHost, node: NodeId, object: &Obj) {
     let script = Script {
         object: host.downgrade(object),
@@ -155,21 +157,24 @@ fn tree_error(function: &str, error: TreeError) -> ApiError {
     ApiError::value(format!("{function}: {error}"))
 }
 
-/// `parent.add(child)`. If `parent` is running, the `ready` of what comes in runs before it returns.
+/// `parent.add(child)`, with the script objects of both. If `parent` is running, the `ready` of what
+/// comes in runs before it returns.
+///
+/// Both objects are bound again here, so that the virtual methods an object got since it was made are
+/// called too.
 pub fn add(
     shared: &Shared,
     host: &mut dyn ScriptHost,
-    parent: NodeId,
-    child: NodeId,
+    (parent, parent_object): (NodeId, &Obj),
+    (child, child_object): (NodeId, &Obj),
 ) -> Result<()> {
     shared
         .with(|e| e.node.tree.add(parent, child))
         .map_err(|e| tree_error("Node.add", e))?;
-    let (above, below) = (object(shared, host, parent), object(shared, host, child));
-    if let (Some(above), Some(below)) = (above, below) {
-        host.keep(&above, &below);
-        host.keep(&below, &above);
-    }
+    bind(shared, host, parent, parent_object);
+    bind(shared, host, child, child_object);
+    host.keep(parent_object, child_object);
+    host.keep(child_object, parent_object);
     flush(shared, host)?;
     Ok(())
 }

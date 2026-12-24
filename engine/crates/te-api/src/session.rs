@@ -761,8 +761,11 @@ pub fn run_app(
     shared: &Shared,
     host: &mut dyn ScriptHost,
     app: AppId,
-    root_object: Option<Obj>,
+    root_object: Obj,
 ) -> Result<()> {
+    if let Some(root) = app::root(shared, app) {
+        node::bind(shared, host, root, &root_object);
+    }
     let result = run_window(shared, host, app, Callbacks::default(), RunArgs::default());
     drop(root_object);
     result

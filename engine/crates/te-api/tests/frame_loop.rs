@@ -10,7 +10,7 @@ use common::{Folder, Frames, Hook, engine, headless};
 use te_api::config::RunArgs;
 use te_api::mock::MockHost;
 use te_api::session::{Callbacks, HookActions};
-use te_api::{Arg, Backend, Event, Shared, Virtual, app, input, node, screen, session, time};
+use te_api::{Arg, Backend, Event, Shared, Virtual, app, input, screen, session, time};
 use te_term::HeadlessBackend;
 
 const METHODS: [Virtual; 6] = Virtual::ALL;
@@ -36,13 +36,13 @@ fn a_frame_runs_in_order() {
         host.node(&shared, &a, te_scene::Plain),
         host.node(&shared, &b, te_scene::Plain),
     );
-    node::add(&shared, &mut host, root.id(), na.id()).unwrap();
-    node::add(&shared, &mut host, na.id(), nb.id()).unwrap();
+    host.add(&shared, root.id(), na.id()).unwrap();
+    host.add(&shared, na.id(), nb.id()).unwrap();
     // Nothing runs before the window opens.
     assert!(host.take_log().is_empty());
 
     time::after(&shared, 0.0, MockHost::logger("timer")).unwrap();
-    session::run_app(&shared, &mut host, app, Some(root_object.clone())).unwrap();
+    session::run_app(&shared, &mut host, app, root_object.clone()).unwrap();
     assert_eq!(
         host.take_log(),
         [
@@ -66,7 +66,7 @@ fn a_frame_runs_in_order() {
         ]
     );
     // The tree is as it was, and it can run again: `ready` only once.
-    session::run_app(&shared, &mut host, app, Some(root_object)).unwrap();
+    session::run_app(&shared, &mut host, app, root_object).unwrap();
     let again = host.take_log();
     assert_eq!(again[0], "a.fixed_update", "{again:?}");
     assert_eq!(again.last().unwrap(), "a.exit");
@@ -235,10 +235,10 @@ fn a_paused_app_still_hears_and_draws() {
         Ok(Arg::None)
     });
     let na = host.node(&shared, &a, te_scene::Plain);
-    node::add(&shared, &mut host, root.id(), na.id()).unwrap();
+    host.add(&shared, root.id(), na.id()).unwrap();
     time::after(&shared, 0.0, MockHost::logger("timer")).unwrap();
     app::set_paused(&shared, app, true);
-    session::run_app(&shared, &mut host, app, Some(root_object)).unwrap();
+    session::run_app(&shared, &mut host, app, root_object).unwrap();
     assert_eq!(
         host.take_log(),
         [
@@ -281,10 +281,10 @@ fn a_consumed_event_stops_there() {
             Ok(Arg::None)
         });
         let handle = host.node(&shared, &object, te_scene::Plain);
-        node::add(&shared, &mut host, root.id(), handle.id()).unwrap();
+        host.add(&shared, root.id(), handle.id()).unwrap();
         handles.push(handle);
     }
-    session::run_app(&shared, &mut host, app, Some(root_object)).unwrap();
+    session::run_app(&shared, &mut host, app, root_object).unwrap();
     // The last node first; the key stops at the second, the typed text reaches all.
     assert_eq!(
         host.take_log(),
@@ -361,8 +361,8 @@ fn the_first_ready_sees_the_real_size_and_changes_are_told() {
         Ok(Arg::None)
     });
     let child = host.node(&shared, &object, te_scene::Plain);
-    node::add(&shared, &mut host, root.id(), child.id()).unwrap();
-    session::run_app(&shared, &mut host, app, Some(root_object)).unwrap();
+    host.add(&shared, root.id(), child.id()).unwrap();
+    session::run_app(&shared, &mut host, app, root_object).unwrap();
     assert_eq!(
         host.take_log(),
         [

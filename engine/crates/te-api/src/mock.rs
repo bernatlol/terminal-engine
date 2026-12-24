@@ -16,7 +16,7 @@ use crate::error::ApiError;
 use crate::host::{
     Arg, Change, Obj, Resumed, ScriptError, ScriptHost, TargetKey, Virtual, VirtualSet, WeakObj,
 };
-use crate::node::{self, NodeHandle};
+use crate::node::{self, NodeHandle, NodeId};
 
 /// The body of a function or method.
 pub type Body = Rc<dyn Fn(&mut MockHost, &[Arg]) -> Result<Arg, ScriptError>>;
@@ -151,6 +151,21 @@ impl MockHost {
         node::bind(shared, self, handle.id(), object);
         *mock(object).payload.borrow_mut() = Some(Box::new(handle.clone()));
         handle
+    }
+
+    /// [`node::add`] with the script objects the engine has for both nodes, which [`MockHost::node`]
+    /// made.
+    pub fn add(&mut self, shared: &Shared, parent: NodeId, child: NodeId) -> crate::Result<()> {
+        let found = node::object(shared, self, parent).zip(node::object(shared, self, child));
+        let (parent_object, child_object) = found.ok_or_else(|| {
+            ApiError::runtime("the mock can only add nodes that have their objects")
+        })?;
+        node::add(
+            shared,
+            self,
+            (parent, &parent_object),
+            (child, &child_object),
+        )
     }
 
     /// Whether a coroutine was closed.

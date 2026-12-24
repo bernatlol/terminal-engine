@@ -46,11 +46,11 @@ impl World {
     }
 
     fn add(&mut self, parent: &NodeHandle, child: &NodeHandle) -> te_api::Result<()> {
-        node::add(&self.shared, &mut self.host, parent.id(), child.id())
+        self.host.add(&self.shared, parent.id(), child.id())
     }
 
     fn run(&mut self) {
-        let object = Some(self.root_object.clone());
+        let object = self.root_object.clone();
         session::run_app(&self.shared, &mut self.host, self.app, object).unwrap();
     }
 
@@ -105,7 +105,7 @@ fn ready_runs_at_once_for_what_is_added_while_running() {
     MockHost::method(&spawner, Virtual::Ready, move |host, _| {
         host.log.push("spawner.ready".into());
         if !done.replace(true) {
-            node::add(&shared, host, id, added.id()).map_err(te_api::ScriptError::from)?;
+            host.add(&shared, id, added.id())?;
             host.log.push("added".into());
         }
         Ok(Arg::None)
@@ -150,7 +150,7 @@ fn queued_nodes_leave_at_the_end_of_the_step_and_can_come_back() {
             0.0,
             MockHost::function("back", move |host, _| {
                 host.log.push("again".into());
-                node::add(&engine, host, root_id, id)?;
+                host.add(&engine, root_id, id)?;
                 Ok(Arg::None)
             }),
         )
@@ -312,7 +312,7 @@ fn draw_goes_by_z_and_skips_what_is_hidden() {
         let object = MockHost::object(name);
         MockHost::log_methods(&object, &[Virtual::Draw]);
         let handle = host.node(&shared, &object, te_scene::Node2D);
-        node::add(&shared, &mut host, root.id(), handle.id()).unwrap();
+        host.add(&shared, root.id(), handle.id()).unwrap();
         handles.push(handle);
     }
     // Scripts reach `z` through the node; the kinds are te-scene's.
@@ -320,6 +320,19 @@ fn draw_goes_by_z_and_skips_what_is_hidden() {
         node::set_z(&shared, handles[at].id(), z).unwrap();
     }
     node::set_visible(&shared, handles[2].id(), false);
-    session::run_app(&shared, &mut host, app, Some(root_object)).unwrap();
+    session::run_app(&shared, &mut host, app, root_object).unwrap();
     assert_eq!(host.take_log(), ["back.draw", "middle.draw", "front.draw"]);
+}
+
+#[test]
+fn a_method_an_object_got_before_being_added_is_called() {
+    let mut world = World::new(1);
+    let object = MockHost::object("late");
+    let handle = world.host.node(&world.shared, &object, te_scene::Plain);
+    // Set after the node was made, as `__init__` or the program may do.
+    MockHost::log_methods(&object, &[Virtual::Update]);
+    let root = world.root.clone();
+    world.add(&root, &handle).unwrap();
+    world.run();
+    assert_eq!(world.host.take_log(), ["late.update"]);
 }
