@@ -50,7 +50,9 @@ Drag a PNG, JPEG, GIF, BMP or WebP onto `View picture.bat`. Animated GIFs move. 
 
 ## Write it in Tern
 
-Tern is the engine's own language, and it reads like Python. `tern run` runs scripts that print, such as [this one](scripts/readme/mandelbrot.tern), which draws the Mandelbrot set, and games that use the engine through `import te` ([the API](docs/API.md)). It has classes, exceptions, modules and a good part of Python's standard library, and `tern repl` is a prompt to try things at. `tern check` finds mistakes without running a script, and `play\Install VS Code extension.bat` brings colors and live errors to VS Code. Writing games in Tern is new: 2D nodes, physics, widgets and reload on save are not there yet, and the 3D games above are written in Rust.
+Tern is the engine's own language, and it reads like Python. `tern run` runs scripts that print, such as [this one](scripts/readme/mandelbrot.tern), which draws the Mandelbrot set, and games that use the engine through `import te` ([the API](docs/API.md)). It has classes, exceptions, modules and a good part of Python's standard library, and `tern repl` is a prompt to try things at. `tern check` finds mistakes without running a script, and `play\Install VS Code extension.bat` brings colors and live errors to VS Code. Writing games in Tern is new: 2D nodes, physics, widgets and reload on save are not there yet.
+
+`tern new my-game` makes a project to start from (`--template 3d` for a 3D scene, `--template app` for a program with a list), and `tern run my-game` runs it. The games written in Tern are in [`examples/tern/`](examples/tern): each is one file, meant to be read and changed.
 
 <img src="docs/readme/tern.png" width="100%" alt="The function at the heart of a short Python-like script, next to what the script prints in the terminal: the Mandelbrot set, black inside, with bands of white, blue, yellow and orange around it.">
 
@@ -73,25 +75,36 @@ On Windows 10 or 11, with [Windows Terminal](https://aka.ms/terminal):
 - **`Music and sounds.bat`**: music, sound effects and a little keyboard to play.
 - **`Web browser.bat`**: a light browser with tabs, forms, bookmarks and pictures. It runs no JavaScript.
 
+And these are written in Tern:
+
+- **`Pong.bat`**: against the computer, or two on one keyboard.
+- **`Snake.bat`**: eat 25 apples without biting a wall or yourself.
+- **`Breakout.bat`**: three walls of bricks, with the keys or the mouse.
+- **`Ghost maze.bat`**: find three crystals and the door before the ghost finds you.
+- **`Tern cube.bat`**: a spinning cube to turn and zoom.
+- **`Tern picture viewer.bat`**: sample pictures, or the files and folders you drag onto it.
+
 On Windows 10, a double click usually opens the old, slower console. Open Windows Terminal in the project folder instead and type the path of the file, such as `.\play\Maze.bat`.
 
-Q quits each of them. There are more in `play`, and [all their keys](docs/DEVELOPMENT.md#windows-launchers) are written down.
+Q quits each of them, and Esc too in the ones written in Tern. There are more in `play`, and [all their keys](docs/DEVELOPMENT.md#windows-launchers) are written down.
 
-To run a Tern script, type this in a terminal opened in the project folder:
+To run a Tern script, or make a project of your own, type this in a terminal opened in the project folder:
 
 ```
 cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- run scripts/readme/mandelbrot.tern
+cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- new my-game
+cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- run my-game
 ```
 
 <br>
 
 ## What works today, and what does not
 
-You can walk through the hall and the maze, play a platformer and a small shooter, open pictures and 3D models, play a little keyboard with music behind it, read and use simple web pages with `tern web`, and run Tern scripts with functions, classes, exceptions, numbers, text, lists and dictionaries, split into modules and using parts of Python's standard library such as `math`, `random`, `json` and `re`. There are menus and buttons too: try a notes editor (`Notes.bat`) and a small game with an options menu (`Options menu.bat`).
+You can walk through the hall and the maze, play a platformer and a small shooter, play pong, snake, breakout and a ghost maze written in Tern, open pictures and 3D models, play a little keyboard with music behind it, read and use simple web pages with `tern web`, and run Tern scripts with functions, classes, exceptions, numbers, text, lists and dictionaries, split into modules and using parts of Python's standard library such as `math`, `random`, `json` and `re`. There are menus and buttons too: try a notes editor (`Notes.bat`) and a small game with an options menu (`Options menu.bat`).
 
 This is an early version, made for Windows. The newer parts have not been tried by hand there yet: see the [known limits](ROADMAP.md#known-limits).
 
-Tern cannot reach the engine yet. Video and the Python package are not there yet, and pages that need JavaScript do not work in the web browser. The [roadmap](ROADMAP.md) says what comes next.
+From Tern, 2D nodes, physics, widgets and the web are not there yet, and editing a game does not change it while it runs. Video and the Python package are not there yet, and pages that need JavaScript do not work in the web browser. The [roadmap](ROADMAP.md) says what comes next.
 
 <br>
 
@@ -103,7 +116,7 @@ The engine and the language are written in Rust.
 |---|---|
 | [`play/`](play) | What you double-click on Windows |
 | [`engine/`](engine) | The engine, the language and the `tern` command |
-| [`examples/`](examples) | The example programs and the sample models and sounds |
+| [`examples/`](examples) | The example programs in Tern and Rust, and the sample models and sounds |
 | [`docs/`](docs) | The design, the scripting API, the language and the decision records |
 | [`scripts/`](scripts) | The project checks, and [what draws the pictures on this page](scripts/readme) |
 

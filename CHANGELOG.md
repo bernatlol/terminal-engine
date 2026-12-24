@@ -9,6 +9,9 @@ one day to the next.
   timers and coroutines, a node tree, 3D, sound, files and saving. `tern run game.tern` opens the window, and
   `--headless --snapshot out` runs it without a terminal and writes what it would show. 2D nodes, physics
   and widgets are not there yet.
+- **`tern new`** makes a project to start from: a 2D game, a 3D scene or a program with a list.
+- **Six examples written in Tern**, each with its launcher in `play`: pong, snake, breakout, a ghost maze in
+  3D, a spinning cube and a picture viewer.
 - **A light web browser.** `tern web` (or `play\Web browser.bat`) reads web pages in the terminal: links
   you choose by number, forms, pictures, tabs, history, bookmarks, find and a reader mode, with no
   JavaScript. Programs written in Rust can put it inside their menus.
