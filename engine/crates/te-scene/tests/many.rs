@@ -216,3 +216,42 @@ fn a_map_replaced_by_another_one_gets_its_collisions() {
     *stage.tree.get_mut::<TileMap>(map).expect("a map") = level(12);
     assert_eq!(floor(&mut stage), Some(96.0));
 }
+
+#[test]
+fn a_tile_far_away_from_the_rest_does_not_turn_their_collisions_off() {
+    for far in [
+        (-1_000_000, 20),
+        (3, -1_000_000),
+        (2_000_000_000, 2_000_000_000),
+        (i32::MIN, i32::MIN),
+    ] {
+        let mut stage = Stage::default();
+        let mut map = floor_map();
+        map.set(far.0, far.1, Some(0));
+        let floor = stage.add_root("floor", map);
+        let ball = stage.add_root("ball", Body::new_2d(Shape::circle(2.0), BodyKind::Dynamic));
+        stage.tree.transform2_mut(ball).unwrap().position = DVec2::new(1500.0, 100.0);
+        let input = Input::new();
+        for _ in 0..90 {
+            stage.step(&input, DT);
+        }
+        let at = stage.tree.global_position2(ball);
+        assert!((at.y - 157.99).abs() < 0.02, "{far:?}: {at}");
+        // The far one is there too.
+        let middle = DVec2::new(f64::from(far.0) + 0.5, f64::from(far.1) + 0.5) * 8.0;
+        let found = stage
+            .space
+            .overlap_2d(&stage.tree, &Shape::rect(2.0, 2.0), middle, u32::MAX);
+        assert_eq!(found, [floor], "{far:?}");
+        // A ray from high above still meets the floor.
+        let down = stage.space.raycast_2d(
+            &stage.tree,
+            DVec2::new(100.0, -5000.0),
+            DVec2::new(0.0, 1.0),
+            1.0e7,
+            u32::MAX,
+            None,
+        );
+        assert_eq!(down.map(|hit| hit.point.y), Some(160.0), "{far:?}");
+    }
+}

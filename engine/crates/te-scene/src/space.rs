@@ -95,7 +95,8 @@ fn collider_of(tree: &Tree, id: NodeId) -> Option<(bool, Collider)> {
     Some((planar, collider))
 }
 
-/// The collision grid of a tile map: the rectangle around its filled cells.
+/// The collision grid of a tile map: the rectangle around its solid cells, or a grid without bounds
+/// if that would be too large.
 fn grid_of(map: &TileMap, origin: DVec2, tile: DVec2) -> TileGrid {
     let solid = || {
         map.filled()
@@ -104,27 +105,19 @@ fn grid_of(map: &TileMap, origin: DVec2, tile: DVec2) -> TileGrid {
     };
     let low = solid().fold((i32::MAX, i32::MAX), |a, c| (a.0.min(c.0), a.1.min(c.1)));
     let high = solid().fold((i32::MIN, i32::MIN), |a, c| (a.0.max(c.0), a.1.max(c.1)));
-    let span =
-        |low: i32, high: i32| (i64::from(high) - i64::from(low) + 1).clamp(0, 1 << 22) as u32;
+    let span = |low: i32, high: i32| (i64::from(high) - i64::from(low) + 1).max(0) as u64;
     let (columns, rows) = (span(low.0, high.0), span(low.1, high.1));
-    let mut grid = TileGrid::new(columns, rows, tile);
+    // The cell of the map that is the first of the grid.
+    let (mut grid, first) = if columns.saturating_mul(rows) <= TileGrid::MOST_CELLS {
+        let grid = TileGrid::new(columns as u32, rows as u32, tile);
+        (grid, if columns == 0 { (0, 0) } else { low })
+    } else {
+        (TileGrid::sparse(tile), (0, 0))
+    };
     grid.layer = map.layer;
-    if low.0 <= high.0 && (grid.columns() < columns || grid.rows() < rows) {
-        tracing::warn!(
-            "tile map too spread out: collisions only in {} x {} of its {columns} x {rows} cells",
-            grid.columns(),
-            grid.rows()
-        );
-    }
-    if low.0 <= high.0 {
-        grid.origin = origin + DVec2::new(f64::from(low.0), f64::from(low.1)) * tile;
-        for (x, y) in solid() {
-            grid.set(
-                x.saturating_sub(low.0),
-                y.saturating_sub(low.1),
-                map.collision(x, y),
-            );
-        }
+    grid.origin = origin + DVec2::new(f64::from(first.0), f64::from(first.1)) * tile;
+    for (x, y) in solid() {
+        grid.set(x - first.0, y - first.1, map.collision(x, y));
     }
     grid
 }

@@ -1,5 +1,7 @@
 //! Collision with tilemaps: a grid of squares in a 2D world.
 
+use std::collections::BTreeMap;
+
 use glam::{DVec2, DVec3};
 
 use crate::shape::Shape;
@@ -18,10 +20,39 @@ pub enum Tile {
     RampLeft,
 }
 
-/// A rectangle of tiles. Cell (0, 0) has its top left corner at `origin`.
+/// Cells on each side of a chunk of a map without bounds.
+const CHUNK: i32 = 8;
+
+/// A square of cells of a map without bounds, by row.
+type Chunk = [Tile; (CHUNK * CHUNK) as usize];
+
+/// Where the tiles of a map are kept.
+#[derive(Debug, Clone, PartialEq)]
+enum Store {
+    /// Every cell of `columns` x `rows`, row by row.
+    Dense(Vec<Tile>),
+    /// Only the chunks that have had a tile, by their row and column, so that the tiles may be
+    /// as far apart as cell numbers go.
+    Sparse {
+        chunks: BTreeMap<(i32, i32), Chunk>,
+        /// The first and the last cell that have had a tile, per axis.
+        low: (i32, i32),
+        high: (i32, i32),
+    },
+}
+
+/// The chunk of a cell and its place in it.
+fn chunk_of(cx: i32, cy: i32) -> ((i32, i32), usize) {
+    let key = (cy.div_euclid(CHUNK), cx.div_euclid(CHUNK));
+    let at = cy.rem_euclid(CHUNK) * CHUNK + cx.rem_euclid(CHUNK);
+    (key, at as usize)
+}
+
+/// A grid of tiles: a rectangle, or without bounds ([`TileGrid::sparse`]). Cell (0, 0) has its
+/// top left corner at `origin`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TileGrid {
-    /// Position of the top left corner of the map.
+    /// Position of the top left corner of cell (0, 0).
     pub origin: DVec2,
     /// Width and height of one tile.
     pub tile: DVec2,
@@ -29,37 +60,77 @@ pub struct TileGrid {
     pub layer: u32,
     columns: u32,
     rows: u32,
-    tiles: Vec<Tile>,
+    store: Store,
 }
 
-/// Largest number of tiles of a map.
+/// Largest number of tiles of a rectangular map.
 const MOST_TILES: u64 = 1 << 22;
 
 impl TileGrid {
-    /// An empty map of `columns` × `rows` tiles of `tile` size. Sizes that would need more than
-    /// four million tiles are cut down.
-    pub fn new(columns: u32, rows: u32, tile: DVec2) -> Self {
-        let columns = u64::from(columns).min(MOST_TILES);
-        let rows = u64::from(rows).min(MOST_TILES / columns.max(1));
+    /// Largest number of cells of a rectangular map: a larger or emptier one is better made with
+    /// [`TileGrid::sparse`].
+    pub const MOST_CELLS: u64 = MOST_TILES;
+
+    fn with(tile: DVec2, columns: u32, rows: u32, store: Store) -> Self {
         let side = |v: f64| if v.is_finite() && v > 0.0 { v } else { 1.0 };
         Self {
             origin: DVec2::ZERO,
             tile: DVec2::new(side(tile.x), side(tile.y)),
             layer: 1,
-            columns: columns as u32,
-            rows: rows as u32,
-            tiles: vec![Tile::Empty; (columns * rows) as usize],
+            columns,
+            rows,
+            store,
         }
     }
 
-    /// Number of columns.
+    /// An empty map of `columns` x `rows` tiles of `tile` size. Sizes that would need more than
+    /// four million tiles are cut down.
+    pub fn new(columns: u32, rows: u32, tile: DVec2) -> Self {
+        let columns = u64::from(columns).min(MOST_TILES);
+        let rows = u64::from(rows).min(MOST_TILES / columns.max(1));
+        let tiles = vec![Tile::Empty; (columns * rows) as usize];
+        Self::with(tile, columns as u32, rows as u32, Store::Dense(tiles))
+    }
+
+    /// An empty map without bounds: any cell may be set, also with negative numbers. It takes
+    /// room for the places that have tiles, not for what lies between them.
+    pub fn sparse(tile: DVec2) -> Self {
+        let store = Store::Sparse {
+            chunks: BTreeMap::new(),
+            low: (i32::MAX, i32::MAX),
+            high: (i32::MIN, i32::MIN),
+        };
+        Self::with(tile, 0, 0, store)
+    }
+
+    /// Number of columns; 0 in a map without bounds.
     pub fn columns(&self) -> u32 {
         self.columns
     }
 
-    /// Number of rows.
+    /// Number of rows; 0 in a map without bounds.
     pub fn rows(&self) -> u32 {
         self.rows
+    }
+
+    /// The first and last cell that can have a tile; `None` if there is none.
+    fn limits(&self) -> Option<((i32, i32), (i32, i32))> {
+        match &self.store {
+            Store::Dense(tiles) => (!tiles.is_empty())
+                .then(|| ((0, 0), (self.columns as i32 - 1, self.rows as i32 - 1))),
+            Store::Sparse { low, high, .. } => (low.0 <= high.0).then_some((*low, *high)),
+        }
+    }
+
+    /// The corners of the box around the cells that can have a tile.
+    pub(crate) fn bounds(&self) -> Option<(DVec2, DVec2)> {
+        let (low, high) = self.limits()?;
+        let low = DVec2::new(f64::from(low.0), f64::from(low.1));
+        let high = DVec2::new(f64::from(high.0), f64::from(high.1)) + 1.0;
+        Some((
+            self.origin + low * self.tile,
+            self.origin + high * self.tile,
+        ))
     }
 
     fn index(&self, cx: i32, cy: i32) -> Option<usize> {
@@ -69,13 +140,38 @@ impl TileGrid {
 
     /// The tile of a cell; `Empty` outside the map.
     pub fn get(&self, cx: i32, cy: i32) -> Tile {
-        self.index(cx, cy).map_or(Tile::Empty, |i| self.tiles[i])
+        match &self.store {
+            Store::Dense(tiles) => self.index(cx, cy).map_or(Tile::Empty, |i| tiles[i]),
+            Store::Sparse { chunks, .. } => {
+                let (key, at) = chunk_of(cx, cy);
+                chunks.get(&key).map_or(Tile::Empty, |chunk| chunk[at])
+            }
+        }
     }
 
-    /// Changes a cell; outside the map nothing happens.
+    /// Changes a cell; outside a rectangular map nothing happens.
     pub fn set(&mut self, cx: i32, cy: i32, tile: Tile) {
-        if let Some(i) = self.index(cx, cy) {
-            self.tiles[i] = tile;
+        let index = self.index(cx, cy);
+        match &mut self.store {
+            Store::Dense(tiles) => {
+                if let Some(i) = index {
+                    tiles[i] = tile;
+                }
+            }
+            Store::Sparse { chunks, low, high } => {
+                let (key, at) = chunk_of(cx, cy);
+                if tile == Tile::Empty {
+                    if let Some(chunk) = chunks.get_mut(&key) {
+                        chunk[at] = tile;
+                    }
+                    return;
+                }
+                chunks
+                    .entry(key)
+                    .or_insert([Tile::Empty; (CHUNK * CHUNK) as usize])[at] = tile;
+                *low = (low.0.min(cx), low.1.min(cy));
+                *high = (high.0.max(cx), high.1.max(cy));
+            }
         }
     }
 
@@ -98,21 +194,49 @@ impl TileGrid {
         Some((center.extend(0.0), shape))
     }
 
-    /// The cells that the box from `low` to `high` may touch, cut to the map.
+    /// The cells that the box from `low` to `high` may touch and that can have a tile.
     pub(crate) fn cells(&self, low: DVec3, high: DVec3) -> impl Iterator<Item = (i32, i32)> {
         // A hair more on each side: a ray along the line between two rows needs both.
         let hair = self.tile * 1.0e-6;
         let (x0, y0) = self.cell_at(low.truncate() - hair);
         let (x1, y1) = self.cell_at(high.truncate() + hair);
-        let clamp = |v: i32, n: u32| v.clamp(0, (n as i32 - 1).max(0));
-        let empty = x1 < 0
-            || y1 < 0
-            || x0 >= self.columns as i32
-            || y0 >= self.rows as i32
-            || self.tiles.is_empty();
-        let (xs, xe) = (clamp(x0, self.columns), clamp(x1, self.columns));
-        let ys = clamp(y0, self.rows);
-        let ye = if empty { ys - 1 } else { clamp(y1, self.rows) };
-        (ys..=ye).flat_map(move |y| (xs..=xe).map(move |x| (x, y)))
+        // What of the box lies where there can be tiles; empty ranges if nothing does.
+        let (xs, xe, ys, ye) = match self.limits() {
+            Some((low, high)) => (x0.max(low.0), x1.min(high.0), y0.max(low.1), y1.min(high.1)),
+            None => (0, -1, 0, -1),
+        };
+        let area = if xs <= xe && ys <= ye {
+            let span = |a: i32, b: i32| (i64::from(b) - i64::from(a)) as u64 + 1;
+            span(xs, xe).saturating_mul(span(ys, ye))
+        } else {
+            0
+        };
+        // A box with more cells than a map without bounds has in its chunks goes chunk by chunk:
+        // a long ray over a spread out map would otherwise look at all the nothing in between.
+        let chunks = match &self.store {
+            Store::Sparse { chunks, .. } if area > chunks.len() as u64 * (CHUNK * CHUNK) as u64 => {
+                Some(chunks)
+            }
+            _ => None,
+        };
+        let by_cell = (area > 0 && chunks.is_none())
+            .then(|| (ys..=ye).flat_map(move |y| (xs..=xe).map(move |x| (x, y))));
+        let by_chunk = chunks.map(move |chunks| {
+            let rows = (ys.div_euclid(CHUNK), i32::MIN)..=(ye.div_euclid(CHUNK), i32::MAX);
+            let columns = xs.div_euclid(CHUNK)..=xe.div_euclid(CHUNK);
+            chunks
+                .range(rows)
+                .filter(move |((_, kx), _)| columns.contains(kx))
+                .flat_map(move |(&(ky, kx), _)| {
+                    let (left, top) = (kx * CHUNK, ky * CHUNK);
+                    (ys.max(top)..=ye.min(top + (CHUNK - 1))).flat_map(move |y| {
+                        (xs.max(left)..=xe.min(left + (CHUNK - 1))).map(move |x| (x, y))
+                    })
+                })
+        });
+        by_cell
+            .into_iter()
+            .flatten()
+            .chain(by_chunk.into_iter().flatten())
     }
 }

@@ -1,6 +1,6 @@
 //! What can be collided with, and the queries over it: rays, sweeps and overlaps.
 
-use glam::{DVec2, DVec3};
+use glam::DVec3;
 
 use crate::cast;
 use crate::grid::{Cells, Grid};
@@ -316,13 +316,9 @@ impl World {
             let half = c.shape.extent();
             around(bounds, c.position - half, c.position + half)
         });
-        let (low, high) = self.maps.iter().flatten().fold(bounds, |bounds, map| {
-            let size = DVec2::new(f64::from(map.columns()), f64::from(map.rows())) * map.tile;
-            around(
-                bounds,
-                map.origin.extend(0.0),
-                (map.origin + size).extend(0.0),
-            )
+        let maps = self.maps.iter().flatten().filter_map(TileGrid::bounds);
+        let (low, high) = maps.fold(bounds, |bounds, (low, high)| {
+            around(bounds, low.extend(0.0), high.extend(0.0))
         });
         let mut end: f64 = 1.0;
         for axis in 0..3 {

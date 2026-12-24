@@ -1080,3 +1080,41 @@ fn a_fast_diagonal_move_in_3d_does_not_go_around_a_block() {
     assert!(!result.hits.is_empty(), "{result:?}");
     assert!(body.position.y >= -3.75 - 0.01, "{:?}", body.position);
 }
+
+#[test]
+fn a_map_without_bounds_answers_like_a_rectangular_one() {
+    let cells = [(0, 0), (1, 0), (-9, 2), (7, 7), (8, 8), (-8, -8)];
+    let mut tiles = TileGrid::sparse(DVec2::splat(8.0));
+    assert_eq!((tiles.columns(), tiles.rows()), (0, 0));
+    for (x, y) in cells {
+        tiles.set(x, y, Tile::Solid);
+    }
+    tiles.set(500_000_000, -500_000_000, Tile::Solid);
+    for (x, y) in cells {
+        assert_eq!(tiles.get(x, y), Tile::Solid);
+    }
+    assert_eq!(tiles.get(2, 0), Tile::Empty);
+    tiles.set(1, 0, Tile::Empty);
+    assert_eq!(tiles.get(1, 0), Tile::Empty);
+    let mut world = World::new_2d();
+    let id = world.add_tiles(tiles);
+    // Short and long rays, the long ones past everything.
+    for length in [200.0, 1.0e7] {
+        let hit = world.raycast(v(-68.0, -100.0), DVec3::Y, length, &Filter::default());
+        let y = hit.map(|h| h.point.y);
+        assert!(
+            y.is_some_and(|y| (y - 16.0).abs() < 1.0e-6),
+            "{length}: {y:?}"
+        );
+        let hit = world.raycast(v(4.0, -100.0), DVec3::Y, length, &Filter::default());
+        assert_eq!(hit.and_then(|h| h.tile), Some((id, 0, 0)), "{length}");
+        let hit = world.raycast(v(20.0, -100.0), DVec3::Y, length, &Filter::default());
+        assert_eq!(hit, None, "nothing is below: {length}");
+    }
+    let far = world.overlap_tiles(
+        &Shape::rect(2.0, 2.0),
+        v(4.000_000_004e9, -3.999_999_996e9),
+        &Filter::default(),
+    );
+    assert_eq!(far, [id]);
+}

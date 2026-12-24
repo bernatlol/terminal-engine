@@ -25,6 +25,9 @@ will expose the same Rust code, so these answers are part of the contract.
   down stairs does not leave the floor.
 - A slope is a box cut along a diagonal (`Shape::ramp`, slope tiles of a `TileMap`). The script API has no
   name for slopes yet; only Rust can make them.
+- The collisions of a tile map are a grid over the rectangle around its solid tiles. If that rectangle has more
+  than four million cells, the grid has no bounds and keeps only the chunks with tiles, so that one tile far
+  away costs nothing.
 - A body sees the layers of its `mask`. `dynamic` bodies only get gravity and stop on what they meet: no
   forces or pushing between bodies (`rapier`, if ever). Areas notice bodies, not tiles or areas.
 
