@@ -1,0 +1,23 @@
+import heapq
+
+grid = ["S..#....", ".#.#.##.", ".#...#..", ".####.#.", "......#G"]
+height, width = len(grid), len(grid[0])
+
+
+def shortest():
+    queue = [(0, 0, 0)]
+    best = {(0, 0): 0}
+    while queue:
+        dist, row, col = heapq.heappop(queue)
+        if grid[row][col] == "G":
+            return dist
+        for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            r, c = row + dr, col + dc
+            if 0 <= r < height and 0 <= c < width and grid[r][c] != "#":
+                if dist + 1 < best.get((r, c), 10**9):
+                    best[(r, c)] = dist + 1
+                    heapq.heappush(queue, (dist + 1, r, c))
+    return None
+
+
+print(shortest())

@@ -1,0 +1,10 @@
+from random import seed, randint, shuffle
+
+def roll(count):
+    return [randint(1, 20) for _ in range(count)]
+
+seed(8)
+print(roll(6))
+cards = list("ABCDEFG")
+shuffle(cards)
+print("".join(cards))

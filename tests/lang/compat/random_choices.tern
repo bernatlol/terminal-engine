@@ -1,0 +1,12 @@
+import random
+
+random.seed(21)
+items = ["a", "b", "c", "d"]
+print(random.choices(items))
+print(random.choices(items, k=8))
+print(random.choices(items, k=0))
+print(random.choices(items, weights=[10, 1, 1, 1], k=12))
+print(random.choices(items, weights=[0, 0, 1, 0], k=4))
+print(random.choices(items, cum_weights=[1, 3, 6, 10], k=12))
+print(random.choices(items, [0.5, 0.25, 0.125, 0.125], k=6))
+print(random.random())

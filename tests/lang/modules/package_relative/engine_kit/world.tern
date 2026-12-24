@@ -1,0 +1,14 @@
+from . import util
+from .util import pad as fill
+
+
+class World:
+    def __init__(self):
+        self.names = []
+
+    def spawn(self, name):
+        self.names.append(name)
+        return self
+
+    def report(self):
+        return [fill(n) + util.pad("|", 2) for n in self.names]

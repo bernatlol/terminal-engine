@@ -1,0 +1,12 @@
+from bisect import insort, insort_left, insort_right
+
+a = []
+for x in [5, 2, 9, 2, 7, 0]:
+    insort(a, x)
+    print(a)
+b = [1.0, 2.0]
+insort_left(b, 1)
+print(b)
+c = [1.0, 2.0]
+insort_right(c, 1)
+print(c)

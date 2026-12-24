@@ -1,0 +1,10 @@
+import random
+
+random.seed(7)
+print([random.randint(1, 6) for _ in range(20)])
+print([random.randint(-5, 5) for _ in range(10)])
+print([random.randint(3, 3) for _ in range(3)])
+try:
+    random.randint(5, 1)
+except ValueError:
+    print("empty range: ValueError")

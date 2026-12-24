@@ -1,0 +1,13 @@
+from collections import Counter
+
+c = Counter(["a", "b", "a"])
+c.update(["b", "c"])
+print(c)
+c.update({"c": 4})
+c.update("aa")
+print(c)
+c.subtract(Counter(a=10, b=1))
+print(c)
+print(c.total())
+print(sorted(c.elements()))
+print(c.get("b"), c.get("q"), c.pop("b"), c)

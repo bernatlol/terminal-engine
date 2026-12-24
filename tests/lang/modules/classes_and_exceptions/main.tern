@@ -1,0 +1,17 @@
+import inventory
+from inventory import Inventory, InventoryError
+
+
+class Chest(Inventory):
+    def add(self, item):
+        super().add(item.upper())
+
+
+c = Chest()
+try:
+    for item in ["map", "key", "rope"]:
+        c.add(item)
+except inventory.InventoryError as e:
+    print("caught", e)
+print(len(c), c.items)
+print(isinstance(c, inventory.Inventory), issubclass(InventoryError, Exception))

@@ -67,3 +67,22 @@ fn running_out_of_memory_is_a_memory_error() {
         assert!(message.contains("MemoryError"), "{name}: {message}");
     }
 }
+
+/// Everything after the script is its own, as with `python`; the options of `tern run` go before.
+#[test]
+fn the_arguments_after_the_script_are_in_sys_argv() {
+    let path = script("argv.tern", "import sys\nprint(sys.argv[1:])\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_tern"))
+        .args(["run", "--memory-limit", "64M"])
+        .arg(&path)
+        .args(["a b", "-x", "--help", "--memory-limit", "2M", "--"])
+        .output()
+        .expect("tern runs");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim_end(),
+        "['a b', '-x', '--help', '--memory-limit', '2M', '--']",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.status.code(), Some(0));
+}

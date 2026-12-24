@@ -1,0 +1,14 @@
+from dataclasses import dataclass, field
+from enum import Enum, auto
+
+
+class Kind(Enum):
+    WALL = auto()
+    COIN = auto()
+
+
+@dataclass
+class Tile:
+    kind: Kind
+    pos: tuple = (0, 0)
+    seen: list = field(default_factory=list)

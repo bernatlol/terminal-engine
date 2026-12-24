@@ -1,0 +1,13 @@
+import random
+
+random.seed(99)
+print([random.randrange(10) for _ in range(15)])
+print([random.randrange(5, 10) for _ in range(10)])
+print([random.randrange(0, 100, 7) for _ in range(10)])
+print([random.randrange(10, 0, -3) for _ in range(10)])
+print([random.randrange(1) for _ in range(3)])
+for args in [(0,), (5, 5), (10, 5)]:
+    try:
+        random.randrange(*args)
+    except ValueError:
+        print(args, "ValueError")

@@ -1,0 +1,9 @@
+import store
+from model import Kind, Tile
+
+tiles = [Tile(Kind.WALL), Tile(Kind.COIN, (2, 3))]
+text = store.save(tiles)
+print(text)
+back = store.load(text)
+print(back == tiles, back[1].kind is Kind.COIN)
+print(back[1])

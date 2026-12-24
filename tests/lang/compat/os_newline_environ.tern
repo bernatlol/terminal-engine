@@ -1,0 +1,51 @@
+# What `newline` does to a text file, the environment as the script leaves it, and the equality
+# of ordered dictionaries whose keys compare by their class.
+import os, collections
+
+base = "work_newline_zz"
+os.makedirs(base, exist_ok=True)
+first, second, third = [os.path.join(base, name) for name in ["n.txt", "n2.txt", "n3.txt"]]
+with open(first, "w", newline="\r\n") as f:
+    f.write("a\nb\n")
+with open(first, newline="") as f:
+    print(repr(f.read()))
+for newline in [None, "", "\n", "\r", "\r\n"]:
+    with open(second, "w", newline="") as f:
+        f.write("a\r\nb\rc\nd\r\r\ne\r")
+    with open(second, newline=newline) as f:
+        print(repr(f.read()))
+    with open(second, newline=newline) as f:
+        print([line for line in f])
+    with open(second, newline=newline) as f:
+        print(repr(f.read(2)), repr(f.read(1)), repr(f.read(3)), repr(f.readline()), repr(f.read()))
+    with open(third, "w", newline=newline) as f:
+        print(f.write("x\ny\r\n"))
+    with open(third, newline="") as f:
+        print(repr(f.read()))
+for bad in ["bogus", "\n\n", 3]:
+    try:
+        open(first, newline=bad)
+    except (ValueError, TypeError) as e:
+        print(type(e).__name__, e)
+os.environ["ZZ_X"] = "1"
+print(os.getenv("ZZ_X"), os.environ["ZZ_X"], os.environ.get("ZZ_X"))
+del os.environ["ZZ_X"]
+print(os.getenv("ZZ_X"), os.getenv("ZZ_X", "none"))
+try:
+    os.getenv(1)
+except TypeError as e:
+    print(e)
+os.environ["HOME"] = os.environ["USERPROFILE"] = "/somewhere"
+print(os.path.expanduser("~/x"))
+class K:
+    def __init__(self, n): self.n = n
+    def __eq__(self, other): return self.n == other.n
+    def __hash__(self): return hash(self.n)
+a = collections.OrderedDict([(K(1), 2), (K(3), 4)])
+b = collections.OrderedDict([(K(1), 2), (K(3), 4)])
+c = collections.OrderedDict([(K(3), 4), (K(1), 2)])
+print(a == b, a == c, a != b, dict(a) == c, a == dict(c))
+print(collections.OrderedDict([((1, K(2)), 3)]) == collections.OrderedDict([((1, K(2)), 3)]))
+for path in [first, second, third]:
+    os.remove(path)
+os.rmdir(base)

@@ -21,20 +21,25 @@ mod generator;
 mod hash;
 mod heap;
 mod host;
+mod import;
 mod interp;
+mod io;
 mod iter;
 mod keys;
+mod meter;
 mod methods;
 mod model;
 mod native;
 mod object;
 mod operators;
 mod ops;
+mod prompt;
 mod pystr;
 mod report;
 mod repr;
 mod set;
 mod special;
+mod stdlib;
 mod suggest;
 mod unicode;
 #[rustfmt::skip]
@@ -56,13 +61,16 @@ pub use host::{
     ErrorClass, ErrorFrame, Handle, HostValue, InterruptHook, MemoryStats, ModuleId, Resume,
     ScriptError, WeakHandle,
 };
+pub use io::InputReader;
 pub use native::{BindHook, ClassSpec, Construct, ModuleSpec, PropertySpec};
+pub use stdlib::{Access, EnvironmentHook, PermissionHook};
 pub use value::{Args, Native, NativeFn, ObjRef, Value};
 
 use class::Symbols;
 use code::Code;
-use heap::Heap;
-use object::{Object, TypeId};
+use dict::DictKind;
+use heap::{Heap, Over};
+use object::{Object, Tuple, TypeId};
 
 /// An output buffer that can be read after the machine wrote to it: for tests and embedding.
 #[derive(Clone, Debug, Default)]
@@ -141,8 +149,20 @@ struct ModuleData {
     values: Vec<Value>,
     /// The built-in each global shadows, if any: read when the global is not set.
     fallback: Vec<Value>,
+    /// Where each name is.
+    index: HashMap<Rc<str>, u32>,
     /// The body of the module.
     code: Rc<Code>,
+    /// The module as a value.
+    object: Value,
+    /// Its body is running for an `import`.
+    initializing: bool,
+    /// The folder of a package, where its submodules are looked for. It is kept here and not read
+    /// from `__path__`, which a script can change: that would let it run and read what is outside
+    /// the folders that the host set.
+    package: Option<std::path::PathBuf>,
+    /// The host loaded it and holds its [`ModuleId`], so it stays for good.
+    pinned: bool,
 }
 
 pub struct Vm {
@@ -150,6 +170,8 @@ pub struct Vm {
     stack: Vec<Value>,
     frames: Vec<Frame>,
     modules: Vec<ModuleData>,
+    /// Places in `modules` that the collector emptied.
+    free_modules: Vec<u32>,
     /// The classes of the built-in types, indexed by [`TypeId`].
     types: Vec<ObjRef>,
     /// The classes of the built-in exceptions, indexed by [`ExcKind`].
@@ -197,9 +219,39 @@ pub struct Vm {
     host: Option<Rc<dyn Any>>,
     /// Why `input()` cannot read, if it cannot.
     input_refusal: Option<Rc<str>>,
-    /// Steps left until the interrupt hook is asked.
-    ticks: u32,
-    interrupter: Option<host::Interrupter>,
+    /// Where `sys.stderr` writes.
+    err: Box<dyn Write>,
+    /// What reads the lines of `input()` for the host, instead of the standard input.
+    input_reader: Option<io::InputReader>,
+    /// `sys.modules`.
+    sys_modules: Value,
+    /// The modules of the standard library that the program's own take the name of, as the
+    /// library itself sees them.
+    apart: Vec<(&'static str, Value)>,
+    /// Where the files of the program that scripts import are.
+    import_roots: Vec<std::path::PathBuf>,
+    /// `sys.stdin`, `stdout` and `stderr` as they were made.
+    standard_streams: [Value; 3],
+    /// `sys.argv`, when the host or [`Vm::run`] set it.
+    argv: Option<Vec<String>>,
+    /// The seed of the generators that nothing seeds, when the host fixed one.
+    random_seed: Option<u64>,
+    /// What `open` and `os` ask before they touch a path.
+    permissions: Option<stdlib::PermissionHook>,
+    /// Open files with text that is not yet written.
+    written_files: Vec<ObjRef>,
+    /// Which variables of the environment `os.environ` has.
+    environment_hook: Option<stdlib::EnvironmentHook>,
+    /// The module `os`, once a script imported it: `os.getenv` reads its `environ`.
+    os_module: Value,
+    /// The patterns of `re` that are compiled.
+    patterns: HashMap<(String, i64), Rc<stdlib::Compiled>>,
+    pattern_class: ObjRef,
+    match_class: ObjRef,
+    /// `re.PatternError`, which the module defines.
+    pattern_error: Value,
+    /// The class of the files that `open` gives.
+    file_class: Option<ObjRef>,
 }
 
 impl Vm {
@@ -207,7 +259,7 @@ impl Vm {
     pub fn new(out: Box<dyn Write>) -> Vm {
         let mut heap = Heap::new();
         let (types, exc_types) = class::builtin_classes(&mut heap);
-        let empty_tuple = heap.value(Object::Tuple(Box::default()));
+        let empty_tuple = heap.value(Object::Tuple(Tuple::default()));
         let not_implemented = heap.value(Object::NotImplemented);
         let mut symbols = Symbols::default();
         let special_names = special::SPECIAL_NAMES
@@ -219,6 +271,7 @@ impl Vm {
             stack: Vec::with_capacity(1024),
             frames: Vec::with_capacity(64),
             modules: Vec::new(),
+            free_modules: Vec::new(),
             types,
             exc_types,
             symbols,
@@ -246,16 +299,34 @@ impl Vm {
             native_classes: Vec::new(),
             host: None,
             input_refusal: None,
-            ticks: u32::MAX,
-            interrupter: None,
+            err: Box::new(std::io::stderr()),
+            input_reader: None,
+            sys_modules: Value::None,
+            apart: Vec::new(),
+            import_roots: Vec::new(),
+            standard_streams: [Value::None; 3],
+            argv: None,
+            random_seed: None,
+            permissions: None,
+            environment_hook: None,
+            written_files: Vec::new(),
+            os_module: Value::None,
+            patterns: HashMap::new(),
+            pattern_class: ObjRef(0),
+            match_class: ObjRef(0),
+            pattern_error: Value::None,
+            file_class: None,
         };
         vm.define_builtins();
+        vm.sys_modules = vm.new_dict();
         vm
     }
 
     /// Runs a compiled module as `__main__`. `source` is the text it was compiled from. Like the
     /// calls of the host, it may be used from a native function while a script runs.
     pub fn run(&mut self, program: &Program, filename: &str, source: &str) -> VmResult<()> {
+        // Unless the host gave the script its arguments, it has its name alone.
+        self.argv.get_or_insert_with(|| vec![filename.to_string()]);
         let module = self.load_module(program, "__main__", filename, source);
         let index = self.module_index(module);
         self.begin_operation();
@@ -279,6 +350,7 @@ impl Vm {
     }
 
     fn write_out(&mut self, text: &str) -> VmResult<()> {
+        self.charge(text.len() / 64);
         self.out
             .write_all(text.as_bytes())
             .map_err(|e| Self::output_error(&e))
@@ -295,7 +367,7 @@ impl Vm {
         value
     }
 
-    fn load(&mut self, code: &CodeObject, source: &Rc<SourceFile>) -> Rc<Code> {
+    fn load(&mut self, code: &CodeObject, source: &Rc<SourceFile>, hidden: bool) -> Rc<Code> {
         let consts = code
             .consts
             .iter()
@@ -308,7 +380,7 @@ impl Vm {
         let children = code
             .children
             .iter()
-            .map(|child| self.load(child, source))
+            .map(|child| self.load(child, source, hidden))
             .collect();
         let doc = match &code.doc {
             Some(text) => self.intern(text),
@@ -337,6 +409,7 @@ impl Vm {
             cells: code.cells.as_slice().into(),
             handlers: code.handlers.as_slice().into(),
             source: source.clone(),
+            hidden,
         })
     }
 
@@ -363,10 +436,17 @@ impl Vm {
             .chain(&self.pinned)
             .chain(&self.roots)
             .chain(self.frames.iter().map(|f| &f.function))
-            .chain([&self.handled])
+            .chain([&self.handled, &self.sys_modules, &self.pattern_error])
+            .chain([&self.os_module])
+            .chain(&self.standard_streams)
             .chain(&self.outer_handled)
             .chain(self.builtins.values())
-            .chain(self.native_modules.iter().map(|(_, module)| module))
+            .chain(
+                self.native_modules
+                    .iter()
+                    .chain(&self.apart)
+                    .map(|(_, module)| module),
+            )
         {
             self.heap.mark(value, &mut work);
         }
@@ -376,18 +456,44 @@ impl Vm {
         for &(_, class) in &self.native_classes {
             self.heap.mark_ref(class, &mut work);
         }
-        for module in &self.modules {
-            for &value in &module.values {
-                self.heap.mark(value, &mut work);
-            }
+        // A module lives while something can reach it: `sys.modules`, a function or a generator
+        // of its code, a frame that runs it, or the host that loaded it.
+        let running = self.frames.iter().map(|f| &self.modules[f.module as usize]);
+        for module in self.modules.iter().filter(|m| m.pinned).chain(running) {
+            self.heap.mark(module.object, &mut work);
         }
         for &r in self.types.iter().chain(&self.exc_types) {
             self.heap.mark_ref(r, &mut work);
         }
-        self.heap.trace(&mut work);
+        self.heap.trace(&mut work, &self.modules);
+        self.free_dead_modules();
+        // A file that is about to be freed writes itself.
+        let heap = &self.heap;
+        self.written_files.retain(|&file| heap.is_marked(file));
         let heap = &self.heap;
         self.weak_handles.forget(|r| heap.is_marked(r));
         self.heap.sweep();
+    }
+
+    /// Empties the places of the modules that nothing reaches any more, for new ones to take.
+    fn free_dead_modules(&mut self) {
+        for (index, module) in self.modules.iter_mut().enumerate() {
+            let Value::Obj(object) = module.object else {
+                continue;
+            };
+            if !self.heap.is_marked(object) {
+                module.object = Value::Undefined;
+                module.names = Vec::new();
+                module.values = Vec::new();
+                module.fallback = Vec::new();
+                module.index = Default::default();
+                module.package = None;
+                // Under stress a place is never taken again, to catch what still points to it.
+                if !self.heap.stress() {
+                    self.free_modules.push(index as u32);
+                }
+            }
+        }
     }
 
     /// Collects if a collection is due, and raises the error of a comparison that could not finish or
@@ -404,6 +510,9 @@ impl Vm {
 
     #[cold]
     fn attend(&mut self) -> VmResult<()> {
+        if let Some(code) = self.heap.meter.take() {
+            return Err(PyError::interrupt(code));
+        }
         if self.heap.eq_overflow.replace(false) {
             return Err(ops::too_deep());
         }
@@ -411,7 +520,59 @@ impl Vm {
             return Err(error::error(ExcKind::MemoryError, "out of memory"));
         }
         self.collect_garbage();
+        match self.heap.over_limit() {
+            None => Ok(()),
+            Some(Over::Limit) => Err(Self::memory_error()),
+            Some(Over::Ceiling) => Err(PyError::out_of_memory_for_good()),
+        }
+    }
+
+    fn memory_error() -> Box<PyError> {
+        error::error(ExcKind::MemoryError, "")
+    }
+
+    /// Bounds the memory that the objects of scripts may take, in bytes: a script that goes over it
+    /// gets a `MemoryError`. `None`, the default, sets no bound.
+    pub fn set_memory_limit(&mut self, limit: Option<usize>) {
+        self.heap.set_limit(limit);
+    }
+
+    /// Fails if one allocation of this size would go over the limit of memory.
+    fn check_memory(&mut self, bytes: usize) -> VmResult<()> {
+        if self.heap.too_big(bytes) {
+            // A collection before the next instruction counts what was dropped since the last.
+            self.heap.pending.set(true);
+            return Err(Self::memory_error());
+        }
         Ok(())
+    }
+
+    /// Fails when a text that is being built, now this long, has no room in the limit of memory.
+    fn built(&mut self, length: usize) -> VmResult<()> {
+        if length > 1 << 16 {
+            self.check_memory(length.saturating_mul(2))?;
+        }
+        Ok(())
+    }
+
+    /// The class of the files of `open`, made when first needed.
+    fn file_class(&mut self, spec: &'static ClassSpec) -> ObjRef {
+        match self.file_class {
+            Some(class) => class,
+            None => {
+                let class = self.make_native_class(spec, "_io", None);
+                self.file_class = Some(class);
+                class
+            }
+        }
+    }
+
+    /// The name of the module whose code is running.
+    fn running_module_name(&self) -> Rc<str> {
+        self.frames
+            .last()
+            .and_then(|frame| self.module_text(frame.module, "__name__"))
+            .unwrap_or_else(|| "__main__".into())
     }
 
     /// Collects after every allocation and never reuses freed memory: for tests of the collector.
@@ -457,7 +618,14 @@ impl Vm {
                 Object::Str(_) => TypeId::Str,
                 Object::List(_) => TypeId::List,
                 Object::Tuple(_) => TypeId::Tuple,
-                Object::Dict(_) => TypeId::Dict,
+                Object::Dict(dict) => match dict.kind {
+                    DictKind::Plain => TypeId::Dict,
+                    DictKind::Default(_) => TypeId::DefaultDict,
+                    DictKind::Ordered => TypeId::OrderedDict,
+                    DictKind::Counter => TypeId::Counter,
+                },
+                Object::Deque(_) => TypeId::Deque,
+                Object::TupleGetter(_) => TypeId::TupleGetter,
                 Object::Set(set) if set.frozen => TypeId::FrozenSet,
                 Object::Set(_) => TypeId::Set,
                 Object::Range(_) => TypeId::Range,
@@ -512,6 +680,7 @@ impl Vm {
                         ViewKind::Items => TypeId::DictReverseItemIterator,
                     },
                     Iter::Set { .. } => TypeId::SetIterator,
+                    Iter::Deque { .. } => TypeId::DequeIterator,
                     Iter::Enumerate { .. } => TypeId::Enumerate,
                     Iter::Zip { .. } => TypeId::Zip,
                     Iter::Map { .. } => TypeId::Map,
@@ -530,9 +699,15 @@ impl Vm {
 
     /// The name of the class of a value, as the error messages give it.
     fn type_name(&self, value: Value) -> Cow<'static, str> {
-        match self.instance(value) {
-            Some(instance) => Cow::Owned(self.class(instance.class).name.to_string()),
-            None => Cow::Borrowed(self.type_of(value).name()),
+        match self.instance_class(value) {
+            Some(class) => Cow::Owned(self.class(class).name.to_string()),
+            // The errors of CPython name the containers of `collections` with their module.
+            None => Cow::Borrowed(match self.type_of(value) {
+                TypeId::Deque => "collections.deque",
+                TypeId::DefaultDict => "collections.defaultdict",
+                TypeId::OrderedDict => "collections.OrderedDict",
+                id => id.name(),
+            }),
         }
     }
 
@@ -540,7 +715,7 @@ impl Vm {
         if items.is_empty() {
             self.empty_tuple
         } else {
-            self.heap.value(Object::Tuple(items.into_boxed_slice()))
+            self.heap.value(Object::Tuple(items.into()))
         }
     }
 

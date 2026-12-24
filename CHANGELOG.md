@@ -21,7 +21,10 @@ one day to the next.
 - **Menus and buttons.** A notes editor and a small game with an options menu. For now only programs
   written in Rust can use these widgets.
 - **Tern, first steps.** `tern run` runs scripts with functions, classes, exceptions, generators,
-  `async`/`await` and the basic types. No modules or standard library yet, and no access to the engine.
+  `async`/`await` and the basic types. No access to the engine yet.
+- **Tern modules and standard library.** `import` of your own files and packages, and `math`, `random`,
+  `json`, `re`, `collections`, `itertools`, `dataclasses`, `os` and others as in Python. `tern repl` is a
+  prompt with history and completion, Ctrl+C stops a script that loops, and its memory is limited.
 - **Tools for Tern.** `tern check` finds mistakes without running a script, `tern lsp` serves editors, and
   there is a VS Code extension.
 - **`tern doctor`** tells you what your terminal can show.

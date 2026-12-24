@@ -1,0 +1,9 @@
+print("game.actors.hero")
+from .. import TITLE
+from ..config import SPEED
+from .base import Actor
+
+
+class Hero(Actor):
+    def describe(self):
+        return f"hero {super().describe()} speed={SPEED} in {TITLE}"

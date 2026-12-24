@@ -1,0 +1,9 @@
+import random
+
+for seed in [0, 1, -1, 42, -42, 4294967295, 4294967296, 123456789012345, 9223372036854775807]:
+    random.seed(seed)
+    print(seed, random.random(), random.randint(0, 999999))
+random.seed(True)
+a = random.random()
+random.seed(1)
+print(a == random.random())

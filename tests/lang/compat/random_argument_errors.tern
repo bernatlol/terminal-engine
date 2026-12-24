@@ -1,0 +1,25 @@
+import random
+
+random.seed(8)
+
+def check(name, thunk):
+    try:
+        thunk()
+    except ValueError:
+        print(name, "ValueError")
+    except TypeError:
+        print(name, "TypeError")
+    except IndexError:
+        print(name, "IndexError")
+    else:
+        print(name, "no error")
+
+check("zero step", lambda: random.randrange(0, 10, 0))
+check("wrong direction", lambda: random.randrange(0, 10, -1))
+check("float stop", lambda: random.randrange(10.0))
+check("negative k", lambda: random.sample([1, 2], -1))
+check("set population", lambda: random.sample({1, 2, 3}, 2))
+check("empty choices", lambda: random.choices([], k=1))
+check("shuffle tuple", lambda: random.shuffle((1, 2, 3)))
+check("counts length", lambda: random.sample([1, 2], counts=[1], k=1))
+print(random.random())

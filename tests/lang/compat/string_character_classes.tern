@@ -1,0 +1,9 @@
+import string
+
+text = "Level 7: find 3 keys (0xFF), then EXIT!\n"
+print(sum(c in string.ascii_letters for c in text))
+print(sum(c in string.digits for c in text))
+print(sum(c in string.punctuation for c in text))
+print(sum(c in string.whitespace for c in text))
+print("".join(c for c in text if c in string.hexdigits))
+print(all(c in string.printable for c in text))

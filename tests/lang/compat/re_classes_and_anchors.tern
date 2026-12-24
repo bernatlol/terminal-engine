@@ -1,0 +1,13 @@
+import re
+
+text = "Line one\nline TWO\n  line 3"
+print(re.findall(r"^\w+", text))
+print(re.findall(r"(?m)^\s*\w+", text))
+print(re.findall(r"(?m)\w+$", text))
+print(re.findall(r"(?i)line", text))
+print(re.findall(r".+", text))
+print(re.findall(r"(?s)e.l", text))
+print(re.findall(r"\b\w{3}\b", text))
+print(re.findall(r"[^a-z\s]+", text))
+print(re.findall(r"a.*b", "a1b2b"), re.findall(r"a.*?b", "a1b2b"))
+print(re.findall(r"ab{2,3}", "ab abb abbb abbbb"))

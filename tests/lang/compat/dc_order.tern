@@ -1,0 +1,28 @@
+from dataclasses import dataclass
+
+
+@dataclass(order=True)
+class Score:
+    points: int
+    name: str
+
+
+scores = [Score(50, "bo"), Score(90, "al"), Score(50, "al")]
+print(sorted(scores))
+print(max(scores), min(scores))
+print(Score(1, "a") < Score(1, "b"), Score(2, "a") <= Score(1, "z"), Score(3, "c") >= Score(3, "c"))
+try:
+    Score(1, "a") < 3
+except TypeError as e:
+    print("TypeError:", e)
+
+
+@dataclass
+class Unordered:
+    n: int
+
+
+try:
+    Unordered(1) < Unordered(2)
+except TypeError as e:
+    print("TypeError:", e)

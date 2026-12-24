@@ -1,0 +1,19 @@
+import itertools
+
+def check(name, thunk):
+    try:
+        thunk()
+    except ValueError:
+        print(name, "ValueError")
+    except TypeError:
+        print(name, "TypeError")
+    else:
+        print(name, "no error")
+
+check("permutations", lambda: itertools.permutations("ab", -1))
+check("product", lambda: itertools.product("ab", repeat=-1))
+check("islice step", lambda: itertools.islice("abc", 0, 2, 0))
+check("islice start", lambda: itertools.islice("abc", -1, 2))
+check("combinations int", lambda: itertools.combinations(5, 1))
+check("zip_longest int", lambda: itertools.zip_longest([1], 5))
+check("chain int", lambda: itertools.chain([1], 5))

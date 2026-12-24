@@ -1,0 +1,133 @@
+from collections import deque, Counter, OrderedDict, defaultdict, namedtuple
+import collections
+
+d = deque(range(5), maxlen=5)
+d.append(5)
+d.appendleft(-1)
+print(d, len(d), d[0], d[-1], d.maxlen)
+d.extendleft([7, 8])
+print(d, list(reversed(d)), 7 in d, 99 in d)
+d2 = deque(d)
+print(d2 == d, d2 != d, d < d2, d <= d2, deque([1]) < deque([2]))
+d2.rotate(2)
+print(d2)
+d2.rotate(-3)
+print(d2, d2.count(2), d2.index(2))
+del d2[0]
+d2[0] = 100
+d2.insert(1, 200) if len(d2) < 5 else None
+print(d2, d2.copy(), d2 + deque([1]), d2 * 2, deque([1, 2]) * 3)
+d3 = deque([1, 2, 3])
+d3 += [4, 5]
+d3 *= 2
+print(d3, d3.pop(), d3.popleft(), d3)
+d3.reverse()
+print(d3, bool(deque()), bool(d3))
+r = deque([1, [2, 3]])
+r.append(r)
+print(r)
+for bad in [lambda: hash(deque()), lambda: deque() + [1], lambda: deque()[0], lambda: {deque(): 1}]:
+    try:
+        bad()
+    except Exception as e:
+        print(type(e).__name__, e)
+print(type(deque()).__name__, deque.__name__, deque)
+x, y, z = deque([1, 2, 3])
+print(x, y, z, sorted(deque([3, 1, 2])), sum(deque([1, 2])), max(deque([4, 9])))
+
+c = Counter("mississippi")
+print(c)
+print(c.most_common(3), c.total(), sorted(c.elements())[:5])
+c.update("ss")
+c.subtract(Counter(m=5))
+print(c, +c, -c)
+a = Counter(x=3, y=1)
+b = Counter(x=1, y=4, z=2)
+print(a + b, a - b, a | b, a & b)
+a += b
+print(a)
+a -= Counter(x=10)
+print(a)
+a |= Counter(y=100, q=-3)
+print(a)
+a &= Counter(y=2, z=1)
+print(a)
+print(Counter(a=1) == Counter(a=1, b=0), Counter(a=1) < Counter(a=2), Counter(a=1) <= Counter(b=1))
+print(dict(Counter("ab")), isinstance(c, dict), c.get("zz"), c["zz"], "zz" in c)
+e = Counter({"b": 2, "a": 5})
+print(e, list(e), list(e.items()), e.copy())
+print(Counter(["x", "y", "x"]).most_common())
+words = "the cat sat on the mat the end".split()
+print(Counter(words).most_common(2))
+f = Counter()
+f["a"] += 1.5
+f["b"] += 2
+print(f, f.total())
+del f["nope"]
+g = Counter(a=1, b="x")
+print(g)
+
+o = OrderedDict([("b", 1), ("a", 2)])
+o["c"] = 3
+print(o, repr(o), str(o))
+o.move_to_end("b")
+print(o, list(o.values()), list(reversed(o)))
+o.move_to_end("b", False)
+print(o, o.popitem(False), o.popitem(), o)
+print(OrderedDict.fromkeys("abc", 0), o | {"z": 1}, {"z": 1} | o, o == {"a": 2}, o.get("a"), o.pop("a"), o)
+o1 = OrderedDict(x=1, y=2)
+o2 = OrderedDict(y=2, x=1)
+print(o1 == o2, o1 != o2, o1 == dict(o2), o1.keys(), o1.items())
+for bad in [lambda: OrderedDict().popitem(), lambda: o1.move_to_end("nope")]:
+    try:
+        bad()
+    except KeyError as err:
+        print("KeyError", err)
+
+dd = defaultdict(list)
+dd["a"].append(1)
+print(dd, dd.get("b"), "b" in dd, dd["b"], dd, len(dd))
+dd2 = dd.copy()
+dd2["c"].append(2)
+print(dd, dd2, dd2.default_factory)
+dd.default_factory = int
+print(dd["n"], dd.default_factory, dd)
+dd.default_factory = None
+try:
+    dd["zzz"]
+except KeyError as err:
+    print("KeyError", err)
+print(defaultdict(int, [("a", 1)]), defaultdict(None, x=1), defaultdict())
+grid = defaultdict(lambda: ".")
+print(grid[1, 2], len(grid))
+
+P = namedtuple("P", "x y z", defaults=[0])
+p = P(1, 2)
+print(p, p._fields, p._field_defaults, p._asdict(), len(p), p[1:], p + (1,), p * 2)
+a, b, c = p
+print(a + b + c, p == (1, 2, 0), hash(p) == hash((1, 2, 0)), p.index(2), p.count(1))
+print(P._make([4, 5, 6]), p._replace(z=9), P.x, sorted([P(2, 1), P(1, 5)]))
+
+
+class Vec(namedtuple("Vec", ["x", "y"])):
+    def length(self):
+        return (self.x ** 2 + self.y ** 2) ** 0.5
+
+    def __add__(self, other):
+        return Vec(self.x + other.x, self.y + other.y)
+
+    def __str__(self):
+        return f"<{self.x},{self.y}>"
+
+
+v = Vec(3, 4)
+print(v, repr(v), v.length(), v + Vec(1, 1), isinstance(v, tuple), isinstance(v, Vec), v.x, type(v).__name__)
+for bad in [lambda: P(), lambda: P(1, 2, 3, 4), lambda: P(1, 2, w=1), lambda: P(1, x=2), lambda: P._make([1]),
+            lambda: p._replace(q=1), lambda: setattr(p, "x", 1), lambda: namedtuple("A", "a a"),
+            lambda: namedtuple("A", "for"), lambda: namedtuple("A", "_a"), lambda: p.nope]:
+    try:
+        bad()
+    except Exception as err:
+        print(type(err).__name__, err)
+print(namedtuple("R", "a, def, a, _b", rename=True)(1, 2, 3, 4))
+print(collections.Counter is Counter, collections.deque)

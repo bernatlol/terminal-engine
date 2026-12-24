@@ -1,0 +1,11 @@
+import json
+
+from model import Kind, Tile
+
+
+def save(tiles):
+    return json.dumps([{"kind": t.kind.name, "pos": t.pos} for t in tiles])
+
+
+def load(text):
+    return [Tile(Kind[d["kind"]], tuple(d["pos"])) for d in json.loads(text)]

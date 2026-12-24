@@ -1,0 +1,6 @@
+from engine_kit import World, util
+import engine_kit
+
+print(World().spawn("orc").spawn("elf").report())
+print(engine_kit.World is World, engine_kit.util is util)
+print(World.__name__, util.__name__)

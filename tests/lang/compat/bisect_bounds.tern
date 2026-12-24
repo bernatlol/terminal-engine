@@ -1,0 +1,19 @@
+import bisect
+
+a = [1, 2, 3, 4, 5]
+# An empty or inverted range gives back lo.
+print(bisect.bisect_left(a, 0, 3, 3), bisect.bisect_right(a, 9, 4, 1), bisect.bisect_left(a, 9, 10))
+print(bisect.bisect_left(a, 3, lo=1, hi=2), bisect.bisect_right(a, 3, hi=None))
+try:
+    bisect.bisect_left(a, 9, 0, 10)
+except IndexError:
+    print("hi past the end")
+words = ["apple", "banana", "cherry"]
+print(bisect.bisect_left(words, "banana"), bisect.bisect_right(words, "banana"))
+pairs = [(1, "a"), (1, "c"), (2, "b")]
+bisect.insort(pairs, (1, "b"))
+print(pairs, bisect.bisect_left(pairs, (1,)), bisect.bisect_left(pairs, (2,)))
+try:
+    bisect.bisect([1, 2], "x")
+except TypeError as e:
+    print("TypeError:", e)

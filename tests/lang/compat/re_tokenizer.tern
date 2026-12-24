@@ -1,0 +1,21 @@
+import re
+
+token = re.compile(r"\s*(?:(?P<num>\d+)|(?P<name>[A-Za-z_]\w*)|(?P<op>[-+*/=()]))")
+
+
+def tokenize(source):
+    pos = 0
+    out = []
+    while pos < len(source):
+        m = token.match(source, pos)
+        if m is None:
+            break
+        for kind, value in m.groupdict().items():
+            if value is not None:
+                out.append((kind, value))
+        pos = m.end()
+    return out
+
+
+for item in tokenize("total = price * (qty + 2)"):
+    print(item)

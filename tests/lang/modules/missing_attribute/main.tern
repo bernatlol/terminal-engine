@@ -1,0 +1,8 @@
+import settings
+
+print(settings.volume, getattr(settings, "pitch", "default"))
+settings.pitch = 2
+print(settings.pitch, hasattr(settings, "pitch"))
+del settings.pitch
+print(hasattr(settings, "pitch"))
+print(settings.brightness)

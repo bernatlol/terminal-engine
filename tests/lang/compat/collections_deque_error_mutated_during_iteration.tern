@@ -1,0 +1,15 @@
+from collections import deque
+
+d = deque([1, 2, 3])
+for item in d:
+    print(item)
+    d[0] = item * 10
+print(d)
+try:
+    for item in d:
+        d.append(item)
+except RuntimeError as error:
+    print("RuntimeError:", error)
+print(d)
+for item in d:
+    d.popleft()

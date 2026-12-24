@@ -1,0 +1,10 @@
+import re
+
+text = "Año 2026: café, naïve, 日本"
+print(re.findall(r"\w+", text))
+print(re.findall(r"\d+", text))
+m = re.search(r"café", text)
+print(m.span(), text[m.start():m.end()])
+m = re.search(r"日本", text)
+print(m.span(), len(text))
+print(re.sub(r"[éï]", "_", text))

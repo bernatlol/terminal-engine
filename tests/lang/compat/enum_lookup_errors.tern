@@ -1,0 +1,29 @@
+from enum import Enum
+
+
+class Fruit(Enum):
+    APPLE = 1
+    PEAR = 2
+
+
+try:
+    Fruit(3)
+except ValueError as e:
+    print("ValueError:", e)
+try:
+    Fruit("apple")
+except ValueError as e:
+    print("ValueError:", e)
+try:
+    Fruit["KIWI"]
+except KeyError as e:
+    print("KeyError:", e)
+try:
+    Fruit.APPLE < Fruit.PEAR
+except TypeError as e:
+    print("TypeError:", e)
+try:
+    Fruit.APPLE = 5
+except AttributeError as e:
+    print("AttributeError:", e)
+print(Fruit.APPLE.value)

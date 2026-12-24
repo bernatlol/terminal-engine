@@ -1,0 +1,28 @@
+from dataclasses import dataclass
+
+
+@dataclass
+class Entity:
+    name: str
+    hp: int = 10
+
+    def hit(self, dmg):
+        self.hp -= dmg
+        return self.hp > 0
+
+    @property
+    def alive(self):
+        return self.hp > 0
+
+
+@dataclass
+class Enemy(Entity):
+    loot: str = "coin"
+    hp: int = 25
+
+
+e = Enemy("orc")
+print(e)
+print(e.hit(20), e.alive, e.hit(5), e.alive)
+print(isinstance(e, Entity), Enemy("a", 1, "gem"))
+print(Entity("a") == Enemy("a"), Enemy("z") == Enemy("z"))

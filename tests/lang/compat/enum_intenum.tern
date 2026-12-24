@@ -1,0 +1,15 @@
+from enum import IntEnum
+
+
+class Prio(IntEnum):
+    LOW = 1
+    MID = 5
+    HIGH = 10
+
+
+print(Prio.LOW, repr(Prio.LOW), f"{Prio.MID}", format(Prio.HIGH, "04d"))
+print(Prio.LOW == 1, Prio.HIGH > Prio.MID, Prio.MID < 7, Prio.HIGH + 1, Prio.MID * 2, -Prio.LOW)
+print(sorted([Prio.HIGH, 3, Prio.LOW]), max(Prio), min(Prio))
+print([10, 20, 30, 40, 50, 60][Prio.MID], sum(Prio), int(Prio.HIGH), isinstance(Prio.LOW, int))
+table = {1: "one"}
+print(table[Prio.LOW], Prio(5) is Prio.MID, Prio.MID in [5])

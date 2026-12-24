@@ -321,13 +321,15 @@ interrupts an `update` that takes too long and shows the traceback instead of ha
 must also cover what a model names: `Mesh.load` follows absolute paths and `..` in its material and texture
 names (it already refuses network paths, ADR 006).
 
-**Today there are no permissions, no watchdog and no memory limit**: run only scripts you trust.
+**Today there are no permissions and no watchdog**: run only scripts you trust. What exists is what they
+will be built on: a program that embeds Tern can refuse the paths of `open` and `os` and interrupt a
+script, `tern run` and `tern repl` stop on Ctrl+C, and the memory of a script is limited.
 
 ### 5.15 Tools
 
-- Built: `tern doctor`, `view`, `run`, `web`, `check` and `lsp` (diagnostics, completion and formatting), and
-  the VS Code extension with its grammar.
-- Planned: `new`, `repl`, `fmt`, `test`, `build`, `serve`, `doc`, `add`, `remove` and `home`;
+- Built: `tern doctor`, `view`, `run`, `repl`, `web`, `check` and `lsp` (diagnostics, completion and formatting),
+  and the VS Code extension with its grammar.
+- Planned: `new`, `fmt`, `test`, `build`, `serve`, `doc`, `add`, `remove` and `home`;
   `tern run` without a terminal with snapshots; hover and go to definition in the language server.
 - `--snapshot` (in `tern view`, `tern web` and the examples) saves the screen as a PNG, with block characters drawn by
   their shape and text in a built-in bitmap font (ADR 004).

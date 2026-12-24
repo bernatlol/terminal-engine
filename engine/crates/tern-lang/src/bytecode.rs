@@ -23,6 +23,18 @@ pub enum Instr {
     LoadGlobal(u32),
     StoreGlobal(u32),
     DeleteGlobal(u32),
+    /// Imports a module and pushes it: `names[name]`, with `level` leading dots. With `top`,
+    /// what is pushed is the first package of a dotted name, which `import a.b` binds.
+    ImportName {
+        name: u32,
+        level: u16,
+        top: bool,
+    },
+    /// `[module] -> [module, module.names[i]]`, or the submodule of that name.
+    ImportFrom(u32),
+    /// Shows the value of an expression statement typed at the prompt, and keeps it in `_`.
+    PrintExpr,
+
     /// The names of a class body. The operand is the global slot of the name: the name is looked
     /// up in the namespace of the class first, then among the globals and the built-ins.
     LoadName(u32),

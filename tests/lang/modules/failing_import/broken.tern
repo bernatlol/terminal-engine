@@ -1,0 +1,3 @@
+print("running broken")
+partial = 1
+raise ValueError("bad config")

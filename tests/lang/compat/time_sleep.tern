@@ -1,0 +1,9 @@
+from time import sleep, monotonic
+
+before = monotonic()
+print(sleep(0), sleep(0.02))
+print(monotonic() - before >= 0.01)
+try:
+    sleep(-1)
+except ValueError as e:
+    print("ValueError:", e)

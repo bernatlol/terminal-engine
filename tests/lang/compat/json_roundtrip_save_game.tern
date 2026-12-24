@@ -1,0 +1,14 @@
+import json
+
+state = {
+    "level": 3,
+    "player": {"hp": 87.5, "items": ["key", "map"], "alive": True},
+    "enemies": [{"x": i, "y": i * i} for i in range(4)],
+    "boss": None,
+}
+text = json.dumps(state, sort_keys=True)
+print(text)
+loaded = json.loads(text)
+print(loaded == state, loaded is state)
+loaded["player"]["items"].append("lamp")
+print(state["player"]["items"], loaded["player"]["items"])

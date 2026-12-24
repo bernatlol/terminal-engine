@@ -83,7 +83,8 @@ hand on Linux, with PowerShell 7.
 | `tern doctor --glyphs` | Repeats the glyph test even if the answers are already saved. |
 | `tern view FILE` | Shows a picture (PNG, JPEG, GIF, BMP, WebP) or an OBJ model. |
 | `tern view FILE --mode half --size 160x40 --snapshot out/shot.png` | Saves what would be shown as a PNG, without a terminal. `--text` and `--ansi` save the characters. |
-| `tern run SCRIPT.tern` | Runs a Tern script. |
+| `tern run SCRIPT.tern [ARGS]` | Runs a Tern script. What follows the script is its `sys.argv`; options of `tern`, such as `--memory-limit 2G`, go before it. |
+| `tern repl` | A prompt to type Tern at, with history and completion. |
 | `tern web [ADDRESS]` | The light web browser: an address, a host name, a file or words to search. |
 | `tern web ADDRESS --size 100x40 --snapshot out/page.png` | Loads a page and saves what would be shown, without a terminal. `--text` and `--ansi` save the characters, `--scroll N` skips rows. |
 | `tern check FILE.tern` | Finds syntax errors, undefined names and annotated type errors without running the file. |

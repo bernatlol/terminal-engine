@@ -1,0 +1,12 @@
+import textwrap
+
+word = "supercalifragilisticexpialidocious"
+print(textwrap.wrap(word, 10))
+print(textwrap.wrap("a " + word + " b", 12))
+print(textwrap.wrap("a " + word + " b", 12, break_long_words=False))
+print(textwrap.wrap("well-known state-of-the-art tools", 8))
+print(textwrap.wrap("well-known state-of-the-art tools", 8, break_on_hyphens=False))
+try:
+    textwrap.wrap("x", 0)
+except ValueError as e:
+    print("ValueError:", e)

@@ -1,0 +1,27 @@
+from dataclasses import dataclass
+
+
+@dataclass
+class Vec:
+    x: float
+    y: float
+
+
+v = Vec(1.5, -2.0)
+print(v)
+try:
+    print({v})
+except TypeError:
+    print("unhashable")
+
+
+@dataclass
+class Node:
+    value: int
+    child: object = None
+
+
+n = Node(1, Node(2, Node(3)))
+print(n)
+n.child.child.child = n
+print(n)

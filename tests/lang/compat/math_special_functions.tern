@@ -1,0 +1,6 @@
+import math
+
+for x in [0.5, 1, 2, 5, 10.5]:
+    print(x, round(math.gamma(x), 8), round(math.lgamma(x), 8))
+for x in [-1.0, 0.0, 0.5, 2.0]:
+    print(x, round(math.erf(x), 10), round(math.erfc(x), 10))

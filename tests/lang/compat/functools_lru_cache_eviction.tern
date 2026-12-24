@@ -1,0 +1,9 @@
+from functools import lru_cache
+
+@lru_cache(maxsize=2)
+def load(name):
+    print("load", name)
+    return name.upper()
+
+for name in ["a", "b", "a", "c", "a", "b", "c"]:
+    print(load(name))

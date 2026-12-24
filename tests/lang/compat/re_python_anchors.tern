@@ -1,0 +1,9 @@
+import re
+
+# "$" also matches just before a final newline; "\Z" only at the very end.
+print(re.search(r"end$", "the end\n") is not None, re.search(r"end\Z", "the end\n"))
+print(re.search(r"end$", "the end\n\n"), re.fullmatch(r"end", "end\n"))
+print(re.findall(r"\d$", "1\n2\n"), re.findall(r"(?m)\d$", "1\n2\n"))
+print(re.findall(r"(?m)\A\w", "ab\ncd"), re.findall(r"(?m)^\w", "ab\ncd"))
+print([m.span() for m in re.finditer(r"$", "a\n")])
+print(re.sub(r"$", "!", "a\n") == "a!\n!")

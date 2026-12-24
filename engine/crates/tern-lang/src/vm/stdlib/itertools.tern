@@ -1,0 +1,312 @@
+"""Iterators that are built from other iterators. Arguments are checked when the iterator is
+made, and items are asked for only when they are needed."""
+
+_maxsize = 9223372036854775807
+
+
+class count:
+    """`count(start, step)`: start, start + step, ... for ever."""
+
+    def __init__(self, start=0, step=1):
+        if not isinstance(start, (int, float)) or not isinstance(step, (int, float)):
+            raise TypeError("a number is required")
+        self._next = start
+        self._step = step
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        value = self._next
+        self._next = value + self._step
+        return value
+
+    def __repr__(self):
+        if isinstance(self._step, int) and self._step == 1:
+            return f"count({self._next!r})"
+        return f"count({self._next!r}, {self._step!r})"
+
+
+class repeat:
+    """`repeat(value, times)`: the value over and over, for ever without `times`."""
+
+    def __init__(self, object, times=None):
+        if times is not None:
+            if not isinstance(times, int):
+                raise TypeError(f"'{type(times).__name__}' object cannot be interpreted "
+                                "as an integer")
+            times = max(times, 0)
+        self._value = object
+        self._left = times
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        left = self._left
+        if left is not None:
+            if left == 0:
+                raise StopIteration
+            self._left = left - 1
+        return self._value
+
+    def __repr__(self):
+        if self._left is None:
+            return f"repeat({self._value!r})"
+        return f"repeat({self._value!r}, {self._left})"
+
+
+def _cycle(iterator):
+    saved = []
+    for element in iterator:
+        yield element
+        saved.append(element)
+    while saved:
+        for element in saved:
+            yield element
+
+
+def cycle(iterable):
+    return _cycle(iter(iterable))
+
+
+def chain(*iterables):
+    for iterable in iterables:
+        yield from iterable
+
+
+def _from_iterable(iterables):
+    for iterable in iterables:
+        yield from iterable
+
+
+def _chain_from_iterable(iterable):
+    return _from_iterable(iter(iterable))
+
+
+chain.from_iterable = _chain_from_iterable
+
+
+def _islice(iterator, start, stop, step):
+    seen = 0
+    wanted = start
+    while True:
+        while seen < wanted:
+            for _ in iterator:
+                break
+            else:
+                return
+            seen += 1
+        if stop is not None and seen >= stop:
+            return
+        for item in iterator:
+            break
+        else:
+            return
+        seen += 1
+        wanted += step
+        if stop is not None and wanted > stop:
+            wanted = stop
+        yield item
+
+
+def _index(value, message):
+    if value is None:
+        return None
+    if not isinstance(value, int) or not 0 <= value <= _maxsize:
+        raise ValueError(message)
+    return int(value)
+
+
+def islice(iterable, *args):
+    if not args:
+        raise TypeError("islice expected at least 2 arguments, got 1")
+    if len(args) > 3:
+        raise TypeError(f"islice expected at most 4 arguments, got {len(args) + 1}")
+    bound = "must be None or an integer: 0 <= x <= sys.maxsize."
+    if len(args) == 1:
+        start, step = 0, 1
+        stop = _index(args[0], f"Stop argument for islice() {bound}")
+    else:
+        start = _index(args[0], f"Indices for islice() {bound}")
+        stop = _index(args[1], f"Indices for islice() {bound}")
+        step = args[2] if len(args) == 3 else 1
+        if start is None:
+            start = 0
+        if step is None:
+            step = 1
+        elif not isinstance(step, int) or step < 1:
+            raise ValueError("Step for islice() must be a positive integer or None.")
+    return _islice(iter(iterable), start, stop, step)
+
+
+def _product(pools):
+    for pool in pools:
+        if not pool:
+            return
+    n = len(pools)
+    indices = [0] * n
+    current = [pool[0] for pool in pools]
+    while True:
+        yield tuple(current)
+        i = n - 1
+        while i >= 0:
+            pool = pools[i]
+            at = indices[i] + 1
+            if at < len(pool):
+                indices[i] = at
+                current[i] = pool[at]
+                break
+            indices[i] = 0
+            current[i] = pool[0]
+            i -= 1
+        if i < 0:
+            return
+
+
+def product(*iterables, repeat=1):
+    if repeat < 0:
+        raise ValueError("repeat argument cannot be negative")
+    pools = [tuple(pool) for pool in iterables] * repeat
+    return _product(pools)
+
+
+def _permutations(pool, r):
+    n = len(pool)
+    if r > n:
+        return
+    indices = list(range(n))
+    cycles = list(range(n, n - r, -1))
+    yield tuple([pool[i] for i in indices[:r]])
+    while n:
+        for i in range(r - 1, -1, -1):
+            cycles[i] -= 1
+            if cycles[i] == 0:
+                indices[i:] = indices[i + 1:] + indices[i:i + 1]
+                cycles[i] = n - i
+            else:
+                j = cycles[i]
+                indices[i], indices[-j] = indices[-j], indices[i]
+                yield tuple([pool[i] for i in indices[:r]])
+                break
+        else:
+            return
+
+
+def permutations(iterable, r=None):
+    pool = tuple(iterable)
+    if r is None:
+        r = len(pool)
+    elif not isinstance(r, int):
+        raise TypeError("Expected int as r")
+    if r < 0:
+        raise ValueError("r must be non-negative")
+    return _permutations(pool, r)
+
+
+def _combinations(pool, r):
+    n = len(pool)
+    if r > n:
+        return
+    indices = list(range(r))
+    yield tuple([pool[i] for i in indices])
+    while True:
+        for i in range(r - 1, -1, -1):
+            if indices[i] != i + n - r:
+                break
+        else:
+            return
+        indices[i] += 1
+        for j in range(i + 1, r):
+            indices[j] = indices[j - 1] + 1
+        yield tuple([pool[i] for i in indices])
+
+
+def combinations(iterable, r):
+    pool = tuple(iterable)
+    if r < 0:
+        raise ValueError("r must be non-negative")
+    return _combinations(pool, r)
+
+
+_marker = object()
+
+
+class groupby:
+    """Runs of items with the same key: pairs of the key and an iterator of the run."""
+
+    def __init__(self, iterable, key=None):
+        self._key = key
+        self._iterator = iter(iterable)
+        self._target = self._current_key = self._value = _marker
+        self._group = None
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        self._group = None
+        while self._current_key is _marker or self._current_key == self._target:
+            self._value = next(self._iterator)
+            self._current_key = self._value if self._key is None else self._key(self._value)
+            if self._target is _marker:
+                break
+        self._target = self._current_key
+        self._group = group = object()
+        return (self._current_key, self._grouper(self._target, group))
+
+    def _grouper(self, target, group):
+        while self._group is group and self._current_key == target:
+            yield self._value
+            for value in self._iterator:
+                self._value = value
+                self._current_key = value if self._key is None else self._key(value)
+                break
+            else:
+                # The last run is over.
+                self._group = None
+                self._current_key = self._target
+                return
+
+
+def _accumulate(iterator, func, initial):
+    total = initial
+    if total is None:
+        for total in iterator:
+            break
+        else:
+            return
+    yield total
+    for element in iterator:
+        total = total + element if func is None else func(total, element)
+        yield total
+
+
+def accumulate(iterable, func=None, *, initial=None):
+    return _accumulate(iter(iterable), func, initial)
+
+
+def _zip_longest(iterators, fillvalue):
+    if not iterators:
+        return
+    active = len(iterators)
+    while True:
+        values = []
+        for i, iterator in enumerate(iterators):
+            if iterator is None:
+                values.append(fillvalue)
+                continue
+            for value in iterator:
+                break
+            else:
+                active -= 1
+                if not active:
+                    return
+                iterators[i] = None
+                value = fillvalue
+            values.append(value)
+        yield tuple(values)
+
+
+def zip_longest(*iterables, fillvalue=None):
+    return _zip_longest([iter(iterable) for iterable in iterables], fillvalue)

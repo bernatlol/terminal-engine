@@ -1,0 +1,9 @@
+value = 0
+history = []
+
+
+def bump(by=1):
+    global value
+    value += by
+    history.append(value)
+    return value

@@ -1,0 +1,6 @@
+print("game.actors.base")
+
+
+class Actor:
+    def describe(self):
+        return "actor"

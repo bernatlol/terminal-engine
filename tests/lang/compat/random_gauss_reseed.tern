@@ -1,0 +1,12 @@
+import random
+
+random.seed(52)
+a = random.gauss(0, 1)
+random.seed(52)
+b = random.gauss(0, 1)
+print(a == b, a)
+random.seed(52)
+random.gauss(0, 1)
+x = random.random()
+y = random.gauss(0, 1)
+print(x, y, random.random())

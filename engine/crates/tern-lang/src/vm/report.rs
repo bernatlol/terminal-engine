@@ -40,7 +40,12 @@ fn write_traceback(out: &mut String, traceback: &[TraceEntry]) {
             repeats = 0;
             last = Some(this);
         }
-        let _ = writeln!(out, "  File \"{}\", line {}, in {}", this.0, this.1, this.2);
+        // A line without a function is that of a `SyntaxError` of an imported file.
+        if this.2.is_empty() {
+            let _ = writeln!(out, "  File \"{}\", line {}", this.0, this.1);
+        } else {
+            let _ = writeln!(out, "  File \"{}\", line {}, in {}", this.0, this.1, this.2);
+        }
         let text = entry.source.line(entry.line).trim();
         if !text.is_empty() {
             let _ = writeln!(out, "    {text}");
@@ -69,15 +74,21 @@ impl Vm {
         if let Some(data) = self.exception(exception) {
             e.traceback = data.traceback.clone();
         }
-        if e.interrupted.is_some() {
+        if e.passes_handlers() {
             // The script was stopped: no more of its code runs for the report.
             let mut report = String::new();
             if !e.traceback.is_empty() {
                 write_traceback(&mut report, &e.traceback);
             }
-            report.push_str("KeyboardInterrupt");
+            if e.fatal {
+                report.push_str("MemoryError: ");
+                report.push_str(&e.message);
+                message = Some(e.message.clone());
+            } else {
+                report.push_str("KeyboardInterrupt");
+                message = Some(String::new());
+            }
             e.report = Some(report);
-            message = Some(String::new());
         } else if e.kind.is_a(ExcKind::SystemExit) {
             let (status, text) = self.system_exit(exception, &mut e.interrupted);
             e.status = Some(status);
@@ -283,7 +294,7 @@ impl Vm {
     }
 
     /// The names that `dir()` would give for a value, unordered.
-    fn attribute_names(&self, value: Value) -> Vec<std::rc::Rc<str>> {
+    pub(super) fn attribute_names(&self, value: Value) -> Vec<std::rc::Rc<str>> {
         let mut names: Vec<std::rc::Rc<str>> = Vec::new();
         let class = match self.as_class(value) {
             Some((class, _)) => class,
@@ -319,6 +330,16 @@ impl Vm {
                 }
             }
             Some(Object::Module(module)) => {
+                if let Some(index) = module.script {
+                    let data = &self.modules[index as usize];
+                    names.extend(
+                        data.names
+                            .iter()
+                            .zip(&data.values)
+                            .filter(|(_, value)| !value.is_undefined())
+                            .map(|(name, _)| name.clone()),
+                    );
+                }
                 names.extend(module.attrs.names().map(|s| self.symbols.name(s).clone()));
                 names.extend(module.computed.iter().map(|n| n.name.into()));
             }

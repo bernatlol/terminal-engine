@@ -12,6 +12,9 @@ Where Terminal Engine stands and where it is going. There is no release yet. The
 - **Input and game loop**: held keys, mouse, a fixed-step loop and a performance overlay.
 - **Tern, the language core**: functions, classes, exceptions, generators, `async`/`await`, `with` and the
   basic types, run with `tern run` and compared against CPython 3.14, with fast attribute and method lookups.
+- **Tern modules and standard library**: `import` of files and packages, the modules listed in
+  [docs/LANGUAGE.md](docs/LANGUAGE.md) behaving like CPython's, `tern repl`, stopping a script with Ctrl+C
+  and a memory limit.
 - **Embedding Tern in Rust**: a program can load scripts, call into them, give them its own classes and
   interrupt them. The engine will use it for its `te` module.
 
@@ -34,8 +37,7 @@ These work and pass the automated tests, but are not complete or have not been t
 
 ## Next
 
-1. **Tern modules, standard library and REPL**, with a way to interrupt a running script and a memory limit.
-2. **Tern inside the engine**: the `te` module, `tern run` for games, `tern new`, reload on save, an error
+1. **Tern inside the engine**: the `te` module, `tern run` for games, `tern new`, reload on save, an error
    overlay, and example games written in Tern. This is what turns the engine into something to write games
    with.
 
@@ -63,8 +65,9 @@ projects.
 - Flicker in large windows is still to be checked, and a slow terminal may stutter in full-screen 3D.
 - In a window 80 columns wide, the help line of `cube`, `walk`, `maze` and `noise` is cut short.
 - Some drawing modes need a font that has their characters.
-- Tern scripts cannot read or write files yet: there is no `open`.
-- A script's memory is not limited and there are no permissions yet: run only scripts you trust.
+- There are no permissions for Tern scripts yet, and they can read and write files: run only scripts you
+  trust.
+- Tern files are UTF-8 text only (there is no `bytes`), and `re` has no backreferences or lookaround.
 - Tern differs from Python in a few places: integers are 64-bit, tracebacks have no `^^^^` marker lines, and
   there are no asynchronous generators. The details are in [docs/LANGUAGE.md](docs/LANGUAGE.md) and
   [docs/decisions/](docs/decisions/).

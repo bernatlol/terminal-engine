@@ -1,0 +1,8 @@
+import random
+
+random.seed(2024)
+print([random.randrange(2 ** 31) for _ in range(4)])
+print([random.randrange(2 ** 32) for _ in range(4)])
+print([random.randint(0, 2 ** 40) for _ in range(4)])
+print([random.randint(-(2 ** 62), 2 ** 62 - 2) for _ in range(4)])
+print(random.random())

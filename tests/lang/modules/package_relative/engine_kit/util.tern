@@ -1,0 +1,2 @@
+def pad(text, width=6):
+    return text.ljust(width, ".")

@@ -1,0 +1,9 @@
+import re
+
+for text in ["123abc", "abc123", "123", ""]:
+    m = re.match(r"\d+", text)
+    s = re.search(r"\d+", text)
+    f = re.fullmatch(r"\d+", text)
+    print(repr(text), m.group() if m else None, s.group() if s else None, f is not None)
+print(re.match("b", "abc"), re.search("z", "abc"), re.fullmatch("a|ab", "ab").group())
+print(bool(re.search("", "x")), re.search("", "x").span())

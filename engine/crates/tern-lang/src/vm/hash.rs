@@ -4,8 +4,9 @@
 use std::borrow::Cow;
 use std::cell::Cell;
 
+use super::dict::DictKind;
 use super::heap::Heap;
-use super::object::{Object, ViewKind};
+use super::object::{Object, Tuple, ViewKind};
 use super::ops::DEPTH_LIMIT;
 use super::value::Value;
 
@@ -184,11 +185,19 @@ impl Heap {
             Value::Native(native) => std::ptr::from_ref(native) as u64 >> 4,
             Value::Obj(r) => match self.get(r) {
                 Object::Str(s) => cached(&s.hash, || hash_str(&s.text())),
-                Object::Tuple(items) => {
-                    let hashes: Result<Vec<u64>, _> =
-                        items.iter().map(|&v| self.hash_at(v, depth + 1)).collect();
-                    hash_tuple(hashes?)
-                }
+                // Kept once computed, as CPython does: a tuple that holds the same tuple twice,
+                // many levels deep, would take for ever otherwise.
+                Object::Tuple(tuple) => match tuple.hash.get() {
+                    0 => {
+                        let hashes: Result<Vec<u64>, _> =
+                            tuple.iter().map(|&v| self.hash_at(v, depth + 1)).collect();
+                        self.keep_hash(tuple, hash_tuple(hashes?))
+                    }
+                    _ if depth + tuple.height.get() > DEPTH_LIMIT => {
+                        return Err(HashError::TooDeep);
+                    }
+                    hash => hash,
+                },
                 // Equal ranges hash alike: what does not change their items is left out.
                 Object::Range(range) => {
                     let length = range.len();
@@ -208,7 +217,18 @@ impl Heap {
                     combine_unordered(set.hashed_keys().into_iter().map(|(hash, _)| hash))
                 }),
                 Object::List(_) => return Err(HashError::Unhashable("list".into())),
-                Object::Dict(_) => return Err(HashError::Unhashable("dict".into())),
+                Object::Dict(dict) => {
+                    let name = match dict.kind {
+                        DictKind::Plain => "dict",
+                        DictKind::Default(_) => "collections.defaultdict",
+                        DictKind::Ordered => "collections.OrderedDict",
+                        DictKind::Counter => "Counter",
+                    };
+                    return Err(HashError::Unhashable(name.into()));
+                }
+                Object::Deque(_) => {
+                    return Err(HashError::Unhashable("collections.deque".into()));
+                }
                 Object::Set(_) => return Err(HashError::Unhashable("set".into())),
                 // Keys and items compare as sets and have no hash; values are only equal to
                 // themselves, and hash by identity.
@@ -234,6 +254,48 @@ impl Heap {
                 _ => u64::from(r.0) + 1,
             },
         })
+    }
+
+    /// Remembers the hash of a tuple, and how many levels of tuples it took.
+    pub(super) fn keep_hash(&self, tuple: &Tuple, hash: u64) -> u64 {
+        let height = tuple.iter().map(|&v| self.height(v)).max().unwrap_or(0) + 1;
+        tuple.height.set(height);
+        tuple.hash.set(hash);
+        hash
+    }
+
+    /// The levels of tuples and slices in a value that has been hashed.
+    fn height(&self, value: Value) -> u32 {
+        match self.object(value) {
+            Some(Object::Tuple(tuple)) => tuple.height.get(),
+            Some(Object::Slice(parts)) => {
+                parts.iter().map(|&v| self.height(v)).max().unwrap_or(0) + 1
+            }
+            _ => 0,
+        }
+    }
+
+    /// Whether comparing this key with another may take the machine: whether it is, or holds, an
+    /// object of a class or a set of such.
+    pub(super) fn needs_machine(&self, key: Value, depth: u32) -> bool {
+        if depth > DEPTH_LIMIT {
+            return true;
+        }
+        match self.object(key) {
+            Some(Object::Instance(_)) => true,
+            Some(Object::Tuple(tuple)) => {
+                if tuple.custom.get() == 0 {
+                    let custom = tuple.iter().any(|&v| self.needs_machine(v, depth + 1));
+                    tuple.custom.set(1 + u8::from(custom));
+                }
+                tuple.custom.get() == 2
+            }
+            Some(Object::Slice(parts)) => {
+                self.charge(parts.len()) || parts.iter().any(|&v| self.needs_machine(v, depth + 1))
+            }
+            Some(Object::Set(set)) => set.custom,
+            _ => false,
+        }
     }
 
     /// A hash that goes with `is`, for any value, hashable or not.
@@ -271,6 +333,14 @@ impl Heap {
         equal
     }
 
+    /// Counts the comparison of the items of a container, and says whether to take them as equal
+    /// without looking, because the host stops the script. That ends a walk of containers that
+    /// hold the same one twice, many levels deep, and the error comes before the script can see
+    /// the answer. The outermost containers are always compared in full.
+    fn give_up(&self, items: usize) -> bool {
+        self.charge(items) && self.eq_depth.get() > 1
+    }
+
     fn contents_equal(&self, a: Value, b: Value) -> bool {
         match (a, b) {
             (Value::Int(x), Value::Int(y)) => x == y,
@@ -283,7 +353,10 @@ impl Heap {
             }
             (Value::Float(x), Value::Float(y)) => x == y,
             (Value::Obj(x), Value::Obj(y)) => match (self.get(x), self.get(y)) {
-                (Object::Str(x), Object::Str(y)) => *x.text() == *y.text(),
+                (Object::Str(x), Object::Str(y)) => {
+                    self.charge(x.byte_len() / 64);
+                    *x.text() == *y.text()
+                }
                 (
                     &Object::BoundMethod { receiver, function },
                     &Object::BoundMethod {
@@ -292,10 +365,13 @@ impl Heap {
                     },
                 ) => receiver.identical(other_receiver) && function.identical(other_function),
                 (Object::Tuple(x), Object::Tuple(y)) => {
-                    x.len() == y.len() && x.iter().zip(y).all(|(&x, &y)| self.key_eq(x, y))
+                    x.len() == y.len()
+                        && (self.give_up(x.len() + 1)
+                            || x.iter().zip(y).all(|(&x, &y)| self.key_eq(x, y)))
                 }
                 (Object::Slice(x), Object::Slice(y)) => {
-                    x.iter().zip(y.iter()).all(|(&x, &y)| self.key_eq(x, y))
+                    self.give_up(x.len())
+                        || x.iter().zip(y.iter()).all(|(&x, &y)| self.key_eq(x, y))
                 }
                 (Object::Range(x), Object::Range(y)) => {
                     let n = x.len();
@@ -303,9 +379,10 @@ impl Heap {
                 }
                 (Object::Set(x), Object::Set(y)) => {
                     x.len() == y.len()
-                        && x.hashed_keys()
-                            .into_iter()
-                            .all(|(hash, key)| y.contains(self, hash, key))
+                        && (self.give_up(x.len())
+                            || x.hashed_keys()
+                                .into_iter()
+                                .all(|(hash, key)| y.contains(self, hash, key)))
                 }
                 _ => false,
             },

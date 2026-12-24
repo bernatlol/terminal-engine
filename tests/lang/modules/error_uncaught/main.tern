@@ -1,0 +1,4 @@
+import levels
+
+print(levels.load(0))
+print(levels.load(5))

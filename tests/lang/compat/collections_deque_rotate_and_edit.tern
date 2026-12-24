@@ -1,0 +1,22 @@
+import collections
+
+d = collections.deque(range(8))
+d.rotate(3)
+print(d)
+d.rotate(-5)
+print(d)
+d.rotate()
+print(d)
+d.rotate(19)
+print(d)
+d.reverse()
+print(d)
+d.insert(2, 99)
+d.remove(0)
+print(d, d.count(99), d.index(99))
+d[0] = -1
+del d[1]
+print(d)
+c = d.copy()
+c.append(5)
+print(len(d), len(c), d == c, d != c)

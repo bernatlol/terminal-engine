@@ -1,0 +1,32 @@
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Bag:
+    owner: str
+    items: list = field(default_factory=list)
+    counts: dict = field(default_factory=dict)
+    size: int = field(default=10)
+
+
+a = Bag("a")
+b = Bag("b")
+a.items.append("key")
+a.counts["key"] = 1
+print(a)
+print(b)
+print(a.items is b.items, Bag("c", ["x"], {}, 3))
+made = []
+
+
+def make():
+    made.append(len(made))
+    return len(made)
+
+
+@dataclass
+class Numbered:
+    n: int = field(default_factory=make)
+
+
+print(Numbered(), Numbered(), Numbered(100), made)

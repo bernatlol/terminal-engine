@@ -1,0 +1,10 @@
+from itertools import groupby
+
+for key, group in groupby("aaabccccaa"):
+    print(key, len(list(group)))
+words = ["ant", "ape", "bat", "bee", "cow", "axe"]
+for letter, group in groupby(words, key=lambda w: w[0]):
+    print(letter, list(group))
+data = [1, 3, 5, 2, 4, 7, 9]
+print([(odd, list(g)) for odd, g in groupby(data, lambda n: n % 2 == 1)])
+print(list(groupby([])))

@@ -1,0 +1,11 @@
+import math
+
+print(math.gcd(12, 18), math.gcd(-12, 18), math.gcd(0, 0), math.gcd(7, 0))
+print(math.gcd(24, 36, 60), math.gcd(), math.gcd(-5))
+print(math.lcm(4, 6), math.lcm(3, 5, 7), math.lcm(0, 5), math.lcm(), math.lcm(-4, 6))
+for n in [0, 1, 5, 10, 20]:
+    print(n, math.factorial(n))
+try:
+    math.gcd(1.5, 2)
+except TypeError:
+    print("gcd of a float: TypeError")

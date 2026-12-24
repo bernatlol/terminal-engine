@@ -1,0 +1,11 @@
+from math import sqrt, floor, pi as PI
+import math as m
+
+def circle_area(radius):
+    return PI * radius ** 2
+
+print(sqrt(144), floor(-1.5), circle_area(2))
+print(m.sqrt is sqrt, m.pi == PI)
+points = [(3, 4), (6, 8), (5, 12)]
+print([int(sqrt(x * x + y * y)) for x, y in points])
+print(list(map(floor, [1.9, -1.9])))

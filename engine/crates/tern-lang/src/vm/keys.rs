@@ -17,13 +17,7 @@ use super::value::Value;
 impl Vm {
     /// Whether comparing this key with another may take the machine.
     pub(super) fn needs_machine(&self, key: Value) -> bool {
-        match self.heap.object(key) {
-            Some(Object::Instance(_)) => true,
-            Some(Object::Tuple(items)) => items.iter().any(|&item| self.needs_machine(item)),
-            Some(Object::Slice(parts)) => parts.iter().any(|&part| self.needs_machine(part)),
-            Some(Object::Set(set)) => set.custom,
-            _ => false,
-        }
+        self.heap.needs_machine(key, 0)
     }
 
     /// `hash(value)`, or why there is none. An error is one that a `__hash__` raised.
@@ -39,6 +33,13 @@ impl Vm {
     fn hash_with_methods(&mut self, value: Value) -> VmResult<Result<u64, HashError>> {
         let (items, slice) = match self.heap.object(value) {
             Some(Object::Instance(_)) => return self.instance_hash(value),
+            Some(Object::Tuple(tuple)) if tuple.hash.get() != 0 => {
+                let deep = self.hash_depth + tuple.height.get() > DEPTH_LIMIT;
+                return Ok(match deep {
+                    true => Err(HashError::TooDeep),
+                    false => Ok(tuple.hash.get()),
+                });
+            }
             Some(Object::Tuple(items)) => (items.to_vec(), false),
             Some(Object::Slice(parts)) => (parts.to_vec(), true),
             _ => return Ok(self.heap.hash(value)),
@@ -51,15 +52,20 @@ impl Vm {
         let hashes = self.hash_items(items);
         self.hash_depth -= 1;
         self.roots.truncate(roots);
-        Ok(hashes?.map(|hashes| match slice {
-            true => hash_slice(hashes),
-            false => hash_tuple(hashes),
-        }))
+        Ok(
+            hashes?.map(|hashes| match (slice, self.heap.object(value)) {
+                (false, Some(Object::Tuple(tuple))) => {
+                    self.heap.keep_hash(tuple, hash_tuple(hashes))
+                }
+                _ => hash_slice(hashes),
+            }),
+        )
     }
 
     fn hash_items(&mut self, items: Vec<Value>) -> VmResult<Result<Vec<u64>, HashError>> {
         let mut hashes = Vec::with_capacity(items.len());
         for item in items {
+            self.work(1)?;
             match self.hash_with_methods(item)? {
                 Ok(hash) => hashes.push(hash),
                 Err(e) => return Ok(Err(e)),
@@ -198,6 +204,7 @@ impl Vm {
     /// are rooted until the caller cuts the root list back.
     pub(super) fn rooted_members(&mut self, set: Value) -> Vec<(u64, Value)> {
         let members = self.set(set).hashed_keys();
+        self.charge(members.len());
         self.roots.extend(members.iter().map(|&(_, key)| key));
         members
     }
@@ -205,6 +212,7 @@ impl Vm {
     /// The same for the entries of a dictionary.
     pub(super) fn rooted_entries(&mut self, dict: Value) -> Vec<(u64, Value, Value)> {
         let entries = self.dict(dict).hashed_entries();
+        self.charge(entries.len());
         for &(_, key, value) in &entries {
             self.roots.extend([key, value]);
         }

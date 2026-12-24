@@ -1,0 +1,21 @@
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
+
+scores: Dict[str, List[int]] = {}
+best: Optional[int] = None
+pair: Tuple[int, str] = (1, "a")
+anything: Any = 3
+seen: Set[int] = set()
+
+
+def add(name: str, value: Union[int, float]) -> List[int]:
+    scores.setdefault(name, []).append(int(value))
+    return scores[name]
+
+
+def apply(fn: Callable[[int], int], xs: List[int]) -> List[int]:
+    return [fn(x) for x in xs]
+
+
+print(add("a", 1), add("a", 2.9))
+print(apply(lambda n: n * n, [1, 2, 3]))
+print(scores, best, pair, anything, len(seen))

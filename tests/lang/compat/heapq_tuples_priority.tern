@@ -1,0 +1,9 @@
+from heapq import heappush, heappop
+
+queue = []
+tasks = [(2, "draw"), (0, "input"), (1, "update"), (2, "audio"), (0, "clock")]
+for order, (priority, name) in enumerate(tasks):
+    heappush(queue, (priority, order, name))
+while queue:
+    priority, order, name = heappop(queue)
+    print(priority, order, name)

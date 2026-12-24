@@ -1,0 +1,11 @@
+from dataclasses import dataclass
+
+print("defining")
+
+
+@dataclass
+class Bad:
+    items: list = []
+
+
+print("not reached")

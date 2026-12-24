@@ -1,0 +1,9 @@
+import math
+
+print(math.copysign(3, -0.0), math.copysign(-3, 2), math.copysign(0.0, -1))
+for x, y in [(7, 3), (-7, 3), (7, -3), (-7, -3), (7.5, 2), (5, 2), (3, 2)]:
+    print(x, y, math.fmod(x, y), math.remainder(x, y), x % y)
+try:
+    math.fmod(1, 0)
+except ValueError:
+    print("fmod by zero: ValueError")

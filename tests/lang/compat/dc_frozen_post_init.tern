@@ -1,0 +1,26 @@
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Box:
+    w: int
+    h: int
+    tags: list = field(default_factory=list, compare=False)
+
+    def __post_init__(self):
+        # A frozen instance is already read-only here, but what it holds can still change.
+        try:
+            self.w = 0
+        except AttributeError as e:
+            print("blocked:", e)
+        self.tags.append(self.w * self.h)
+
+    @property
+    def area(self):
+        return self.w * self.h
+
+
+b = Box(2, 3)
+print(b, b.area)
+b.tags.append("x")
+print(b.tags, b == Box(2, 3))

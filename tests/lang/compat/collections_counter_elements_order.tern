@@ -1,0 +1,9 @@
+from collections import Counter
+
+c = Counter(b=2, a=3, gone=0, negative=-2)
+print(list(c.elements()))
+words = "the cat and the dog and the bird".split()
+freq = Counter(words)
+for word, n in freq.most_common(4):
+    print(f"{word:<6}{n}")
+print(max(freq, key=freq.get), dict(freq))

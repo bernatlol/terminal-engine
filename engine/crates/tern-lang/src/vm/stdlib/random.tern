@@ -1,0 +1,14 @@
+"""Random numbers: the generator of CPython, so that a seed gives the same ones."""
+
+_inst = Random()
+seed = _inst.seed
+random = _inst.random
+uniform = _inst.uniform
+randint = _inst.randint
+randrange = _inst.randrange
+choice = _inst.choice
+choices = _inst.choices
+shuffle = _inst.shuffle
+sample = _inst.sample
+gauss = _inst.gauss
+getrandbits = _inst.getrandbits

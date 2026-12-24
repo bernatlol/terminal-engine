@@ -1,0 +1,4 @@
+import ping
+
+print(ping.hit(3))
+print(ping.hit(4))

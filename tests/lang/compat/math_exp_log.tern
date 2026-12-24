@@ -1,0 +1,17 @@
+import math
+
+print(math.exp(0), math.exp(1), math.exp(-2.5))
+print(math.exp2(10), math.expm1(1e-10))
+print(math.log(1), math.log(math.e), math.log(10))
+print(math.log(8, 2), math.log(100, 10), math.log(1000, 10))
+print(math.log2(1024), math.log10(1000), math.log1p(1e-10))
+print(math.log(2 ** 62), math.log2(2 ** 62))
+for bad in [0, -1, -2.5]:
+    try:
+        math.log(bad)
+    except ValueError:
+        print("log", bad, "ValueError")
+try:
+    math.exp(1000)
+except OverflowError as error:
+    print("OverflowError:", error)
