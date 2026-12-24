@@ -19,10 +19,10 @@ use crate::image::{new_image, optional_image};
 use crate::math::{ColorObject, new_color, new_mat, new_quat, new_ray, new_vector, quat_of};
 use crate::memory::{self, Kind};
 use crate::mesh::{material_of, mesh_of, new_material, new_mesh};
-use crate::node::this;
+use crate::node::{UNNAMED, this};
 
 fn payload(vm: &mut Vm, kind: Kind3D) -> VmResult<Box<dyn Any>> {
-    let handle = node3d::create(&ctx(vm).shared, kind, kind.name(), None);
+    let handle = node3d::create(&ctx(vm).shared, kind, kind.name(), Some(UNNAMED));
     Ok(Box::new(handle))
 }
 

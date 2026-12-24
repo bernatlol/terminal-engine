@@ -487,3 +487,75 @@ fn esc_after_f5_leaves_with_the_error() {
     let said = terminal.after_the_window();
     assert!(said.contains("SyntaxError"), "{said:?}");
 }
+
+/// A terminal that does not say when a key is let go: the key is let go when it stops repeating,
+/// and the next tap is a press again.
+#[test]
+fn a_key_tapped_twice_is_pressed_twice() {
+    let game = "import te\n\
+        taps = []\n\
+        def update(dt):\n\
+        \x20   if te.key_pressed('enter'):\n\
+        \x20       taps.append(1)\n\
+        \x20       if len(taps) == 2:\n\
+        \x20           te.quit()\n\
+        \x20   te.text(1, 1, 'READY')\n\
+        te.run(update)\n\
+        print('twice', te.key_down('q'))\n";
+    let dir = scripts("run-taps", &[("taps.tern", game)]);
+    let mut terminal = Terminal::start(&dir, &["run", "taps.tern"]);
+    terminal.playing(b"READY");
+    terminal.send(b"\r");
+    // Longer than a key is waited for before its first repeat.
+    terminal.read(Duration::from_millis(1200), None);
+    terminal.send(b"\r");
+    let status = terminal.wait().expect("the second tap ends the game");
+    assert!(status.success(), "{status}");
+    assert!(terminal.after_the_window().contains("twice"));
+}
+
+/// Ctrl+C at the question about a permission is a no, and the program stops: typed, or sent from
+/// outside, asked by `te.fs` or by `open`.
+#[test]
+fn ctrl_c_at_the_permission_question_stops_the_program() {
+    let by_te = "import te\n\
+        try:\n\
+        \x20   te.fs.read_text('../secret.txt')\n\
+        except PermissionError:\n\
+        \x20   pass\n\
+        print('went on')\n";
+    let by_open = "try:\n\
+        \x20   open('../secret.txt')\n\
+        except PermissionError:\n\
+        \x20   pass\n\
+        for i in range(100000):\n\
+        \x20   pass\n\
+        print('went on')\n";
+    let dir = scripts("run-ask", &[("secret.txt", "hidden\n")]);
+    std::fs::create_dir_all(dir.join("game")).expect("a folder");
+    for (name, source) in [
+        ("tern.toml", ""),
+        ("reads.tern", by_te),
+        ("opens.tern", by_open),
+    ] {
+        std::fs::write(dir.join("game").join(name), source).expect("a file");
+    }
+    for (file, typed) in [
+        ("reads.tern", true),
+        ("reads.tern", false),
+        ("opens.tern", true),
+    ] {
+        let mut terminal = Terminal::start(&dir.join("game"), &["run", file]);
+        terminal.expect(b"Allow?");
+        terminal.read(Duration::from_millis(200), None);
+        if typed {
+            terminal.send(b"\x03");
+        } else {
+            terminal.signal(libc::SIGINT);
+        }
+        let status = terminal.wait().expect("Ctrl+C ends the program");
+        assert_eq!(status.code(), Some(130), "{file} {typed}: {status}");
+        assert!(terminal.wrote(b"KeyboardInterrupt"), "{file} {typed}");
+        assert!(!terminal.wrote(b"went on"), "{file} {typed}");
+    }
+}

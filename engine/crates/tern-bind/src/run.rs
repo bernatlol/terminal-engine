@@ -1,5 +1,6 @@
 //! Running a program from start to end, as `tern run` does.
 
+use std::cell::Cell;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -9,7 +10,7 @@ use te_api::engine::TerminalFactory;
 use te_api::permissions::{self, Access};
 use te_api::project::Project;
 use te_api::session::AfterError;
-use te_api::{ErrorFrame, Interrupt, Launch, ScriptError, ScriptHost, Shared, session};
+use te_api::{ErrorFrame, ErrorKind, Interrupt, Launch, ScriptError, ScriptHost, Shared, session};
 use tern_lang::{ErrorClass, Program, Vm};
 
 use crate::host::TernHost;
@@ -127,14 +128,16 @@ fn terminal(mut open: TerminalFactory, mut on_window: Box<dyn FnMut()>) -> Termi
     })
 }
 
-/// Sets what a script may reach and when it has to stop.
-fn guard(vm: &mut Vm, shared: &Shared, ctrl_c: Rc<dyn Fn() -> bool>) {
+/// Sets what a script may reach and when it has to stop. `stopped` is raised by a Ctrl+C that
+/// ended a question about a permission where no exception can say so.
+fn guard(vm: &mut Vm, shared: &Shared, ctrl_c: Rc<dyn Fn() -> bool>, stopped: Rc<Cell<bool>>) {
     let watchdog = te_api::watchdog::watchdog(shared);
     let engine = shared.clone();
+    let asked = stopped.clone();
     vm.set_interrupt_hook(
         1000,
         Box::new(move || {
-            let interrupt = if ctrl_c() || session::poll_ctrl_c(&engine) {
+            let interrupt = if asked.take() || ctrl_c() || session::poll_ctrl_c(&engine) {
                 Interrupt::CtrlC
             } else if watchdog.expired() {
                 Interrupt::Blocked
@@ -157,8 +160,13 @@ fn guard(vm: &mut Vm, shared: &Shared, ctrl_c: Rc<dyn Fn() -> bool>) {
         };
         // Scripts name files from where they were started; the engine from the project.
         std::path::absolute(path).is_ok_and(|path| {
-            path.to_str()
-                .is_some_and(|path| permissions::check(&engine, "open", path, access).is_ok())
+            path.to_str().is_some_and(|path| {
+                let checked = permissions::check(&engine, "open", path, access);
+                if matches!(&checked, Err(e) if e.kind == ErrorKind::KeyboardInterrupt) {
+                    stopped.set(true);
+                }
+                checked.is_ok()
+            })
         })
     }));
 }
@@ -220,7 +228,8 @@ pub fn run_script(request: RunRequest) -> u8 {
             vm.set_random_seed(seed);
         }
         crate::register(&mut vm, shared.clone());
-        guard(&mut vm, &shared, ctrl_c.clone());
+        let stopped = Rc::new(Cell::new(false));
+        guard(&mut vm, &shared, ctrl_c.clone(), stopped.clone());
         // After F5 the terminal is still the game's.
         if session::window_open(&shared) {
             TernHost::new(&mut vm).terminal_owned(true);
@@ -230,6 +239,11 @@ pub fn run_script(request: RunRequest) -> u8 {
             Err(unreadable) => unreadable_outcome(&mut vm, &shared, &path, unreadable),
         };
         match outcome {
+            // The script ended before it could be stopped.
+            Outcome::Ended(0) if stopped.get() => {
+                say("KeyboardInterrupt");
+                break 130;
+            }
             Outcome::Ended(code) => break code,
             Outcome::Failed(code, text) => {
                 session::close(&shared);

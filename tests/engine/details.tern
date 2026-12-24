@@ -1,0 +1,116 @@
+# Names of parameters, copies, node names, signals and tweens.
+# tern run: --frames 2000
+import copy
+import te
+
+# The parameters have the names of the API.
+print(te.key_down(k="a"), te.key_pressed(k="a"), te.key_released(k="a"))
+print(te.mouse.down(b="left"), te.mouse.pressed(b="left"), te.mouse.released(b="left"))
+a, b = te.vec3(1, 0, 0), te.vec3(0, 1, 0)
+print(a.dot(o=b), a.cross(o=b), round(a.distance(o=b), 3), a.lerp(o=b, t=0.5))
+print(te.vec2(1, 0).rotated(a=0))
+print(te.BLACK.lerp(o=te.WHITE, t=1) == te.WHITE)
+print(te.quat().slerp(o=te.quat(), t=0.5) == te.quat())
+
+# Vectors, colors and the other values can be copied.
+v = te.vec2(1, 2)
+w, x = copy.copy(v), copy.deepcopy([v, v])
+v.x = 9
+print(w, x, x[0] is x[1])
+for value in [te.RED, te.vec3(), te.vec4(), te.rect(1, 2, 3, 4), te.quat(), te.mat4()]:
+    assert copy.copy(value) == value and copy.deepcopy(value) == value
+node = te.Node3D(position=te.vec3(1, 2, 3))
+held = copy.copy(node.position)
+node.position.x = 5
+print(held)
+
+# A node has the name of its class, whether or not it says so to its base.
+class Player(te.Node):
+    def __init__(self):
+        self.hp = 3
+
+class Rock(te.Node3D):
+    def __init__(self):
+        pass
+
+class Named(te.Node):
+    def __init__(self):
+        self.name = "hero"
+
+root = te.Node()
+for n in [Player(), Rock(), Named()]:
+    print(n.name, end=" ")
+    root.add(n)
+print([n.name for n in root.children], root.find("Player").hp, root.find("Rock") is not None)
+
+# Arguments meant for what is not built do not hide that it is not.
+for make in [lambda: te.Sprite(None), lambda: te.Label("x", fg=te.RED), lambda: te.Area(shape=1)]:
+    try:
+        make()
+    except NotImplementedError as e:
+        print(e)
+
+class Hero(te.Sprite):
+    def __init__(self):
+        super().__init__(image=None)
+
+try:
+    Hero()
+except NotImplementedError as e:
+    print(e)
+
+# Signals: many connections, and an `__eq__` that disconnects others.
+signal = te.Signal()
+heard = []
+
+class Listener:
+    def __init__(self, n):
+        self.n = n
+    def hear(self):
+        heard.append(self.n)
+
+listeners = [Listener(n) for n in range(1500)]
+for listener in listeners:
+    signal.connect(listener.hear)
+    signal.connect(listener.hear)
+for listener in listeners[5:]:
+    signal.disconnect(listener.hear)
+signal.emit()
+print(heard)
+
+class Meddler:
+    others = []
+    signal = None
+    def __call__(self):
+        pass
+    def __eq__(self, other):
+        for o in Meddler.others:
+            Meddler.others = []
+            Meddler.signal.disconnect(o)
+        return self is other
+
+s = te.Signal()
+first, second, third = lambda: 1, lambda: 2, Meddler()
+s.connect(first)
+s.connect(second)
+s.connect(third)
+Meddler.signal = s
+Meddler.others = [first, second]
+s.disconnect(third)
+print("disconnected")
+
+# A second tween of the color of a material takes the place of the first.
+mesh = te.MeshInstance(te.Mesh.cube(), te.Material(color=te.BLACK))
+app = te.App()
+app.root.add(mesh)
+
+async def fade():
+    first = te.tween(mesh.material, "color", te.RED, 2.0)
+    await te.wait(0.1)
+    te.tween(mesh.material, "color", te.BLUE, 0.2)
+    await te.wait(0.5)
+    print(first.done, mesh.material.color == te.BLUE)
+    app.quit()
+
+te.spawn(fade())
+app.run()

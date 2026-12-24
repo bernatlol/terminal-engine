@@ -18,6 +18,10 @@ pub(crate) fn new_node(vm: &mut Vm, name: Option<&str>) -> (NodeId, HostValue) {
     (id, held(vm, "Node", handle))
 }
 
+/// The name of a node until its `__init__` gives it one: a class that derives from a node and
+/// does not call that of its base has the name of the class anyway.
+pub(crate) const UNNAMED: &str = "";
+
 /// The node of a node object.
 pub(crate) fn node_of(vm: &mut Vm, value: Value, what: &str) -> VmResult<NodeId> {
     match vm.payload::<Rc<NodeHandle>>(value) {
@@ -62,6 +66,10 @@ fn add(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let values = args.bind("Node.add", 1, &["n"], 1, &[])?;
     let parent = this(vm, &args)?;
     let child = node_of(vm, values[0], "Node.add: n")?;
+    if node::name(&ctx(vm).shared, child) == UNNAMED {
+        let name = class_of(vm, values[0]);
+        node::set_name(&ctx(vm).shared, child, &name);
+    }
     let parent_object = Obj::new(vm.to_host(args.positional[0]));
     let child_object = Obj::new(vm.to_host(values[0]));
     let shared = ctx(vm).shared.clone();
@@ -156,9 +164,17 @@ fn setattr(vm: &mut Vm, args: Args) -> VmResult<Value> {
     Ok(Value::None)
 }
 
+fn class_of(vm: &mut Vm, object: Value) -> String {
+    let object = vm.to_host(object);
+    vm.class_name(&object)
+}
+
 fn name(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let id = this(vm, &args)?;
-    let name = node::name(&ctx(vm).shared, id);
+    let mut name = node::name(&ctx(vm).shared, id);
+    if name == UNNAMED {
+        name = class_of(vm, args.positional[0]);
+    }
     Ok(text_value(vm, &name))
 }
 
@@ -249,7 +265,7 @@ static NODE: ClassSpec = ClassSpec {
     subclassable: true,
     dictionary: true,
     construct: Construct::Payload(|vm| {
-        let handle = node::create(&ctx(vm).shared, "Node", None, te_scene::Plain);
+        let handle = node::create(&ctx(vm).shared, "Node", Some(UNNAMED), te_scene::Plain);
         Ok(Box::new(handle))
     }),
     methods: &[
