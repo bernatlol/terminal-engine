@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Instant;
 
-use te_input::{Binding, Input};
-use te_term::{Event, Key, KeyKind, MouseButton, MouseKind};
+use te_input::{Binding, Gamepads, Input, PadAxis, PadButton};
+use te_term::{Backend, Event, Key, KeyKind, MouseButton, MouseKind};
 
 use crate::engine::Shared;
 use crate::error::{ApiError, ApiResult};
@@ -59,6 +59,10 @@ pub(crate) struct State {
     pub events: Vec<Rc<InputEvent>>,
     /// Names that `bind` has been called with, bound to something or not.
     actions: HashSet<String>,
+    /// Listening to gamepads, from the first time a program asks about one.
+    pads: Option<Gamepads>,
+    /// What `te.clipboard.set` was last given.
+    clipboard: String,
 }
 
 /// What an [`InputEvent`] is about.
@@ -217,8 +221,33 @@ pub(crate) fn handle(shared: &Shared, event: &Event, now: Instant) {
     });
 }
 
-/// Once per frame, before the steps: where gamepads will be polled.
-pub(crate) fn frame(_shared: &Shared) {}
+/// Once per frame, before the steps: what happened on the gamepads.
+pub(crate) fn frame(shared: &Shared) {
+    shared.with(|e| {
+        let state = &mut e.input;
+        if let Some(pads) = &mut state.pads {
+            pads.poll(&mut state.input);
+        }
+    });
+}
+
+/// Starts listening to gamepads, the first time the program asks about one. Headless runs have none,
+/// so that they are the same on every machine.
+fn listen(shared: &Shared) {
+    shared.with(|e| {
+        let headless = e.options.headless || e.session.headless;
+        if !headless && e.input.pads.is_none() {
+            let mut pads = Gamepads::open();
+            pads.poll(&mut e.input.input);
+            e.input.pads = Some(pads);
+        }
+    });
+}
+
+/// Whether one of these names is a button or a stick of a gamepad.
+fn names_a_pad<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
+    names.into_iter().any(|name| name.starts_with("pad:"))
+}
 
 /// The events not yet given to nodes.
 pub(crate) fn take_events(shared: &Shared) -> Vec<Rc<InputEvent>> {
@@ -256,6 +285,9 @@ pub fn key_released(shared: &Shared, name: &str) -> ApiResult<bool> {
 /// `te.axis(neg, pos)`: -1, 0 or 1, or in between with a stick. Each name is an action, or a key or
 /// button.
 pub fn axis(shared: &Shared, negative: &str, positive: &str) -> ApiResult<f64> {
+    if names_a_pad([negative, positive]) {
+        listen(shared);
+    }
     shared.with(|e| {
         for name in [negative, positive] {
             if !e.input.actions.contains(name) && Binding::parse(name).is_err() {
@@ -273,6 +305,9 @@ pub fn axis(shared: &Shared, negative: &str, positive: &str) -> ApiResult<f64> {
 pub fn bind(shared: &Shared, action: &str, keys: &[String]) -> ApiResult<()> {
     let names: Vec<&str> = keys.iter().map(String::as_str).collect();
     crate::ledger::note(shared, || crate::ledger::Entry::Binding(action.to_string()));
+    if names_a_pad(names.iter().copied()) {
+        listen(shared);
+    }
     shared.with(|e| {
         e.input
             .input
@@ -372,17 +407,160 @@ pub fn mouse_capture(_shared: &Shared, _capture: bool) -> bool {
     false
 }
 
-/// `te.gamepads()`. Not built yet.
-pub fn gamepads(_shared: &Shared) -> ApiResult<usize> {
-    Err(ApiError::not_implemented("te.gamepads"))
+/// Stick movement smaller than this reads as none, as for `te.axis`.
+const DEAD_ZONE: f64 = 0.2;
+
+/// `te.gamepads()`: how many pads the list has. Every connected gamepad drives one, so it is 0 or 1.
+/// Headless runs have none.
+pub fn gamepads(shared: &Shared) -> usize {
+    listen(shared);
+    shared.with(|e| {
+        let headless = e.options.headless || e.session.headless;
+        let connected = e.input.pads.as_ref().map_or(0, Gamepads::connected);
+        usize::from(!headless && connected > 0)
+    })
 }
 
-/// `te.clipboard.get()`. Not built yet.
-pub fn clipboard_get(_shared: &Shared) -> ApiResult<String> {
-    Err(ApiError::not_implemented("te.clipboard"))
+fn pad_button(name: &str) -> ApiResult<PadButton> {
+    let full = name.strip_prefix("pad:").unwrap_or(name);
+    match Binding::parse(&format!("pad:{full}")) {
+        Ok(Binding::Pad(button)) => Ok(button),
+        _ => Err(ApiError::value(format!(
+            "Gamepad.down: unknown button: {name:?}"
+        ))),
+    }
 }
 
-/// `te.clipboard.set(s)`. Not built yet.
-pub fn clipboard_set(_shared: &Shared, _text: &str) -> ApiResult<()> {
-    Err(ApiError::not_implemented("te.clipboard"))
+fn pad_axis(name: &str) -> ApiResult<PadAxis> {
+    let full = name.strip_prefix("pad:").unwrap_or(name);
+    match Binding::parse(&format!("pad:{full}+")) {
+        Ok(Binding::Stick(axis, _)) => Ok(axis),
+        _ => Err(ApiError::value(format!(
+            "Gamepad.axis: an axis is \"lx\", \"ly\", \"rx\" or \"ry\", not {name:?}"
+        ))),
+    }
+}
+
+/// `Gamepad.axis(name)`: where a stick is, from -1 to 1 (`"lx"`, `"ly"`, `"rx"`, `"ry"`).
+pub fn gamepad_axis(shared: &Shared, name: &str) -> ApiResult<f64> {
+    let axis = pad_axis(name)?;
+    let value = shared.with(|e| f64::from(e.input.input.pad_value(axis)));
+    Ok(if value.abs() > DEAD_ZONE { value } else { 0.0 })
+}
+
+/// `Gamepad.down(button)`: `"a"`, `"b"`, `"x"`, `"y"`, `"lb"`, `"rb"`, `"lt"`, `"rt"`, `"back"`,
+/// `"start"`, `"ls"`, `"rs"`, `"up"`, `"down"`, `"left"` or `"right"`.
+pub fn gamepad_down(shared: &Shared, name: &str) -> ApiResult<bool> {
+    let button = pad_button(name)?;
+    Ok(shared.with(|e| e.input.input.pad_down(button)))
+}
+
+/// `Gamepad.rumble(...)`: no gamepad is made to shake yet, so it does nothing.
+pub fn gamepad_rumble(_shared: &Shared) {}
+
+/// Longest text that is sent to the terminal's clipboard; terminals refuse long ones anyway.
+const MOST_SENT: usize = 1 << 20;
+
+/// `te.clipboard.get()`: what the program last set. The system's clipboard is not read.
+pub fn clipboard_get(shared: &Shared) -> String {
+    shared.with(|e| e.input.clipboard.clone())
+}
+
+/// `te.clipboard.set(s)`: kept for `get` and, while a window is open, sent to the terminal (OSC 52),
+/// which puts it on the system's clipboard if it allows that.
+pub fn clipboard_set(shared: &Shared, text: &str) {
+    if shared.with(|e| e.ledger.discards_writes()) {
+        return;
+    }
+    let old = shared.with(|e| std::mem::replace(&mut e.input.clipboard, text.to_string()));
+    drop(old);
+    if text.len() > MOST_SENT {
+        tracing::warn!("the text is too long for the terminal's clipboard");
+        return;
+    }
+    if let Some(mut terminal) = crate::session::backend(shared) {
+        let sequence = format!("\x1b]52;c;{}\x07", base64(text.as_bytes()));
+        if let Err(error) = terminal.present(sequence.into_bytes()) {
+            tracing::warn!("the clipboard could not be set: {error}");
+        }
+    }
+}
+
+/// Base64 with padding, as OSC 52 takes it.
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let byte = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));
+        let n = byte(0) << 16 | byte(1) << 8 | byte(2);
+        for digit in 0..4 {
+            if digit <= chunk.len() {
+                out.push(char::from(DIGITS[(n >> (18 - 6 * digit) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::Launch;
+    use crate::error::ErrorKind;
+    use crate::project::Project;
+
+    #[test]
+    fn base64_as_the_standard_writes_it() {
+        for (plain, coded) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(plain.as_bytes()), coded);
+        }
+    }
+
+    #[test]
+    fn the_pad_is_read_and_drives_actions() {
+        let shared = Shared::new(Launch::headless(Project::bare(".")));
+        assert_eq!(gamepads(&shared), 0);
+        bind(&shared, "jump", &["pad:a".to_string()]).unwrap();
+        bind(&shared, "go", &["pad:lx+".to_string()]).unwrap();
+        bind(&shared, "back", &["pad:lx-".to_string()]).unwrap();
+        assert!(!gamepad_down(&shared, "a").unwrap());
+        // As a gamepad would.
+        shared.with(|e| {
+            e.input.input.pad_button(PadButton::A, true);
+            e.input.input.pad_axis(PadAxis::LeftX, 0.5);
+            e.input.input.pad_axis(PadAxis::LeftY, 0.1);
+        });
+        frame(&shared);
+        assert!(gamepad_down(&shared, "a").unwrap() && gamepad_down(&shared, "pad:a").unwrap());
+        assert!(!gamepad_down(&shared, "b").unwrap());
+        assert_eq!(gamepad_axis(&shared, "lx").unwrap(), 0.5);
+        assert_eq!(gamepad_axis(&shared, "ly").unwrap(), 0.0, "the dead zone");
+        assert_eq!(gamepad_axis(&shared, "pad:rx").unwrap(), 0.0);
+        assert!(action_down(&shared, "jump") && action_pressed(&shared, "jump"));
+        assert_eq!(axis(&shared, "back", "go").unwrap(), 0.5);
+        assert_eq!(axis(&shared, "pad:lx-", "pad:lx+").unwrap(), 0.5);
+        gamepad_rumble(&shared);
+        for wrong in ["", "z", "lx+", "lx"] {
+            assert_eq!(
+                gamepad_down(&shared, wrong).unwrap_err().kind,
+                ErrorKind::Value
+            );
+        }
+        for wrong in ["", "a", "lz", "lx+"] {
+            assert_eq!(
+                gamepad_axis(&shared, wrong).unwrap_err().kind,
+                ErrorKind::Value
+            );
+        }
+    }
 }
