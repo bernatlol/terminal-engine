@@ -273,6 +273,16 @@ fn the_modules_of_a_project_are_known() {
     );
     let shown = hover(&source, line, column, Some(root)).expect("explained");
     assert!(shown.markdown.contains("Doubles."), "{}", shown.markdown);
+
+    let (source, line, column) = cursor("from util import twice\ntw|ice(1)\n");
+    let shown = hover(&source, line, column, Some(root)).expect("explained");
+    assert!(
+        shown.markdown.contains("def twice(x)"),
+        "{}",
+        shown.markdown
+    );
+    let target = definition(&source, line, column, Some(root)).expect("found");
+    assert_eq!(target.file, Some(root.join("util.tern")));
 }
 
 fn problems(folder: Option<&std::path::Path>, source: &str) -> Vec<String> {

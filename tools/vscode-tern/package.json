@@ -1,8 +1,8 @@
 {
   "name": "tern",
   "displayName": "Tern",
-  "description": "Tern for Terminal Engine: colors, live errors, formatting and completion of the te API (scripts cannot use te yet).",
-  "version": "0.1.0",
+  "description": "Tern for Terminal Engine: colors, live errors, completion and hover for the te API, go to definition and formatting.",
+  "version": "0.2.0",
   "publisher": "terminal-engine",
   "license": "GPL-3.0-only",
   "engines": {

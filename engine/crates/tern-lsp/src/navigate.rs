@@ -125,6 +125,17 @@ fn top_level<'a>(symbols: &'a Symbols, name: &str) -> Option<&'a Binding> {
         .find(|b| b.scope.is_empty() && b.target == name)
 }
 
+/// What a name that was imported from a module of the project is there.
+fn describe_imported(binding: &Binding, folder: Option<&Path>) -> Option<String> {
+    let Value::Imported { module, name } = &binding.value else {
+        return None;
+    };
+    let found = project::find(&project::roots(folder?), module)?;
+    let text = std::fs::read_to_string(&found.file).ok()?;
+    let other = Symbols::new(&text, found.file.parent());
+    describe_binding(&text, &other, top_level(&other, name)?)
+}
+
 /// What the name at a position is (line from 0, column in UTF-16 units).
 pub fn hover(source: &str, line: usize, column: usize, folder: Option<&Path>) -> Option<Hover> {
     let blanked = blank(source);
@@ -133,7 +144,8 @@ pub fn hover(source: &str, line: usize, column: usize, folder: Option<&Path>) ->
     let (last, before) = at.chain.split_last()?;
     let markdown = if before.is_empty() {
         match binding_at(&symbols, &at, last.name) {
-            Some(binding) => describe_binding(source, &symbols, binding)?,
+            Some(binding) => describe_imported(binding, folder)
+                .or_else(|| describe_binding(source, &symbols, binding))?,
             None if last.name == "te" => describe_entry(api().owner("te")?),
             None => return None,
         }
