@@ -188,6 +188,8 @@ pub fn run_script(request: RunRequest) -> u8 {
     });
     launch.open_terminal = terminal(launch.open_terminal, on_window);
     let shared = Shared::new(launch);
+    let signal = ctrl_c.clone();
+    session::on_ctrl_c_signal(&shared, move || signal());
     let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
     let code = loop {
         let out = Stream::out(shared.clone(), failure.clone());
