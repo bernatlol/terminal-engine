@@ -363,7 +363,7 @@ impl Vm {
         }
         // The members of an `IntEnum` are integers in all that their class does not say.
         let (x, y) = (self.unwrap_int(a), self.unwrap_int(b));
-        if !x.identical(a) || !y.identical(b) {
+        if !takes_anything && (!x.identical(a) || !y.identical(b)) {
             return self.binary_op(op, x, y, false);
         }
         if let Some(result) = self.collection_op(op, a, b, inplace)? {

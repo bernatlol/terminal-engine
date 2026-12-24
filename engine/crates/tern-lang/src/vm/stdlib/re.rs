@@ -35,6 +35,7 @@ pub(crate) struct Compiled {
     flags: i64,
     names: Vec<Option<String>>,
     dollar: bool,
+    empty_again: Vec<usize>,
     search: Regex,
     /// The same pattern that has to end where the text ends.
     full: OnceCell<Option<Regex>>,
@@ -77,6 +78,17 @@ impl Compiled {
 
     /// The first match from a byte position.
     fn run(&self, text: &str, from: usize, mode: Mode) -> Option<Groups> {
+        let mut groups = self.matched(text, from, mode)?;
+        for &group in &self.empty_again {
+            if let Some(Some((start, end))) = groups.get_mut(group) {
+                *start = *end;
+            }
+        }
+        Some(groups)
+    }
+
+    /// What the engine finds.
+    fn matched(&self, text: &str, from: usize, mode: Mode) -> Option<Groups> {
         if mode == Mode::Full {
             let full = self
                 .full
@@ -163,6 +175,7 @@ impl Vm {
             flags: translation.flags,
             names: translation.groups,
             dollar: translation.dollar,
+            empty_again: translation.empty_again,
             search,
             full: OnceCell::new(),
         });
@@ -1309,18 +1322,8 @@ pub(super) fn setup(vm: &mut Vm) -> Attributes {
     vm.match_class = found;
     attributes.push(("Pattern", Value::Obj(pattern)));
     attributes.push(("Match", Value::Obj(found)));
-    for (names, flag) in [
-        (["A", "ASCII"], ASCII),
-        (["I", "IGNORECASE"], IGNORECASE),
-        (["L", "LOCALE"], LOCALE),
-        (["M", "MULTILINE"], MULTILINE),
-        (["S", "DOTALL"], DOTALL),
-        (["X", "VERBOSE"], VERBOSE),
-        (["U", "UNICODE"], UNICODE),
-    ] {
-        attributes.extend(names.map(|name| (name, Value::Int(flag))));
-    }
-    attributes.push(("NOFLAG", Value::Int(0)));
+    // The flags are objects of a class of the module's own, made with these.
+    attributes.extend(super::helpers::reflection(vm));
     attributes
 }
 

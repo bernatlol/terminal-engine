@@ -23,6 +23,8 @@ pub(super) enum Bad {
 }
 
 pub(super) struct Translation {
+    /// The groups that end empty where their last match ends.
+    pub empty_again: Vec<usize>,
     pub syntax: String,
     pub flags: i64,
     /// The name of each group, the first at index 0.
@@ -39,7 +41,14 @@ struct Translator {
     groups: Vec<Option<String>>,
     names: HashMap<String, usize>,
     dollar: bool,
+    /// Whether letters match both cases where the translation is.
+    fold: bool,
+    empty_again: Vec<usize>,
 }
+
+/// The four forms of `i` that CPython takes for one another without their case: the engine has no
+/// rule that joins the dotted and the dotless ones.
+const DOTTED: &str = "iI\\x{130}\\x{131}";
 
 /// A character as the engine reads it anywhere, inside a class too.
 fn literal(out: &mut String, c: char) {
@@ -194,6 +203,9 @@ impl Translator {
         let negated = self.eat('^');
         self.out.push_str(if negated { "[^" } else { "[" });
         let mut first = true;
+        // Whether one of the forms of `i` is in the set, and all of them have to be.
+        let mut dotted = false;
+        let fold = self.fold && self.flags & ASCII == 0;
         loop {
             let item_start = self.at;
             let Some(c) = self.next() else {
@@ -223,6 +235,10 @@ impl Translator {
                 let shown: String = self.chars[item_start..self.at].iter().collect();
                 match (item, end) {
                     (Escape::Char(low), Escape::Char(high)) if low <= high => {
+                        dotted |= fold
+                            && ['i', 'I', '\u{130}', '\u{131}']
+                                .iter()
+                                .any(|c| (low..=high).contains(c));
                         literal(&mut self.out, low);
                         self.out.push('-');
                         literal(&mut self.out, high);
@@ -232,7 +248,10 @@ impl Translator {
                 continue;
             }
             match item {
-                Escape::Char(c) => literal(&mut self.out, c),
+                Escape::Char(c) => {
+                    dotted |= fold && matches!(c, 'i' | 'I' | '\u{130}' | '\u{131}');
+                    literal(&mut self.out, c);
+                }
                 Escape::Class(class) => self.out.push_str(&class),
                 _ => {
                     let shown: String = self.chars[item_start..self.at].iter().collect();
@@ -240,8 +259,38 @@ impl Translator {
                 }
             }
         }
+        if dotted {
+            self.out.push_str(DOTTED);
+        }
         self.out.push(']');
         Ok(())
+    }
+
+    /// A character outside classes.
+    fn character(&mut self, c: char) {
+        if self.fold && self.flags & ASCII == 0 && matches!(c, 'i' | 'I' | '\u{130}' | '\u{131}') {
+            self.out.push('[');
+            self.out.push_str(DOTTED);
+            self.out.push(']');
+        } else {
+            literal(&mut self.out, c);
+        }
+    }
+
+    /// Notes a group that repeats without end and can match nothing: CPython goes round it once
+    /// more at the end, which leaves the group empty there.
+    fn repeated_group(&mut self, group: usize, content: usize) {
+        let greedy = matches!(self.peek(), Some('*' | '+'))
+            && !matches!(self.chars.get(self.at + 1), Some('?' | '+'));
+        if !greedy {
+            return;
+        }
+        // Without the `)` at the end.
+        let inside = &self.out[content..self.out.len() - 1];
+        let empty = regex_automata::meta::Regex::new(&format!("\\A(?:{inside})\\z"));
+        if empty.is_ok_and(|regex| regex.is_match("")) {
+            self.empty_again.push(group);
+        }
     }
 
     /// `{m}`, `{m,}`, `{,n}` or `{m,n}` after a `{`, or `None` when it is only a brace.
@@ -403,6 +452,7 @@ impl Translator {
                             return self.error(message, start);
                         }
                         self.flags |= on;
+                        self.fold = self.flags & IGNORECASE != 0;
                         return Ok(true);
                     } else if c == ':' {
                         break;
@@ -419,6 +469,7 @@ impl Translator {
                         "the x and a flags cannot be set for a part of a pattern".into(),
                     ));
                 }
+                self.fold = (self.fold || on & IGNORECASE != 0) && off & IGNORECASE == 0;
                 let (on, off) = (Translator::engine_flags(on), Translator::engine_flags(off));
                 let dash = if off.is_empty() { "" } else { "-" };
                 self.out.push_str(&format!("(?{on}{dash}{off}:"));
@@ -430,8 +481,10 @@ impl Translator {
     }
 
     fn translate(&mut self) -> Result<(), Bad> {
-        // The positions of the open groups, and whether the last thing can be repeated.
-        let mut open: Vec<usize> = Vec::new();
+        // The open groups: where each is in the pattern and in the translation, its number if it
+        // captures, and whether letters matched both cases around it. And whether the last thing
+        // can be repeated.
+        let mut open: Vec<(usize, usize, Option<usize>, bool)> = Vec::new();
         let mut repeatable = false;
         let mut repeated = false;
         while let Some(c) = self.next() {
@@ -491,22 +544,26 @@ impl Translator {
                     repeatable = false;
                 }
                 '(' => {
-                    if self.group(start)? {
-                        repeatable = false;
-                    } else {
-                        open.push(start);
-                        repeatable = false;
+                    let (fold, groups) = (self.fold, self.groups.len());
+                    if !self.group(start)? {
+                        let number = (self.groups.len() > groups).then_some(self.groups.len());
+                        open.push((start, self.out.len(), number, fold));
                     }
+                    repeatable = false;
                 }
                 ')' => {
-                    if open.pop().is_none() {
+                    let Some((_, content, number, fold)) = open.pop() else {
                         return self.error("unbalanced parenthesis", start);
-                    }
+                    };
                     self.out.push(')');
+                    self.fold = fold;
+                    if let Some(number) = number {
+                        self.repeated_group(number, content);
+                    }
                 }
                 '[' => self.set()?,
                 '\\' => match self.escape(start, false)? {
-                    Escape::Char(c) => literal(&mut self.out, c),
+                    Escape::Char(c) => self.character(c),
                     Escape::Class(class) => self.out.push_str(&class),
                     Escape::Assert(assertion) => {
                         self.out.push_str(assertion);
@@ -516,11 +573,11 @@ impl Translator {
                         return Err(Bad::Unsupported("backreferences are not supported".into()));
                     }
                 },
-                c => literal(&mut self.out, c),
+                c => self.character(c),
             }
         }
         match open.pop() {
-            Some(at) => self.error("missing ), unterminated subpattern", at),
+            Some((at, ..)) => self.error("missing ), unterminated subpattern", at),
             None => Ok(()),
         }
     }
@@ -536,6 +593,8 @@ pub(super) fn translate(pattern: &str, flags: i64) -> Result<Translation, Bad> {
         groups: Vec::new(),
         names: HashMap::new(),
         dollar: false,
+        fold: flags & IGNORECASE != 0,
+        empty_again: Vec::new(),
     };
     translator.translate()?;
     if translator.flags & ASCII != 0 && translator.flags & UNICODE != 0 {
@@ -554,5 +613,6 @@ pub(super) fn translate(pattern: &str, flags: i64) -> Result<Translation, Bad> {
         flags: translator.flags,
         groups: translator.groups,
         dollar: translator.dollar,
+        empty_again: translator.empty_again,
     })
 }
