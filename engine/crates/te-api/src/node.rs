@@ -376,9 +376,7 @@ pub(crate) fn draw(
             while let Some(item) = order.get(next) {
                 next += 1;
                 let node = item.node;
-                if scripted
-                    && !(e.node.tree.is_inside_tree(node) && e.node.tree.is_visible(node))
-                {
+                if scripted && !(e.node.tree.is_inside_tree(node) && e.node.tree.is_visible(node)) {
                     continue;
                 }
                 crate::node2d::paint(e, view, item);
@@ -654,9 +652,7 @@ pub fn vector(shared: &Shared, node: NodeId, field: Field) -> ApiResult<Vector> 
         if matches!(field, Field::Velocity | Field::Gravity) {
             return crate::physics::velocity(tree, node)
                 .filter(|_| field == Field::Velocity)
-                .or_else(|| {
-                    crate::node2d::particle_vector(tree, node, field).map(Vector::V2)
-                })
+                .or_else(|| crate::node2d::particle_vector(tree, node, field).map(Vector::V2))
                 .ok_or_else(|| no_field(tree, node, field));
         }
         let value = match (tree.place(node), field) {

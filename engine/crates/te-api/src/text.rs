@@ -117,7 +117,14 @@ impl State {
     }
 
     /// Puts one line at a cell that may be off the screen, cutting what does not show.
-    pub(crate) fn line(&mut self, col: i64, row: i64, text: &str, style: TextStyle, screen: (u16, u16)) {
+    pub(crate) fn line(
+        &mut self,
+        col: i64,
+        row: i64,
+        text: &str,
+        style: TextStyle,
+        screen: (u16, u16),
+    ) {
         let (cols, rows) = (i64::from(screen.0), i64::from(screen.1));
         if !(0..rows).contains(&row) || col >= cols || self.pieces.len() >= MOST_PIECES {
             return;

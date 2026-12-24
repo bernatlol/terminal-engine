@@ -16,9 +16,7 @@ use te_api::node2d::{self, AnimationValue, Kind2D, PixelFont, Property, Property
 use te_api::project::Project;
 use te_api::session;
 use te_api::text::{self, TextStyle};
-use te_api::{
-    Arg, DVec2, ErrorKind, Launch, Obj, Rgba, Shared, Virtual, app, audio, draw, time,
-};
+use te_api::{Arg, DVec2, ErrorKind, Launch, Obj, Rgba, Shared, Virtual, app, audio, draw, time};
 use te_gfx::encode::Mode;
 
 const RED: Rgba = Rgba::rgb(220, 40, 40);
@@ -72,7 +70,12 @@ impl World {
     }
 
     /// A node of a kind, added to `parent` (the root without one).
-    fn add(&mut self, kind: Kind2D, name: &str, parent: Option<&NodeHandle>) -> (Obj, Rc<NodeHandle>) {
+    fn add(
+        &mut self,
+        kind: Kind2D,
+        name: &str,
+        parent: Option<&NodeHandle>,
+    ) -> (Obj, Rc<NodeHandle>) {
         let handle = node2d::create(&self.shared, kind, kind.name(), Some(name));
         let (object, handle) = self.adopt(name, handle);
         let parent = parent.map_or(self.root.id(), NodeHandle::id);
@@ -157,8 +160,12 @@ fn z_orders_the_built_in_pictures_and_the_draw_methods_together() {
     let (_, sprite) = world.add(Kind2D::Sprite, "sprite", None);
     node::set_z(&shared, sprite.id(), 1.0).unwrap();
     let image = Image::new(8, 8, RED).unwrap();
-    node2d::set_image(&shared, sprite.id(), Some(node2d::SpriteImage::Image(image.clone())))
-        .unwrap();
+    node2d::set_image(
+        &shared,
+        sprite.id(),
+        Some(node2d::SpriteImage::Image(image.clone())),
+    )
+    .unwrap();
     world.place(&sprite, 12.0, 8.0);
     world.run();
     // The sprite covers what "under" drew and is covered by what "over" drew.
@@ -232,10 +239,17 @@ fn pictures_of_the_2d_nodes() {
     // Plain, flipped, tinted, turned and scaled sprites.
     let (_, parent) = world.add(Kind2D::Node2D, "row", None);
     world.place(&parent, 0.0, 4.0);
-    for (at, name) in ["plain", "flipped", "tinted", "turned", "scaled"].iter().enumerate() {
+    for (at, name) in ["plain", "flipped", "tinted", "turned", "scaled"]
+        .iter()
+        .enumerate()
+    {
         let (_, sprite) = world.add(Kind2D::Sprite, name, Some(&parent));
-        node2d::set_image(&shared, sprite.id(), Some(node2d::SpriteImage::Sheet(sheet.clone())))
-            .unwrap();
+        node2d::set_image(
+            &shared,
+            sprite.id(),
+            Some(node2d::SpriteImage::Sheet(sheet.clone())),
+        )
+        .unwrap();
         world.set(&sprite, Property::Frame, V::Int(3));
         world.place(&sprite, 4.0 + 8.0 * at as f64, 2.0);
         match *name {
@@ -244,7 +258,11 @@ fn pictures_of_the_2d_nodes() {
                 world.set(&sprite, Property::FlipY, V::Bool(true));
             }
             "tinted" => world.set(&sprite, Property::Tint, V::Color(Rgba::rgb(80, 255, 255))),
-            "turned" => world.set(&sprite, Property::Rotation, V::Number(std::f64::consts::PI / 2.0)),
+            "turned" => world.set(
+                &sprite,
+                Property::Rotation,
+                V::Number(std::f64::consts::PI / 2.0),
+            ),
             "scaled" => {
                 let twice = Vector::V2(DVec2::splat(2.0));
                 node::set_vector(&shared, sprite.id(), Field::Scale, twice).unwrap();
@@ -280,7 +298,10 @@ fn pictures_of_the_2d_nodes() {
     world.run();
     golden("api-2d-nodes", &world.frames.last());
     let text = world.frames.text();
-    assert!(text.contains("left 中") && text.contains("center") && text.contains("right"), "{text}");
+    assert!(
+        text.contains("left 中") && text.contains("center") && text.contains("right"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -305,11 +326,17 @@ fn a_camera_follows_zooms_and_shakes() {
     assert_eq!(world.pixel(27, 19), RED);
     assert_eq!(world.pixel(30, 16), Rgba::BLACK);
 
-    assert_eq!(kind_of(node2d::follow(&shared, camera.id(), None, -1.0)), ErrorKind::Value);
+    assert_eq!(
+        kind_of(node2d::follow(&shared, camera.id(), None, -1.0)),
+        ErrorKind::Value
+    );
     node2d::follow(&shared, camera.id(), None, 0.0).unwrap();
     node2d::shake(&shared, camera.id(), 5.0, 1.0).unwrap();
     for bad in [(f64::NAN, 1.0), (1.0, f64::INFINITY)] {
-        assert_eq!(kind_of(node2d::shake(&shared, camera.id(), bad.0, bad.1)), ErrorKind::Value);
+        assert_eq!(
+            kind_of(node2d::shake(&shared, camera.id(), bad.0, bad.1)),
+            ErrorKind::Value
+        );
     }
     for zoom in [0.0, -1.0, f64::NAN] {
         let refused = node2d::set(&shared, camera.id(), Property::Zoom, V::Number(zoom));
@@ -356,7 +383,11 @@ fn animations_play_and_say_when_they_finish() {
     assert_eq!(*finished.borrow(), [17]);
 
     let bad = |frames: Vec<i64>, fps: f64| {
-        let value = AnimationValue { frames, fps, ..run.clone() };
+        let value = AnimationValue {
+            frames,
+            fps,
+            ..run.clone()
+        };
         node2d::set_animations(&shared, sprite.id(), vec![("x".into(), value)])
     };
     assert_eq!(kind_of(bad(vec![4], 1.0)), ErrorKind::Index);
@@ -372,8 +403,12 @@ fn a_sprite_shows_what_its_image_holds_now() {
     let shared = world.shared.clone();
     let (object, sprite) = world.add(Kind2D::Sprite, "sprite", None);
     let image = Image::new(8, 8, RED).unwrap();
-    node2d::set_image(&shared, sprite.id(), Some(node2d::SpriteImage::Image(image.clone())))
-        .unwrap();
+    node2d::set_image(
+        &shared,
+        sprite.id(),
+        Some(node2d::SpriteImage::Image(image.clone())),
+    )
+    .unwrap();
     world.place(&sprite, 8.0, 8.0);
     let painted = image.clone();
     MockHost::method(&object, Virtual::Update, move |_, _| {
@@ -410,13 +445,24 @@ fn properties_read_back_and_refuse_what_does_not_suit() {
         }
     }
     let (_, sprite) = world.add(Kind2D::Sprite, "s", None);
-    node2d::set_image(&shared, sprite.id(), Some(node2d::SpriteImage::Sheet(sheet()))).unwrap();
+    node2d::set_image(
+        &shared,
+        sprite.id(),
+        Some(node2d::SpriteImage::Sheet(sheet())),
+    )
+    .unwrap();
     let set = |p, v| node2d::set(&shared, sprite.id(), p, v);
     assert_eq!(kind_of(set(Property::Frame, V::Int(4))), ErrorKind::Index);
     assert_eq!(kind_of(set(Property::Frame, V::Int(-1))), ErrorKind::Index);
-    assert_eq!(kind_of(set(Property::Frame, V::Number(1.0))), ErrorKind::Type);
+    assert_eq!(
+        kind_of(set(Property::Frame, V::Number(1.0))),
+        ErrorKind::Type
+    );
     assert_eq!(kind_of(set(Property::Tint, V::Int(3))), ErrorKind::Type);
-    assert_eq!(kind_of(set(Property::Rotation, V::Number(f64::NAN))), ErrorKind::Value);
+    assert_eq!(
+        kind_of(set(Property::Rotation, V::Number(f64::NAN))),
+        ErrorKind::Value
+    );
     assert_eq!(kind_of(set(Property::Zoom, V::Int(1))), ErrorKind::Type);
 
     let (_, label) = world.add(Kind2D::Label, "l", None);
@@ -430,7 +476,10 @@ fn properties_read_back_and_refuse_what_does_not_suit() {
     let (_, particles) = world.add(Kind2D::Particles, "p", None);
     let amount = |n| node2d::set(&shared, particles.id(), Property::Amount, V::Int(n));
     assert_eq!(kind_of(amount(1_000_000_000_000)), ErrorKind::Value);
-    assert_eq!(kind_of(node2d::burst(&shared, particles.id(), -1)), ErrorKind::Value);
+    assert_eq!(
+        kind_of(node2d::burst(&shared, particles.id(), -1)),
+        ErrorKind::Value
+    );
     node2d::burst(&shared, particles.id(), i64::MAX).unwrap();
     world.set(&particles, Property::Lifetime, V::Number(1.0e300));
     let (_, audio_source) = world.add(Kind2D::AudioSource, "a", None);
@@ -445,7 +494,10 @@ fn properties_read_back_and_refuse_what_does_not_suit() {
         field,
     };
     view.set_component(&shared, 1, 12.0).unwrap();
-    assert_eq!(view.get(&shared).unwrap(), Vector::V2(DVec2::new(0.0, 12.0)));
+    assert_eq!(
+        view.get(&shared).unwrap(),
+        Vector::V2(DVec2::new(0.0, 12.0))
+    );
     let huge = Vector::V2(DVec2::splat(f64::INFINITY));
     assert_eq!(kind_of(view.set(&shared, huge)), ErrorKind::Value);
     assert_eq!(node2d::vector_field(&shared, sprite.id(), "gravity"), None);
@@ -470,17 +522,32 @@ fn hostile_places_and_maps_draw_nothing_wrong() {
     assert_eq!(node2d::tile(&shared, map.id(), 1 << 40, 0).unwrap(), None);
     node2d::set_solid_ids(&shared, map.id(), &[0, 2]).unwrap();
     assert_eq!(node2d::solid_ids(&shared, map.id()).unwrap(), [0, 2]);
-    assert_eq!(kind_of(node2d::set_solid_ids(&shared, map.id(), &[-3])), ErrorKind::Index);
+    assert_eq!(
+        kind_of(node2d::set_solid_ids(&shared, map.id(), &[-3])),
+        ErrorKind::Index
+    );
 
-    for (at, x) in [f64::NAN, f64::INFINITY, -1.0e300, 1.0e300].into_iter().enumerate() {
-        for kind in [Kind2D::Sprite, Kind2D::Label, Kind2D::Particles, Kind2D::TileMap] {
+    for (at, x) in [f64::NAN, f64::INFINITY, -1.0e300, 1.0e300]
+        .into_iter()
+        .enumerate()
+    {
+        for kind in [
+            Kind2D::Sprite,
+            Kind2D::Label,
+            Kind2D::Particles,
+            Kind2D::TileMap,
+        ] {
             let (_, handle) = world.add(kind, &format!("{}{at}", kind.name()), None);
             world.place(&handle, x, x);
             match kind {
                 Kind2D::Sprite => {
                     let image = Image::new(4, 4, RED).unwrap();
-                    node2d::set_image(&shared, handle.id(), Some(node2d::SpriteImage::Image(image)))
-                        .unwrap();
+                    node2d::set_image(
+                        &shared,
+                        handle.id(),
+                        Some(node2d::SpriteImage::Image(image)),
+                    )
+                    .unwrap();
                     let huge = Vector::V2(DVec2::splat(x));
                     node::set_vector(&shared, handle.id(), Field::Scale, huge).unwrap();
                 }
@@ -550,7 +617,10 @@ fn an_audio_source_plays_its_sound() {
     node2d::play_source(&shared, source.id()).unwrap();
     let sound = audio::Sound::load(&shared, "boom.wav").unwrap();
     node2d::set_sound(&shared, source.id(), Some(sound)).unwrap();
-    assert_eq!(node2d::sound(&shared, source.id()).unwrap().unwrap().path(), "boom.wav");
+    assert_eq!(
+        node2d::sound(&shared, source.id()).unwrap().unwrap().path(),
+        "boom.wav"
+    );
     world.set(&source, Property::Loop, V::Bool(true));
     let heard = Rc::new(RefCell::new(Vec::new()));
     let (seen, engine, id) = (heard.clone(), shared.clone(), source.id());

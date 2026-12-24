@@ -393,7 +393,6 @@ impl Default for TileMap {
             revision: 0,
         }
     }
-
 }
 
 impl TileMap {
@@ -504,12 +503,10 @@ impl NodeKind for TileMap {
                 filter: crate::draw::filter(source, size.x as u32, size.y as u32),
                 ..Default::default()
             };
-            painter.screen.canvas.image(
-                tileset.image(),
-                from.x as i32,
-                from.y as i32,
-                &options,
-            );
+            painter
+                .screen
+                .canvas
+                .image(tileset.image(), from.x as i32, from.y as i32, &options);
         }
     }
 }

@@ -589,9 +589,8 @@ pub fn set(
                     let fits = u32::try_from(frame)
                         .ok()
                         .filter(|_| frames.is_none_or(|n| frame < n));
-                    s.frame = fits.ok_or_else(|| {
-                        ApiError::index(format!("frame {frame} is out of range"))
-                    })?;
+                    s.frame = fits
+                        .ok_or_else(|| ApiError::index(format!("frame {frame} is out of range")))?;
                 }
                 P::FlipX => s.flip_x = boolean(name, value)?,
                 P::FlipY => s.flip_y = boolean(name, value)?,
@@ -997,11 +996,7 @@ fn set_picture<K: te_scene::NodeKind>(
 pub fn animations(shared: &Shared, node: NodeId) -> ApiResult<Vec<(String, AnimationValue)>> {
     shared.with(|e| {
         check::<AnimatedSprite>(&e.node.tree, node, "animations")?;
-        Ok(e.node2d
-            .animations
-            .get(&node)
-            .cloned()
-            .unwrap_or_default())
+        Ok(e.node2d.animations.get(&node).cloned().unwrap_or_default())
     })
 }
 
@@ -1076,13 +1071,7 @@ fn cell_of(function: &str, cx: i64, cy: i64) -> ApiResult<(i32, i32)> {
 }
 
 /// `TileMap.set(cx, cy, id)`: puts a tile in a cell; `None` empties it.
-pub fn set_tile(
-    shared: &Shared,
-    node: NodeId,
-    cx: i64,
-    cy: i64,
-    id: Option<i64>,
-) -> ApiResult<()> {
+pub fn set_tile(shared: &Shared, node: NodeId, cx: i64, cy: i64, id: Option<i64>) -> ApiResult<()> {
     let function = "TileMap.set";
     let (cx, cy) = cell_of(function, cx, cy)?;
     shared.with(|e| {
@@ -1157,10 +1146,15 @@ pub fn follow(shared: &Shared, node: NodeId, target: Option<NodeId>, smooth: f64
     if !(smooth >= 0.0 && smooth.is_finite()) {
         return Err(ApiError::value("Camera2D.follow: smooth is 0 or more"));
     }
-    change(shared, node, "follow", |camera: &mut Camera2D| match target {
-        Some(target) => camera.follow(target, smooth),
-        None => camera.unfollow(),
-    })
+    change(
+        shared,
+        node,
+        "follow",
+        |camera: &mut Camera2D| match target {
+            Some(target) => camera.follow(target, smooth),
+            None => camera.unfollow(),
+        },
+    )
 }
 
 /// `Camera2D.shake(amount, dur)`: moves the view by up to `amount` pixels for `dur` seconds, fading
