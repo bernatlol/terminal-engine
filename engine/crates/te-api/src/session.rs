@@ -628,6 +628,8 @@ fn live(session: &mut Session<'_>, mut backend: SharedBackend) -> Result<()> {
         max_frames: session.shared.with(|e| e.options.frames),
         max_duration: None,
     };
+    // The first frame has its step, so that `update` runs before the first `draw` as headless.
+    session.pending = session.step;
     let mut app = Live {
         session,
         picture: None,

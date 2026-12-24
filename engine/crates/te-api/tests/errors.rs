@@ -294,6 +294,30 @@ fn the_language_is_told_when_the_terminal_is_taken() {
 }
 
 #[test]
+fn on_a_terminal_the_first_frame_updates_before_it_draws() {
+    let shared = Shared::new(on_terminal(|frame, _| HookActions {
+        quit: frame == 0,
+        ..HookActions::default()
+    }));
+    let mut host = MockHost::new();
+    let callbacks = Callbacks {
+        update: Some(MockHost::function("update", |host, _| {
+            host.log.push("update".into());
+            Ok(Arg::None)
+        })),
+        draw: Some(MockHost::function("draw", |host, _| {
+            host.log.push("draw".into());
+            Ok(Arg::None)
+        })),
+    };
+    session::run(&shared, &mut host, callbacks, RunArgs::default()).unwrap();
+    assert_eq!(
+        host.take_log(),
+        ["terminal taken", "update", "draw", "terminal given back"]
+    );
+}
+
+#[test]
 fn a_terminal_that_cannot_be_opened_is_an_error() {
     let mut launch = headless(1);
     launch.options.headless = false;
