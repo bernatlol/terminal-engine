@@ -197,6 +197,9 @@ impl Vm {
             return Ok(module);
         }
         let theirs = self.loaded_module(standard.name);
+        // Out of `sys.modules` while the other one is made, it still has to be kept.
+        let roots = self.roots.len();
+        self.roots.extend(theirs);
         self.unregister(standard.name);
         let made = self.load_standard(standard);
         if let Ok(module) = made {
@@ -206,6 +209,7 @@ impl Vm {
             Some(theirs) => self.register_loaded(standard.name, theirs),
             None => self.unregister(standard.name),
         }
+        self.roots.truncate(roots);
         made
     }
 

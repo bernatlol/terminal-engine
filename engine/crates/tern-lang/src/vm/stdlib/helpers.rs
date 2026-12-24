@@ -241,6 +241,10 @@ impl Vm {
                 }
                 Iter::Dict { .. } | Iter::DictReverse { .. } | Iter::Set { .. } => {}
             }
+            // Rooted before any is copied: copying one can run code that moves the source on and
+            // drops what it walked.
+            self.roots.extend(inside.iter().map(|value| **value));
+            self.roots.extend(held.iter().map(|&(_, value)| value));
             for value in inside {
                 *value = self.call_value(duplicate, &[*value])?;
                 self.roots.push(*value);

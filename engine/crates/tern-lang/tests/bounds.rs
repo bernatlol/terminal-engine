@@ -201,6 +201,31 @@ fn native_code_that_builds_many_objects_stops_at_the_memory_limit() {
 }
 
 #[test]
+fn copying_an_iterator_keeps_what_it_walks_while_the_source_moves_on() {
+    on_a_big_stack(|| {
+        let source = "\
+import copy
+
+class A:
+    def __deepcopy__(self, memo):
+        list(it)
+        [[i] for i in range(50)]
+        return A()
+
+for it in [iter([A(), A()]), iter((A(), A())), reversed([A(), A()]), map(str, [1, 2]),
+           zip([A()], [A()]), iter({'a': A()}.values()), enumerate([A()])]:
+    print(len(list(copy.deepcopy(it))))
+";
+        let output = SharedBuffer::default();
+        let mut vm = Vm::new(Box::new(output.clone()));
+        vm.set_gc_stress(true);
+        let main = load(&mut vm, source);
+        vm.execute(main).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(output.text().lines().count(), 7);
+    });
+}
+
+#[test]
 fn modules_that_nothing_reaches_are_freed() {
     on_a_big_stack(|| {
         let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("bounds_modules");
