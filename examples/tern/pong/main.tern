@@ -55,6 +55,7 @@ left = Paddle(PADDLE_X, LEFT)
 right = Paddle(COURT_W - PADDLE_X, RIGHT)
 ball = Ball()
 state = "title"         # title, serve, play, pause or over
+paused = "play"         # what the pause goes back to: serve or play
 players = 1
 wait = 0.0
 winner = ""
@@ -173,7 +174,7 @@ def point(scorer):
 
 
 def update(dt):
-    global state, wait, clock
+    global state, paused, wait, clock
     clock += dt
     if te.key_pressed("q") or te.key_pressed("esc"):
         te.quit()
@@ -200,7 +201,9 @@ def update(dt):
             start(2)
     elif state == "pause":
         if te.key_pressed("p") or te.key_pressed("space"):
-            state = "play"
+            state = paused
+    elif te.key_pressed("p"):
+        paused, state = state, "pause"
     else:
         controls(dt)
         if state == "serve":
@@ -208,9 +211,6 @@ def update(dt):
             if wait <= 0:
                 state = "play"
         else:
-            if te.key_pressed("p"):
-                state = "pause"
-                return
             scorer = advance(dt)
             if scorer:
                 point(scorer)
@@ -222,6 +222,9 @@ def centered(row, words, fg=te.WHITE, bold=False):
 
 
 def big(y, words, tint, scale):
+    if 8 * len(words) > te.screen.width:
+        centered(y * te.screen.rows // te.screen.height, words, tint, True)
+        return
     x = (te.screen.width - 8 * scale * len(words)) // 2
     te.pixel_text(x + scale, y + scale, words, color("#000000"), scale=scale)
     te.pixel_text(x, y, words, tint, scale=scale)
@@ -240,8 +243,9 @@ def draw():
         te.rectfill(round(x * sx), top + round(y * sy), max(1, round(w * sx)),
                     max(1, round(h * sy)), tint)
 
+    # Once the match is over the net and the paddles go, to leave the result clear.
     dash = 0.0
-    while dash < COURT_H:
+    while state != "over" and dash < COURT_H:
         box(COURT_W / 2 - 0.5, dash + 1.5, 1, 3, LINE)
         dash += 7.5
     te.rectfill(0, top - 1, width, 1, LINE)
@@ -254,9 +258,10 @@ def draw():
         te.pixel_text(middle - 4 * digits * len(words), top + 2, words,
                       paddle.tint.lerp(BACK, 0.45), scale=digits)
 
-    for paddle in (left, right):
-        tint = te.WHITE if paddle.flash > 0 else paddle.tint
-        box(paddle.x - 1.5, paddle.y - PADDLE_H / 2, 3, PADDLE_H, tint)
+    if state != "over":
+        for paddle in (left, right):
+            tint = te.WHITE if paddle.flash > 0 else paddle.tint
+            box(paddle.x - 1.5, paddle.y - PADDLE_H / 2, 3, PADDLE_H, tint)
 
     side = max(2, round(2 * BALL * sx))
     if state != "over":
@@ -289,7 +294,8 @@ def draw():
         tint = LEFT if left.score > right.score else RIGHT
         big(height // 2 - 8 * scale - 1, winner, tint, scale)
         centered(middle + 2, f" {left.score} - {right.score} ", bold=True)
-        centered(middle + 4, " Space: play again ", DIM)
+        centered(min(middle + 4, rows - 3), " Space: play again ", DIM)
+        centered(min(middle + 5, rows - 2), " 1: one player   2: two players ", DIM)
 
     if players == 2 and state != "title":
         keys = "W/S: left paddle  Up/Down: right paddle  P: pause  Q: quit"

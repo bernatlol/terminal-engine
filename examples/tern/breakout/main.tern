@@ -6,7 +6,8 @@ import random
 import te
 from te import color, vec2
 
-# The court is measured in its own units, so the game plays the same in any window.
+# The court is measured in its own units, so the game plays the same in any window. Only the rows of
+# bricks give a little, see `fit_rows`.
 COURT_W, COURT_H = 160.0, 90.0
 BRICK_W, BRICK_H = 16.0, 5.0
 BRICKS_TOP = 8.0
@@ -48,10 +49,15 @@ cheer = te.Sound.load("assets/coin.wav")
 
 
 class Brick:
-    def __init__(self, x, y, hits, tint):
-        self.x, self.y = x, y
+    def __init__(self, col, row, hits, tint):
+        self.x = col * BRICK_W
+        self.row = row
         self.hits = hits
         self.tint = tint
+
+    @property
+    def y(self):
+        return BRICKS_TOP + self.row * row_height
 
 
 class Banner:
@@ -87,6 +93,7 @@ speed = 62.0
 wide_left = 0.0
 slow_left = 0.0
 new_best = False
+row_height = BRICK_H
 
 
 def beep(freq, seconds=0.04, wave="square", volume=0.22):
@@ -97,6 +104,21 @@ def paddle_width():
     return 36.0 if wide_left > 0 else 25.0
 
 
+def court_pixels():
+    """Where the court is on the screen: its first pixel row and its height."""
+    line = te.screen.height // te.screen.rows
+    return line, max(1, te.screen.height - 2 * line - 1)
+
+
+def fit_rows():
+    """Makes a row of bricks a whole number of pixels high, so that all rows look as thick."""
+    global row_height
+    high = court_pixels()[1]
+    pixels = max(2, math.ceil(BRICK_H * high / COURT_H - 0.25))
+    # In a very small window that would push the wall down to the paddle.
+    row_height = min(10.0, pixels * COURT_H / high)
+
+
 def load_level(number):
     global level, bricks, state, speed
     level = number
@@ -104,8 +126,7 @@ def load_level(number):
     for row, cells in enumerate(LEVELS[number]):
         for col, kind in enumerate(cells):
             if kind != ".":
-                bricks.append(Brick(col * BRICK_W, BRICKS_TOP + row * BRICK_H, int(kind),
-                                    ROWS[row % len(ROWS)]))
+                bricks.append(Brick(col, row, int(kind), ROWS[row % len(ROWS)]))
     speed = 62.0 + 9.0 * number
     serve()
     banner.show(f"LEVEL {number + 1}")
@@ -135,10 +156,14 @@ def launch():
 
 
 def keep_score():
+    """Saves a best score as soon as it is one, so that leaving in the middle does not lose it."""
     global best, new_best
     if score > best:
         best, new_best = score, True
-        te.save("best", best)
+        try:
+            te.save("best", best)
+        except OSError:
+            pass            # the game goes on, and the next point tries again
 
 
 def add_sparks(x, y, tint, count):
@@ -153,15 +178,17 @@ def hit(brick):
     global score, speed
     brick.hits -= 1
     speed = min(speed + 0.6, 110.0)
-    middle = (brick.x + BRICK_W / 2, brick.y + BRICK_H / 2)
+    middle = (brick.x + BRICK_W / 2, brick.y + row_height / 2)
     if brick.hits > 0:
         score += 5
+        keep_score()
         beep(240, 0.05, "triangle", 0.4)
         add_sparks(middle[0], middle[1], te.WHITE, 3)
         return
     bricks.remove(brick)
     score += 10 * (level + 1)
-    beep(440 + 60 * ((brick.y - BRICKS_TOP) // BRICK_H), 0.05)
+    keep_score()
+    beep(440 + 60 * brick.row, 0.05)
     add_sparks(middle[0], middle[1], brick.tint, 8)
     if random.random() < 0.14:
         capsules.append([middle[0], middle[1], random.choice(["wide", "slow"])])
@@ -171,7 +198,7 @@ def overlapped():
     """The brick that the ball is in, or None."""
     for brick in bricks:
         if (brick.x - BALL < ball.x < brick.x + BRICK_W + BALL
-                and brick.y - BALL < ball.y < brick.y + BRICK_H + BALL):
+                and brick.y - BALL < ball.y < brick.y + row_height + BALL):
             return brick
     return None
 
@@ -214,7 +241,6 @@ def move_ball(dt):
             lives -= 1
             if lives <= 0:
                 state = "over"
-                keep_score()
                 beep(110, 0.5, "saw", 0.4)
             else:
                 serve()
@@ -224,7 +250,6 @@ def move_ball(dt):
 
 def cleared():
     global state
-    keep_score()
     cheer.play(volume=0.8)
     if level + 1 < len(LEVELS):
         load_level(level + 1)
@@ -266,6 +291,7 @@ def update(dt):
     if te.key_pressed("q") or te.key_pressed("esc"):
         te.quit()
         return
+    fit_rows()
     go = (te.key_pressed("space") or te.key_pressed("enter") or te.mouse.pressed("left"))
     if state in ("title", "over", "won"):
         if go:
@@ -303,19 +329,26 @@ def centered(row, words, fg=te.WHITE, bg=None, bold=False):
 
 
 def big(y, words, tint):
+    """Large letters with a shadow from pixel row `y` down, or plain ones where those do not fit.
+    Returns the first row of text below them."""
     width = te.screen.width
+    line = te.screen.height // te.screen.rows
+    if 8 * len(words) > width:
+        centered(y // line, words, tint, bold=True)
+        return y // line + 1
     scale = max(1, min(width // (8 * len(words) + 8), te.screen.height // 30))
     x = (width - 8 * scale * len(words)) // 2
     te.pixel_text(x + scale, y + scale, words, te.BLACK, scale=scale)
     te.pixel_text(x, y, words, tint, scale=scale)
+    return (y + 9 * scale - 1) // line + 1
 
 
 def draw():
     te.cls(BACK)
     cols, rows = te.screen.cols, te.screen.rows
     width, height = te.screen.width, te.screen.height
-    line = height // rows
-    top, high = line, height - 2 * line - 1
+    fit_rows()
+    top, high = court_pixels()
     sx, sy = width / COURT_W, high / COURT_H
 
     def box(x, y, w, h, tint, gap=0):
@@ -325,23 +358,24 @@ def draw():
 
     te.rectfill(0, top - 1, width, 1, EDGE)
 
-    for brick in bricks:
-        tint = brick.tint.lerp(te.WHITE, 0.55) if brick.hits > 1 else brick.tint
-        box(brick.x, brick.y, BRICK_W, BRICK_H, tint, gap=1)
+    # When the game has ended, the court gives way to the result.
+    if state not in ("over", "won"):
+        for brick in bricks:
+            tint = brick.tint.lerp(te.WHITE, 0.55) if brick.hits > 1 else brick.tint
+            box(brick.x, brick.y, BRICK_W, row_height, tint, gap=1)
 
-    for spark in sparks:
-        te.pset(spark[0].x * sx, top + spark[0].y * sy, spark[2])
+        for spark in sparks:
+            te.pset(spark[0].x * sx, top + spark[0].y * sy, spark[2])
 
-    for x, y, kind in capsules:
-        tint = GOLD if kind == "wide" else PADDLE
-        box(x - 3, y - 1.5, 6, 3, tint)
-        if width >= 120:
-            te.pset(x * sx, top + y * sy, BACK)
+        for x, y, kind in capsules:
+            tint = GOLD if kind == "wide" else PADDLE
+            box(x - 3, y - 1.5, 6, 3, tint)
+            if width >= 120:
+                te.pset(x * sx, top + y * sy, BACK)
 
-    if state != "title":
-        half = paddle_width() / 2
-        box(paddle_x - half, PADDLE_Y, 2 * half, 2.5, GOLD if wide_left > 0 else PADDLE)
-        if state != "over" and state != "won":
+        if state != "title":
+            half = paddle_width() / 2
+            box(paddle_x - half, PADDLE_Y, 2 * half, 2.5, GOLD if wide_left > 0 else PADDLE)
             side = max(2, round(2 * BALL * sx))
             te.rectfill(round(ball.x * sx) - side // 2, top + round(ball.y * sy) - side // 2,
                         side, side, BALL_COLOR)
@@ -356,10 +390,12 @@ def draw():
         big(top + round(banner.y * sy), banner.words, GOLD)
     middle = rows // 2
     if state == "title":
-        big(top + round(42 * sy), "BREAKOUT", GOLD)
-        centered(rows - 8, " Space or click to start ", bold=True)
-        centered(rows - 6, f" Best score: {best} ", DIM)
-    elif state == "ready":
+        wall_end = top + round((BRICKS_TOP + len(LEVELS[0]) * row_height) * sy)
+        below = big(max(top + round(42 * sy), wall_end), "BREAKOUT", GOLD)
+        row = max(rows - 8, below)
+        centered(row, " Space or click to start ", bold=True)
+        centered(row + 2, f" Best score: {best} ", DIM)
+    elif state == "ready" and middle + 5 < rows - 1:
         centered(middle + 5, "Space or click to launch", DIM)
     elif state == "pause":
         centered(middle, "  PAUSED  ", GOLD, bold=True)
@@ -369,12 +405,12 @@ def draw():
         centered(middle + 2, f" Score: {score}   Best: {best} ", bold=True)
         if new_best:
             centered(middle + 3, " A new best! ", GOLD)
-        centered(middle + 5, " Space or click: play again ", DIM)
+        centered(min(middle + 5, rows - 2), " Space or click: play again ", DIM)
 
 
 # The title screen shows the first wall.
 for row, cells in enumerate(LEVELS[0]):
     for col, kind in enumerate(cells):
         if kind != ".":
-            bricks.append(Brick(col * BRICK_W, BRICKS_TOP + row * BRICK_H, 1, ROWS[row]))
+            bricks.append(Brick(col, row, 1, ROWS[row]))
 te.run(update, draw, title="Breakout")

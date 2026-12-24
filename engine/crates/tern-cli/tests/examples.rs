@@ -94,3 +94,77 @@ fn each_quits_with_q_and_with_esc() {
         }
     }
 }
+
+/// The project of one example.
+fn example(name: &str) -> PathBuf {
+    examples()
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, project)| project)
+        .expect("an example")
+}
+
+/// The best score a game saved, in the data folder of a run.
+fn saved_best(work: &Path, game: &str) -> u64 {
+    let saves = std::fs::read_dir(work.join("data/saves")).expect("a folder of saves");
+    let file = saves
+        .map(|entry| entry.expect("an entry"))
+        .find(|entry| entry.file_name().to_string_lossy().starts_with(game))
+        .expect("the saves of the game")
+        .path()
+        .join("best.json");
+    let text = std::fs::read_to_string(file).expect("a best score");
+    text.trim().parse().expect("a number")
+}
+
+#[test]
+fn leaving_in_the_middle_of_a_game_keeps_the_best_score() {
+    // The first apple is straight ahead, and the ball of breakout goes up into the wall.
+    for (name, keys) in [
+        ("snake", "2:space,240:q"),
+        ("breakout", "2:space,10:space,240:q"),
+    ] {
+        let args = ["--frames", "300", "--keys", keys];
+        let (work, output) = run(name, &example(name), "best", &args);
+        assert_clean(name, &output);
+        assert!(saved_best(&work, name) > 0, "{name}");
+    }
+}
+
+#[test]
+fn pong_pauses_while_the_ball_waits_to_be_served() {
+    let args = ["--frames", "40", "--keys", "2:1,10:p"];
+    let (work, output) = run("pong", &example("pong"), "serve-pause", &args);
+    assert_clean("pong", &output);
+    let screen = std::fs::read_to_string(work.join("frame.txt")).expect("a snapshot");
+    assert!(screen.contains("PAUSED"), "{screen}");
+}
+
+#[test]
+fn the_viewer_says_in_its_window_why_it_has_no_picture() {
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("example-viewer-names");
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(work.join("empty")).expect("a folder");
+    std::fs::write(work.join("notes.txt"), "no picture\n").expect("a file");
+    for (name, says) in [
+        ("notes.txt", "notes.txt is not a picture"),
+        ("empty", "there are no pictures in empty"),
+        ("gone.txt", "gone.txt was not found"),
+    ] {
+        let path = work.join(name);
+        let output = Command::new(env!("CARGO_BIN_EXE_tern"))
+            .args(["run", "--headless", "--size", "80x24", "--frames", "5"])
+            .args(["--snapshot"])
+            .arg(work.join("shot"))
+            .arg("--allow")
+            .arg(format!("files={}", path.display()))
+            .arg(example("viewer"))
+            .arg(&path)
+            .env("TERN_DATA_DIR", work.join("data"))
+            .output()
+            .expect("tern runs");
+        assert_clean(name, &output);
+        let screen = std::fs::read_to_string(work.join("shot/frame.txt")).expect("a snapshot");
+        assert!(screen.contains(says), "{name}: {screen}");
+    }
+}

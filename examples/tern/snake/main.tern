@@ -70,12 +70,20 @@ def jingle(notes, wave="triangle"):
         te.after(0.1 * i, lambda f=freq: te.beep(f, 0.09, wave, 0.4))
 
 
-def finish(how):
-    global state, best, new_best
-    state = how
+def keep_score():
+    """Saves a best score as soon as it is one, so that leaving in the middle does not lose it."""
+    global best, new_best
     if score > best:
         best, new_best = score, True
-        te.save("best", best)
+        try:
+            te.save("best", best)
+        except OSError:
+            pass            # the game goes on, and the next apple tries again
+
+
+def finish(how):
+    global state
+    state = how
     if how == "won":
         jingle([523, 659, 784, 1047, 784, 1047])
     else:
@@ -109,6 +117,7 @@ def step():
         if bonus is None and random.random() < 0.18 and food:
             bonus = free_square()
             bonus_left = 6.0
+    keep_score()
     if score >= GOAL or food is None:
         finish("won")
 

@@ -17,9 +17,9 @@ left = ROUND
 
 def new_coin():
     global coin
-    # A place inside the screen, clear of the two rows of text.
-    coin = vec2(random.randrange(4, te.screen.width - 4),
-                random.randrange(6, te.screen.height - 6))
+    # A place inside the screen, clear of the two rows of text. A tiny window has only one.
+    coin = vec2(random.randrange(4, max(5, te.screen.width - 4)),
+                random.randrange(6, max(7, te.screen.height - 6)))
 
 
 def start():
@@ -43,18 +43,19 @@ def update(dt):
     if move.length() > 0:
         player.x += move.normalized().x * SPEED * dt
         player.y += move.normalized().y * SPEED * dt
-    player.x = te.clamp(player.x, 3, te.screen.width - 3)
-    player.y = te.clamp(player.y, 5, te.screen.height - 5)
+    player.x = te.clamp(player.x, 3, max(3, te.screen.width - 3))
+    player.y = te.clamp(player.y, 5, max(5, te.screen.height - 5))
     if player.distance(coin) < 5:
         score += 1
+        # Saved at once, so that leaving in the middle of a round does not lose it.
+        if score > best:
+            best = score
+            te.save("best", best)
         te.beep(880, 0.08, "square", 0.3)
         new_coin()
     left -= dt
     if left <= 0:
         te.beep(220, 0.4, "triangle", 0.4)
-        if score > best:
-            best = score
-            te.save("best", best)
 
 
 def draw():
