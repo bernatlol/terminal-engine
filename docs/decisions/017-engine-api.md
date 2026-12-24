@@ -35,6 +35,9 @@ tables of `docs/API.md` also leave many details open.
 - Each step: interface events, `input(ev)` of nodes; unless the app is paused, due timers, tweens, tasks,
   `fixed_update`, physics, `update` of nodes and the engine's own node behaviour; then the `update` of
   `te.run`; queued nodes leave the tree; "pressed" and "released" start over.
+- The drawing callbacks have their own "pressed", "released", typed text, mouse movement and wheel, since the
+  last drawn frame: with `fps` at or under `fixed_hz` every frame runs a step first, and a menu drawn from
+  `draw` alone would see no key.
 - Headless runs use virtual time: after `k` frames exactly `floor(k * fixed_hz / fps)` steps have run. They
   never sleep, their screen is 120 × 40 unless `size` says otherwise, and their terminal has every glyph but
   octants, so their pictures do not depend on the machine.

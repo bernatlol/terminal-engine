@@ -487,3 +487,29 @@ fn esc_after_f5_leaves_with_the_error() {
     let said = terminal.after_the_window();
     assert!(said.contains("SyntaxError"), "{said:?}");
 }
+
+/// A terminal that does not say when a key is let go: the key is let go when it stops repeating,
+/// and the next tap is a press again.
+#[test]
+fn a_key_tapped_twice_is_pressed_twice() {
+    let game = "import te\n\
+        taps = []\n\
+        def update(dt):\n\
+        \x20   if te.key_pressed('enter'):\n\
+        \x20       taps.append(1)\n\
+        \x20       if len(taps) == 2:\n\
+        \x20           te.quit()\n\
+        \x20   te.text(1, 1, 'READY')\n\
+        te.run(update)\n\
+        print('twice', te.key_down('q'))\n";
+    let dir = scripts("run-taps", &[("taps.tern", game)]);
+    let mut terminal = Terminal::start(&dir, &["run", "taps.tern"]);
+    terminal.playing(b"READY");
+    terminal.send(b"\r");
+    // Longer than a key is waited for before its first repeat.
+    terminal.read(Duration::from_millis(1200), None);
+    terminal.send(b"\r");
+    let status = terminal.wait().expect("the second tap ends the game");
+    assert!(status.success(), "{status}");
+    assert!(terminal.after_the_window().contains("twice"));
+}

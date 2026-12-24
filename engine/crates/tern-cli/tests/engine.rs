@@ -357,3 +357,42 @@ fn a_folder_runs_its_main_script() {
     let output = tern(&work, &work.join("data"), &args);
     assert_eq!(succeeded("folder", &output), "['--frames', 'x'] 33\n");
 }
+
+/// A press is seen once by `update` and once by `draw`, with fewer, as many and more frames than
+/// steps.
+#[test]
+fn presses_are_seen_once_in_update_and_once_in_draw() {
+    for fps in [20, 60, 144] {
+        let work = scratch(&format!("draw-input-{fps}"));
+        let source = format!(
+            "import te\n\
+             seen = []\n\
+             def note(where):\n\
+             \x20   if te.key_pressed('enter'): seen.append(where + ' enter')\n\
+             \x20   if te.mouse.pressed('left'): seen.append(where + ' click')\n\
+             \x20   if te.text_input(): seen.append(where + ' ' + te.text_input())\n\
+             def update(dt):\n\
+             \x20   note('update')\n\
+             def draw():\n\
+             \x20   note('draw')\n\
+             te.run(update, draw, fps={fps})\n\
+             print(sorted(seen))\n"
+        );
+        std::fs::write(work.join("main.tern"), source).expect("the script");
+        let args = [
+            "--frames",
+            "60",
+            "--keys",
+            "5:enter,20:x,30:click@3,3,40:enter",
+            "main.tern",
+        ]
+        .map(str::to_string);
+        let output = tern(&work, &work.join("data"), &args);
+        assert_eq!(
+            succeeded("draw-input", &output),
+            "['draw click', 'draw enter', 'draw enter', 'draw x', 'update click', \
+             'update enter', 'update enter', 'update x']\n",
+            "fps {fps}"
+        );
+    }
+}

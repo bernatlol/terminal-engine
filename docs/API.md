@@ -125,6 +125,11 @@ Modes: `"auto" "ascii" "half" "quadrant" "sextant" "braille" "octant" "mosaic" "
 | `te.text_input()` | Text typed this frame (for your own text boxes). |
 | `te.clipboard` | `.get()`, `.set(s)` (OSC 52 or system API). |
 
+"Pressed", "released", the typed text, `.dx`, `.dy` and `.wheel` say what happened since the last step in
+`update` and in the other code of a step, and since the last frame in `draw`, so that both see each press
+once. A terminal that does not say when a key is let go (most, outside Windows and the kitty protocol) keeps
+it "down" until its automatic repeat stops, and a second tap within that time is not a new press.
+
 Nodes: method `input(self, ev)` with `ev.type` (`"key"`, `"mouse"`, `"wheel"`, `"text"`, `"resize"`,
 `"paste"`), `ev.key`, `ev.pressed`, `ev.x`, `ev.y`… and `ev.consume()`.
 

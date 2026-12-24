@@ -12,6 +12,8 @@ use crate::actions::{ActionMap, Binding, BindingError, PadAxis, PadButton};
 const FIRST_REPEAT: Duration = Duration::from_millis(600);
 /// ... and after a repeat: a bit more than the time between repeats.
 const NEXT_REPEAT: Duration = Duration::from_millis(120);
+/// Most bytes of typed text kept for a frame.
+const MOST_FRAME_TEXT: usize = 1 << 16;
 /// Stick movement smaller than this is ignored.
 const DEAD_ZONE: f32 = 0.2;
 
@@ -21,6 +23,9 @@ struct Held {
     down: bool,
     pressed: bool,
     released: bool,
+    /// The same two since the last drawn frame, see [`Input::begin_frame_view`].
+    frame_pressed: bool,
+    frame_released: bool,
     /// Only used without release events: when it was last pressed or repeated.
     last: Option<Instant>,
     repeating: bool,
@@ -31,6 +36,7 @@ impl Held {
         if !self.down {
             self.down = true;
             self.pressed = true;
+            self.frame_pressed = true;
         }
     }
 
@@ -38,12 +44,18 @@ impl Held {
         if self.down {
             self.down = false;
             self.released = true;
+            self.frame_released = true;
         }
     }
 
     fn forget_edges(&mut self) {
         self.pressed = false;
         self.released = false;
+    }
+
+    fn swap_edges(&mut self) {
+        std::mem::swap(&mut self.pressed, &mut self.frame_pressed);
+        std::mem::swap(&mut self.released, &mut self.frame_released);
     }
 }
 
@@ -64,6 +76,8 @@ pub struct Mouse {
     pub dy: f32,
     /// Wheel steps since the last step: positive away from the user.
     pub wheel: i32,
+    /// Movement and wheel since the last drawn frame.
+    frame_movement: (f32, f32, i32),
     buttons: [Held; 3],
     /// The position has been reported at least once.
     seen: bool,
@@ -102,6 +116,8 @@ pub struct Input {
     pads: HashMap<PadButton, Held>,
     sticks: HashMap<PadAxis, f32>,
     text: String,
+    /// What was typed since the last drawn frame.
+    frame_text: String,
     releases: bool,
     cell_pixels: (u32, u32),
     /// The action map.
@@ -123,6 +139,7 @@ impl Input {
             pads: HashMap::new(),
             sticks: HashMap::new(),
             text: String::new(),
+            frame_text: String::new(),
             releases: true,
             cell_pixels: (1, 1),
             actions: ActionMap::default(),
@@ -152,14 +169,22 @@ impl Input {
                 if m.seen {
                     m.dx += x - m.x;
                     m.dy += y - m.y;
+                    m.frame_movement.0 += x - m.x;
+                    m.frame_movement.1 += y - m.y;
                 }
                 m.seen = true;
                 (m.col, m.row, m.x, m.y) = (mouse.col, mouse.row, x, y);
                 match mouse.kind {
                     MouseKind::Down(b) => m.buttons[index(b)].press(),
                     MouseKind::Up(b) => m.buttons[index(b)].release(),
-                    MouseKind::WheelUp => m.wheel += 1,
-                    MouseKind::WheelDown => m.wheel -= 1,
+                    MouseKind::WheelUp => {
+                        m.wheel += 1;
+                        m.frame_movement.2 += 1;
+                    }
+                    MouseKind::WheelDown => {
+                        m.wheel -= 1;
+                        m.frame_movement.2 -= 1;
+                    }
                     MouseKind::Moved | MouseKind::WheelLeft | MouseKind::WheelRight => {}
                 }
             }
@@ -174,6 +199,10 @@ impl Input {
             && !c.is_control()
         {
             self.text.push(c);
+            // Bounded, for a program that never looks at its frames.
+            if self.frame_text.len() < MOST_FRAME_TEXT {
+                self.frame_text.push(c);
+            }
         }
         let held = self.keys.entry(event.key).or_default();
         match event.kind {
@@ -217,11 +246,41 @@ impl Input {
     /// Ends a logic step: "pressed", "released", the wheel, the movement and the typed text start over.
     pub fn advance(&mut self) {
         self.keys.values_mut().for_each(Held::forget_edges);
-        self.keys.retain(|_, h| h.down);
+        self.keys
+            .retain(|_, h| h.down || h.frame_pressed || h.frame_released);
         self.mouse.buttons.iter_mut().for_each(Held::forget_edges);
         self.pads.values_mut().for_each(Held::forget_edges);
         (self.mouse.dx, self.mouse.dy, self.mouse.wheel) = (0.0, 0.0, 0);
         self.text.clear();
+    }
+
+    /// Turns what "pressed", "released", the wheel, the movement and the typed text answer from
+    /// "since the last step" to "since the last drawn frame", for the code that draws: several
+    /// steps, or none, may come between two frames, and it must see each press once. To be followed
+    /// by [`Input::end_frame_view`].
+    pub fn begin_frame_view(&mut self) {
+        self.swap_views();
+    }
+
+    /// Ends [`Input::begin_frame_view`]: what the frame saw is forgotten.
+    pub fn end_frame_view(&mut self) {
+        self.keys.values_mut().for_each(Held::forget_edges);
+        self.mouse.buttons.iter_mut().for_each(Held::forget_edges);
+        self.pads.values_mut().for_each(Held::forget_edges);
+        (self.mouse.dx, self.mouse.dy, self.mouse.wheel) = (0.0, 0.0, 0);
+        self.text.clear();
+        self.swap_views();
+    }
+
+    fn swap_views(&mut self) {
+        self.keys.values_mut().for_each(Held::swap_edges);
+        self.mouse.buttons.iter_mut().for_each(Held::swap_edges);
+        self.pads.values_mut().for_each(Held::swap_edges);
+        let m = &mut self.mouse;
+        std::mem::swap(&mut m.dx, &mut m.frame_movement.0);
+        std::mem::swap(&mut m.dy, &mut m.frame_movement.1);
+        std::mem::swap(&mut m.wheel, &mut m.frame_movement.2);
+        std::mem::swap(&mut self.text, &mut self.frame_text);
     }
 
     /// `true` while the key is held.
@@ -388,6 +447,34 @@ mod tests {
         press(&mut input, W, now);
         release(&mut input, W, now);
         assert!(input.key_pressed(W) && input.key_released(W) && !input.key_down(W));
+    }
+
+    #[test]
+    fn a_frame_sees_each_press_once_however_many_steps_it_has() {
+        let mut input = Input::new();
+        let now = Instant::now();
+        press(&mut input, W, now);
+        release(&mut input, W, now);
+        // Steps before the frame is drawn.
+        input.advance();
+        input.advance();
+        assert!(!input.key_pressed(W));
+        input.begin_frame_view();
+        assert!(input.key_pressed(W) && input.key_released(W));
+        input.end_frame_view();
+        input.begin_frame_view();
+        assert!(!input.key_pressed(W) && !input.key_released(W));
+        input.end_frame_view();
+        // A frame without a step: the step that comes later still sees it.
+        press(&mut input, W, now);
+        input.begin_frame_view();
+        assert!(input.key_pressed(W));
+        input.end_frame_view();
+        assert!(input.key_pressed(W));
+        input.advance();
+        input.begin_frame_view();
+        assert!(!input.key_pressed(W) && input.key_down(W));
+        input.end_frame_view();
     }
 
     #[test]
