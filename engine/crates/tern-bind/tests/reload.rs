@@ -1558,3 +1558,192 @@ app.run()
         },
     );
 }
+
+#[test]
+fn a_file_that_no_longer_reaches_its_window_keeps_the_state() {
+    const V1: &str = "\
+import te
+score = 0
+def points():
+    return 1
+def update(dt):
+    global score
+    score += points()
+    print(score)
+te.run(update)
+";
+    const V2: &str = "\
+import te
+def points():
+    return 10
+";
+    play(
+        "no_window",
+        &[("main.tern", V1)],
+        headless(4),
+        edits!((1, "main.tern", V2)),
+        |printed, _| assert_eq!(lines(printed), ["1", "2", "12", "22"]),
+    );
+}
+
+#[test]
+fn an_empty_file_changes_nothing() {
+    const V1: &str = "\
+import te
+score = 0
+def update(dt):
+    global score
+    score += 1
+    print(score)
+te.run(update)
+";
+    play(
+        "empty",
+        &[("main.tern", V1)],
+        headless(3),
+        edits!((0, "main.tern", "")),
+        |printed, _| assert_eq!(lines(printed), ["1", "2", "3"]),
+    );
+}
+
+#[test]
+fn a_node_moved_to_another_parent_keeps_its_state_and_stays_in_the_tree() {
+    const V1: &str = "\
+import te
+app = te.App()
+world = app.root
+class Thing(te.Node):
+    def __init__(self, name):
+        super().__init__(name)
+        self.ticks = 0
+    def ready(self):
+        print('ready', self.name)
+    def exit(self):
+        print('exit', self.name)
+    def update(self, dt):
+        self.ticks += 1
+        print(self.name, self.ticks, self.parent.name)
+thing = world.add(Thing('a'))
+app.run()
+";
+    const V2: &str = "\
+import te
+app = te.App()
+world = app.root
+class Thing(te.Node):
+    def __init__(self, name):
+        super().__init__(name)
+        self.ticks = 0
+    def ready(self):
+        print('ready', self.name)
+    def exit(self):
+        print('exit', self.name)
+    def update(self, dt):
+        self.ticks += 1
+        print(self.name, self.ticks, self.parent.name)
+group = world.add(te.Node(name='group'))
+thing = group.add(Thing('a'))
+app.run()
+";
+    play(
+        "reparent",
+        &[("main.tern", V1)],
+        headless(3),
+        edits!((1, "main.tern", V2)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                ["ready a", "a 1 root", "a 2 root", "a 3 group", "exit a"]
+            );
+        },
+    );
+}
+
+#[test]
+fn changed_settings_of_the_window_apply() {
+    const V1: &str = "\
+import te
+def update(dt):
+    print(te.screen.mode, te.dt > 0.02)
+te.run(update, mode='half')
+";
+    const V2: &str = "\
+import te
+def update(dt):
+    print(te.screen.mode, te.dt > 0.02)
+te.run(update, mode='braille', fixed_hz=30)
+";
+    play(
+        "settings",
+        &[("main.tern", V1)],
+        headless(3),
+        edits!((0, "main.tern", V2)),
+        |printed, _| {
+            let lines = lines(printed);
+            assert_eq!(lines[0], "half False", "{printed}");
+            assert!(
+                lines[1..].iter().all(|l| l.starts_with("braille")),
+                "{printed}"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_module_imported_during_play_is_reloaded_too() {
+    const MAIN: &str = "\
+import te
+def update(dt):
+    import late
+    print(late.word())
+te.run(update)
+";
+    play(
+        "lazy",
+        &[
+            ("main.tern", MAIN),
+            ("late.tern", "def word():\n    return 'early'\n"),
+        ],
+        headless(3),
+        edits!((0, "late.tern", "def word():\n    return 'later'\n")),
+        |printed, _| assert_eq!(lines(printed), ["early", "later", "later"]),
+    );
+}
+
+#[test]
+fn a_menu_and_then_the_game_reload_the_game() {
+    const V1: &str = "\
+import te
+def menu():
+    print('menu')
+    te.quit()
+te.run(lambda dt: menu())
+count = 0
+def update(dt):
+    global count
+    count += 1
+    print(count)
+te.run(update)
+";
+    const V2: &str = "\
+import te
+def menu():
+    print('menu')
+    te.quit()
+te.run(lambda dt: menu())
+count = 0
+def update(dt):
+    global count
+    count += 1
+    print('game', count)
+te.run(update)
+";
+    play(
+        "two_windows",
+        &[("main.tern", V1)],
+        headless(3),
+        edits!((1, "main.tern", V2)),
+        // The frames of the second window count from 0 again.
+        |printed, _| assert_eq!(lines(printed), ["menu", "1", "2", "game 3"]),
+    );
+}

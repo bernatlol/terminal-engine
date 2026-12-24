@@ -18,7 +18,7 @@ use te_api::math::vec::VecRef;
 use te_api::node::{self, NodeHandle, NodeId};
 use te_api::session::{Callbacks, Reloaded};
 use te_api::time::{self, TaskId, TimerId};
-use te_api::{Change, ErrorClass, ErrorFrame, Interrupt, Obj, ScriptError, input, ledger};
+use te_api::{Change, ErrorClass, ErrorFrame, Interrupt, Obj, ScriptError, console, input, ledger};
 use tern_lang::{
     Fingerprints, Globals, HostValue, ModuleId, PyError, RandomState, Vm, WeakHandle, fingerprints,
 };
@@ -32,6 +32,8 @@ const NODE_SIGNALS: [&str; 4] = ["finished", "timeout", "body_entered", "body_ex
 const DERIVED: [&str; 3] = ["global_position", "quaternion", "direction"];
 /// How deep the values of a body are looked into.
 const DEPTH: u32 = 12;
+/// A list or a dictionary with more objects than this is compared as a whole only.
+const MOST_PARTS: usize = 10_000;
 
 // ----- What is remembered -----
 
@@ -461,7 +463,7 @@ pub(crate) fn run_called(
         return Flow::Stop(PyError::interrupt(Interrupt::StopReload.code()));
     }
     // The first run: what the body has made and registered so far is what reloads compare with.
-    sync(vm);
+    sync(vm, &[]);
     let (run, recording, mut apps) = {
         let mut state = state(&ctx);
         state.runs += 1;
@@ -562,11 +564,26 @@ fn pixels_key(image: &te_api::image::Image) -> u64 {
     let pixels = image.pixels();
     let mut hasher = DefaultHasher::new();
     (pixels.width(), pixels.height()).hash(&mut hasher);
-    for y in 0..pixels.height() {
-        for x in 0..pixels.width() {
-            let (x, y) = (x as i32, y as i32);
-            format!("{:?}", pixels.pget(x, y)).hash(&mut hasher);
-        }
+    // Two pixels at a time: a large picture is read in a few milliseconds.
+    let packed = |c: &te_api::Rgba| u64::from(u32::from_le_bytes([c.r, c.g, c.b, c.a]));
+    for two in pixels.pixels().chunks(2) {
+        let low = two.first().map_or(0, packed);
+        let high = two.get(1).map_or(0, packed);
+        hasher.write_u64(low | high << 32);
+    }
+    hasher.finish()
+}
+
+/// The key of a value that is not an object.
+fn value_hash(value: &HostValue) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    std::mem::discriminant(value).hash(&mut hasher);
+    match value {
+        HostValue::None | HostValue::Object(_) => {}
+        HostValue::Bool(b) => b.hash(&mut hasher),
+        HostValue::Int(i) => i.hash(&mut hasher),
+        HostValue::Float(f) => f.to_bits().hash(&mut hasher),
+        HostValue::Str(text) => text.hash(&mut hasher),
     }
     hasher.finish()
 }
@@ -606,15 +623,45 @@ fn resource_key(vm: &mut Vm, value: &HostValue, class: &str) -> u64 {
 /// A number that stands for what a value is, alike for two runs of the same code. It runs no code
 /// of the script.
 pub(crate) fn key_of(vm: &mut Vm, value: &HostValue) -> u64 {
-    key(vm, value, 0)
+    key(vm, value, 0, &mut HashMap::new())
 }
 
-fn key(vm: &mut Vm, value: &HostValue, depth: u32) -> u64 {
+/// [`key_of`], remembering the keys of the objects whose contents it had to read.
+fn key(vm: &mut Vm, value: &HostValue, depth: u32, memo: &mut HashMap<u64, u64>) -> u64 {
+    if !matches!(value, HostValue::Object(_)) {
+        return value_hash(value);
+    }
+    let id = vm.object_id(value).unwrap_or_default();
+    if let Some(&known) = memo.get(&id) {
+        return known;
+    }
     let (kind, class) = kind_of(vm, value);
+    // What holds itself is read once.
+    memo.insert(id, hash_of(&class));
+    let found = key_by_kind(vm, value, kind, class, depth, memo);
+    if matches!(
+        kind,
+        Kind::Resource | Kind::List | Kind::Tuple | Kind::Dict | Kind::Set
+    ) {
+        memo.insert(id, found);
+    } else {
+        memo.remove(&id);
+    }
+    found
+}
+
+fn key_by_kind(
+    vm: &mut Vm,
+    value: &HostValue,
+    kind: Kind,
+    class: String,
+    depth: u32,
+    memo: &mut HashMap<u64, u64>,
+) -> u64 {
     match kind {
         Kind::Plain => {
             let HostValue::Object(handle) = value else {
-                return hash_of(format!("{value:?}"));
+                return value_hash(value);
             };
             let object = vm.object_value(handle);
             let shared = ctx(vm).shared.clone();
@@ -630,10 +677,13 @@ fn key(vm: &mut Vm, value: &HostValue, depth: u32) -> u64 {
         Kind::Function | Kind::Method => hash_of((kind == Kind::Method, function_name(vm, value))),
         Kind::Class => hash_of(vm.class_info(value).map(|c| c.qualname)),
         // The member of an enumeration says which one it is.
-        Kind::Instance => match vm.get_attr(value, "_name_") {
-            Ok(HostValue::Str(name)) => hash_of((class, name)),
-            _ => hash_of(class),
-        },
+        Kind::Instance => {
+            let attributes = vm.instance_attributes(value).unwrap_or_default();
+            match attributes.into_iter().find(|(name, _)| name == "_name_") {
+                Some((_, HostValue::Str(name))) => hash_of((class, name)),
+                _ => hash_of(class),
+            }
+        }
         Kind::Node | Kind::Signal | Kind::App | Kind::Other => hash_of(class),
         Kind::Resource => resource_key(vm, value, &class),
         Kind::List | Kind::Tuple | Kind::Set => {
@@ -641,7 +691,7 @@ fn key(vm: &mut Vm, value: &HostValue, depth: u32) -> u64 {
                 return hash_of(class);
             }
             let items = vm.items(value).unwrap_or_default();
-            let mut keys: Vec<u64> = items.iter().map(|i| key(vm, i, depth + 1)).collect();
+            let mut keys: Vec<u64> = items.iter().map(|i| key(vm, i, depth + 1, memo)).collect();
             if kind == Kind::Set {
                 keys.sort_unstable();
             }
@@ -654,7 +704,7 @@ fn key(vm: &mut Vm, value: &HostValue, depth: u32) -> u64 {
             let entries = vm.dict_entries(value).unwrap_or_default();
             let keys: Vec<(u64, u64)> = entries
                 .iter()
-                .map(|(k, v)| (key(vm, k, depth + 1), key(vm, v, depth + 1)))
+                .map(|(k, v)| (key(vm, k, depth + 1, memo), key(vm, v, depth + 1, memo)))
                 .collect();
             hash_of((class, keys))
         }
@@ -665,19 +715,22 @@ fn key(vm: &mut Vm, value: &HostValue, depth: u32) -> u64 {
 #[derive(Default)]
 struct Builder {
     seen: HashSet<u64>,
+    /// The keys of the objects looked at: a picture is read once however often it is held.
+    keys: HashMap<u64, u64>,
 }
 
 impl Builder {
     fn shape(&mut self, vm: &mut Vm, value: &HostValue, depth: u32) -> Shape {
         let (kind, class) = kind_of(vm, value);
+        let id = vm.object_id(value);
         let mut shape = Shape {
             object: Ref::Strong(value.clone()),
-            key: key(vm, value, 0),
+            key: key(vm, value, 0, &mut self.keys),
             class,
             kind,
             parts: Vec::new(),
         };
-        let Some(id) = vm.object_id(value) else {
+        let Some(id) = id else {
             return shape;
         };
         if depth >= DEPTH || !self.seen.insert(id) {
@@ -693,18 +746,22 @@ impl Builder {
                 Ok(receiver) => vec![(Part::Receiver, receiver)],
                 Err(_) => Vec::new(),
             },
+            // Only objects can be the counterpart of others: the numbers and strings in a
+            // container are in its key.
             Kind::List | Kind::Tuple => vm
                 .items(value)
                 .unwrap_or_default()
                 .into_iter()
                 .enumerate()
+                .filter(|(_, item)| matches!(item, HostValue::Object(_)))
                 .map(|(at, item)| (Part::Item(at), item))
                 .collect(),
             Kind::Dict => {
                 let entries = vm.dict_entries(value).unwrap_or_default();
                 entries
                     .into_iter()
-                    .map(|(k, v)| (Part::Entry(key(vm, &k, 0)), v))
+                    .filter(|(_, v)| matches!(v, HostValue::Object(_)))
+                    .map(|(k, v)| (Part::Entry(key_of(vm, &k)), v))
                     .collect()
             }
             Kind::Instance => vm
@@ -715,6 +772,9 @@ impl Builder {
                 .collect(),
             _ => Vec::new(),
         };
+        if parts.len() > MOST_PARTS {
+            return shape;
+        }
         shape.parts = parts
             .into_iter()
             .map(|(part, value)| (part, self.shape(vm, &value, depth + 1)))
@@ -892,8 +952,9 @@ fn seal(vm: &mut Vm, registered: &mut Registered) {
     }
 }
 
-/// Learns of the modules that have been imported since it was last asked.
-fn sync(vm: &mut Vm) {
+/// Learns of the modules that have been imported since it was last asked. One whose file is among
+/// `changed` may have been edited since it was read, so it counts as edited.
+fn sync(vm: &mut Vm, changed: &[PathBuf]) {
     let ctx = ctx(vm);
     if !state(&ctx).enabled {
         return;
@@ -912,6 +973,11 @@ fn sync(vm: &mut Vm) {
         for (_, shape) in &mut globals {
             shape.weaken(vm);
         }
+        let source = if changed.contains(&file) {
+            String::new()
+        } else {
+            source
+        };
         state(&ctx).modules.push(Module {
             id,
             file,
@@ -926,7 +992,7 @@ fn sync(vm: &mut Vm) {
 
 /// The files to watch.
 pub(crate) fn sources(vm: &mut Vm) -> Vec<PathBuf> {
-    sync(vm);
+    sync(vm, &[]);
     let ctx = ctx(vm);
     let state = state(&ctx);
     if !state.enabled {
@@ -964,7 +1030,7 @@ pub(crate) fn poll(
             })
         });
     }
-    sync(vm);
+    sync(vm, &changed);
     let todo: Vec<ModuleId> = {
         let state = state(&ctx);
         let extra = state.extra.iter().any(|f| changed.contains(f));
@@ -1129,10 +1195,24 @@ fn reload_module(vm: &mut Vm, id: ModuleId) -> Result<Option<Reloaded>, Failed> 
         _ => {}
     }
     let mut merge = Merge::new(old_objects);
+    // A body that no longer reaches its window did not make its world again: nothing can be said
+    // of what was edited, so only the code is taken.
+    if main && captured.is_none() && target != u32::MAX {
+        merge.code_only = true;
+        merge.globals(vm, id, &globals, &prints);
+        merge.apply(vm, &ctx);
+        discard(vm, &recording);
+        console::write_error(
+            &ctx.shared,
+            "reload: the program did not get to its te.run, so only its functions and classes \
+             were applied (F5 starts it again)\n",
+        );
+        return match merge.finish(vm) {
+            Ok(()) => Ok(Some(Reloaded::default())),
+            Err(error) => Err((error, false)),
+        };
+    }
     let reloaded = if main {
-        if captured.is_none() && target != u32::MAX {
-            tracing::warn!("the program no longer opens its window: what it drew with stays");
-        }
         merge.main(vm, id, &globals, &prints, recording, captured)
     } else {
         merge.other(vm, id, &globals, &prints, recording)
@@ -1204,6 +1284,8 @@ struct Merge {
     moves: Vec<Move>,
     removals: Vec<NodeId>,
     error: Option<ScriptError>,
+    /// Data and names stay as they are; only functions and classes are taken.
+    code_only: bool,
 }
 
 impl Merge {
@@ -1223,6 +1305,7 @@ impl Merge {
             moves: Vec::new(),
             removals: Vec::new(),
             error: None,
+            code_only: false,
         }
     }
 
@@ -1502,6 +1585,10 @@ impl Merge {
                 vm.restore_global(globals, &name);
                 continue;
             }
+            if self.code_only {
+                vm.restore_global(globals, &name);
+                continue;
+            }
             if matches!(was, Kind::Signal | Kind::App) && was == is {
                 vm.restore_global(globals, &name);
                 self.pair(vm, &new, &old);
@@ -1522,6 +1609,9 @@ impl Merge {
                     }
                 }
             }
+        }
+        if self.code_only {
+            return;
         }
         let gone = before
             .names

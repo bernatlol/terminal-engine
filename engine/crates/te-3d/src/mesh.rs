@@ -64,10 +64,7 @@ impl Mesh {
         for v in &self.uvs {
             v.to_array().map(f32::to_bits).hash(&mut hasher);
         }
-        self.colors.len().hash(&mut hasher);
-        for c in &self.colors {
-            format!("{c:?}").hash(&mut hasher);
-        }
+        self.colors.hash(&mut hasher);
         self.indices.hash(&mut hasher);
         for part in &self.parts {
             if let Some(material) = &part.material {

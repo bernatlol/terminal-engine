@@ -590,12 +590,7 @@ pub(crate) fn grid_key(grid: &GridNode) -> u64 {
             Surface::Color(color) => format!("{color:?}").hash(&mut hasher),
             Surface::Image(image) => {
                 let pixels = image.pixels();
-                (pixels.width(), pixels.height()).hash(&mut hasher);
-                for y in 0..pixels.height() as i32 {
-                    for x in 0..pixels.width() as i32 {
-                        format!("{:?}", pixels.pget(x, y)).hash(&mut hasher);
-                    }
-                }
+                (pixels.width(), pixels.height(), pixels.pixels()).hash(&mut hasher);
             }
         }
     }
