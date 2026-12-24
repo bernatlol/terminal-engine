@@ -1051,9 +1051,10 @@ impl Formatter<'_> {
                     };
                     parts.push((keyword.span.start, text));
                 }
-                // As written: `f(a=1, *rest)` is not turned around. Built trees have no positions
-                // and keep the positional arguments first.
-                parts.sort_by_key(|&(start, _)| start);
+                // In a file, `f(a=1, *rest)` stays as written. Else the positional ones come first.
+                if !self.tokens.is_empty() {
+                    parts.sort_by_key(|&(start, _)| start);
+                }
                 let parts: Vec<String> = parts.into_iter().map(|(_, text)| text).collect();
                 format!("{func}({})", parts.join(", "))
             }
