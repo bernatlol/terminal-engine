@@ -407,6 +407,15 @@ fn ask_modal(_shared: &Shared, _question: &Question) -> Option<Answer> {
     None
 }
 
+/// Whether a file that a resource names (a model its materials and textures) may be read without
+/// asking: it is in the project or in a place already allowed. The user is never asked about such a
+/// file, or a model could ask without end.
+pub(crate) fn permitted(shared: &Shared, path: &Path) -> bool {
+    resolve(path).is_ok_and(|path| {
+        shared.with(|e| matches!(e.permissions.decide(&path, Access::Asset), Decision::Allow))
+    })
+}
+
 /// Checks an access to a path as a script gave it (relative paths are of the project folder), asking
 /// the user if need be. Gives the resolved path, which is the one to open. `function` names the call
 /// in the error.
