@@ -108,6 +108,21 @@ impl Vm {
         self.class_special(self.instance_class(value)?, special)
     }
 
+    /// What the class of a named tuple defines in place of what tuples do.
+    pub(super) fn named_override(&self, value: Value, special: Special) -> Option<Value> {
+        match self.heap.object(value) {
+            Some(Object::Tuple(tuple)) => self.class_special(tuple.class?, special),
+            _ => None,
+        }
+    }
+
+    /// Whether the class of a named tuple defines any of these.
+    pub(super) fn overrides_any(&self, value: Value, specials: &[Special]) -> bool {
+        specials
+            .iter()
+            .any(|&special| self.named_override(value, special).is_some())
+    }
+
     /// Calls a special method that [`Vm::special`] found for `object`. The caller keeps the
     /// object and the arguments rooted if it needs them afterwards.
     pub(super) fn call_special(

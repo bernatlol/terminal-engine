@@ -9,6 +9,7 @@
 
 use hashbrown::HashTable;
 
+use super::hash::Cut;
 use super::heap::Heap;
 use super::value::Value;
 
@@ -71,13 +72,22 @@ impl Dict {
     }
 
     /// The position of the entry with this key.
-    pub fn find(&self, heap: &Heap, hash: u64, key: Value) -> Option<usize> {
-        self.index
-            .find(spread(hash), |&i| {
-                let entry = &self.entries[i as usize];
-                entry.hash == hash && heap.key_eq(entry.key, key)
-            })
-            .map(|&i| i as usize)
+    pub fn find(&self, heap: &Heap, hash: u64, key: Value) -> Result<Option<usize>, Cut> {
+        let mut cut = None;
+        let found = self.index.find(spread(hash), |&i| {
+            let entry = &self.entries[i as usize];
+            // One comparison that is cut ends the search.
+            cut.is_some()
+                || entry.hash == hash
+                    && heap.key_eq(entry.key, key).unwrap_or_else(|e| {
+                        cut = Some(e);
+                        true
+                    })
+        });
+        match cut {
+            Some(cut) => Err(cut),
+            None => Ok(found.map(|&i| i as usize)),
+        }
     }
 
     /// The positions of the entries whose key has this hash, the oldest first.
