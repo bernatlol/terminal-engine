@@ -55,15 +55,21 @@ fn a_folder_is_formatted_and_check_changes_nothing() {
     let other = folder.file("notes.txt", "x=1\n");
     let built = folder.file("target/made.tern", "x=1\n");
     let hidden = folder.file(".cache/made.tern", "x=1\n");
+    // A folder with no script in it needs no word.
+    folder.file("logs/run.log", "");
+    let skipped = format!(
+        "note: {} was not searched: name it to include what is in it\n",
+        folder.0.join("target").display()
+    );
 
     let (code, out, errors) = fmt(&["--check"], &[&folder.0]);
-    assert_eq!((code, errors.as_str()), (1, ""));
+    assert_eq!((code, errors.as_str()), (1, skipped.as_str()));
     assert_eq!(out.lines().count(), 2, "{out}");
     assert!(out.contains("would reformat") && out.contains("util.tern"));
     assert_eq!(read(&first), b"x=1  # one\n");
 
     let (code, out, errors) = fmt(&[], &[&folder.0]);
-    assert_eq!((code, errors.as_str()), (0, ""));
+    assert_eq!((code, errors.as_str()), (0, skipped.as_str()));
     assert_eq!(out.lines().count(), 2, "{out}");
     assert_eq!(read(&first), b"x = 1  # one\n");
     assert_eq!(read(&second), b"def f(a):\n    return a\n");
@@ -73,10 +79,23 @@ fn a_folder_is_formatted_and_check_changes_nothing() {
     }
     assert_eq!(
         fmt(&["--check"], &[&folder.0]),
-        (0, String::new(), String::new())
+        (0, String::new(), skipped)
     );
     // Nothing else is left behind.
-    assert_eq!(fs::read_dir(&folder.0).expect("listed").count(), 6);
+    assert_eq!(fs::read_dir(&folder.0).expect("listed").count(), 7);
+    // Named, it is searched.
+    let (code, out, errors) = fmt(&[], &[&folder.0.join("target")]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert_eq!(read(&built), b"x = 1\n");
+}
+
+#[test]
+fn the_extension_counts_in_any_capitals() {
+    let folder = Folder::new("capitals");
+    let shouted = folder.file("MAIN.TERN", "x=1\n");
+    let (code, out, errors) = fmt(&[], &[&folder.0]);
+    assert_eq!((code, errors.as_str()), (0, ""), "{out}");
+    assert_eq!(read(&shouted), b"x = 1\n");
 }
 
 #[test]

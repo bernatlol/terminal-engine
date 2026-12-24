@@ -146,6 +146,9 @@ several lines. Before it writes a file it checks that the result is the same pro
 literals and comments in the same order; if it is not (a name written with compatibility letters such as `ﬁ`
 is one case) the file is left as it is.
 
+Given a folder, `tern fmt` and `tern check` leave out what is in hidden folders and in `target`, `node_modules`,
+`logs` and `out`, and say so for one of the last four that has scripts. Name such a folder to include it.
+
 ## VS Code
 
 `play\Install VS Code extension.bat` installs the extension of [`tools/vscode-tern/`](../tools/vscode-tern): colors,

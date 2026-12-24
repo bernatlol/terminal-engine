@@ -10,7 +10,8 @@ use tern_lang::FormatError;
 /// Arguments of `tern fmt`.
 #[derive(clap::Args)]
 pub struct FmtArgs {
-    /// Files, or folders whose `.tern` files are all formatted
+    /// Files, or folders whose `.tern` files are all formatted, but those in hidden folders and in
+    /// `target`, `node_modules`, `logs` and `out`
     #[arg(required = true)]
     paths: Vec<PathBuf>,
     /// Change nothing: list the files that would change and exit with 1 if there is one
@@ -46,7 +47,7 @@ pub fn run_fmt(args: &FmtArgs) -> ExitCode {
 }
 
 /// The `.tern` files under a folder, for `tern fmt` and `tern check`. Links to folders are not
-/// followed.
+/// followed. A folder of `SKIPPED` that has scripts is named, so that they are not taken as seen.
 pub(crate) fn search(folder: &Path, files: &mut Vec<PathBuf>) -> u8 {
     let entries = fs::read_dir(folder).and_then(|entries| entries.collect::<io::Result<Vec<_>>>());
     let mut entries = match entries {
@@ -63,14 +64,48 @@ pub(crate) fn search(folder: &Path, files: &mut Vec<PathBuf>) -> u8 {
         let name = entry.file_name();
         let name = name.to_string_lossy();
         if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            if !name.starts_with('.') && !SKIPPED.contains(&&*name) {
+            if SKIPPED.contains(&&*name) {
+                if holds_scripts(&path) {
+                    complain(format_args!(
+                        "note: {} was not searched: name it to include what is in it",
+                        path.display()
+                    ));
+                }
+            } else if !name.starts_with('.') {
                 code = code.max(search(&path, files));
             }
-        } else if path.extension().is_some_and(|e| e == "tern") && path.is_file() {
+        } else if is_script(&path) && path.is_file() {
             files.push(path);
         }
     }
     code
+}
+
+/// Windows does not tell `A.TERN` from `a.tern`.
+fn is_script(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("tern"))
+}
+
+/// Whether there is a script somewhere in a folder, looking at no more than a few thousand names.
+fn holds_scripts(folder: &Path) -> bool {
+    let mut folders = vec![folder.to_path_buf()];
+    let mut left = 4000;
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if left == 0 {
+                return false;
+            }
+            left -= 1;
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                folders.push(path);
+            } else if is_script(&path) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn complain(message: std::fmt::Arguments) {
