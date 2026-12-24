@@ -847,6 +847,49 @@ fn window(
     Ok(())
 }
 
+/// How the user left the screen of [`show_error`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterError {
+    /// F5: the program is to run again.
+    Restart,
+    /// Esc or Ctrl+C.
+    Quit,
+}
+
+/// The error screen for an error that came with the terminal open and no window running, as when the
+/// file does not compile after F5 or its top level fails: it stays until F5, Esc or Ctrl+C. Gives
+/// `None` at once when the engine has no terminal; then the error is the caller's to report.
+pub fn show_error(
+    shared: &Shared,
+    host: &mut dyn ScriptHost,
+    error: ScriptError,
+) -> Result<Option<AfterError>> {
+    let Some(backend) = backend(shared) else {
+        return Ok(None);
+    };
+    tracing::error!("{}", error.traceback);
+    let config = shared.with(|e| {
+        e.input.input.release_all();
+        e.input.input.advance();
+        e.input.events.clear();
+        e.session.waiting.clear();
+        e.session.redraw = true;
+        RunConfig::resolve(&RunArgs::default(), &e.options, &e.project.manifest)
+    });
+    let mut session = Session::new(shared.clone(), host, Callbacks::default(), config);
+    session.errored = Some(Box::new(error));
+    live(&mut session, backend)?;
+    let restart = session
+        .outcome
+        .as_ref()
+        .is_some_and(|outcome| outcome.class == ErrorClass::Interrupted(Interrupt::Restart));
+    Ok(Some(if restart {
+        AfterError::Restart
+    } else {
+        AfterError::Quit
+    }))
+}
+
 /// Runs one app: its settings, its root and the loop.
 fn run_window(
     shared: &Shared,

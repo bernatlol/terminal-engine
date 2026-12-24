@@ -437,3 +437,53 @@ fn ctrl_c_on_the_error_screen_reports_the_error_and_leaves() {
     );
     assert!(said.ends_with("KeyboardInterrupt\n"), "{said:?}");
 }
+
+/// F5 on the error screen with a file that does not compile, then with one whose top level fails:
+/// both are shown, and F5 goes on once the file is right.
+#[test]
+fn f5_shows_what_is_wrong_with_the_file_and_waits() {
+    let game = "import te\ndef draw():\n\x20   boom()\nte.run(draw=draw)\n";
+    let dir = scripts("run-f5", &[("game.tern", game)]);
+    let mut terminal = Terminal::start(&dir, &["run", "game.tern"]);
+    terminal.playing(b"NameError");
+    for (source, shown) in [
+        ("def (:\n", &b"SyntaxError"[..]),
+        ("x = 1 / 0\n", b"ZeroDivisionError"),
+        (
+            "import te\ndef draw():\n\x20   te.text(1, 1, 'MENDED')\nte.run(draw=draw)\n",
+            b"MENDED",
+        ),
+    ] {
+        std::fs::write(dir.join("game.tern"), source).expect("the script");
+        terminal.output.clear();
+        // F5.
+        terminal.send(b"\x1b[15~");
+        terminal.expect(shown);
+        terminal.read(Duration::from_millis(500), None);
+        let running = terminal.child.try_wait().expect("asked");
+        assert!(running.is_none(), "{source}: {running:?}");
+        assert!(!terminal.wrote(b"\x1b[?1049l"), "{source}");
+    }
+    terminal.send(b"\x03");
+    let status = terminal.wait().expect("Ctrl+C ends the game");
+    assert_eq!(status.code(), Some(130), "{status}");
+}
+
+/// Esc on that screen leaves, and then says what was wrong.
+#[test]
+fn esc_after_f5_leaves_with_the_error() {
+    let game = "import te\ndef draw():\n\x20   boom()\nte.run(draw=draw)\n";
+    let dir = scripts("run-f5-esc", &[("game.tern", game)]);
+    let mut terminal = Terminal::start(&dir, &["run", "game.tern"]);
+    terminal.playing(b"NameError");
+    std::fs::write(dir.join("game.tern"), "def (:\n").expect("the script");
+    terminal.output.clear();
+    terminal.send(b"\x1b[15~");
+    terminal.expect(b"SyntaxError");
+    terminal.read(Duration::from_millis(300), None);
+    terminal.send(b"\x1b");
+    let status = terminal.wait().expect("Esc ends the program");
+    assert_eq!(status.code(), Some(1), "{status}");
+    let said = terminal.after_the_window();
+    assert!(said.contains("SyntaxError"), "{said:?}");
+}
