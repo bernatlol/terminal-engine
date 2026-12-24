@@ -27,13 +27,19 @@ fn shape<const N: usize>(
     if kwargs.is_none() && args.len() == N + 1 {
         for (at, out) in out.iter_mut().enumerate() {
             let value = args.get_borrowed_item(at)?;
-            *out = match value.cast::<pyo3::types::PyFloat>() {
-                Ok(f) => f.value(),
-                Err(_) => number(&value, &format!("{function}: {}", names[at]))?,
+            // Without a message made for every number of every call.
+            *out = if let Ok(f) = value.cast_exact::<pyo3::types::PyFloat>() {
+                f.value()
+            } else if let Ok(i) = value.cast_exact::<pyo3::types::PyInt>()
+                && let Ok(n) = i.extract::<f64>()
+            {
+                n
+            } else {
+                number(&value, &format!("{function}: {}", names[at]))?
             };
         }
         let c = args.get_borrowed_item(N)?;
-        let c = match c.cast::<PyColor>() {
+        let c = match c.cast_exact::<PyColor>() {
             Ok(c) => c.get().0,
             Err(_) => color(&c, &format!("{function}: c"))?,
         };
@@ -43,7 +49,11 @@ fn shape<const N: usize>(
     parameters.push("c");
     let values = bind(args, kwargs, function, &parameters, parameters.len(), &[])?;
     for ((out, value), name) in out.iter_mut().zip(&values).zip(names) {
-        *out = number(given(value)?, &format!("{function}: {name}"))?;
+        let value = given(value)?;
+        *out = match value.cast_exact::<pyo3::types::PyFloat>() {
+            Ok(f) => f.value(),
+            Err(_) => number(value, &format!("{function}: {name}"))?,
+        };
     }
     let c = color(given(&values[N])?, &format!("{function}: c"))?;
     Ok((out, c))

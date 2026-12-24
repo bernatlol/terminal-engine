@@ -8,6 +8,7 @@
 use std::any::Any;
 use std::mem::ManuallyDrop;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, ThreadId};
 
 use pyo3::exceptions::PyRuntimeError;
@@ -24,18 +25,21 @@ struct Orphan {
 unsafe impl Send for Orphan {}
 
 static ORPHANS: Mutex<Vec<Orphan>> = Mutex::new(Vec::new());
+/// Whether there is any, asked at every call of the API without taking the lock.
+static ANY: AtomicBool = AtomicBool::new(false);
 
 /// Drops what other threads freed of this thread's values.
 pub(crate) fn adopt() {
+    if !ANY.load(Ordering::Acquire) {
+        return;
+    }
     let here = thread::current().id();
     let mine: Vec<Orphan> = {
         let Ok(mut orphans) = ORPHANS.lock() else {
             return;
         };
-        if orphans.is_empty() {
-            return;
-        }
-        let (mine, others) = orphans.drain(..).partition(|o| o.owner == here);
+        let (mine, others): (Vec<_>, Vec<_>) = orphans.drain(..).partition(|o| o.owner == here);
+        ANY.store(!others.is_empty(), Ordering::Release);
         *orphans = others;
         mine
     };
@@ -86,6 +90,7 @@ impl<T> Drop for Pinned<T> {
                 _value: Box::new(value),
                 owner: self.owner,
             });
+            ANY.store(true, Ordering::Release);
         } else {
             std::mem::forget(value);
         }

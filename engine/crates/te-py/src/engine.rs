@@ -38,8 +38,17 @@ thread_local! {
 }
 
 fn owner() -> PyResult<()> {
-    let here = thread::current().id();
-    if *OWNER.get_or_init(|| here) == here {
+    thread_local! {
+        /// Whether this is the thread of the engine, once it has been asked.
+        static MINE: std::cell::OnceCell<bool> = const { std::cell::OnceCell::new() };
+    }
+    let mine = MINE.with(|mine| {
+        *mine.get_or_init(|| {
+            let here = thread::current().id();
+            *OWNER.get_or_init(|| here) == here
+        })
+    });
+    if mine {
         Ok(())
     } else {
         Err(pinned::wrong_thread())
