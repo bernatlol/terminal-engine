@@ -1,0 +1,74 @@
+# {{name}}: collect the coins before the time runs out.
+# Run it with: tern run {{name}}
+import random
+
+import te
+from te import color, vec2
+
+SPEED = 45.0            # pixels a second
+ROUND = 30.0            # seconds
+
+player = vec2(20, 20)
+coin = vec2(40, 20)
+score = 0
+best = te.load("best", 0)
+left = ROUND
+
+
+def new_coin():
+    global coin
+    # A place inside the screen, clear of the two rows of text.
+    coin = vec2(random.randrange(4, te.screen.width - 4),
+                random.randrange(6, te.screen.height - 6))
+
+
+def start():
+    global player, score, left
+    player = vec2(te.screen.width / 2, te.screen.height / 2)
+    score = 0
+    left = ROUND
+    new_coin()
+
+
+def update(dt):
+    global score, left, best
+    if te.key_pressed("q") or te.key_pressed("esc"):
+        te.quit()
+    if left <= 0:
+        if te.key_pressed("space"):
+            start()
+        return
+    move = vec2(te.axis("left", "right") + te.axis("a", "d"),
+                te.axis("up", "down") + te.axis("w", "s"))
+    if move.length() > 0:
+        player.x += move.normalized().x * SPEED * dt
+        player.y += move.normalized().y * SPEED * dt
+    player.x = te.clamp(player.x, 3, te.screen.width - 3)
+    player.y = te.clamp(player.y, 5, te.screen.height - 5)
+    if player.distance(coin) < 5:
+        score += 1
+        te.beep(880, 0.08, "square", 0.3)
+        new_coin()
+    left -= dt
+    if left <= 0:
+        te.beep(220, 0.4, "triangle", 0.4)
+        if score > best:
+            best = score
+            te.save("best", best)
+
+
+def draw():
+    te.cls(color("#101828"))
+    te.circfill(coin.x, coin.y, 2, color("#ffd24a"))
+    te.rectfill(player.x - 2, player.y - 2, 5, 5, color("#4fd1ff"))
+    cols, rows = te.screen.cols, te.screen.rows
+    te.text(1, 0, f"Coins: {score}   Best: {best}", bold=True)
+    te.text(cols - 10, 0, f"Time: {max(0, int(left + 0.99)):2}")
+    te.text(1, rows - 1, "Arrows or WASD: move   Q or Esc: quit", fg=color("#8090b0"))
+    if left <= 0:
+        words = f" Time is up: {score} coins. Space plays again. "
+        te.text((cols - te.text_width(words)) // 2, rows // 2, words, bg=color("#303c60"))
+
+
+start()
+te.run(update, draw, title="{{name}}", mode="half")

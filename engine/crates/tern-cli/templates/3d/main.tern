@@ -1,0 +1,47 @@
+# {{name}}: walk around a lit cube.
+# Run it with: tern run {{name}}
+import te
+from te import (Camera3D, DirectionalLight, Environment, Material, Mesh, MeshInstance, Node3D,
+                color, vec3)
+
+
+class Player(Node3D):
+    """The one who walks: a node with the camera as its eyes."""
+
+    def ready(self):
+        self.speed = 3.0
+        self.turn = 2.0
+        self.add(Camera3D(position=vec3(0, 1.6, 0), current=True))
+
+    def update(self, dt):
+        if te.key_pressed("q") or te.key_pressed("esc"):
+            te.quit()
+        self.rotation.y -= (te.axis("left", "right") * self.turn * dt
+                            + te.mouse.dx * 0.04 * 80 / te.screen.width)
+        move = vec3(te.axis("a", "d"), 0, te.axis("w", "s") + te.axis("up", "down"))
+        if move.length() > 0:
+            self.position += self.basis() @ move.normalized() * self.speed * dt
+
+    def draw(self):
+        keys = "W/S: walk  A/D: sideways  Left/Right or mouse: turn  Q or Esc: quit"
+        te.text(1, te.screen.rows - 1, keys, fg=color("#d0d8f0"))
+
+
+class Spinner(MeshInstance):
+    def update(self, dt):
+        self.rotation.y += dt
+        self.rotation.x += dt * 0.6
+
+
+app = te.App(title="{{name}}", mode="half")
+world = app.root
+world.add(Environment(sky=(color("#2a4a8a"), color("#9ab8e0"), color("#505860")),
+                      ambient=color(70, 70, 80)))
+world.add(DirectionalLight(direction=vec3(0.4, -1, -0.8)))
+world.add(MeshInstance(Mesh.plane(40), Material(color=color("#3f8a52"))))
+world.add(Spinner(Mesh.cube(1.4), Material(color=color("#e86a4a")), position=vec3(0, 1.4, -5)))
+for x in (-4, 4):
+    world.add(MeshInstance(Mesh.cube(1), Material(color=color("#d8c05a")),
+                           position=vec3(x, 0.5, -7)))
+world.add(Player(name="Player"))
+app.run()

@@ -1,9 +1,11 @@
 //! The `tern` binary: command-line interface of Terminal Engine.
 //!
-//! There are `tern doctor`, `tern view`, `tern web`, `tern run`, `tern repl`, `tern check` and `tern lsp`.
+//! There are `tern doctor`, `tern view`, `tern web`, `tern run`, `tern new`, `tern repl`, `tern check`
+//! and `tern lsp`.
 //! The other commands are not built yet (see `docs/DESIGN.md` §5.15).
 
 mod check;
+mod new;
 mod output;
 mod repl;
 mod run;
@@ -49,6 +51,8 @@ enum Commands {
     Web(web::WebArgs),
     /// Run a Tern script (.tern); it prints to the terminal like any program
     Run(run::RunArgs),
+    /// Make a new project: a 2D game, a 3D scene or a program with a list
+    New(new::NewArgs),
     /// Type Tern at a prompt, which runs each entry and shows its value
     Repl(repl::ReplArgs),
     /// Find the errors of Tern files without running them: syntax, undefined names and annotated types
@@ -61,6 +65,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     match &cli.command {
         Commands::Run(args) => return run::run_script(args),
+        Commands::New(args) => return new::run_new(args),
         Commands::Repl(args) => return repl::run_repl(args),
         Commands::Check(args) => return check::run_check(args),
         Commands::Lsp(_) => return check::run_lsp(),
@@ -78,6 +83,7 @@ fn main() -> ExitCode {
         }
         Commands::Web(_)
         | Commands::Run(_)
+        | Commands::New(_)
         | Commands::Repl(_)
         | Commands::Check(_)
         | Commands::Lsp(_) => {

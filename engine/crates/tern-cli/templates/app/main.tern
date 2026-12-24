@@ -1,0 +1,87 @@
+# {{name}}: a list of things to do, saved between runs.
+# Run it with: tern run {{name}}
+import te
+from te import color
+
+BACK = color("#14161e")
+EDGE = color("#5a6ab0")
+CHOSEN = color("#2c3866")
+DIM = color("#8a90a8")
+DONE = color("#6fbf73")
+
+# Each task is [text, done].
+tasks = te.load("tasks", [["Read main.tern", False], ["Change something", False]])
+at = 0              # the chosen task
+writing = None      # the text of the new task, while it is written
+
+
+def save():
+    te.save("tasks", tasks)
+
+
+def write():
+    global writing, at
+    if te.key_pressed("esc"):
+        writing = None
+    elif te.key_pressed("enter"):
+        if writing.strip():
+            tasks.append([writing.strip(), False])
+            at = len(tasks) - 1
+            save()
+        writing = None
+    else:
+        if te.key_pressed("backspace"):
+            writing = writing[:-1]
+        writing = (writing + te.text_input())[:60]
+
+
+def choose():
+    global at, writing
+    if te.key_pressed("q") or te.key_pressed("esc"):
+        te.quit()
+    if te.key_pressed("a"):
+        writing = ""
+        return
+    at += int(te.key_pressed("down")) - int(te.key_pressed("up"))
+    at = max(0, min(at, len(tasks) - 1))
+    if tasks and te.key_pressed("space"):
+        tasks[at][1] = not tasks[at][1]
+        save()
+    if tasks and te.key_pressed("d"):
+        tasks.pop(at)
+        at = max(0, at - 1)
+        save()
+
+
+def update(dt):
+    if writing is None:
+        choose()
+    else:
+        write()
+
+
+def draw():
+    te.cls(BACK)
+    cols, rows = te.screen.cols, te.screen.rows
+    wide = min(70, cols - 2)
+    left = (cols - wide) // 2
+    te.box(left, 1, wide, rows - 3, style="round", fg=EDGE, title=" {{name}} ")
+    room = rows - 7
+    first = max(0, at - room + 1)
+    for line, (words, done) in enumerate(tasks[first:first + room]):
+        chosen = first + line == at
+        back = CHOSEN if chosen else BACK
+        mark = "[x]" if done else "[ ]"
+        te.text(left + 2, 3 + line, f"{mark} {words}".ljust(wide - 4)[:wide - 4],
+                fg=DONE if done else te.WHITE, bg=back)
+    if not tasks:
+        te.text(left + 2, 3, "Nothing to do. Press A to add a task.", fg=DIM)
+    if writing is None:
+        keys = "A: add   Space: done   D: delete   Up/Down: choose   Q or Esc: quit"
+    else:
+        te.text(left + 2, rows - 4, ("New task: " + writing + "_")[:wide - 4], bold=True)
+        keys = "Type it   Enter: add it   Esc: cancel"
+    te.text((cols - len(keys)) // 2, rows - 1, keys, fg=DIM)
+
+
+te.run(update, draw, title="{{name}}")
