@@ -37,6 +37,8 @@ rules for a program that runs whatever a site sends.
   Leaving, an error, a panic, Ctrl+C, a signal or closing the console window kills it and deletes the profile.
   If the program is killed outright, the browser ends because its pipes close (and by the job on Windows, and
   the parent death signal on Linux), and the next run deletes the profile left behind.
+  Where the profile's path is short enough, the browser's temporary folder is inside it, so that what it leaves
+  there when killed goes too.
 - **Its sandbox stays on.** `--no-sandbox` is never added. Where the sandbox cannot start (as root on Linux,
   or where the system forbids it), the browser does not start and the program says why.
 - **Only the command line.** `te-api` and the widgets do not use `te-chrome`: scripts cannot start it. A full
@@ -65,7 +67,8 @@ rules for a program that runs whatever a site sends.
 - Keys and the mouse go to the page. The browser's own keys use Ctrl, Alt or function keys.
 - A page that crashes is loaded again once; after a second crash it says so.
 - A question of a page (`alert`, `confirm`, `prompt`) is shown marked as the page's, so that it cannot pass for
-  the browser's. A link that asks for a new tab gets one; there are at most 20.
+  the browser's. The keys that open, close and change tabs
+  still work then, so a page that asks for ever can be closed. A link that asks for a new tab gets one; there are at most 20.
 
 ## Consequences
 

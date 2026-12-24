@@ -14,6 +14,9 @@ use std::thread;
 
 /// Lines of what the browser writes about itself that are kept, to say why it did not start.
 const KEPT: usize = 20;
+/// The longest path of a profile whose folder can also be the browser's temporary one: it makes a
+/// socket some 45 bytes further down, and the path of a socket has little over 100.
+const SHORT: usize = 58;
 
 pub(super) struct Child {
     child: std::process::Child,
@@ -70,6 +73,10 @@ pub(super) fn start(program: &Path, switches: &[String], profile: &Path) -> io::
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .process_group(0);
+    // What the browser leaves in the temporary folder when it is killed then goes with the profile.
+    if profile.as_os_str().len() <= SHORT {
+        command.env("TMPDIR", profile);
+    }
     // SAFETY: only async-signal-safe calls between `fork` and `exec`.
     unsafe {
         command.pre_exec(move || {
@@ -111,12 +118,21 @@ fn keep_last(errors: impl Read, kept: &Mutex<VecDeque<String>>) {
             Ok(0) | Err(_) => return,
             Ok(_) => {}
         }
-        let mut kept = super::lock(kept);
-        if kept.len() == KEPT {
-            kept.pop_front();
-        }
-        kept.push_back(String::from_utf8_lossy(&line).trim_end().to_string());
+        keep(
+            &mut super::lock(kept),
+            String::from_utf8_lossy(&line).trim_end().to_string(),
+        );
     }
+}
+
+/// Adds a line, dropping the oldest one. The line that says why the browser gave up is followed by a
+/// long trace, so it is not the one dropped.
+fn keep(kept: &mut VecDeque<String>, line: String) {
+    if kept.len() == KEPT {
+        let oldest = kept.iter().position(|l| !l.contains("FATAL")).unwrap_or(0);
+        kept.remove(oldest);
+    }
+    kept.push_back(line);
 }
 
 impl Child {
@@ -173,4 +189,21 @@ pub(crate) fn alive(process: u32) -> bool {
     // SAFETY: signal 0 only asks.
     let answer = unsafe { libc::kill(process, 0) };
     answer == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn why_the_browser_gave_up_is_kept_however_long_it_goes_on() {
+        let mut kept = VecDeque::new();
+        keep(&mut kept, "FATAL: why".into());
+        for i in 0..100 {
+            keep(&mut kept, format!("#{i} in the trace"));
+        }
+        assert_eq!(kept.len(), KEPT);
+        assert_eq!(kept[0], "FATAL: why");
+        assert_eq!(kept[KEPT - 1], "#99 in the trace");
+    }
 }

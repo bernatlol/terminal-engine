@@ -127,6 +127,10 @@ row-8</textarea>
 const HUGE: &str = r##"<!doctype html><title>huge</title><h1>huge page</h1>
 <script>document.body.dataset.much='x'.repeat(70e6);document.title='filled'</script>"##;
 
+/// A page that does nothing but ask, again and again.
+const ASKING: &str = "<!doctype html><title>asking</title>\
+<script>setTimeout(()=>{for(;;)alert('again and again')},300)</script>";
+
 /// Serves the pages of the tests, a thread for each connection.
 fn server() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
@@ -146,6 +150,8 @@ fn server() -> String {
                 let path = request.split(' ').nth(1).unwrap_or("/");
                 let (kind, body) = if path == "/" {
                     ("text/html", FORM.to_string())
+                } else if path == "/asking" {
+                    ("text/html", ASKING.to_string())
                 } else if path == "/huge" {
                     ("text/html", HUGE.to_string())
                 } else if path == "/hidden" {
@@ -640,4 +646,98 @@ fn a_page_too_large_to_be_read_loses_its_sharp_text_and_nothing_else() {
     browser.open(&format!("{site}/other"));
     until(&mut browser, "another page", |b| b.title() == "Other");
     find(&mut browser, "Another page");
+}
+
+#[test]
+fn a_page_that_never_stops_asking_can_be_closed() {
+    let temp = folder("asking");
+    let Some(mut browser) = browser(&temp) else {
+        return;
+    };
+    let site = server();
+    browser.open(&format!("{site}/asking"));
+    until(&mut browser, "the question", |b| b.question().is_some());
+    press(&mut browser, Key::Enter);
+    until(&mut browser, "the question again", |b| {
+        b.question().is_some()
+    });
+    with(&mut browser, Key::Char('w'), true, false);
+    until(&mut browser, "an empty tab", |b| {
+        b.tabs() == 1 && b.question().is_none()
+    });
+    browser.open(&format!("{site}/other"));
+    until(&mut browser, "another page", |b| b.title() == "Other");
+}
+
+/// A stand-in for a browser that never answers: it leaves something in its temporary folder and says
+/// where that is.
+#[cfg(unix)]
+#[test]
+fn starting_can_be_given_up_and_leaves_nothing_behind() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // A short path, as the browser's temporary folder is inside of the profile then.
+    let temp = PathBuf::from(format!("/tmp/tc-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp);
+    std::fs::create_dir(&temp).expect("the folder is made");
+    let scripts = folder("give-up");
+    let program = scripts.join("silent");
+    let said = scripts.join("said");
+    std::fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\nmkdir \"$TMPDIR/left\"\necho \"$TMPDIR\" > '{0}.new'\nmv '{0}.new' '{0}'\n\
+             exec sleep 100\n",
+            said.display()
+        ),
+    )
+    .expect("written");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).expect("runnable");
+
+    let start = Instant::now();
+    let error = loop {
+        let mut options = Options::new(program.clone(), as_written);
+        options.temp_dir = temp.clone();
+        let launched = FullBrowser::launch_unless(options, 80, 24, &mut || {
+            said.exists() || start.elapsed() > PATIENCE
+        });
+        match launched {
+            // Another test was starting a program while this one was being written.
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {}
+            Err(e) => break e,
+            Ok(_) => panic!("there is no browser to start"),
+        }
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+    assert!(start.elapsed() < Duration::from_secs(10));
+    let used = std::fs::read_to_string(&said).expect("where it was");
+    assert!(Path::new(used.trim()).starts_with(&temp), "{used}");
+    assert_eq!(std::fs::read_dir(&temp).expect("the folder").count(), 0);
+    std::fs::remove_dir(&temp).expect("empty");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_temporary_folder_with_too_long_a_path_is_said_to_be_the_trouble() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scripts = folder("long-path");
+    let program = scripts.join("gives-up");
+    std::fs::write(
+        &program,
+        "#!/bin/sh\necho '[1:1:FATAL:process_singleton_posix.cc] Socket path too long: /x' >&2\n\
+         i=0\nwhile [ $i -lt 60 ]; do echo \"#$i 0x1 in the trace\" >&2; i=$((i+1)); done\n",
+    )
+    .expect("written");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).expect("runnable");
+    let error = loop {
+        let mut options = Options::new(program.clone(), as_written);
+        options.temp_dir = scripts.clone();
+        match FullBrowser::launch(options, 80, 24) {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {}
+            Err(e) => break e.to_string(),
+            Ok(_) => panic!("there is no browser to start"),
+        }
+    };
+    assert!(error.contains("set TMPDIR to a shorter one"), "{error}");
 }

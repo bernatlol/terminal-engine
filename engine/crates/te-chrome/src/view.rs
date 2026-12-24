@@ -364,7 +364,7 @@ impl FullBrowser {
         let asking = self.tab().and_then(|t| t.dialog.as_ref());
         let text = match (asking, &self.message) {
             (Some(dialog), _) => match dialog.kind {
-                DialogKind::Alert => "Enter closes the message".to_string(),
+                DialogKind::Alert => "Enter closes the message · Ctrl+W closes the tab".to_string(),
                 DialogKind::Confirm => "y accepts · n or Esc refuses".to_string(),
                 DialogKind::Prompt => "Write the answer · Enter sends · Esc cancels".to_string(),
                 DialogKind::Leave => "Leave the page? y or n".to_string(),

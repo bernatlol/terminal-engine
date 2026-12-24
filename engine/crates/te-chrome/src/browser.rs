@@ -238,6 +238,17 @@ fn switches(profile: &Path, options: &Options, view: (u32, u32)) -> Vec<String> 
 impl FullBrowser {
     /// Starts the browser for a screen of `cols` × `rows` cells, with one empty tab.
     pub fn launch(options: Options, cols: u16, rows: u16) -> io::Result<Self> {
+        Self::launch_unless(options, cols, rows, &mut || false)
+    }
+
+    /// Like [`FullBrowser::launch`], but `give_up` is asked while the browser starts: once it says
+    /// `true`, the browser is ended and the error is of the kind [`io::ErrorKind::Interrupted`].
+    pub fn launch_unless(
+        options: Options,
+        cols: u16,
+        rows: u16,
+        give_up: &mut dyn FnMut() -> bool,
+    ) -> io::Result<Self> {
         if !options.program.is_absolute() || !options.program.is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
@@ -280,26 +291,33 @@ impl FullBrowser {
             started: false,
             lost: false,
         };
-        browser.handshake()?;
+        browser.handshake(give_up)?;
         Ok(browser)
     }
 
     /// The first commands, each of which has to succeed.
-    fn handshake(&mut self) -> io::Result<()> {
-        self.call("Browser.getVersion", json!({}))?;
+    fn handshake(&mut self, give_up: &mut dyn FnMut() -> bool) -> io::Result<()> {
+        self.call("Browser.getVersion", json!({}), give_up)?;
         // No page may write a file anywhere. Without this the browser is not used.
         self.call(
             "Browser.setDownloadBehavior",
             json!({ "behavior": "deny", "eventsEnabled": true }),
+            give_up,
         )?;
-        self.call("Target.setDiscoverTargets", json!({ "discover": true }))?;
+        self.call(
+            "Target.setDiscoverTargets",
+            json!({ "discover": true }),
+            give_up,
+        )?;
         self.started = true;
-        let created = self.call("Target.createTarget", json!({ "url": "about:blank" }))?;
+        let blank = json!({ "url": "about:blank" });
+        let created = self.call("Target.createTarget", blank, give_up)?;
         let target = created["targetId"].as_str().unwrap_or_default().to_string();
         self.adopt(target.clone());
         self.activate(self.tabs.len().saturating_sub(1));
         let start = Instant::now();
         while self.tab_of(&target).is_some_and(|t| t.session.is_none()) {
+            self.asked_to_stop(give_up)?;
             if start.elapsed() > START || !self.step(Duration::from_millis(20)) {
                 return Err(self.failed("the browser opened no tab"));
             }
@@ -309,6 +327,13 @@ impl FullBrowser {
 
     fn failed(&self, why: &str) -> io::Error {
         let said = self.process.complaints();
+        // It makes a socket in the temporary folder, whose path the system keeps short.
+        if said.contains("Socket path too long") || said.contains("Socket name too long") {
+            return io::Error::other(format!(
+                "{why}: the path of the temporary folder is too long for the browser (set TMPDIR to a \
+                 shorter one, such as /tmp)"
+            ));
+        }
         let mut message = why.to_string();
         // The line that usually says why.
         if let Some(line) = said
@@ -323,11 +348,26 @@ impl FullBrowser {
         io::Error::other(message)
     }
 
+    fn asked_to_stop(&mut self, give_up: &mut dyn FnMut() -> bool) -> io::Result<()> {
+        if !give_up() {
+            return Ok(());
+        }
+        // It is not waited for.
+        self.lost = true;
+        Err(io::ErrorKind::Interrupted.into())
+    }
+
     /// Sends a command to the browser and waits for its answer.
-    fn call(&mut self, method: &str, params: Value) -> io::Result<Value> {
+    fn call(
+        &mut self,
+        method: &str,
+        params: Value,
+        give_up: &mut dyn FnMut() -> bool,
+    ) -> io::Result<Value> {
         let id = self.connection.send(None, method, params);
         let start = Instant::now();
         while start.elapsed() < START {
+            self.asked_to_stop(give_up)?;
             match self.connection.receive(Duration::from_millis(50)) {
                 Ok(Some(Incoming::Answer {
                     id: answered,
@@ -995,7 +1035,11 @@ impl FullBrowser {
         if key.ctrl && key.key == Key::Char('q') {
             return Outcome::Quit;
         }
-        if self.tab().is_some_and(|t| t.dialog.is_some()) {
+        // A page may ask again and again: the keys that leave it stay the browser's.
+        let leaves = key.ctrl
+            && matches!(key.key, Key::Char('t' | 'w') | Key::PageUp | Key::PageDown)
+            || key.alt && matches!(key.key, Key::Char('1'..='9'));
+        if !leaves && self.tab().is_some_and(|t| t.dialog.is_some()) {
             self.dialog_key(key);
             return Outcome::Used;
         }

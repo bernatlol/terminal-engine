@@ -231,11 +231,30 @@ fn browse(args: &WebArgs) -> io::Result<ExitCode> {
     backend.present(bytes)?;
     // Asked before the first page, so that its size does not change while it loads.
     let graphics = pictures.then(|| backend.graphics()).flatten();
-    let mut browser = FullBrowser::launch(options, size.0, size.1)?;
+    // Ctrl+C works while the browser starts. What else arrives meanwhile is for it afterwards.
+    let mut early = Vec::new();
+    let launched = FullBrowser::launch_unless(options, size.0, size.1, &mut || {
+        while let Ok(Some(event)) = backend.poll_event(Duration::ZERO) {
+            if matches!(&event, Event::Key(key) if key.is_ctrl_c()) {
+                return true;
+            }
+            early.push(event);
+        }
+        false
+    });
+    let mut browser = match launched {
+        Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(ExitCode::SUCCESS),
+        launched => launched?,
+    };
     browser.set_pictures(graphics.map(|g| g.cell));
     match &address {
         Some(address) => browser.open(address),
         None => browser.edit_address(),
+    }
+    for event in &early {
+        if browser.handle(event) == Outcome::Quit {
+            return Ok(ExitCode::SUCCESS);
+        }
     }
     let options = RunOptions {
         fps: 30,
