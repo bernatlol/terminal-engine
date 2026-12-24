@@ -971,6 +971,7 @@ impl Vm {
                 }
             }
             check_length(width.unwrap_or(0))?;
+            self.check_memory(width.unwrap_or(0))?;
             check_length(precision.unwrap_or(0))?;
             while matches!(chars.get(i), Some('h' | 'l' | 'L')) {
                 i += 1;
@@ -1099,7 +1100,7 @@ impl Vm {
                     pad(c.to_string(), &plain, '>')
                 }
                 'd' | 'i' | 'u' | 'o' | 'x' | 'X' => {
-                    let number = match arg {
+                    let number = match self.unwrap_int(arg) {
                         Value::Int(n) => n,
                         Value::Bool(b) => i64::from(b),
                         Value::Float(f) if matches!(code, 'd' | 'i' | 'u') => {

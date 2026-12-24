@@ -1,0 +1,161 @@
+"""Wrapping and indenting text, as CPython's `textwrap` does it."""
+
+_whitespace = "\t\n\x0b\x0c\r "
+_to_spaces = {ord(c): " " for c in _whitespace}
+
+
+def _ends_sentence(chunk):
+    """Whether the chunk ends with a lowercase letter, a mark and perhaps a quote."""
+    if chunk.endswith(('"', "'")):
+        chunk = chunk[:-1]
+    return (len(chunk) >= 2 and chunk[-1] in ".!?" and "a" <= chunk[-2] <= "z")
+
+
+class TextWrapper:
+    """Wraps text into lines no wider than `width`."""
+
+    def __init__(self, width=70, initial_indent="", subsequent_indent="", expand_tabs=True,
+                 replace_whitespace=True, fix_sentence_endings=False, break_long_words=True,
+                 drop_whitespace=True, break_on_hyphens=True, tabsize=8, *, max_lines=None,
+                 placeholder=" [...]"):
+        self.width = width
+        self.initial_indent = initial_indent
+        self.subsequent_indent = subsequent_indent
+        self.expand_tabs = expand_tabs
+        self.replace_whitespace = replace_whitespace
+        self.fix_sentence_endings = fix_sentence_endings
+        self.break_long_words = break_long_words
+        self.drop_whitespace = drop_whitespace
+        self.break_on_hyphens = break_on_hyphens
+        self.tabsize = tabsize
+        self.max_lines = max_lines
+        self.placeholder = placeholder
+
+    def _split_chunks(self, text):
+        if self.expand_tabs:
+            text = text.expandtabs(self.tabsize)
+        if self.replace_whitespace:
+            text = text.translate(_to_spaces)
+        chunks = _chunks(text, self.break_on_hyphens is True)
+        if self.fix_sentence_endings:
+            i = 0
+            while i < len(chunks) - 1:
+                if chunks[i + 1] == " " and _ends_sentence(chunks[i]):
+                    chunks[i + 1] = "  "
+                    i += 2
+                else:
+                    i += 1
+        return chunks
+
+    def _handle_long_word(self, reversed_chunks, cur_line, cur_len, width):
+        space_left = 1 if width < 1 else width - cur_len
+        if self.break_long_words and space_left > 0:
+            end = space_left
+            chunk = reversed_chunks[-1]
+            if self.break_on_hyphens and len(chunk) > space_left:
+                # A long word breaks after its last hyphen that fits.
+                hyphen = chunk.rfind("-", 0, space_left)
+                if hyphen > 0 and any(c != "-" for c in chunk[:hyphen]):
+                    end = hyphen + 1
+            cur_line.append(chunk[:end])
+            reversed_chunks[-1] = chunk[end:]
+        elif not cur_line:
+            cur_line.append(reversed_chunks.pop())
+
+    def _wrap_chunks(self, chunks):
+        lines = []
+        if self.width <= 0:
+            raise ValueError("invalid width %r (must be > 0)" % self.width)
+        if self.max_lines is not None:
+            indent = self.subsequent_indent if self.max_lines > 1 else self.initial_indent
+            if len(indent) + len(self.placeholder.lstrip()) > self.width:
+                raise ValueError("placeholder too large for max width")
+        chunks.reverse()
+        while chunks:
+            cur_line = []
+            cur_len = 0
+            indent = self.subsequent_indent if lines else self.initial_indent
+            width = self.width - len(indent)
+            if self.drop_whitespace and chunks[-1].strip() == "" and lines:
+                del chunks[-1]
+            while chunks:
+                length = len(chunks[-1])
+                if cur_len + length > width:
+                    break
+                cur_line.append(chunks.pop())
+                cur_len += length
+            if chunks and len(chunks[-1]) > width:
+                self._handle_long_word(chunks, cur_line, cur_len, width)
+                cur_len = sum(map(len, cur_line))
+            if self.drop_whitespace and cur_line and cur_line[-1].strip() == "":
+                cur_len -= len(cur_line[-1])
+                del cur_line[-1]
+            if not cur_line:
+                continue
+            if (self.max_lines is None or len(lines) + 1 < self.max_lines
+                    or (not chunks or self.drop_whitespace and len(chunks) == 1
+                        and not chunks[0].strip()) and cur_len <= width):
+                lines.append(indent + "".join(cur_line))
+                continue
+            # The last line that is allowed ends with the placeholder.
+            while cur_line:
+                if cur_line[-1].strip() and cur_len + len(self.placeholder) <= width:
+                    cur_line.append(self.placeholder)
+                    lines.append(indent + "".join(cur_line))
+                    break
+                cur_len -= len(cur_line[-1])
+                del cur_line[-1]
+            else:
+                if lines:
+                    previous = lines[-1].rstrip()
+                    if len(previous) + len(self.placeholder) <= self.width:
+                        lines[-1] = previous + self.placeholder
+                        break
+                lines.append(indent + self.placeholder.lstrip())
+            break
+        return lines
+
+    def wrap(self, text):
+        return self._wrap_chunks(self._split_chunks(text))
+
+    def fill(self, text):
+        return "\n".join(self.wrap(text))
+
+
+def wrap(text, width=70, **kwargs):
+    return TextWrapper(width=width, **kwargs).wrap(text)
+
+
+def fill(text, width=70, **kwargs):
+    return TextWrapper(width=width, **kwargs).fill(text)
+
+
+def shorten(text, width, **kwargs):
+    wrapper = TextWrapper(width=width, max_lines=1, **kwargs)
+    return wrapper.fill(" ".join(text.strip().split()))
+
+
+def dedent(text):
+    """Removes the indentation that all the lines with text share."""
+    try:
+        lines = text.split("\n")
+    except (AttributeError, TypeError):
+        raise TypeError(f"expected str object, not {type(text).__qualname__!r}") from None
+    non_blank = [line for line in lines if line and not line.isspace()]
+    first = min(non_blank, default="")
+    last = max(non_blank, default="")
+    margin = 0
+    for margin, c in enumerate(first):
+        if c != last[margin] or c not in " \t":
+            break
+    return "\n".join([line[margin:] if not line.isspace() else "" for line in lines])
+
+
+def indent(text, prefix, predicate=None):
+    """Adds `prefix` to the lines that `predicate` picks: those that are not blank."""
+    prefixed = []
+    for line in text.splitlines(True):
+        if (not line.isspace()) if predicate is None else predicate(line):
+            prefixed.append(prefix)
+        prefixed.append(line)
+    return "".join(prefixed)

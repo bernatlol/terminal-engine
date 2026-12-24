@@ -1,7 +1,6 @@
 //! The built-in functions and the constructors of the built-in types.
 
 use std::borrow::Cow;
-use std::io::BufRead;
 
 use crate::ast::{BinOp, CmpOp};
 
@@ -16,6 +15,7 @@ use super::ops::{Num, check_length, float_divmod, number, too_deep};
 use super::pystr::Text;
 use super::repr::{ascii_escape, str_repr};
 use super::special::Special;
+use super::stdlib::Stream;
 use super::unicode;
 use super::value::{Args, Native, ObjRef, Value};
 
@@ -30,12 +30,17 @@ macro_rules! functions {
 functions! {
     "abs" => abs, "all" => all, "any" => any, "ascii" => ascii, "bin" => bin,
     "callable" => callable, "chr" => chr, "divmod" => divmod, "format" => format,
-    "getattr" => getattr, "hasattr" => hasattr, "hash" => hash, "hex" => hex, "id" => id,
+    "delattr" => delattr, "getattr" => getattr, "hasattr" => hasattr, "hash" => hash, "hex" => hex, "id" => id,
     "input" => input, "isinstance" => isinstance, "issubclass" => issubclass, "iter" => iter,
     "len" => len, "max" => max, "min" => min, "next" => next, "oct" => oct, "ord" => ord,
     "pow" => pow, "print" => print, "repr" => repr, "round" => round, "setattr" => setattr,
     "sorted" => sorted, "sum" => sum,
 }
+
+static OPEN: Native = Native {
+    name: "open",
+    func: super::stdlib::open,
+};
 
 /// `list(vars(builtins))` of CPython, without what Tern does not have.
 const BUILTIN_ORDER: &[&str] = &[
@@ -46,6 +51,7 @@ const BUILTIN_ORDER: &[&str] = &[
     "bin",
     "callable",
     "chr",
+    "delattr",
     "divmod",
     "format",
     "getattr",
@@ -126,6 +132,12 @@ const BUILTIN_ORDER: &[&str] = &[
     "NotImplementedError",
     "RecursionError",
     "UnboundLocalError",
+    "SyntaxError",
+    "IndentationError",
+    "TabError",
+    "FileExistsError",
+    "IsADirectoryError",
+    "NotADirectoryError",
     "open",
 ];
 
@@ -155,6 +167,27 @@ const TYPES: [(&str, TypeId); 22] = [
     ("super", TypeId::Super),
 ];
 
+static HASH: Native = Native {
+    name: "__hash__",
+    func: hash,
+};
+
+/// What `__hash__` of a built-in type is: `None` for those whose objects have no hash.
+pub(super) fn type_hash(id: TypeId) -> Value {
+    match id {
+        TypeId::List
+        | TypeId::Dict
+        | TypeId::Set
+        | TypeId::Deque
+        | TypeId::DefaultDict
+        | TypeId::OrderedDict
+        | TypeId::Counter
+        | TypeId::DictKeys
+        | TypeId::DictItems => Value::None,
+        _ => Value::Native(&HASH),
+    }
+}
+
 impl Vm {
     pub(super) fn define_builtins(&mut self) {
         for native in FUNCTIONS {
@@ -169,6 +202,7 @@ impl Vm {
             let value = Value::Obj(self.exc_types[kind as usize]);
             self.builtins.insert(kind.name(), value);
         }
+        self.builtins.insert("open", Value::Native(&OPEN));
         self.builtins.insert("NotImplemented", self.not_implemented);
     }
 
@@ -211,6 +245,8 @@ impl Vm {
             Some(Object::Range(range)) => range.len(),
             Some(&Object::View { dict, .. }) => self.dict_len(Value::Obj(dict)) as u64,
             Some(Object::Instance(_)) => self.instance_length(value)?,
+            Some(Object::Deque(deque)) => deque.items.len() as u64,
+            Some(Object::Class(class)) if class.meta.is_some() => self.instance_length(value)?,
             _ => {
                 return Err(type_error(format!(
                     "object of type '{}' has no len()",
@@ -235,6 +271,7 @@ impl Vm {
             Layout::Exception(kind) => self.construct_exception(class, kind, args),
             Layout::Native(id) => self.new_native_instance(class, id),
             Layout::Builtin(id) => self.construct_type(id, args),
+            Layout::NamedTuple => self.new_named_tuple(class, &args),
         }
     }
 
@@ -353,6 +390,10 @@ impl Vm {
                 Ok(set)
             }
             TypeId::Range => self.construct_range(args),
+            TypeId::Deque => super::stdlib::deque_from(self, args),
+            TypeId::DefaultDict => super::stdlib::defaultdict_from(self, args),
+            TypeId::OrderedDict => super::stdlib::ordereddict_from(self, args),
+            TypeId::Counter => super::stdlib::counter_from(self, args),
             TypeId::Slice => {
                 args.no_keywords(name)?;
                 expected(name, args.positional.len(), 1, 3)?;
@@ -484,6 +525,16 @@ impl Vm {
         }
     }
 
+    /// The `__reversed__` of the class of an enumeration.
+    fn class_reversed(&mut self, value: Value) -> Option<Value> {
+        let Some(Object::Class(class)) = self.heap.object(value) else {
+            return None;
+        };
+        let meta = class.meta?;
+        let symbol = self.symbols.lookup("__reversed__")?;
+        self.class_lookup(meta, symbol)
+    }
+
     fn reversed(&mut self, value: Value) -> R {
         let not_reversible = |vm: &Vm| {
             type_error(format!(
@@ -494,6 +545,15 @@ impl Vm {
         let Value::Obj(r) = value else {
             return Err(not_reversible(self));
         };
+        if matches!(self.heap.get(r), Object::Deque(_)) {
+            return self.deque_iterator(value, true);
+        }
+        if let Some(method) = self.class_reversed(value) {
+            let roots = self.root_all(&[value]);
+            let result = self.call_with(method, Value::Undefined, &[value], &[]);
+            self.roots.truncate(roots);
+            return result;
+        }
         if self.is_instance(value) {
             // The protocol of sequences: a length and items by position.
             if self.special(value, Special::GetItem).is_none()
@@ -605,8 +665,8 @@ impl Vm {
             }
             return self.int_from_text(&text, base as u32);
         }
-        match value {
-            Value::Int(_) => Ok(value),
+        match self.unwrap_int(value) {
+            value @ Value::Int(_) => Ok(value),
             Value::Bool(b) => Ok(Value::Int(i64::from(b))),
             Value::Float(f) => float_to_int(f).map(Value::Int),
             _ => match self.text(value) {
@@ -632,7 +692,7 @@ impl Vm {
 
     /// `float(value)`.
     fn float_of(&mut self, value: Value) -> R {
-        match value {
+        match self.unwrap_int(value) {
             Value::Float(_) => Ok(value),
             Value::Int(i) => Ok(Value::Float(i as f64)),
             Value::Bool(b) => Ok(Value::Float(f64::from(u8::from(b)))),
@@ -826,13 +886,30 @@ fn print(vm: &mut Vm, mut args: Args) -> R {
     };
     let separator = text_of(vm, separator, "sep", " ")?;
     let end = text_of(vm, end, "end", "\n")?;
-    if let Some(file) = file
-        && !matches!(file, Value::None)
-    {
-        return Err(error(
-            ExcKind::AttributeError,
-            format!("'{}' object has no attribute 'write'", vm.type_name(file)),
-        ));
+    let file = match file {
+        None | Some(Value::None) => vm.replaced_stream(Stream::Out),
+        Some(file) => Some(file),
+    };
+    // `sys.stdout = None` silences `print`.
+    if matches!(file, Some(Value::None)) {
+        return Ok(Value::None);
+    }
+    // An object of the script gets each piece with a call of its own, as in CPython.
+    if let Some(file) = file {
+        let roots = vm.root_all(&[file]);
+        for (i, &value) in args.positional.iter().enumerate() {
+            if i > 0 {
+                vm.write_to(file, &separator)?;
+            }
+            let text = vm.str_of(value)?;
+            vm.write_to(file, &text)?;
+        }
+        vm.write_to(file, &end)?;
+        if vm.flag(flush)? {
+            vm.flush_file(file)?;
+        }
+        vm.roots.truncate(roots);
+        return Ok(Value::None);
     }
     let mut out = String::new();
     for (i, &value) in args.positional.iter().enumerate() {
@@ -881,7 +958,7 @@ fn ascii(vm: &mut Vm, args: Args) -> R {
 
 fn abs(vm: &mut Vm, args: Args) -> R {
     let value = one("abs", &args)?;
-    match number(value) {
+    match number(vm.unwrap_int(value)) {
         Some(Num::Int(i)) => i.checked_abs().map(Value::Int).ok_or_else(overflow),
         Some(Num::Float(f)) => Ok(Value::Float(f.abs())),
         None => match vm.special_unary(value, Special::Abs)? {
@@ -949,22 +1026,28 @@ fn hex(vm: &mut Vm, args: Args) -> R {
     radix(vm, args, "hex", "0x", 16)
 }
 
+impl Vm {
+    pub(super) fn is_callable(&self, value: Value) -> bool {
+        match value {
+            Value::Native(_) => true,
+            _ => match self.heap.object(value) {
+                Some(
+                    Object::Function(_)
+                    | Object::BoundMethod { .. }
+                    | Object::Class(_)
+                    | Object::StaticMethod(_)
+                    | Object::MethodDescriptor { .. },
+                ) => true,
+                Some(Object::Instance(_)) => self.special(value, Special::Call).is_some(),
+                _ => false,
+            },
+        }
+    }
+}
+
 fn callable(vm: &mut Vm, args: Args) -> R {
     let value = one("callable", &args)?;
-    Ok(Value::Bool(match value {
-        Value::Native(_) => true,
-        _ => match vm.heap.object(value) {
-            Some(
-                Object::Function(_)
-                | Object::BoundMethod { .. }
-                | Object::Class(_)
-                | Object::StaticMethod(_)
-                | Object::MethodDescriptor { .. },
-            ) => true,
-            Some(Object::Instance(_)) => vm.special(value, Special::Call).is_some(),
-            _ => false,
-        },
-    }))
+    Ok(Value::Bool(vm.is_callable(value)))
 }
 
 fn chr(vm: &mut Vm, args: Args) -> R {
@@ -1004,6 +1087,7 @@ fn divmod(vm: &mut Vm, args: Args) -> R {
     args.no_keywords("divmod")?;
     expected("divmod", args.positional.len(), 2, 2)?;
     let (a, b) = (args.positional[0], args.positional[1]);
+    let (a, b) = (vm.unwrap_int(a), vm.unwrap_int(b));
     let (Some(x), Some(y)) = (number(a), number(b)) else {
         return Err(type_error(format!(
             "unsupported operand type(s) for divmod(): '{}' and '{}'",
@@ -1095,7 +1179,7 @@ fn round(vm: &mut Vm, mut args: Args) -> R {
         None | Some(Value::None) => None,
         Some(d) => Some(vm.index_arg(d)?),
     };
-    match number(value) {
+    match number(vm.unwrap_int(value)) {
         Some(Num::Int(i)) => Ok(Value::Int(match digits {
             Some(d) if d < 0 => round_int(i, d.unsigned_abs())?,
             _ => i,
@@ -1251,6 +1335,14 @@ fn setattr(vm: &mut Vm, args: Args) -> R {
     Ok(Value::None)
 }
 
+fn delattr(vm: &mut Vm, args: Args) -> R {
+    args.no_keywords("delattr")?;
+    expected("delattr", args.positional.len(), 2, 2)?;
+    let name = vm.attribute_name(args.positional[1])?;
+    vm.delete_attribute(args.positional[0], &name)?;
+    Ok(Value::None)
+}
+
 fn hash(vm: &mut Vm, args: Args) -> R {
     let value = one("hash", &args)?;
     match vm.hash_of(value)? {
@@ -1277,18 +1369,22 @@ fn input(vm: &mut Vm, args: Args) -> R {
     expected("input", args.positional.len(), 0, 1)?;
     if let Some(&prompt) = args.positional.first() {
         let text = vm.str_of(prompt)?;
-        vm.write_out(&text)?;
+        vm.print_text(&text)?;
     }
     vm.flush()?;
-    if let Some(reason) = &vm.input_refusal {
-        return Err(error(ExcKind::RuntimeError, reason.to_string()));
-    }
-    let mut line = String::new();
-    let read = std::io::stdin()
-        .lock()
-        .read_line(&mut line)
-        .map_err(|e| error(ExcKind::OSError, e.to_string()))?;
-    if read == 0 {
+    let line = match vm.replaced_stream(Stream::In) {
+        None => vm.read_input()?,
+        Some(file) => {
+            let roots = vm.root_all(&[file]);
+            let readline = vm.get_attribute(file, "readline")?;
+            vm.roots.push(readline);
+            let line = vm.call_value(readline, &[])?;
+            let text = vm.str_of(line)?;
+            vm.roots.truncate(roots);
+            text
+        }
+    };
+    if line.is_empty() {
         return Err(error(ExcKind::EOFError, "EOF when reading a line"));
     }
     let line = line.strip_suffix('\n').unwrap_or(&line);

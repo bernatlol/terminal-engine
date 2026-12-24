@@ -59,6 +59,21 @@ impl Vm {
                         self.check_descriptor_call(native, class, arguments, callee_at, names)?;
                         return self.call_native(native, callee_at, names);
                     }
+                    // A class with a class of its own that says what calling it does.
+                    Object::Class(class)
+                        if class.meta.is_some_and(|meta| {
+                            self.class_special(meta, Special::Call).is_some()
+                        }) =>
+                    {
+                        let meta = class.meta.expect("just seen");
+                        let method = self.class_special(meta, Special::Call).expect("seen");
+                        let (callable, receiver) =
+                            self.bind_member(method, Value::Obj(r), meta)?;
+                        self.stack[callee_at] = callable;
+                        if !receiver.is_undefined() {
+                            self.stack.insert(callee_at + 1, receiver);
+                        }
+                    }
                     Object::Class(class)
                         if !class.builtin || matches!(class.layout, Layout::Native(_)) =>
                     {

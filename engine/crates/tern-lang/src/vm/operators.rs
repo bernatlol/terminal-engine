@@ -169,6 +169,11 @@ impl Vm {
         if let Some(result) = answer? {
             return Ok(result);
         }
+        // The members of an `IntEnum` compare as the integers they are.
+        let (x, y) = (self.unwrap_int(a), self.unwrap_int(b));
+        if !x.identical(a) || !y.identical(b) {
+            return self.compare_value(op, x, y);
+        }
         match op {
             CmpOp::Eq => Ok(Value::Bool(a.identical(b))),
             CmpOp::NotEq => Ok(Value::Bool(!a.identical(b))),
@@ -208,7 +213,7 @@ impl Vm {
         }
         match self.special(value, Special::Len) {
             Some(_) => Ok(self.length_of(value)? != 0),
-            None => Ok(true),
+            None => Ok(self.int_value(value) != Some(0)),
         }
     }
 

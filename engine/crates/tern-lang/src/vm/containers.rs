@@ -2,6 +2,7 @@
 
 use crate::ast::BinOp;
 
+use super::dict::DictKind;
 use super::Vm;
 use super::dict::Dict;
 use super::error::{ExcKind, VmResult, error, overflow, type_error, value_error};
@@ -952,7 +953,7 @@ impl Vm {
 
     /// Fails at once when the iterable is a range, or an iterator over one, with more items than a
     /// container may hold: taking them one by one would fill the memory first.
-    pub(super) fn check_range_length(&self, iterable: Value) -> VmResult<()> {
+    pub(super) fn check_range_length(&mut self, iterable: Value) -> VmResult<()> {
         let length = match self.heap.object(iterable) {
             Some(Object::Range(range)) => range.len(),
             Some(&Object::Iter(Iter::Range { left, .. })) => left,
@@ -961,7 +962,7 @@ impl Vm {
         if length > MAX_ITEMS {
             return Err(error(ExcKind::MemoryError, "the range is too long"));
         }
-        Ok(())
+        self.check_memory((length as usize).saturating_mul(size_of::<Value>()))
     }
 
     /// The items of any iterable, in order. The result is not rooted: store it, or root it, before
@@ -1019,6 +1020,9 @@ impl Vm {
                 break;
             };
             self.roots.push(item);
+            if self.roots.len().is_multiple_of(4096) {
+                self.check_memory(self.roots.len() * size_of::<Value>())?;
+            }
             if self.roots.len() as u64 > MAX_ITEMS {
                 return Err(error(ExcKind::MemoryError, "the iterable is too long"));
             }
@@ -1091,6 +1095,9 @@ impl Vm {
     }
 
     pub(super) fn is_iterable(&self, value: Value) -> bool {
+        if matches!(self.heap.object(value), Some(Object::Class(c)) if c.meta.is_some()) {
+            return true;
+        }
         if self.is_instance(value) {
             return match self.special(value, Special::Iter) {
                 Some(method) => !matches!(method, Value::None),
@@ -1111,6 +1118,7 @@ impl Vm {
                     | Object::Range(_)
                     | Object::Iter(_)
                     | Object::View { .. }
+                    | Object::Deque(_)
             )
         )
     }
@@ -1209,6 +1217,7 @@ impl Vm {
         match index {
             Value::Int(i) => Ok(i),
             Value::Bool(b) => Ok(i64::from(b)),
+            _ if let Some(i) = self.int_value(index) => Ok(i),
             _ if container == "string" => Err(type_error(format!(
                 "string indices must be integers, not '{}'",
                 self.type_name(index)
@@ -1236,6 +1245,25 @@ impl Vm {
             "'{}' object is not subscriptable",
             self.type_name(value)
         ))
+    }
+
+    /// What `d[key]` gives for a key that the dictionary has not.
+    fn missing_item(&mut self, dict: Value, key: Value) -> VmResult<Value> {
+        match self.dict_kind(dict) {
+            Some(DictKind::Counter) => Ok(Value::Int(0)),
+            Some(DictKind::Default(factory)) if !matches!(factory, Value::None) => {
+                let roots = self.root_all(&[dict, key, factory]);
+                let value = self.call_value(factory, &[]);
+                let result = value.and_then(|value| {
+                    self.roots.push(value);
+                    self.dict_set(dict, key, value)?;
+                    Ok(value)
+                });
+                self.roots.truncate(roots);
+                result
+            }
+            _ => Err(self.key_error(key)),
+        }
     }
 
     pub(super) fn get_item(&mut self, object: Value, index: Value) -> VmResult<Value> {
@@ -1300,9 +1328,13 @@ impl Vm {
             }
             Object::Dict(_) => match self.dict_get(object, index)? {
                 Some(value) => value,
-                None => return Err(self.key_error(index)),
+                None => self.missing_item(object, index)?,
             },
             Object::Instance(_) => self.instance_get_item(object, index)?,
+            Object::Deque(_) => self.deque_get(object, index)?,
+            Object::Class(class) if class.meta.is_some() => {
+                self.instance_get_item(object, index)?
+            }
             _ => return Err(self.not_subscriptable(object)),
         })
     }
@@ -1333,6 +1365,7 @@ impl Vm {
                 Ok(())
             }
             Some(Object::Dict(_)) => self.dict_set(object, index, value),
+            Some(Object::Deque(_)) => self.deque_set(object, index, value),
             Some(Object::Instance(_)) => self.instance_set_item(object, index, value),
             _ => Err(type_error(format!(
                 "'{}' object does not support item assignment",
@@ -1401,8 +1434,11 @@ impl Vm {
             }
             Some(Object::Dict(_)) => match self.dict_remove(object, index)? {
                 Some(_) => Ok(()),
+                // `del` of a missing count of a `Counter` does nothing.
+                None if matches!(self.dict_kind(object), Some(DictKind::Counter)) => Ok(()),
                 None => Err(self.key_error(index)),
             },
+            Some(Object::Deque(_)) => self.deque_delete(object, index),
             Some(Object::Instance(_)) => self.instance_delete_item(object, index),
             _ => {
                 // CPython words it by the path it takes: a number as the index of something with

@@ -1,10 +1,12 @@
 //! The `tern` binary: command-line interface of Terminal Engine.
 //!
-//! There are `tern doctor`, `tern view`, `tern run`, `tern check` and `tern lsp`. The other commands are not built yet (see
-//! `docs/DESIGN.md` §5.15).
+//! There are `tern doctor`, `tern view`, `tern run`, `tern repl`, `tern check` and `tern lsp`. The
+//! other commands are not built yet (see `docs/DESIGN.md` §5.15).
 
 mod check;
+mod repl;
 mod run;
+mod script;
 mod view;
 
 use std::io::{self, Write};
@@ -43,6 +45,8 @@ enum Commands {
     View(view::ViewArgs),
     /// Run a Tern script (.tern); it prints to the terminal like any program
     Run(run::RunArgs),
+    /// Type Tern at a prompt, which runs each entry and shows its value
+    Repl(repl::ReplArgs),
     /// Find the errors of Tern files without running them: syntax, undefined names and annotated types
     Check(check::CheckArgs),
     /// Start the Tern language server on standard input and output (used by editors)
@@ -53,6 +57,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     match &cli.command {
         Commands::Run(args) => return run::run_script(args),
+        Commands::Repl(args) => return repl::run_repl(args),
         Commands::Check(args) => return check::run_check(args),
         Commands::Lsp(_) => return check::run_lsp(),
         Commands::Doctor { .. } | Commands::View(_) => {}
@@ -63,7 +68,9 @@ fn main() -> ExitCode {
             init_log();
             view::run_view(&args)
         }
-        Commands::Run(_) | Commands::Check(_) | Commands::Lsp(_) => unreachable!("handled above"),
+        Commands::Run(_) | Commands::Repl(_) | Commands::Check(_) | Commands::Lsp(_) => {
+            unreachable!("handled above")
+        }
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

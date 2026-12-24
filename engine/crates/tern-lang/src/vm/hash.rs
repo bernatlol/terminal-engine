@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::cell::Cell;
 
+use super::dict::DictKind;
 use super::heap::Heap;
 use super::object::{Object, ViewKind};
 use super::ops::DEPTH_LIMIT;
@@ -208,7 +209,18 @@ impl Heap {
                     combine_unordered(set.hashed_keys().into_iter().map(|(hash, _)| hash))
                 }),
                 Object::List(_) => return Err(HashError::Unhashable("list".into())),
-                Object::Dict(_) => return Err(HashError::Unhashable("dict".into())),
+                Object::Dict(dict) => {
+                    let name = match dict.kind {
+                        DictKind::Plain => "dict",
+                        DictKind::Default(_) => "collections.defaultdict",
+                        DictKind::Ordered => "collections.OrderedDict",
+                        DictKind::Counter => "Counter",
+                    };
+                    return Err(HashError::Unhashable(name.into()));
+                }
+                Object::Deque(_) => {
+                    return Err(HashError::Unhashable("collections.deque".into()));
+                }
                 Object::Set(_) => return Err(HashError::Unhashable("set".into())),
                 // Keys and items compare as sets and have no hash; values are only equal to
                 // themselves, and hash by identity.

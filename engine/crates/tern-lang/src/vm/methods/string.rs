@@ -540,6 +540,7 @@ fn join(vm: &mut Vm, args: Args) -> R {
                 }
                 out.push_str(&text);
                 check_length(out.len())?;
+                vm.check_memory(out.len() * 2)?;
             }
             None => {
                 return Err(type_error(format!(
@@ -670,6 +671,11 @@ fn replace(vm: &mut Vm, mut args: Args) -> R {
                 .saturating_mul(new.len() - old.len())
                 .saturating_add(s.len()),
         )?;
+        vm.check_memory(
+            replaced
+                .saturating_mul(new.len() - old.len())
+                .saturating_add(s.len()),
+        )?;
     }
     let text = match usize::try_from(count) {
         Ok(n) => s.replacen(&*old, &new, n),
@@ -724,6 +730,7 @@ fn justify(vm: &mut Vm, args: Args, name: &str, mode: char) -> R {
         return Ok(args.positional[0]);
     }
     check_length(width)?;
+    vm.check_memory(width)?;
     let pad = width - length;
     let (left, right) = match mode {
         'l' => (0, pad),
@@ -761,6 +768,7 @@ fn zfill(vm: &mut Vm, args: Args) -> R {
         return Ok(args.positional[0]);
     }
     check_length(width)?;
+    vm.check_memory(width)?;
     let zeros = "0".repeat(width - length);
     let text = match s.chars().next() {
         Some(sign @ ('+' | '-')) => format!("{sign}{zeros}{}", &s[1..]),
@@ -786,6 +794,7 @@ fn expandtabs(vm: &mut Vm, mut args: Args) -> R {
                 if size > 0 {
                     let fill = size - column % size;
                     check_length(out.len().saturating_add(fill as usize))?;
+                    vm.check_memory(out.len().saturating_add(fill as usize))?;
                     out.push_str(&" ".repeat(fill as usize));
                     column += fill;
                 }

@@ -287,6 +287,20 @@ impl Builder {
 
     fn statement(&mut self, stmt: &Stmt) -> Result<(), ScopeError> {
         match &stmt.kind {
+            StmtKind::Import(names) => {
+                for alias in names {
+                    let bound = match &alias.asname {
+                        Some(asname) => asname,
+                        None => alias.name.split('.').next().unwrap_or(&alias.name),
+                    };
+                    self.add(bound, ASSIGNED);
+                }
+            }
+            StmtKind::ImportFrom { names, .. } => {
+                for alias in names {
+                    self.add(alias.asname.as_ref().unwrap_or(&alias.name), ASSIGNED);
+                }
+            }
             StmtKind::Global(names) => {
                 for name in names {
                     self.declare(name, GLOBAL, stmt.span)?;

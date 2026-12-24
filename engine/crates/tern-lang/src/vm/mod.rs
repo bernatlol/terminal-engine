@@ -21,7 +21,9 @@ mod generator;
 mod hash;
 mod heap;
 mod host;
+mod import;
 mod interp;
+mod io;
 mod iter;
 mod keys;
 mod methods;
@@ -30,11 +32,13 @@ mod native;
 mod object;
 mod operators;
 mod ops;
+mod prompt;
 mod pystr;
 mod report;
 mod repr;
 mod set;
 mod special;
+mod stdlib;
 mod suggest;
 mod unicode;
 #[rustfmt::skip]
@@ -52,6 +56,7 @@ use crate::bytecode::{CodeObject, Const, Program, Suspends};
 
 pub use code::SourceFile;
 pub use error::{ExcKind, PyError, TraceEntry, VmResult};
+pub use stdlib::{Access, PermissionHook};
 pub use host::{
     ErrorClass, ErrorFrame, Handle, HostValue, InterruptHook, MemoryStats, ModuleId, Resume,
     ScriptError, WeakHandle,
@@ -62,7 +67,8 @@ pub use value::{Args, Native, NativeFn, ObjRef, Value};
 use class::Symbols;
 use code::Code;
 use heap::Heap;
-use object::{Object, TypeId};
+use dict::DictKind;
+use object::{Object, Tuple, TypeId};
 
 /// An output buffer that can be read after the machine wrote to it: for tests and embedding.
 #[derive(Clone, Debug, Default)]
@@ -141,8 +147,14 @@ struct ModuleData {
     values: Vec<Value>,
     /// The built-in each global shadows, if any: read when the global is not set.
     fallback: Vec<Value>,
+    /// Where each name is.
+    index: HashMap<Rc<str>, u32>,
     /// The body of the module.
     code: Rc<Code>,
+    /// The module as a value.
+    object: Value,
+    /// Its body is running for an `import`.
+    initializing: bool,
 }
 
 pub struct Vm {
@@ -197,6 +209,27 @@ pub struct Vm {
     host: Option<Rc<dyn Any>>,
     /// Why `input()` cannot read, if it cannot.
     input_refusal: Option<Rc<str>>,
+    /// Where `sys.stderr` writes.
+    err: Box<dyn Write>,
+    /// `sys.modules`.
+    sys_modules: Value,
+    /// Where the files of the program that scripts import are.
+    import_roots: Vec<std::path::PathBuf>,
+    /// `sys.stdin`, `stdout` and `stderr` as they were made.
+    standard_streams: [Value; 3],
+    argv: Vec<String>,
+    /// The seed of the generators that nothing seeds, when the host fixed one.
+    random_seed: Option<u64>,
+    /// What `open` and `os` ask before they touch a path.
+    permissions: Option<stdlib::PermissionHook>,
+    /// The patterns of `re` that are compiled.
+    patterns: HashMap<(String, i64), Rc<stdlib::Compiled>>,
+    pattern_class: ObjRef,
+    match_class: ObjRef,
+    /// `re.PatternError`, which the module defines.
+    pattern_error: Value,
+    /// The class of the files that `open` gives.
+    file_class: Option<ObjRef>,
     /// Steps left until the interrupt hook is asked.
     ticks: u32,
     interrupter: Option<host::Interrupter>,
@@ -207,7 +240,7 @@ impl Vm {
     pub fn new(out: Box<dyn Write>) -> Vm {
         let mut heap = Heap::new();
         let (types, exc_types) = class::builtin_classes(&mut heap);
-        let empty_tuple = heap.value(Object::Tuple(Box::default()));
+        let empty_tuple = heap.value(Object::Tuple(Tuple::default()));
         let not_implemented = heap.value(Object::NotImplemented);
         let mut symbols = Symbols::default();
         let special_names = special::SPECIAL_NAMES
@@ -246,10 +279,23 @@ impl Vm {
             native_classes: Vec::new(),
             host: None,
             input_refusal: None,
+            err: Box::new(std::io::stderr()),
+            sys_modules: Value::None,
+            import_roots: Vec::new(),
+            standard_streams: [Value::None; 3],
+            argv: vec![String::new()],
+            random_seed: None,
+            permissions: None,
+            patterns: HashMap::new(),
+            pattern_class: ObjRef(0),
+            match_class: ObjRef(0),
+            pattern_error: Value::None,
+            file_class: None,
             ticks: u32::MAX,
             interrupter: None,
         };
         vm.define_builtins();
+        vm.sys_modules = vm.new_dict();
         vm
     }
 
@@ -295,7 +341,7 @@ impl Vm {
         value
     }
 
-    fn load(&mut self, code: &CodeObject, source: &Rc<SourceFile>) -> Rc<Code> {
+    fn load(&mut self, code: &CodeObject, source: &Rc<SourceFile>, hidden: bool) -> Rc<Code> {
         let consts = code
             .consts
             .iter()
@@ -308,7 +354,7 @@ impl Vm {
         let children = code
             .children
             .iter()
-            .map(|child| self.load(child, source))
+            .map(|child| self.load(child, source, hidden))
             .collect();
         let doc = match &code.doc {
             Some(text) => self.intern(text),
@@ -337,6 +383,7 @@ impl Vm {
             cells: code.cells.as_slice().into(),
             handlers: code.handlers.as_slice().into(),
             source: source.clone(),
+            hidden,
         })
     }
 
@@ -363,7 +410,8 @@ impl Vm {
             .chain(&self.pinned)
             .chain(&self.roots)
             .chain(self.frames.iter().map(|f| &f.function))
-            .chain([&self.handled])
+            .chain([&self.handled, &self.sys_modules, &self.pattern_error])
+            .chain(&self.standard_streams)
             .chain(&self.outer_handled)
             .chain(self.builtins.values())
             .chain(self.native_modules.iter().map(|(_, module)| module))
@@ -380,6 +428,7 @@ impl Vm {
             for &value in &module.values {
                 self.heap.mark(value, &mut work);
             }
+            self.heap.mark(module.object, &mut work);
         }
         for &r in self.types.iter().chain(&self.exc_types) {
             self.heap.mark_ref(r, &mut work);
@@ -411,7 +460,50 @@ impl Vm {
             return Err(error::error(ExcKind::MemoryError, "out of memory"));
         }
         self.collect_garbage();
+        if self.heap.over_limit() {
+            return Err(Self::memory_error());
+        }
         Ok(())
+    }
+
+    fn memory_error() -> Box<PyError> {
+        error::error(ExcKind::MemoryError, "")
+    }
+
+    /// Bounds the memory that the objects of scripts may take, in bytes: a script that goes over it
+    /// gets a `MemoryError`. `None`, the default, sets no bound.
+    pub fn set_memory_limit(&mut self, limit: Option<usize>) {
+        self.heap.set_limit(limit);
+    }
+
+    /// Fails if one allocation of this size would go over the limit of memory.
+    fn check_memory(&mut self, bytes: usize) -> VmResult<()> {
+        if self.heap.too_big(bytes) {
+            // A collection before the next instruction counts what was dropped since the last.
+            self.heap.pending.set(true);
+            return Err(Self::memory_error());
+        }
+        Ok(())
+    }
+
+    /// The class of the files of `open`, made when first needed.
+    fn file_class(&mut self, spec: &'static ClassSpec) -> ObjRef {
+        match self.file_class {
+            Some(class) => class,
+            None => {
+                let class = self.make_native_class(spec, "_io", None);
+                self.file_class = Some(class);
+                class
+            }
+        }
+    }
+
+    /// The name of the module whose code is running.
+    fn running_module_name(&self) -> Rc<str> {
+        self.frames
+            .last()
+            .and_then(|frame| self.module_text(frame.module, "__name__"))
+            .unwrap_or_else(|| "__main__".into())
     }
 
     /// Collects after every allocation and never reuses freed memory: for tests of the collector.
@@ -457,7 +549,14 @@ impl Vm {
                 Object::Str(_) => TypeId::Str,
                 Object::List(_) => TypeId::List,
                 Object::Tuple(_) => TypeId::Tuple,
-                Object::Dict(_) => TypeId::Dict,
+                Object::Dict(dict) => match dict.kind {
+                    DictKind::Plain => TypeId::Dict,
+                    DictKind::Default(_) => TypeId::DefaultDict,
+                    DictKind::Ordered => TypeId::OrderedDict,
+                    DictKind::Counter => TypeId::Counter,
+                },
+                Object::Deque(_) => TypeId::Deque,
+                Object::TupleGetter(_) => TypeId::TupleGetter,
                 Object::Set(set) if set.frozen => TypeId::FrozenSet,
                 Object::Set(_) => TypeId::Set,
                 Object::Range(_) => TypeId::Range,
@@ -512,6 +611,7 @@ impl Vm {
                         ViewKind::Items => TypeId::DictReverseItemIterator,
                     },
                     Iter::Set { .. } => TypeId::SetIterator,
+                    Iter::Deque { .. } => TypeId::DequeIterator,
                     Iter::Enumerate { .. } => TypeId::Enumerate,
                     Iter::Zip { .. } => TypeId::Zip,
                     Iter::Map { .. } => TypeId::Map,
@@ -530,9 +630,15 @@ impl Vm {
 
     /// The name of the class of a value, as the error messages give it.
     fn type_name(&self, value: Value) -> Cow<'static, str> {
-        match self.instance(value) {
-            Some(instance) => Cow::Owned(self.class(instance.class).name.to_string()),
-            None => Cow::Borrowed(self.type_of(value).name()),
+        match self.instance_class(value) {
+            Some(class) => Cow::Owned(self.class(class).name.to_string()),
+            // The errors of CPython name the containers of `collections` with their module.
+            None => Cow::Borrowed(match self.type_of(value) {
+                TypeId::Deque => "collections.deque",
+                TypeId::DefaultDict => "collections.defaultdict",
+                TypeId::OrderedDict => "collections.OrderedDict",
+                id => id.name(),
+            }),
         }
     }
 
@@ -540,7 +646,7 @@ impl Vm {
         if items.is_empty() {
             self.empty_tuple
         } else {
-            self.heap.value(Object::Tuple(items.into_boxed_slice()))
+            self.heap.value(Object::Tuple(items.into()))
         }
     }
 

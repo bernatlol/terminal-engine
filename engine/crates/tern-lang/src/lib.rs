@@ -28,6 +28,7 @@ mod dump;
 mod format;
 mod lexer;
 mod parser;
+mod prompt;
 mod stack;
 mod token;
 mod vm;
@@ -43,9 +44,11 @@ pub use diagnostic::{Diagnostic, DiagnosticKind};
 pub use dump::dump_module;
 pub use format::format_module;
 pub use parser::parse;
+pub use prompt::needs_more;
 pub use vm::{
-    Args, BindHook, ClassSpec, Construct, ErrorClass, ErrorFrame, ExcKind, Handle, HostValue,
-    InterruptHook, MemoryStats, ModuleId, ModuleSpec, Native, NativeFn, ObjRef, PropertySpec,
+    Access, Args, BindHook, ClassSpec, Construct, ErrorClass, ErrorFrame, ExcKind, Handle, HostValue,
+    InterruptHook, MemoryStats, ModuleId, ModuleSpec, Native, NativeFn, ObjRef, PermissionHook,
+    PropertySpec,
     PyError, Resume, SCRIPT_STACK_SIZE, ScriptError, SharedBuffer, TraceEntry, Value, Vm, VmResult,
     WeakHandle,
 };

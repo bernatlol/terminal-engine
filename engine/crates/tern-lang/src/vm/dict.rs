@@ -20,8 +20,24 @@ struct Entry {
     value: Value,
 }
 
+/// Which of the dictionaries of Python it is.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum DictKind {
+    #[default]
+    Plain,
+    /// `collections.defaultdict`, with its factory.
+    Default(Value),
+    /// `collections.OrderedDict`.
+    Ordered,
+    /// `collections.Counter`.
+    Counter,
+}
+
 #[derive(Debug, Default)]
 pub struct Dict {
+    pub(crate) kind: DictKind,
+    /// No entry before this position is in use: what makes taking from the front cheap.
+    first: usize,
     entries: Vec<Entry>,
     index: HashTable<u32>,
     live: usize,
@@ -115,6 +131,11 @@ impl Dict {
         self.entries[position].value = Value::Undefined;
         self.live -= 1;
         self.version += 1;
+        if position == self.first {
+            while self.entries.get(self.first).is_some_and(|e| e.key.is_undefined()) {
+                self.first += 1;
+            }
+        }
         (key, value)
     }
 
@@ -124,6 +145,7 @@ impl Dict {
         let position = self.entries.iter().rposition(|e| !e.key.is_undefined())?;
         let pair = self.remove(position);
         self.entries.truncate(position);
+        self.first = self.first.min(position);
         Some(pair)
     }
 
@@ -137,6 +159,7 @@ impl Dict {
             return;
         }
         self.entries.retain(|entry| !entry.key.is_undefined());
+        self.first = 0;
         self.index.clear();
         let entries = &self.entries;
         for (position, entry) in entries.iter().enumerate() {
@@ -150,6 +173,7 @@ impl Dict {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.index.clear();
+        self.first = 0;
         self.live = 0;
         self.room = 0;
         self.custom = false;
@@ -161,7 +185,7 @@ impl Dict {
         self.entries
             .iter()
             .enumerate()
-            .skip(position)
+            .skip(position.max(self.first))
             .find(|(_, entry)| !entry.key.is_undefined())
             .map(|(i, entry)| (i, entry.key, entry.value))
     }

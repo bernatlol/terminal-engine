@@ -105,7 +105,7 @@ fn setattr(vm: &mut Vm, args: Args) -> R {
 fn delattr(vm: &mut Vm, args: Args) -> R {
     let object = receiver(&args, "object.__delattr__", 1)?;
     let name = vm.attribute_name(args.positional[1])?;
-    vm.delete_attribute(object, &name)?;
+    vm.generic_delete_attribute(object, &name)?;
     Ok(Value::None)
 }
 

@@ -72,6 +72,8 @@ pub struct Code {
     pub cells: Box<[u32]>,
     pub handlers: Box<[Handler]>,
     pub source: Rc<SourceFile>,
+    /// Code of the standard library: it does not show in tracebacks.
+    pub hidden: bool,
 }
 
 impl Code {

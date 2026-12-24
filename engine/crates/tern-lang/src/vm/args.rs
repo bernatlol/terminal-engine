@@ -215,6 +215,7 @@ impl Vm {
         match value {
             Value::Int(i) => Ok(i),
             Value::Bool(b) => Ok(i64::from(b)),
+            _ if let Some(i) = self.int_value(value) => Ok(i),
             _ => Err(type_error(format!(
                 "'{}' object cannot be interpreted as an integer",
                 self.type_name(value)
@@ -236,6 +237,7 @@ impl Vm {
             Value::Float(f) => Ok(f),
             Value::Int(i) => Ok(i as f64),
             Value::Bool(b) => Ok(f64::from(u8::from(b))),
+            _ if let Some(i) = self.int_value(value) => Ok(i as f64),
             _ => Err(type_error(format!(
                 "must be real number, not {}",
                 self.type_name(value)

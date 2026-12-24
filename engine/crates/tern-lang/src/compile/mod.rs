@@ -13,10 +13,24 @@ use crate::diagnostic::{Diagnostic, DiagnosticKind};
 /// `nonlocal`), plus the constructs this version does not support yet.
 pub fn compile(module: &Module) -> Result<Program, Box<Diagnostic>> {
     // The compiler walks the tree recursively, up to `MAX_NESTING` levels.
-    crate::stack::run(|| compile_here(module))
+    crate::stack::run(|| compile_here(module, vec!["__name__".to_string()], false))
 }
 
-fn compile_here(module: &Module) -> Result<Program, Box<Diagnostic>> {
+/// Compiles more code of a module that already has these global names, which keep their places.
+/// With `interactive`, the expression statements of the top level show their value.
+pub(crate) fn compile_in(
+    module: &Module,
+    globals: Vec<String>,
+    interactive: bool,
+) -> Result<Program, Box<Diagnostic>> {
+    crate::stack::run(|| compile_here(module, globals.clone(), interactive))
+}
+
+fn compile_here(
+    module: &Module,
+    globals: Vec<String>,
+    interactive: bool,
+) -> Result<Program, Box<Diagnostic>> {
     let diagnostic = |kind: DiagnosticKind, message: String, span: Span| {
         Box::new(Diagnostic::new(
             kind,
@@ -29,8 +43,9 @@ fn compile_here(module: &Module) -> Result<Program, Box<Diagnostic>> {
     let table = symbols::SymbolTable::build(module)
         .map_err(|e| diagnostic(DiagnosticKind::SyntaxError, e.message, e.span))?;
     debug_assert!(table.module().kind == symbols::ScopeKind::Module);
-    let globals = codegen::Globals::new(vec!["__name__".to_string()]);
+    let globals = codegen::Globals::new(globals);
     let mut compiler = codegen::Compiler::new(&table, globals, &module.source);
+    compiler.interactive = interactive;
     let code = compiler
         .module(module)
         .map_err(|e| diagnostic(e.kind, e.message, e.span))?;

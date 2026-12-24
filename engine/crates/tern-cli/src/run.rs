@@ -2,26 +2,38 @@
 
 use std::fmt::Display;
 use std::io::{self, BufWriter, IsTerminal, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use tern_lang::{Diagnostic, SCRIPT_STACK_SIZE, Vm};
+use tern_lang::{Diagnostic, SCRIPT_STACK_SIZE};
+
+use crate::script;
 
 /// Arguments of `tern run`.
 #[derive(clap::Args)]
 pub struct RunArgs {
     /// The script to run
     file: PathBuf,
+    /// The arguments of the script, which it finds in `sys.argv`
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    args: Vec<String>,
+    /// The most memory the script may take, such as 512M or 4G; 0 sets no limit
+    #[arg(long, default_value = script::DEFAULT_MEMORY_LIMIT, value_parser = script::parse_size)]
+    memory_limit: usize,
 }
 
 /// Runs the script and returns the exit code: 0 when it finishes, 1 when it fails, or what an
 /// uncaught `SystemExit` asks for.
 pub fn run_script(args: &RunArgs) -> ExitCode {
     let path = args.file.clone();
+    let mut argv = vec![path.display().to_string()];
+    argv.extend(args.args.iter().cloned());
+    let memory_limit = args.memory_limit;
+    script::catch_ctrl_c();
     let worker = std::thread::Builder::new()
         .name("tern-script".into())
         .stack_size(SCRIPT_STACK_SIZE)
-        .spawn(move || execute(&path));
+        .spawn(move || execute(&path, argv, memory_limit));
     match worker.map(|handle| handle.join()) {
         Ok(Ok(code)) => ExitCode::from(code),
         Ok(Err(_)) => {
@@ -41,7 +53,7 @@ fn say(message: impl Display) {
     let _ = writeln!(io::stderr(), "{message}");
 }
 
-fn execute(path: &PathBuf) -> u8 {
+fn execute(path: &PathBuf, argv: Vec<String>, memory_limit: usize) -> u8 {
     let name = path.display().to_string();
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
@@ -83,7 +95,9 @@ fn execute(path: &PathBuf) -> u8 {
     } else {
         Box::new(BufWriter::with_capacity(64 * 1024, stdout))
     };
-    let mut vm = Vm::new(out);
+    let folder = path.parent().unwrap_or(Path::new(""));
+    let mut vm = script::machine(out, folder, memory_limit);
+    vm.set_argv(argv);
     match vm.run(&program, &name, &source) {
         Ok(()) => 0,
         Err(e) => {
@@ -98,6 +112,11 @@ fn execute(path: &PathBuf) -> u8 {
                     }
                     // The system keeps the low bits of the status.
                     status as u8
+                }
+                // Stopped with Ctrl+C.
+                None if e.interrupt_code().is_some() => {
+                    say(e);
+                    130
                 }
                 None => {
                     say(e);

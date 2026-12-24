@@ -6,12 +6,13 @@
 //! object to pass to it first, or `Undefined`, so that calling a method allocates nothing.
 
 use super::Vm;
+use super::builtins::type_hash;
 use super::class::{Layout, Symbol};
-use super::dict::Dict;
+use super::dict::{Dict, DictKind};
 use super::error::{ExcKind, Missing, VmResult, error, type_error};
 use super::methods::{find_method, is_class_method, object};
 use super::native::BindHook;
-use super::object::{Object, Property, Super, TypeId};
+use super::object::{Object, Property, Super, Tuple, TypeId};
 use super::special::Special;
 use super::value::{Native, ObjRef, Value};
 
@@ -120,6 +121,9 @@ impl Vm {
         }
         let symbol = self.symbols.lookup(name);
         let found = symbol.and_then(|symbol| self.class_lookup(class, symbol));
+        if found.is_none() && name == "__annotations__" && !self.class(class).builtin {
+            return Ok((self.class_annotations(class)?, Value::Undefined));
+        }
         if let Some(member) = found
             && matches!(self.heap.object(member), Some(Object::Property(_)))
         {
@@ -198,6 +202,30 @@ impl Vm {
         self.instance(object)?.attrs.get(name)
     }
 
+    /// The attributes of a named tuple: its fields and what its class adds, then what tuples have.
+    fn named_member(&mut self, object: Value, class: ObjRef, name: &str) -> VmResult<Member> {
+        if name == "__class__" {
+            return Ok((Value::Obj(class), Value::Undefined));
+        }
+        if let Some(member) = self.class_attribute(class, name) {
+            if let Some(&Object::TupleGetter(at)) = self.heap.object(member) {
+                let item = self.sequence_item(object, at as usize).unwrap_or(Value::None);
+                return Ok((item, Value::Undefined));
+            }
+            return self.bind_member(member, object, class);
+        }
+        if let Some(method) = find_method(TypeId::Tuple, name) {
+            return Ok((Value::Native(method), object));
+        }
+        if let Some(native) = self.inherited_built_in(class, name) {
+            return Ok(Self::bind_built_in(native, object, class));
+        }
+        match self.class_special(class, Special::GetAttr) {
+            Some(hook) => self.get_attribute_hook(object, hook, name),
+            None => Err(self.no_attribute(object, name)),
+        }
+    }
+
     /// The attributes of a class of the program, and of `object` and the exception classes.
     fn class_member(&mut self, class: ObjRef, name: &str) -> VmResult<Member> {
         let data = self.class(class);
@@ -209,6 +237,9 @@ impl Vm {
         };
         if let Some(text) = text {
             return Ok((self.string(text), Value::Undefined));
+        }
+        if name == "__annotations__" && !self.class(class).builtin {
+            return Ok((self.class_annotations(class)?, Value::Undefined));
         }
         if let Some(member) = self.class_attribute(class, name) {
             return self.bind_member(member, Value::Undefined, class);
@@ -318,7 +349,9 @@ impl Vm {
                 let text = match name {
                     "__name__" => function.code.name.clone(),
                     "__qualname__" => function.code.qualname.clone(),
-                    "__module__" => "__main__".into(),
+                    "__module__" => self
+                        .module_text(function.module, "__name__")
+                        .unwrap_or_else(|| "__main__".into()),
                     _ => return None,
                 };
                 Some(self.string(text))
@@ -358,6 +391,14 @@ impl Vm {
                 "__doc__" => Some(property.doc),
                 _ => None,
             },
+            Object::Deque(deque) => match name {
+                "maxlen" => Some(deque.maxlen.map_or(Value::None, |m| Value::Int(m as i64))),
+                _ => None,
+            },
+            &Object::Dict(ref dict) => match (dict.kind, name) {
+                (DictKind::Default(factory), "default_factory") => Some(factory),
+                _ => None,
+            },
             Object::Range(range) => match name {
                 "start" => Some(Value::Int(range.start)),
                 "stop" => Some(Value::Int(range.stop)),
@@ -392,22 +433,46 @@ impl Vm {
                 let proxy = **proxy;
                 return self.super_member(proxy, name);
             }
+            Some(&Object::Tuple(Tuple {
+                class: Some(class), ..
+            })) => return self.named_member(object, class, name),
             Some(Object::Module(_)) => {
                 let value = self.module_attribute(object, name)?;
                 return Ok((value, Value::Undefined));
             }
             Some(Object::Class(class)) => {
+                let meta = class.meta;
                 match class.layout {
                     // `str.upper`: a method taken from its type receives the object as an
                     // argument.
                     Layout::Builtin(id) => {
+                        if name == "__hash__" && id != TypeId::Object {
+                            return Ok((type_hash(id), Value::Undefined));
+                        }
                         if let Some(method) = find_method(id, name) {
                             return Ok((Value::Native(method), Value::Undefined));
                         }
                     }
-                    Layout::Object | Layout::Exception(_) | Layout::Native(_) => {
+                    Layout::Object
+                    | Layout::Exception(_)
+                    | Layout::Native(_)
+                    | Layout::NamedTuple => {
                         if let Value::Obj(r) = object {
-                            return self.class_member(r, name);
+                            // What the class lacks, the class of the class may have.
+                            return match self.class_member(r, name) {
+                                Err(e) if e.kind.is_a(ExcKind::AttributeError) => {
+                                    let found = meta.and_then(|meta| {
+                                        self.class_attribute(meta, name).map(|m| (meta, m))
+                                    });
+                                    match found {
+                                        Some((meta, member)) => {
+                                            self.bind_member(member, object, meta)
+                                        }
+                                        None => Err(e),
+                                    }
+                                }
+                                found => found,
+                            };
                         }
                     }
                 }
@@ -552,6 +617,17 @@ impl Vm {
         name: &str,
         value: Value,
     ) -> VmResult<()> {
+        if self.is_tuple_field(object, name) {
+            return Err(error(ExcKind::AttributeError, "can't set attribute"));
+        }
+        if name == "default_factory"
+            && let Value::Obj(r) = object
+            && let Object::Dict(dict) = self.heap.get_mut(r)
+            && matches!(dict.kind, DictKind::Default(_))
+        {
+            dict.kind = DictKind::Default(value);
+            return Ok(());
+        }
         if let Some(property) = self.property_of(object, name) {
             if matches!(property.set, Value::None) {
                 return Err(self.missing_accessor(property, object, "setter"));
@@ -644,7 +720,30 @@ impl Vm {
         }
     }
 
+    fn is_tuple_field(&self, object: Value, name: &str) -> bool {
+        matches!(
+            self.heap.object(object),
+            Some(Object::Tuple(Tuple { class: Some(_), .. }))
+        ) && self.instance_class(object).is_some_and(|class| {
+            self.class_attribute(class, name)
+                .is_some_and(|m| matches!(self.heap.object(m), Some(Object::TupleGetter(_))))
+        })
+    }
+
     pub(super) fn delete_attribute(&mut self, object: Value, name: &str) -> VmResult<()> {
+        if let Some(hook) = self.special(object, Special::DelAttr) {
+            let name = self.string(name);
+            self.call_special(object, hook, &[name])?;
+            return Ok(());
+        }
+        self.generic_delete_attribute(object, name)
+    }
+
+    /// What `object.__delattr__(name)` does.
+    pub(super) fn generic_delete_attribute(&mut self, object: Value, name: &str) -> VmResult<()> {
+        if self.is_tuple_field(object, name) {
+            return Err(error(ExcKind::AttributeError, "can't delete attribute"));
+        }
         if let Some(property) = self.property_of(object, name) {
             if matches!(property.delete, Value::None) {
                 return Err(self.missing_accessor(property, object, "deleter"));

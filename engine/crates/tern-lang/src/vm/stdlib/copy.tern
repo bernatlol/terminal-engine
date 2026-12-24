@@ -1,0 +1,112 @@
+"""Shallow and deep copies."""
+
+from collections import Counter, OrderedDict, defaultdict, deque
+
+
+class Error(Exception):
+    pass
+
+
+Error.__module__ = "copy"
+error = Error
+
+_function = type(lambda: 0)
+_method = type([].append)
+_atomic = (type(None), type(NotImplemented), int, float, bool, str, range, type,
+           _function, type(len), property, type(Error))
+_dicts = (dict, defaultdict, OrderedDict, Counter)
+_missing = object()
+
+
+def _is_atomic(x, cls):
+    # Classes, classes with a class of their own, and the members of enums stay as they are.
+    if cls in _atomic or isinstance(x, type):
+        return True
+    return _own(cls, "_member_map_") is not None or getattr(cls, "_member_map_", None) is not None
+
+
+def _empty_object(x, cls):
+    if isinstance(x, BaseException):
+        return _new(cls, *x.args)
+    name = cls.__name__
+    if name in ("module", "generator", "coroutine", "TextIOWrapper"):
+        raise TypeError(f"cannot pickle '{name}' object")
+    try:
+        return _new(cls)
+    except TypeError:
+        raise TypeError(f"cannot pickle '{name}' object") from None
+
+
+def copy(x):
+    cls = type(x)
+    if _is_atomic(x, cls) or cls is tuple or cls is frozenset:
+        return x
+    if cls is list or cls in _dicts or cls is set or cls is deque:
+        return x.copy()
+    copier = getattr(cls, "__copy__", None)
+    if copier is not None:
+        return copier(x)
+    if isinstance(x, tuple):
+        return cls._make(x)
+    y = _empty_object(x, cls)
+    for name, value in _attributes(x):
+        _setattr(y, name, value)
+    return y
+
+
+def deepcopy(x, memo=None):
+    cls = type(x)
+    if _is_atomic(x, cls):
+        return x
+    if memo is None:
+        memo = {}
+    key = id(x)
+    y = memo.get(key, _missing)
+    if y is not _missing:
+        return y
+    if cls is list:
+        y = []
+        memo[key] = y
+        for item in x:
+            y.append(deepcopy(item, memo))
+    elif cls is tuple:
+        items = [deepcopy(item, memo) for item in x]
+        # A tuple that holds itself was copied while its items were.
+        y = memo.get(key, _missing)
+        if y is not _missing:
+            return y
+        y = x
+        for old, new in zip(x, items):
+            if old is not new:
+                y = tuple(items)
+                break
+    elif cls in _dicts:
+        y = x.copy()
+        y.clear()
+        memo[key] = y
+        for k, v in x.items():
+            y[deepcopy(k, memo)] = deepcopy(v, memo)
+    elif cls is set or cls is frozenset:
+        y = cls([deepcopy(item, memo) for item in x])
+    elif cls is deque:
+        y = deque(maxlen=x.maxlen)
+        memo[key] = y
+        for item in x:
+            y.append(deepcopy(item, memo))
+    else:
+        copier = getattr(x, "__deepcopy__", None)
+        if copier is not None:
+            y = copier(memo)
+        elif isinstance(x, tuple):
+            y = cls._make([deepcopy(item, memo) for item in x])
+        else:
+            if isinstance(x, BaseException):
+                y = _new(cls, *deepcopy(x.args, memo))
+            else:
+                y = _empty_object(x, cls)
+            memo[key] = y
+            for name, value in _attributes(x):
+                _setattr(y, name, deepcopy(value, memo))
+    if y is not x:
+        memo[key] = y
+    return y

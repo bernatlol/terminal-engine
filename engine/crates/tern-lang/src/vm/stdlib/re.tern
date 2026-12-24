@@ -1,0 +1,25 @@
+"""Regular expressions. The patterns are those of Python without backreferences and lookaround,
+which the engine cannot run in time proportional to the text."""
+
+
+class PatternError(Exception):
+    """A pattern or a replacement that is wrong."""
+
+    def __init__(self, msg, pattern=None, pos=None):
+        self.msg = msg
+        self.pattern = pattern
+        self.pos = pos
+        if pattern is not None and pos is not None:
+            self.lineno = pattern.count("\n", 0, pos) + 1
+            self.colno = pos - pattern.rfind("\n", 0, pos)
+            msg = f"{msg} at position {pos}"
+            if "\n" in pattern:
+                msg = f"{msg} (line {self.lineno}, column {self.colno})"
+        else:
+            self.lineno = self.colno = None
+        Exception.__init__(self, msg)
+
+
+PatternError.__module__ = "re"
+error = PatternError
+_set_error(PatternError)
