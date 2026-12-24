@@ -170,6 +170,90 @@ scripts! {
     notes_list: "notes",
     every_widget: "widgets",
     names_copies_and_signals: "details",
+    deliveries_callbacks_and_tweens: "corners",
+}
+
+/// An error at a later step of a tween says where the tween was made.
+#[test]
+fn errors_of_a_tween_are_at_its_line() {
+    let setter = "\
+import te
+
+
+class Limited:
+    def __init__(self):
+        self.level = 0
+
+    @property
+    def v(self):
+        return self.level
+
+    @v.setter
+    def v(self, value):
+        if value > 5:
+            raise ValueError(\"too much\")
+        self.level = value
+
+
+def start():
+    te.tween(Limited(), \"v\", 30, 0.2)
+
+
+app = te.App()
+start()
+app.run()
+";
+    // Refused by the engine itself: the attribute is not a number any more.
+    let changed = "\
+import te
+
+
+class Box:
+    x = 0
+
+
+app = te.App()
+box = Box()
+te.tween(box, \"x\", 1, 0.1)
+box.x = \"gone\"
+app.run()
+";
+    // Refused by a property of the engine.
+    let frame = "\
+import te
+
+app = te.App()
+sprite = app.root.add(te.Sprite(te.SpriteSheet(te.Image.new(8, 4, te.color(\"#ffffff\")), 4, 4)))
+te.tween(sprite, \"frame\", 5, 0.1)
+app.run()
+";
+    for (name, source, wanted) in [
+        (
+            "tween_setter",
+            setter,
+            "line 25, in <module>\n    app.run()\n  File \"main.tern\", line 20, in start\n    \
+             te.tween(Limited(), \"v\", 30, 0.2)\n  File \"main.tern\", line 15, in v\n",
+        ),
+        (
+            "tween_changed",
+            changed,
+            "line 12, in <module>\n    app.run()\n  File \"main.tern\", line 10, in <module>\n    \
+             te.tween(box, \"x\", 1, 0.1)\nTypeError: te.tween: x is not a number",
+        ),
+        (
+            "tween_frame",
+            frame,
+            "line 6, in <module>\n    app.run()\n  File \"main.tern\", line 5, in <module>\n    \
+             te.tween(sprite, \"frame\", 5, 0.1)\nIndexError: ",
+        ),
+    ] {
+        let work = scratch(name);
+        std::fs::write(work.join("main.tern"), source).expect("the script");
+        let output = tern(&work, &work.join("data"), &["main.tern".to_string()]);
+        let said = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{name}: {said}");
+        assert!(said.contains(wanted), "{name}: {said}");
+    }
 }
 
 /// The code block that follows a heading of a document.

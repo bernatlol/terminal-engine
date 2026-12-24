@@ -8,7 +8,10 @@ use std::io;
 use std::path::Path;
 
 use te_gfx::raster;
-use te_term::{CellGrid, Control, Event, Key, KeyEvent, MouseButton, MouseEvent, MouseKind};
+use te_term::{
+    CellGrid, Control, Event, Key, KeyEvent, KeyKind, MouseButton, MouseEvent, MouseKind,
+};
+use te_ui::Shortcut;
 
 use crate::config::HEADLESS_SIZE;
 use crate::error::{ApiError, ApiResult, Result};
@@ -27,6 +30,32 @@ impl KeyScript {
     fn add(&mut self, frame: u64, event: Event) {
         self.0.entry(frame).or_default().push(event);
     }
+
+    /// Gives each key the modifiers that are held when it comes, and the text that a terminal would
+    /// send with them: none with Ctrl or Alt, a capital with Shift.
+    fn hold_modifiers(&mut self) {
+        let (mut ctrl, mut alt, mut shift) = (false, false, false);
+        for event in self.0.values_mut().flatten() {
+            let Event::Key(key) = event else {
+                continue;
+            };
+            let down = key.kind != KeyKind::Release;
+            match key.key {
+                Key::Ctrl => ctrl = down,
+                Key::Alt => alt = down,
+                Key::Shift => shift = down,
+                _ => {}
+            }
+            key.ctrl |= ctrl;
+            key.alt |= alt;
+            key.shift |= shift;
+            if key.ctrl || key.alt {
+                key.text = None;
+            } else if key.shift {
+                key.text = key.text.map(|c| c.to_ascii_uppercase());
+            }
+        }
+    }
 }
 
 fn click(col: u16, row: u16, down: bool) -> Event {
@@ -40,7 +69,9 @@ fn click(col: u16, row: u16, down: bool) -> Event {
 
 /// Reads `--keys`: a list like `10:space,20:+right,60:-right,70:click@12,8`. Each item is
 /// `frame:key` (a tap: pressed before that frame, released before the next one), `frame:+key` (held),
-/// `frame:-key` (let go) or `frame:click@col,row` (a left click).
+/// `frame:-key` (let go) or `frame:click@col,row` (a left click). A key may come with its modifiers,
+/// as `ctrl+t` or `ctrl+shift+n`, and the keys that come while `ctrl`, `alt` or `shift` are held have
+/// them too.
 pub fn parse_keys(spec: &str) -> ApiResult<KeyScript> {
     let wrong = |item: &str| ApiError::value(format!("--keys: cannot read {item:?}"));
     let mut script = KeyScript::default();
@@ -65,9 +96,16 @@ pub fn parse_keys(spec: &str) -> ApiResult<KeyScript> {
             Some('-') if what.len() > 1 => (&what[1..], false, true),
             _ => (what, true, true),
         };
-        let key = Key::from_name(name).ok_or_else(|| wrong(part))?;
+        let chord = Shortcut::parse(name).ok_or_else(|| wrong(part))?;
+        let held = |event: KeyEvent| KeyEvent {
+            ctrl: chord.ctrl,
+            alt: chord.alt,
+            shift: chord.shift,
+            ..event
+        };
+        let key = chord.key;
         if press {
-            script.add(frame, Event::Key(KeyEvent::press(key)));
+            script.add(frame, Event::Key(held(KeyEvent::press(key))));
         }
         if release {
             let at = if press {
@@ -75,9 +113,10 @@ pub fn parse_keys(spec: &str) -> ApiResult<KeyScript> {
             } else {
                 frame
             };
-            script.add(at, Event::Key(KeyEvent::release(key)));
+            script.add(at, Event::Key(held(KeyEvent::release(key))));
         }
     }
+    script.hold_modifiers();
     Ok(script)
 }
 
@@ -188,6 +227,28 @@ mod tests {
         assert_eq!(script.events(0), [press(Key::Char('-'))]);
         assert_eq!(script.events(5), []);
         for wrong in ["space", "x:space", "1:nokey", "1:click@3", "1:click@a,2"] {
+            assert!(parse_keys(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn key_scripts_with_modifiers() {
+        let spec = "1:ctrl+t,4:t,3:+ctrl,5:-ctrl,6:t,7:+shift,8:a,9:-shift,10:alt+ctrl++";
+        let script = parse_keys(spec).unwrap();
+        let key = |frame: u64, at: usize| match script.events(frame)[at] {
+            Event::Key(key) => key,
+            event => panic!("{event:?}"),
+        };
+        let t = key(1, 0);
+        assert!(t.ctrl && !t.alt && !t.shift && t.key == Key::Char('t') && t.text.is_none());
+        assert!(key(2, 0).ctrl && key(2, 0).kind == KeyKind::Release);
+        // Listed before the frame where Ctrl goes down, and coming after it.
+        assert!(key(4, 0).ctrl && key(4, 0).text.is_none());
+        assert!(!key(6, 0).ctrl && key(6, 0).text == Some('t'));
+        assert!(key(8, 0).shift && key(8, 0).text == Some('A'));
+        let plus = key(10, 0);
+        assert!(plus.ctrl && plus.alt && plus.key == Key::Char('+'));
+        for wrong in ["1:ctrl+", "1:hyper+t"] {
             assert!(parse_keys(wrong).is_err(), "{wrong}");
         }
     }

@@ -133,6 +133,11 @@ fn every_widget() {
 }
 
 #[test]
+fn deliveries_callbacks_and_tweens() {
+    script("corners", 40, Some("3:ctrl+s"), Some((60, 20)));
+}
+
+#[test]
 fn names_copies_and_signals() {
     script("details", 2000, None, None);
 }
