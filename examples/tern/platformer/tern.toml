@@ -1,0 +1,9 @@
+[project]
+name = "platformer"
+version = "0.1.0"
+main = "main.tern"
+
+[window]
+title = "Slime Hopper"
+mode = "half"
+fps = 60

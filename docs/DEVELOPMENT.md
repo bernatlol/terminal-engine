@@ -187,9 +187,14 @@ the `engine` folder:
 cargo run --release -p tern-cli -- run ../examples/tern/pong
 ```
 
-The names are `pong`, `snake`, `breakout`, `cube`, `maze` and `viewer`. All quit with Q or Esc and run without
-a sound device; `snake`, `breakout` and `maze` keep a best score with `te.save`. `cargo test` runs each one
-without a terminal. The pictures of the viewer are computed by `scripts/make-example-pictures.py`.
+The names are `pong`, `snake`, `breakout`, `cube`, `maze`, `viewer`, `platformer`, `fps`, `options` and
+`notes`. All run without a sound device and quit with Q or Esc, with two exceptions: in `options` Esc opens the
+menu, and in `notes`, where Q is only a letter, Ctrl+Q quits and Esc goes from the editor to the list before it
+does. `snake`, `breakout` and `maze` keep a best
+score with `te.save`, `platformer` a best time, `options` what was chosen in the menu and `notes` the notes.
+`cargo test` runs each one without a terminal. The pictures of the viewer are computed by
+`scripts/make-example-pictures.py`; the sounds of `platformer` and `options` are copies of those in
+`examples/assets/jukebox`.
 
 The templates of `tern new` are in `engine/crates/tern-cli/templates/`.
 
@@ -198,7 +203,9 @@ The templates of `tern new` are in `engine/crates/tern-cli/templates/`.
 They are in [`play/`](../play). Each one builds what it needs the first time (and says so if Rust is
 missing), and runs from the project root, so what it writes there goes to `out\` and `logs\`. What the
 programs in Tern keep with `te.save`, such as a best score, goes to the user's folder instead:
-`%USERPROFILE%\.tern\saves`.
+`%USERPROFILE%\.tern\saves`, in a folder named after the program and where it is. So a project folder that is
+moved or renamed starts with nothing kept: what there was is still in the old folder, and copying its files to
+the new one brings it back.
 
 | Double-click | What you get | Keys |
 |---|---|---|
@@ -220,6 +227,10 @@ programs in Tern keep with `te.save`, such as a best score, goes to the user's f
 | `Ghost maze.bat` | A 3D maze with a ghost, in Tern | up and down or W S, left and right or mouse, A D (sideways), M map, N new maze, 1-7, Q or Esc |
 | `Tern cube.bat` | A spinning cube, in Tern | drag or arrows, W S or wheel, Space, F wires, 1-7, Q or Esc |
 | `Tern picture viewer.bat` | The sample pictures, or the files and folders dragged onto it | arrows, + and -, W A S D, 0, 1-8, C colors, X dithering, Q or Esc |
+| `Tern platformer.bat` | A 2D platformer, in Tern | A D or side arrows, Space, W or up (jump), R, Q or Esc |
+| `Tern shooter.bat` | A small first-person shooter, in Tern | W S or up and down arrows, A D (sideways), side arrows or mouse (turn), Space, F, Enter or click (shoot), M map, R, Q or Esc |
+| `Tern options menu.bat` | A small game with an options menu, in Tern | arrows, W A S D or mouse, Space, Esc (menu), Q. In the menu: up and down (choose), left and right (change), Tab, Enter |
+| `Tern notes.bat` | Notes with a list and an editor, in Tern. They are saved in `%USERPROFILE%\.tern\saves` | Tab, arrows, Enter, mouse, Ctrl+N, Ctrl+D, Ctrl+S, Esc (list, then quit), Ctrl+Q |
 | `Terminal Engine.bat` | What your terminal can show | |
 | `Check it all.bat` | A guided check of what only eyes can judge. It saves the answers to `out\screen-check.txt` | |
 | `Noise demo.bat` | 20 seconds of full-screen color at 60 frames per second. It saves the numbers to `out\` | |
