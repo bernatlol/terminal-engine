@@ -64,8 +64,9 @@ rules for a program that runs whatever a site sends.
 
 ## Consequences
 
-- Sites that need JavaScript work, and videos play, at the size and speed the terminal can show. Sound comes
-  out of the computer as in any browser; `--mute` silences it.
+- Sites that need JavaScript work, and videos play, at the size and speed the terminal can show. The browser's
+  sound is left on, so it should come out as from any browser, which has not been heard yet; `--mute` turns it
+  off.
 - Pages run their code on this computer, inside the browser's sandbox. Keeping the browser up to date is the
   system's job.
 - Sites may treat a browser without a window as a robot: its `User-Agent` says `HeadlessChrome` and is not

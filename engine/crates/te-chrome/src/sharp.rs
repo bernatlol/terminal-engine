@@ -76,7 +76,7 @@ pub(crate) fn read(snapshot: &Value, view: (u32, u32)) -> Vec<TextBox> {
             continue;
         }
         let styles = &layout["styles"][at as usize];
-        if string(&styles[1]) != "visible" {
+        if string(&styles[1]) != "visible" || string(&styles[2]) == "0" {
             continue;
         }
         if element.0 != at {

@@ -24,6 +24,14 @@ use crate::web::{WebArgs, report};
 /// Longest wait for a page rendered to files.
 const DEADLINE: Duration = Duration::from_secs(30);
 
+/// What the user wrote, as an address for the full browser, which has no start page of its own.
+fn resolve(text: &str) -> Result<String, String> {
+    te_web::typed_address(text).map(|address| match address.as_str() {
+        "about:home" => "about:blank".to_string(),
+        _ => address,
+    })
+}
+
 /// The browser as an application of the terminal.
 struct Full {
     browser: FullBrowser,
@@ -132,12 +140,12 @@ fn browse(args: &WebArgs) -> io::Result<ExitCode> {
         size: args.size,
     };
     // Said before a browser is started for nothing.
-    let address = match args.url.as_deref().map(te_web::typed_address) {
+    let address = match args.url.as_deref().map(resolve) {
         Some(Err(why)) => {
             report(&why);
             return Ok(ExitCode::FAILURE);
         }
-        Some(Ok(address)) if address != "about:home" => Some(address),
+        Some(Ok(address)) if address != "about:blank" => Some(address),
         _ => None,
     };
     let Some(program) = args.browser.clone().or_else(te_chrome::find) else {
@@ -159,7 +167,7 @@ fn browse(args: &WebArgs) -> io::Result<ExitCode> {
     // A signal runs no destructor: the browser and its profile are still to be removed.
     te_term::on_ending_signal(te_chrome::end_all)?;
 
-    let mut options = Options::new(program, te_web::typed_address);
+    let mut options = Options::new(program, resolve);
     options.colors = args.colors.unwrap_or_else(|| default_colors(&caps));
     options.mode = match args.mode {
         Some(mode) if mode != Mode::Pixel => mode,
