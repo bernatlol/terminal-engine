@@ -7,7 +7,7 @@ import random
 
 import te
 from te import (Area3D, Body3D, Camera3D, DirectionalLight, Environment, Image, Material, Mesh,
-                MeshInstance, Node, Node2D, Node3D, PointLight, color, shapes, vec2, vec3)
+                MeshInstance, Node, Node2D, Node3D, PointLight, color, shapes, vec3)
 
 # Squares of 2 by 2 meters, seen from above. '#' wall, 'c' crate, 'e' guard, 'S' start, 'h' health,
 # 'a' ammunition, 'D' the door, 'X' the way out.
