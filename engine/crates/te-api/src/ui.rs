@@ -874,6 +874,19 @@ fn call_for(e: &mut Engine, event: &UiEvent) -> Option<(Function, Vec<Arg>)> {
     };
     let node = *state.nodes.get(&widget)?;
     let entry = state.widgets.get(&node)?;
+    // What happened to a widget that has been taken away since calls nothing, and nothing can be
+    // done any more with one that has been hidden or turned off.
+    let tree = &e.node.tree;
+    let action = matches!(
+        callback,
+        Callback::Click | Callback::Submit | Callback::Activate
+    );
+    let usable = entry.usable && tree.is_visible(node) && !tree.is_paused(node);
+    // Queued to be freed, by itself or with what holds it.
+    let leaving = std::iter::successors(Some(node), |&n| tree.parent(n)).any(|n| tree.is_queued(n));
+    if !tree.is_inside_tree(node) || leaving || action && !usable {
+        return None;
+    }
     let weak = entry.callbacks.get(&callback)?.clone();
     // What it is set to now goes with the change.
     let args = match (callback, &state.ui) {

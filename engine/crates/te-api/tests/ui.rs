@@ -985,3 +985,47 @@ fn what_the_user_chooses_is_not_undone_by_an_older_wish() {
     world.set(&slider, P::Max, V::Int(1000));
     assert_eq!(world.get(&slider, P::Value), V::Float(100.0));
 }
+
+#[test]
+fn a_button_taken_away_or_turned_off_gets_no_second_click() {
+    for what in ["remove", "queue_free", "disable", "hide"] {
+        let mut world = World::new(8);
+        let column = world.widget(C::VBox, "column", &[]);
+        let save = world.widget(C::Button, "save", &[(P::Text, s("Save"))]);
+        world.put(&column, &save);
+        world.show(&column);
+        let clicks = Rc::new(RefCell::new(0));
+        let count = clicks.clone();
+        let (shared, parent, id) = (world.shared.clone(), column.node.id(), save.node.id());
+        let function = MockHost::function("once", move |host, _| {
+            *count.borrow_mut() += 1;
+            match what {
+                "remove" => node::remove(&shared, host, parent, id).unwrap(),
+                "queue_free" => node::queue_free(&shared, id),
+                "disable" => ui::set(&shared, id, P::Enabled, V::Bool(false)).unwrap(),
+                _ => node::set_visible(&shared, id, false),
+            }
+            Ok(Arg::None)
+        });
+        ui::set_callback(
+            &world.shared,
+            &mut world.host,
+            (save.node.id(), &save.object),
+            Callback::Click,
+            Some(function),
+        )
+        .unwrap();
+        // Two clicks before the next logic step.
+        world.script(|frame, grid| {
+            if frame == 1 {
+                let mut twice = click_on(grid, "Save");
+                twice.extend(click_on(grid, "Save"));
+                twice
+            } else {
+                Vec::new()
+            }
+        });
+        world.run();
+        assert_eq!(*clicks.borrow(), 1, "{what}");
+    }
+}

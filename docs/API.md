@@ -272,7 +272,8 @@ is disabled.
 | `WebView` | `url`, `loading`, `on_change(url)`. It needs `network = true` under `[permissions]` in `tern.toml`. |
 
 Widgets call their functions in the next logic step, also while the app is paused. Several changes of one widget
-before that step are one call of `on_change`, with the value there is then.
+before that step are one call of `on_change`, with the value there is then. A widget that has been removed by
+then calls nothing, and one that has been hidden or disabled calls no `on_click`, `on_submit` or `on_activate`.
 
 The order in which properties are set does not matter: a `value` past the end of a slider's range, or a
 `selected` row or page that is not there yet, is asked for again when the range, the rows or the pages change,
