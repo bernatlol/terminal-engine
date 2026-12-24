@@ -348,14 +348,7 @@ impl Client {
     ) -> Result<Response, NetError> {
         let from = request.from.as_ref();
         let mut url = request.url.clone();
-        // Pages served securely load their resources securely.
-        if request.kind != Kind::Page
-            && url.scheme() == "http"
-            && from.is_some_and(|f| f.url.scheme() == "https")
-            && !address::is_loopback_host(&url)
-        {
-            let _ = url.set_scheme("https");
-        }
+        secure(request, &mut url);
         address::allowed(
             from.map(|f| &f.url),
             &url,
@@ -392,7 +385,7 @@ impl Client {
             if matches!(response.status, 301..=303) {
                 post = None;
             }
-            let next = address::resolve(&url, &location)
+            let mut next = address::resolve(&url, &location)
                 .ok_or_else(|| NetError::Other("the server sent a broken redirect".into()))?;
             // A redirect never leads to a local file or an internal page.
             address::allowed(
@@ -405,6 +398,7 @@ impl Client {
             if next.scheme() == "about" {
                 return Err(Refused::Scheme.into());
             }
+            secure(request, &mut next);
             // A redirect that keeps the body sends the form again. It may go on to a secure address,
             // or stay where it was sent.
             if post.is_some() && next.scheme() != "https" && next.origin() != url.origin() {
@@ -729,6 +723,20 @@ fn header_address(value: &[u8]) -> String {
     }
 }
 
+/// Pages served securely load their resources securely, wherever a redirect sends them for one.
+fn secure(request: &Request, url: &mut Url) {
+    if request.kind != Kind::Page
+        && url.scheme() == "http"
+        && request
+            .from
+            .as_ref()
+            .is_some_and(|f| f.url.scheme() == "https")
+        && !address::is_loopback_host(url)
+    {
+        let _ = url.set_scheme("https");
+    }
+}
+
 /// What the `Referer` header says: the whole address within a site, only the origin to others, and
 /// nothing from a secure page to an insecure one.
 fn referer(from: &Url, to: &Url) -> Option<String> {
@@ -797,6 +805,66 @@ mod tests {
             let got = client.fetch(&request, &AtomicBool::new(false), deadline);
             assert_eq!(got.err(), Some(NetError::Local), "{address}");
         }
+    }
+
+    #[test]
+    fn a_redirect_does_not_take_a_resource_of_a_secure_page_off_tls() {
+        use std::io::{BufRead, BufReader, Write};
+
+        let listen = || std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        // One server sends on to the other, which says what reached it first.
+        let (redirecting, target) = (listen(), listen());
+        let from = redirecting.local_addr().unwrap();
+        let to = target.local_addr().unwrap();
+        let sender = std::thread::spawn(move || {
+            let (mut stream, _) = redirecting.accept().unwrap();
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            while lines.next().unwrap().unwrap() != "" {}
+            let reply = format!(
+                "HTTP/1.1 302 Found\r\nLocation: http://elsewhere.test:{}/s.css\r\n\
+                 Content-Length: 0\r\nConnection: close\r\n\r\n",
+                to.port()
+            );
+            stream.write_all(reply.as_bytes()).unwrap();
+        });
+        let receiver = std::thread::spawn(move || {
+            let (mut stream, _) = target.accept().unwrap();
+            let mut first = [0; 1];
+            stream.read_exact(&mut first).unwrap();
+            first[0]
+        });
+        let lookup: Lookup = Arc::new(move |name, _| (name == "elsewhere.test").then(|| vec![to]));
+        let client = Client::new(
+            Limits::default(),
+            false,
+            Network {
+                lookup: Some(lookup),
+                ..Network::default()
+            },
+        );
+        let request = Request {
+            // This machine is asked without encryption, so that there is a redirect to follow.
+            url: Url::parse(&format!("http://{from}/s.css")).unwrap(),
+            how: How::Resource,
+            kind: Kind::Style,
+            from: Some(Origin {
+                url: Url::parse("https://page.test/").unwrap(),
+                space: Space::Loopback,
+            }),
+            reload: false,
+            post: None,
+            restricted: false,
+            cross_site: false,
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert!(
+            client
+                .fetch(&request, &AtomicBool::new(false), deadline)
+                .is_err()
+        );
+        sender.join().unwrap();
+        // The start of a TLS handshake, not of a request.
+        assert_eq!(receiver.join().unwrap(), 22);
     }
 
     #[test]
