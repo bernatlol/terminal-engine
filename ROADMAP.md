@@ -36,7 +36,8 @@ These work and pass the automated tests, but are not complete or have not been t
   the game's state; a mistake shows the error screen until the next save. What it does not keep or apply is
   listed in [ADR 019](docs/decisions/019-hot-reload.md#consequences).
 - **Projects and examples in Tern**: `tern new` with templates for a 2D game, a 3D scene and a program with a
-  list, and pong, snake, breakout, a ghost maze, a spinning cube and a picture viewer in `examples/tern/`.
+  list, and pong, snake, breakout, a ghost maze, a spinning cube, a picture viewer, a platformer, a
+  first-person shooter, a game with an options menu and a notes app in `examples/tern/`.
 - **Light web browser**: `tern web`, and the web view of the widgets from Rust. Pages with their text, links,
   tables, forms and pictures; tabs, history, bookmarks, find and a reader mode. No JavaScript, no downloads or
   file uploads, and real pictures only one at a time on the whole screen.
