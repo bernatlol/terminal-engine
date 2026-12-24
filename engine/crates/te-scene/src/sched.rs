@@ -323,16 +323,33 @@ impl<C: Clone, T, V: Clone> Scheduler<C, T, V> {
         drop(self.drain());
     }
 
-    /// Takes all timers and tasks out, for an owner that drops or closes them itself. Both lists are in
-    /// creation order.
-    pub fn drain(&mut self) -> (Vec<C>, Vec<T>) {
+    /// Clones of what the wait of a task holds: the test of an `until`, or the value that woke it.
+    /// An owner for which dropping one runs code keeps them while it cancels the task.
+    pub fn held(&self, id: TaskId) -> (Option<C>, Option<V>) {
+        match self.tasks.get(&id.0).map(|task| &task.state) {
+            Some(State::Until(test)) => (Some(test.clone()), None),
+            Some(State::Woken(_, value)) => (None, Some(value.clone())),
+            _ => (None, None),
+        }
+    }
+
+    /// Takes all timers and tasks out, for an owner that drops or closes them itself: the callees of
+    /// the timers and the tests of the tasks, the tasks, and the values that had not reached theirs.
+    /// Each list is in creation order.
+    pub fn drain(&mut self) -> (Vec<C>, Vec<T>, Vec<V>) {
         self.fired.clear();
         let timers = std::mem::take(&mut self.timers);
-        let tasks = std::mem::take(&mut self.tasks);
-        (
-            timers.into_values().map(|timer| timer.callee).collect(),
-            tasks.into_values().filter_map(|task| task.task).collect(),
-        )
+        let mut callees: Vec<C> = timers.into_values().map(|timer| timer.callee).collect();
+        let (mut tasks, mut values) = (Vec::new(), Vec::new());
+        for task in std::mem::take(&mut self.tasks).into_values() {
+            tasks.extend(task.task);
+            match task.state {
+                State::Until(test) => callees.push(test),
+                State::Woken(_, value) => values.push(value),
+                _ => {}
+            }
+        }
+        (callees, tasks, values)
     }
 }
 
@@ -441,7 +458,13 @@ mod tests {
         sched.spawn("task");
         assert_eq!(sched.cancel(timer), Some("a"));
         assert_eq!(sched.cancel(timer), None);
-        assert_eq!(sched.drain(), (vec!["b"], vec!["task"]));
+        assert_eq!(sched.drain(), (vec!["b"], vec!["task"], vec![]));
+        let id = sched.spawn("other");
+        assert_eq!(sched.held(id), (None, None));
+        let task = sched.take(id).unwrap();
+        sched.suspend(id, task, Wait::Until("test"));
+        assert_eq!(sched.held(id), (Some("test"), None));
+        assert_eq!(sched.drain(), (vec!["test"], vec!["other"], vec![]));
         assert_eq!(sched.pending(), (0, 0));
     }
 

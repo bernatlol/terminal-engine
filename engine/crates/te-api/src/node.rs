@@ -225,6 +225,14 @@ pub fn flush(shared: &Shared, host: &mut dyn ScriptHost) -> std::result::Result<
     }
 }
 
+/// Drops the `ready` and `exit` that are queued.
+pub(crate) fn forget_events(shared: &Shared) {
+    shared.with(|e| {
+        e.node.pending.clear();
+        drop(e.node.tree.take_events());
+    });
+}
+
 /// Calls a virtual method of a node, if its object defines it.
 fn call(
     shared: &Shared,

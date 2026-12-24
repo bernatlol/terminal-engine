@@ -26,7 +26,7 @@ use te_term::{
 };
 
 use crate::app::{self, AppId};
-use crate::config::{RunArgs, RunConfig};
+use crate::config::{HEADLESS_SIZE, RunArgs, RunConfig};
 use crate::engine::{Shared, TerminalFactory};
 use crate::error::{ApiError, Error, Result};
 use crate::host::{Arg, Change, ErrorClass, Interrupt, Obj, ScriptError, ScriptHost, Virtual};
@@ -102,6 +102,8 @@ pub(crate) struct State {
     redraw: bool,
     /// A title was set on the terminal, to be taken back.
     titled: bool,
+    /// The running window is a headless one.
+    pub headless: bool,
     pub watchdog: Watchdog,
 }
 
@@ -114,6 +116,7 @@ impl State {
             hooks,
             redraw: false,
             titled: false,
+            headless: false,
             watchdog: Watchdog::default(),
         }
     }
@@ -258,6 +261,12 @@ impl<'a> Session<'a> {
         );
         if shown && !self.config.headless {
             tracing::error!("{}", error.traceback);
+            // The releases that come while the error is shown are not seen.
+            self.shared.with(|e| {
+                e.input.input.release_all();
+                e.input.input.advance();
+                e.input.events.clear();
+            });
             self.errored = Some(Box::new(error));
             self.scroll = 0;
         } else {
@@ -443,6 +452,7 @@ impl<'a> Session<'a> {
         match self.host.poll_reload(&changes) {
             Some(Ok(())) => {
                 self.errored = None;
+                self.pending = 0.0;
                 node::refresh_virtuals(&self.shared, self.host);
             }
             Some(Err(error)) => self.fail(error),
@@ -580,19 +590,35 @@ impl App for Live<'_, '_> {
     }
 }
 
-/// Runs the frames on the real terminal until the window closes.
-fn live(session: &mut Session<'_>) -> Result<()> {
-    let mut backend = open(&session.shared, &session.config)?;
-    let releases = backend.reports_key_release();
-    let graphics = backend.graphics();
-    let (cols, rows) = backend.size();
-    session.shared.with(|e| {
+/// Sets up the screen and the input of a window before any of its code runs, so that the first
+/// `ready` already sees the real size. Gives the terminal, unless the window is headless.
+fn prepare(shared: &Shared, config: &RunConfig) -> Result<Option<SharedBackend>> {
+    let (backend, caps, releases, graphics, (cols, rows)) = if config.headless {
+        let size = config.size.unwrap_or(HEADLESS_SIZE);
+        (None, screen::headless_caps(), true, None, size)
+    } else {
+        let mut backend = open(shared, config)?;
+        let releases = backend.reports_key_release();
+        let graphics = backend.graphics();
+        let size = backend.size();
+        let caps = shared.with(|e| e.session.caps.clone());
+        (Some(backend), caps, releases, graphics, size)
+    };
+    shared.with(|e| {
+        // Nothing is held from a window before.
+        e.input.input.release_all();
+        e.input.input.advance();
         e.input.input.set_release_events(releases);
-        let caps = e.session.caps.clone();
-        e.screen.open(&session.config, caps, graphics);
+        e.screen.open(config, caps, graphics);
         e.screen.fit(cols, rows);
         e.session.redraw = true;
+        e.session.headless = config.headless;
     });
+    Ok(backend)
+}
+
+/// Runs the frames on the real terminal until the window closes.
+fn live(session: &mut Session<'_>, mut backend: SharedBackend) -> Result<()> {
     let options = RunOptions {
         fps: session.config.fps,
         max_frames: session.shared.with(|e| e.options.frames),
@@ -615,6 +641,7 @@ fn window(
     callbacks: Callbacks,
     config: RunConfig,
 ) -> Result<()> {
+    let backend = prepare(shared, &config)?;
     time::start(shared, config.fixed_hz);
     let reload = shared.with(|e| e.options.reload);
     if reload && !config.headless {
@@ -631,10 +658,9 @@ fn window(
     if let Err(error) = started {
         session.fail(error);
     }
-    let ran = if session.config.headless {
-        headless::drive(&mut session)
-    } else {
-        live(&mut session)
+    let ran = match backend {
+        Some(backend) => live(&mut session, backend),
+        None => headless::drive(&mut session),
     };
     // The error on screen is what `te.run` raises when the user gives up on it (Ctrl+C).
     let outcome = session.outcome.take().or_else(|| session.errored.take());
@@ -646,14 +672,16 @@ fn window(
         let top = e.node.tree.root();
         // It is the root's child, so this cannot fail unless it was freed.
         let _ = e.node.tree.remove(top, root);
+        e.session.headless = false;
     });
     // `exit` runs when a window closes normally.
     let left = if outcome.is_none() && ran.is_ok() {
         node::flush(shared, host)
     } else {
-        shared.with(|e| drop(e.node.tree.take_events()));
         Ok(())
     };
+    // What did not get its `ready` or `exit` does not get it in another window.
+    node::forget_events(shared);
     node::collect(shared);
     ran?;
     match outcome {
@@ -681,11 +709,6 @@ fn run_window(
         e.app.running = Some(app);
         e.app.quit = false;
         e.session.watchdog.set_budget(config.watchdog);
-        if config.headless {
-            let caps = screen::headless_caps();
-            e.screen.open(&config, caps, None);
-            e.input.input.set_release_events(true);
-        }
     });
     let watchdog = crate::watchdog::watchdog(shared);
     let _not_counted = watchdog.pause();

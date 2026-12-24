@@ -5,7 +5,7 @@
 //! yet.
 
 use std::collections::VecDeque;
-use std::io::Write;
+use std::io::{self, Write};
 
 use te_term::CellGrid;
 
@@ -56,20 +56,29 @@ impl State {
 /// else to the console and the log.
 pub fn write(shared: &Shared, text: &str) {
     let owned = shared.with(|e| e.session.window_open());
-    shared.with(|e| {
-        if !owned {
+    if !owned {
+        with_stdout(shared, |stdout| {
             // A closed pipe: nothing to do about it here.
-            let _ = e.console.stdout.write_all(text.as_bytes());
-        }
-        e.console.keep(text);
-    });
+            let _ = stdout.write_all(text.as_bytes());
+        });
+    }
+    shared.with(|e| e.console.keep(text));
 }
 
 /// Writes out what standard output has buffered.
 pub fn flush(shared: &Shared) {
-    shared.with(|e| {
-        let _ = e.console.stdout.flush();
+    with_stdout(shared, |stdout| {
+        let _ = stdout.flush();
     });
+}
+
+/// Runs `f` on standard output with the engine not borrowed: the writer may be anything.
+fn with_stdout(shared: &Shared, f: impl FnOnce(&mut dyn Write)) {
+    // While it is out, whatever is written from inside it goes nowhere.
+    let mut stdout =
+        shared.with(|e| std::mem::replace(&mut e.console.stdout, Box::new(io::sink())));
+    f(&mut stdout);
+    shared.with(|e| e.console.stdout = stdout);
 }
 
 /// The last lines written, the oldest first (not the one still being written).

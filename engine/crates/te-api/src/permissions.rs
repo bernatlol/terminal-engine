@@ -170,6 +170,13 @@ fn steps(path: &Path) -> impl Iterator<Item = Step> + '_ {
 /// The absolute path that opening `path` would reach: every link on the way followed, dangling ones
 /// too, and `..` applied to where the links led. The file itself need not exist.
 pub(crate) fn resolve(path: &Path) -> io::Result<PathBuf> {
+    // A canonical path of Windows (`\\?\C:\...`) takes `/` and `..` as parts of a name: a path that
+    // was joined to one goes back to the ordinary spelling first.
+    let path = if cfg!(windows) {
+        PathBuf::from(shown(path))
+    } else {
+        path.to_path_buf()
+    };
     let absolute = std::path::absolute(path)?;
     let mut pending: VecDeque<Step> = steps(&absolute).collect();
     let mut reached = PathBuf::new();
@@ -419,7 +426,7 @@ pub fn check(shared: &Shared, function: &str, path: &str, access: Access) -> Api
         Decision::Deny => return Err(refused(shared)),
         Decision::Ask(question) => question,
     };
-    if shared.with(|e| e.options.headless) {
+    if shared.with(|e| e.options.headless || e.session.headless) {
         return Err(refused(shared));
     }
     let answer = if window_open {

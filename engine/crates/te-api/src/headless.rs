@@ -10,6 +10,7 @@ use std::path::Path;
 use te_gfx::raster;
 use te_term::{CellGrid, Control, Event, Key, KeyEvent, MouseButton, MouseEvent, MouseKind};
 
+use crate::config::HEADLESS_SIZE;
 use crate::error::{ApiError, ApiResult, Result};
 use crate::session::{Session, Timing};
 
@@ -131,7 +132,7 @@ pub(crate) fn drive(session: &mut Session<'_>) -> Result<()> {
     } else {
         session.config.fps
     };
-    let (cols, rows) = session.config.size.unwrap_or(crate::config::HEADLESS_SIZE);
+    let (cols, rows) = session.config.size.unwrap_or(HEADLESS_SIZE);
     let mut grid = CellGrid::new(cols, rows);
     let mut from_hooks: Vec<Event> = Vec::new();
     let mut frame = 0u64;

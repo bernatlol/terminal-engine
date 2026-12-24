@@ -4,12 +4,14 @@ mod common;
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use common::{Folder, Frames, Hook, engine, headless};
 use te_api::config::RunArgs;
 use te_api::mock::MockHost;
 use te_api::session::{Callbacks, HookActions};
-use te_api::{Arg, Shared, Virtual, app, input, node, screen, session, time};
+use te_api::{Arg, Backend, Event, Shared, Virtual, app, input, node, screen, session, time};
+use te_term::HeadlessBackend;
 
 const METHODS: [Virtual; 6] = Virtual::ALL;
 
@@ -296,10 +298,48 @@ fn a_consumed_event_stops_there() {
     );
 }
 
+/// A terminal whose size the test changes.
+struct Resizing(HeadlessBackend, Rc<Cell<(u16, u16)>>);
+
+impl Backend for Resizing {
+    fn size(&self) -> (u16, u16) {
+        self.1.get()
+    }
+    fn poll_event(&mut self, timeout: Duration) -> std::io::Result<Option<Event>> {
+        self.0.poll_event(timeout)
+    }
+    fn present(&mut self, frame: Vec<u8>) -> std::io::Result<()> {
+        self.0.present(frame)
+    }
+}
+
 #[test]
-fn a_new_size_is_told_before_the_step() {
-    let mut launch = headless(4);
-    launch.options.frames = Some(4);
+fn the_first_ready_sees_the_real_size_and_changes_are_told() {
+    let size = Rc::new(Cell::new((50, 12)));
+    let mut launch = headless(100);
+    launch.options.headless = false;
+    launch.options.frames = None;
+    let terminal = size.clone();
+    launch.open_terminal = Box::new(move || {
+        let backend = Resizing(HeadlessBackend::new(50, 12), terminal.clone());
+        Ok((
+            Box::new(backend) as Box<dyn Backend>,
+            screen::headless_caps(),
+        ))
+    });
+    let resized = size.clone();
+    launch.hooks = Some(Box::new(Hook(move |frame, grid: &te_term::CellGrid| {
+        if frame == 2 {
+            resized.set((40, 10));
+        }
+        if frame == 4 {
+            assert_eq!((grid.cols(), grid.rows()), (40, 10));
+        }
+        HookActions {
+            quit: frame == 4,
+            ..HookActions::default()
+        }
+    })));
     let shared = Shared::new(launch);
     let mut host = MockHost::new();
     let engine = shared.clone();
@@ -311,21 +351,22 @@ fn a_new_size_is_told_before_the_step() {
             Ok(Arg::None)
         })),
     );
-    let update = MockHost::logger("update");
-    let callbacks = Callbacks {
-        update: Some(update),
-        draw: None,
-    };
-    let args = RunArgs {
-        size: Some((10, 4)),
-        ..RunArgs::default()
-    };
-    // Before the window the screen is the headless one.
-    assert_eq!((screen::cols(&shared), screen::rows(&shared)), (120, 40));
-    session::run(&shared, &mut host, callbacks, args).unwrap();
-    let log = host.take_log();
-    assert_eq!(log[0], "resize [Int(10), Int(4)] 10", "{log:?}");
-    assert_eq!(log.len(), 5, "{log:?}");
+    let root_object = MockHost::object("root");
+    let root = host.node(&shared, &root_object, te_scene::Plain);
+    let app = app::new_app(&shared, root.id(), RunArgs::default());
+    let object = MockHost::object("node");
+    let engine = shared.clone();
+    MockHost::method(&object, Virtual::Ready, move |host, _| {
+        host.log.push(format!("ready {}", screen::cols(&engine)));
+        Ok(Arg::None)
+    });
+    let child = host.node(&shared, &object, te_scene::Plain);
+    node::add(&shared, &mut host, root.id(), child.id()).unwrap();
+    session::run_app(&shared, &mut host, app, Some(root_object)).unwrap();
+    assert_eq!(
+        host.take_log(),
+        ["ready 50", "resize [Int(40), Int(10)] 40"]
+    );
 }
 
 #[test]

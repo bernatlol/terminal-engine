@@ -255,6 +255,8 @@ pub fn spawn(shared: &Shared, host: &mut dyn ScriptHost, coroutine: Obj) -> Resu
 /// `task.cancel()`: the coroutine is closed, so its `finally` runs. A task that cancels itself is
 /// closed when it next awaits.
 pub fn cancel_task(shared: &Shared, host: &mut dyn ScriptHost, task: TaskId) -> Result<()> {
+    // Held so that what the wait refers to is not dropped while the engine is borrowed.
+    let _held = shared.with(|e| e.time.sched.held(task));
     if let Some(coroutine) = shared.with(|e| e.time.sched.cancel_task(task)) {
         host.close(&coroutine)?;
     }
@@ -506,6 +508,7 @@ fn run_due(
                 Ok(true) => resume(shared, host, task, &[]),
                 Ok(false) => Ok(()),
                 Err(error) => {
+                    let _held = shared.with(|e| e.time.sched.held(task));
                     let dead = shared.with(|e| e.time.sched.cancel_task(task));
                     drop(dead);
                     Err(error)
@@ -582,17 +585,15 @@ pub fn collect(shared: &Shared) {
 
 /// Cancels every timer, task and tween, when a window closes. The coroutines are closed.
 pub(crate) fn cancel_all(shared: &Shared, host: &mut dyn ScriptHost) {
-    let (timers, tasks, tweens, due) = shared.with(|e| {
-        let (timers, tasks) = e.time.sched.drain();
+    let ((callees, tasks, values), tweens, due) = shared.with(|e| {
         e.time.externals.clear();
         (
-            timers,
-            tasks,
+            e.time.sched.drain(),
             std::mem::take(&mut e.time.tweens),
             std::mem::take(&mut e.time.due),
         )
     });
-    drop((timers, tweens, due));
+    drop((callees, values, tweens, due));
     for task in tasks {
         if let Err(error) = host.close(&task) {
             tracing::warn!("closing a task: {error}");
