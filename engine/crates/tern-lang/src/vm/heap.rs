@@ -15,6 +15,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use super::ModuleData;
+use super::class::Symbol;
 use super::dict::DictKind;
 use super::meter::Meter;
 use super::object::{Iter, Object, PyStr, Text};
@@ -22,6 +23,10 @@ use super::value::{ObjRef, Value};
 
 /// Collect at least this often, in bytes allocated.
 const MIN_THRESHOLD: usize = 4 << 20;
+/// The bit of [`Heap::marks`] that the collector sets on what it reaches.
+const MARKED: u8 = 1;
+/// The bit of [`Heap::marks`] of a slot that was filled since the last collection.
+const YOUNG: u8 = 2;
 /// Slots of the slab kept free in advance. When it cannot grow by that much, the script fails at its
 /// next instruction, while there is still room for what it allocates until then.
 const HEADROOM: usize = 4096;
@@ -29,7 +34,8 @@ const HEADROOM: usize = 4096;
 #[derive(Debug, Default)]
 pub struct Heap {
     objects: Vec<Object>,
-    marks: Vec<bool>,
+    /// [`MARKED`] and [`YOUNG`] of each slot.
+    marks: Vec<u8>,
     free: Vec<u32>,
     live: usize,
     /// Estimated bytes of the live objects, as of the last collection.
@@ -56,8 +62,13 @@ pub struct Heap {
     told: bool,
     /// Native code that does not let the collector run has allocated past the ceiling.
     pub(crate) runaway: bool,
+    /// Bytes that are kept outside the objects: the names of attributes.
+    outside: usize,
     /// The steps of the script, and the hook of the host that may stop it.
     pub(crate) meter: Meter,
+    /// The names `__hash__` and `__eq__`: a class of named tuples that defines one of them decides
+    /// how its objects work as keys.
+    pub(super) key_names: Option<[Symbol; 2]>,
 }
 
 /// How far over its limit of memory a script is.
@@ -158,6 +169,33 @@ impl Heap {
             && bytes.saturating_add(self.live_bytes) > self.limit
     }
 
+    /// Counts again the objects that are marked, and clears the marks: what a collection would
+    /// keep, without freeing anything. Returns the bytes of all of them. Those that were already
+    /// there at the last collection become the live bytes, since what was allocated later is
+    /// counted apart, and a collection is due before the next instruction.
+    pub(crate) fn measure_marked(&mut self) -> usize {
+        let (mut old, mut young) = (self.outside, 0);
+        for (object, marked) in self.objects.iter().zip(&mut self.marks) {
+            if *marked & MARKED != 0 {
+                *marked &= !MARKED;
+                match *marked & YOUNG {
+                    0 => old += object_size(object),
+                    _ => young += object_size(object),
+                }
+            }
+        }
+        self.live_bytes = old;
+        self.runaway = self.runaway && old.saturating_add(self.allocated) > self.ceiling();
+        self.pending.set(true);
+        old + young
+    }
+
+    /// Whether `bytes` more would go over the limit of memory when the reachable objects take
+    /// `held`.
+    pub(crate) fn over(&self, held: usize, bytes: usize) -> bool {
+        self.limit != 0 && bytes.saturating_add(held) > self.limit
+    }
+
     /// Counts work of native code. True when the script is to stop, which happens before its next
     /// instruction.
     #[inline]
@@ -167,6 +205,10 @@ impl Heap {
             self.pending.set(true);
         }
         stop
+    }
+
+    pub(crate) fn set_outside(&mut self, bytes: usize) {
+        self.outside = bytes;
     }
 
     pub(crate) fn stress(&self) -> bool {
@@ -187,7 +229,7 @@ impl Heap {
 
     /// Whether the collection that is running has found the object alive.
     pub(crate) fn is_marked(&self, r: ObjRef) -> bool {
-        self.marks[r.0 as usize]
+        self.marks[r.0 as usize] & MARKED != 0
     }
 
     /// Objects that are allocated and not freed.
@@ -216,6 +258,7 @@ impl Heap {
         match self.free.pop() {
             Some(slot) => {
                 self.objects[slot as usize] = object;
+                self.marks[slot as usize] = YOUNG;
                 ObjRef(slot)
             }
             None => {
@@ -228,7 +271,7 @@ impl Heap {
                 }
                 let slot = u32::try_from(self.objects.len()).expect("fewer than 2^32 objects");
                 self.objects.push(object);
-                self.marks.push(false);
+                self.marks.push(YOUNG);
                 ObjRef(slot)
             }
         }
@@ -307,12 +350,13 @@ impl Heap {
     }
 
     /// The item of a list or a tuple at an index, counted from the end when negative. `None` for
-    /// other objects and for an index out of range.
+    /// other objects, named tuples among them, since their classes may say otherwise, and for an
+    /// index out of range.
     #[inline]
     pub fn item(&self, r: ObjRef, index: i64) -> Option<Value> {
         let items: &[Value] = match self.get(r) {
             Object::List(items) => items,
-            Object::Tuple(items) => items,
+            Object::Tuple(items) if items.class.is_none() => items,
             _ => return None,
         };
         let index = if index < 0 {
@@ -342,8 +386,8 @@ impl Heap {
 
     pub(crate) fn mark_ref(&mut self, r: ObjRef, work: &mut Vec<ObjRef>) {
         let marked = &mut self.marks[r.0 as usize];
-        if !*marked {
-            *marked = true;
+        if *marked & MARKED == 0 {
+            *marked |= MARKED;
             work.push(r);
         }
     }
@@ -356,8 +400,8 @@ impl Heap {
             let mut visit = |value: Value| {
                 if let Value::Obj(r) = value {
                     let marked = &mut marks[r.0 as usize];
-                    if !*marked {
-                        *marked = true;
+                    if *marked & MARKED == 0 {
+                        *marked |= MARKED;
                         work.push(r);
                     }
                 }
@@ -492,13 +536,13 @@ impl Heap {
     /// Frees the objects that were not marked, and clears the marks.
     pub(crate) fn sweep(&mut self) {
         let mut live = 0;
-        let mut bytes = 0;
+        let mut bytes = self.outside;
         for (slot, (object, marked)) in self.objects.iter_mut().zip(&mut self.marks).enumerate() {
-            if *marked {
+            if *marked & MARKED != 0 {
                 if let Object::Str(s) = object {
                     s.trim();
                 }
-                *marked = false;
+                *marked = 0;
                 live += 1;
                 bytes += object_size(object);
             } else if !matches!(object, Object::Free) {

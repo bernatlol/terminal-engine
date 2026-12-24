@@ -11,6 +11,8 @@ mod property;
 mod sequence;
 mod string;
 
+pub(super) use sequence::tuple_slot;
+
 use super::Vm;
 use super::error::{VmResult, type_error};
 use super::object::{Object, TypeId};

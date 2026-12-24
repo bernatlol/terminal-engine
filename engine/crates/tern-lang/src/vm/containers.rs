@@ -437,9 +437,8 @@ impl Vm {
 
     /// Adds a member that is known to differ from all the others, without comparing it.
     fn set_insert_distinct(&mut self, set: Value, hash: u64, key: Value) {
-        if let Probe::Vacant { at, reused } = self.set(set).probe(&self.heap, hash, key) {
-            self.set_put(set, at, reused, hash, key);
-        }
+        let (at, reused) = self.set(set).vacant(hash);
+        self.set_put(set, at, reused, hash, key);
     }
 
     fn set_put(&mut self, set: Value, at: usize, reused: bool, hash: u64, key: Value) {
@@ -971,7 +970,9 @@ impl Vm {
     /// calling back into Tern.
     pub(super) fn sequence_items(&mut self, iterable: Value) -> VmResult<Vec<Value>> {
         match self.heap.object(iterable) {
-            Some(Object::List(_) | Object::Tuple(_)) => {
+            Some(Object::List(_) | Object::Tuple(_))
+                if self.named_override(iterable, Special::Iter).is_none() =>
+            {
                 let length = self.sequence_len(iterable);
                 self.check_memory(length * size_of::<Value>())?;
                 self.work(length)?;
@@ -1108,7 +1109,7 @@ impl Vm {
         if matches!(self.heap.object(value), Some(Object::Class(c)) if c.meta.is_some()) {
             return true;
         }
-        if self.is_instance(value) {
+        if self.is_instance(value) || self.named_override(value, Special::Iter).is_some() {
             return match self.special(value, Special::Iter) {
                 Some(method) => !matches!(method, Value::None),
                 None => self.special(value, Special::GetItem).is_some(),
@@ -1149,7 +1150,11 @@ impl Vm {
     pub(super) fn unpack(&mut self, n: usize) -> VmResult<()> {
         let value = *self.stack.last().expect("the value to unpack");
         let items = match self.heap.object(value) {
-            Some(Object::Tuple(items)) if items.len() == n => items.to_vec(),
+            Some(Object::Tuple(items))
+                if items.len() == n && self.named_override(value, Special::Iter).is_none() =>
+            {
+                items.to_vec()
+            }
             _ => self.exactly(value, n)?,
         };
         self.stack.pop();
@@ -1164,7 +1169,7 @@ impl Vm {
         // CPython only says how many there are of the containers it can ask.
         let length = match self.heap.object(value) {
             Some(Object::List(items)) => Some(items.len()),
-            Some(Object::Tuple(items)) => Some(items.len()),
+            Some(Object::Tuple(items)) if items.class.is_none() => Some(items.len()),
             Some(Object::Dict(dict)) => Some(dict.len()),
             _ => None,
         };
@@ -1276,6 +1281,26 @@ impl Vm {
         }
     }
 
+    /// `tuple[index]`, whatever the class of a named tuple says.
+    pub(super) fn tuple_item(&mut self, tuple: Value, index: Value) -> VmResult<Value> {
+        let slice = self.slice_parts(index);
+        let Some(Object::Tuple(items)) = self.heap.object(tuple) else {
+            return Err(self.not_subscriptable(tuple));
+        };
+        Ok(match slice {
+            Some(parts) => {
+                let items = sliced(items, &parts)?;
+                self.check_memory(items.len() * size_of::<Value>())?;
+                self.work(items.len())?;
+                self.tuple(items)
+            }
+            None => {
+                let i = self.index_of(index, "tuple")?;
+                items[position(i, items.len()).ok_or_else(|| Self::out_of_range("tuple index"))?]
+            }
+        })
+    }
+
     pub(super) fn get_item(&mut self, object: Value, index: Value) -> VmResult<Value> {
         let Value::Obj(r) = object else {
             return Err(self.not_subscriptable(object));
@@ -1295,19 +1320,10 @@ impl Vm {
                         .ok_or_else(|| Self::out_of_range("list index"))?]
                 }
             },
-            Object::Tuple(items) => match slice {
-                Some(parts) => {
-                    let items = sliced(items, &parts)?;
-                    self.check_memory(items.len() * size_of::<Value>())?;
-                    self.work(items.len())?;
-                    self.tuple(items)
-                }
-                None => {
-                    let i = self.index_of(index, "tuple")?;
-                    items[position(i, items.len())
-                        .ok_or_else(|| Self::out_of_range("tuple index"))?]
-                }
-            },
+            Object::Tuple(_) if self.named_override(object, Special::GetItem).is_some() => {
+                self.instance_get_item(object, index)?
+            }
+            Object::Tuple(_) => self.tuple_item(object, index)?,
             Object::Str(s) => match slice {
                 Some(parts) => {
                     let selected = slice_range(&parts, s.chars)?;
@@ -1383,6 +1399,11 @@ impl Vm {
             Some(Object::Dict(_)) => self.dict_set(object, index, value),
             Some(Object::Deque(_)) => self.deque_set(object, index, value),
             Some(Object::Instance(_)) => self.instance_set_item(object, index, value),
+            Some(Object::Tuple(_))
+                if self.overrides_any(object, &[Special::SetItem, Special::DelItem]) =>
+            {
+                self.instance_set_item(object, index, value)
+            }
             _ => Err(type_error(format!(
                 "'{}' object does not support item assignment",
                 self.type_name(object)
@@ -1458,6 +1479,11 @@ impl Vm {
             },
             Some(Object::Deque(_)) => self.deque_delete(object, index),
             Some(Object::Instance(_)) => self.instance_delete_item(object, index),
+            Some(Object::Tuple(_))
+                if self.overrides_any(object, &[Special::SetItem, Special::DelItem]) =>
+            {
+                self.instance_delete_item(object, index)
+            }
             _ => {
                 // CPython words it by the path it takes: a number as the index of something with
                 // items goes through the protocol of sequences.

@@ -160,6 +160,11 @@ pub enum HashError {
     NeedsMachine,
 }
 
+/// A comparison of keys that could not be finished: it went deeper than the limit, or the host
+/// stopped the script in the middle of containers. [`super::Vm::cut_short`] gives the error.
+#[derive(Clone, Copy, Debug)]
+pub struct Cut;
+
 /// `int == float` without rounding the integer.
 pub fn int_equals_float(i: i64, f: f64) -> bool {
     // 2^63 is the first float above the range of i64.
@@ -187,6 +192,9 @@ impl Heap {
                 Object::Str(s) => cached(&s.hash, || hash_str(&s.text())),
                 // Kept once computed, as CPython does: a tuple that holds the same tuple twice,
                 // many levels deep, would take for ever otherwise.
+                Object::Tuple(tuple) if self.keys_by_class(tuple) => {
+                    return Err(HashError::NeedsMachine);
+                }
                 Object::Tuple(tuple) => match tuple.hash.get() {
                     0 => {
                         let hashes: Result<Vec<u64>, _> =
@@ -240,6 +248,15 @@ impl Heap {
                     kind: ViewKind::Items,
                     ..
                 } => return Err(HashError::Unhashable("dict_items".into())),
+                // A slice keeps no hash, so slices that hold the same one twice, many levels
+                // deep, take for ever: only the machine can walk them, which stops in time.
+                Object::Slice(parts)
+                    if parts
+                        .iter()
+                        .any(|&v| matches!(self.object(v), Some(Object::Slice(_)))) =>
+                {
+                    return Err(HashError::NeedsMachine);
+                }
                 Object::Slice(parts) => {
                     let hashes: Result<Vec<u64>, _> =
                         parts.iter().map(|&v| self.hash_at(v, depth + 1)).collect();
@@ -283,6 +300,7 @@ impl Heap {
         }
         match self.object(key) {
             Some(Object::Instance(_)) => true,
+            Some(Object::Tuple(tuple)) if self.keys_by_class(tuple) => true,
             Some(Object::Tuple(tuple)) => {
                 if tuple.custom.get() == 0 {
                     let custom = tuple.iter().any(|&v| self.needs_machine(v, depth + 1));
@@ -298,6 +316,21 @@ impl Heap {
         }
     }
 
+    /// Whether the class of a named tuple defines `__hash__` or `__eq__`, which then decide how
+    /// it works as a key, in place of its items.
+    pub(super) fn keys_by_class(&self, tuple: &Tuple) -> bool {
+        let (Some(class), Some(names)) = (tuple.class, self.key_names) else {
+            return false;
+        };
+        let Object::Class(class) = self.get(class) else {
+            return false;
+        };
+        class.mro.iter().any(|&ancestor| {
+            matches!(self.get(ancestor), Object::Class(c)
+                if names.iter().any(|&name| c.attrs.get(name).is_some()))
+        })
+    }
+
     /// A hash that goes with `is`, for any value, hashable or not.
     fn identity_hash(&self, value: Value) -> u64 {
         match value {
@@ -310,22 +343,24 @@ impl Heap {
 
     /// Equality of hashable values: what dictionary keys and set members use. NaN is equal to itself,
     /// as the identity check of CPython makes it for the same object.
-    pub fn key_eq(&self, a: Value, b: Value) -> bool {
+    ///
+    /// There may be no answer: see [`Cut`]. No answer is ever made up, which could put a value
+    /// under the wrong key.
+    pub fn key_eq(&self, a: Value, b: Value) -> Result<bool, Cut> {
         if a.identical(b) {
-            return true;
+            return Ok(true);
         }
         // Hashing bounds how deep tuples can be, but frozensets keep their hashes: the depth is
-        // counted here too. Beyond the limit the script fails before its next instruction, and
-        // every comparison until then answers "equal", which ends the searches that wait for one:
-        // answering "unequal" would make each level of the nesting probe and compare again.
+        // counted here too. Beyond the limit the script fails, and so does every comparison until
+        // the error is raised, which ends the searches that wait for one.
         if self.eq_overflow.get() {
-            return true;
+            return Err(Cut);
         }
         let depth = self.eq_depth.get();
         if depth > DEPTH_LIMIT {
             self.eq_overflow.set(true);
             self.pending.set(true);
-            return true;
+            return Err(Cut);
         }
         self.eq_depth.set(depth + 1);
         let equal = self.contents_equal(a, b);
@@ -333,16 +368,18 @@ impl Heap {
         equal
     }
 
-    /// Counts the comparison of the items of a container, and says whether to take them as equal
-    /// without looking, because the host stops the script. That ends a walk of containers that
-    /// hold the same one twice, many levels deep, and the error comes before the script can see
-    /// the answer. The outermost containers are always compared in full.
-    fn give_up(&self, items: usize) -> bool {
-        self.charge(items) && self.eq_depth.get() > 1
+    /// Counts the comparison of the items of a container, and gives up when the host stops the
+    /// script. That ends a walk of containers that hold the same one twice, many levels deep. The
+    /// outermost containers are always compared in full.
+    fn count_items(&self, items: usize) -> Result<(), Cut> {
+        match self.charge(items) && self.eq_depth.get() > 1 {
+            true => Err(Cut),
+            false => Ok(()),
+        }
     }
 
-    fn contents_equal(&self, a: Value, b: Value) -> bool {
-        match (a, b) {
+    fn contents_equal(&self, a: Value, b: Value) -> Result<bool, Cut> {
+        Ok(match (a, b) {
             (Value::Int(x), Value::Int(y)) => x == y,
             (Value::Int(x), Value::Bool(y)) | (Value::Bool(y), Value::Int(x)) => x == i64::from(y),
             (Value::Int(i), Value::Float(f)) | (Value::Float(f), Value::Int(i)) => {
@@ -365,28 +402,45 @@ impl Heap {
                     },
                 ) => receiver.identical(other_receiver) && function.identical(other_function),
                 (Object::Tuple(x), Object::Tuple(y)) => {
-                    x.len() == y.len()
-                        && (self.give_up(x.len() + 1)
-                            || x.iter().zip(y).all(|(&x, &y)| self.key_eq(x, y)))
+                    if x.len() != y.len() {
+                        return Ok(false);
+                    }
+                    self.count_items(x.len() + 1)?;
+                    self.all_equal(x, y)?
                 }
                 (Object::Slice(x), Object::Slice(y)) => {
-                    self.give_up(x.len())
-                        || x.iter().zip(y.iter()).all(|(&x, &y)| self.key_eq(x, y))
+                    self.count_items(x.len())?;
+                    self.all_equal(&x[..], &y[..])?
                 }
                 (Object::Range(x), Object::Range(y)) => {
                     let n = x.len();
                     n == y.len() && (n == 0 || x.start == y.start && (n == 1 || x.step == y.step))
                 }
                 (Object::Set(x), Object::Set(y)) => {
-                    x.len() == y.len()
-                        && (self.give_up(x.len())
-                            || x.hashed_keys()
-                                .into_iter()
-                                .all(|(hash, key)| y.contains(self, hash, key)))
+                    if x.len() != y.len() {
+                        return Ok(false);
+                    }
+                    self.count_items(x.len())?;
+                    for (hash, key) in x.hashed_keys() {
+                        if !y.contains(self, hash, key)? {
+                            return Ok(false);
+                        }
+                    }
+                    true
                 }
                 _ => false,
             },
             _ => false,
+        })
+    }
+
+    /// Whether the items of two containers of the same length are equal, one by one.
+    fn all_equal(&self, a: &[Value], b: &[Value]) -> Result<bool, Cut> {
+        for (&x, &y) in a.iter().zip(b) {
+            if !self.key_eq(x, y)? {
+                return Ok(false);
+            }
         }
+        Ok(true)
     }
 }

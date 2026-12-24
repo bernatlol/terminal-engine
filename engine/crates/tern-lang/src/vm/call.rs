@@ -87,8 +87,10 @@ impl Vm {
                         self.stack.push(result?);
                         return Ok(());
                     }
-                    Object::Instance(instance) => {
-                        let class = instance.class;
+                    Object::Instance(_) | Object::Tuple(_) => {
+                        let Some(class) = self.instance_class(Value::Obj(r)) else {
+                            return Err(self.not_callable(Value::Obj(r)));
+                        };
                         let Some(method) = self.class_special(class, Special::Call) else {
                             return Err(self.not_callable(Value::Obj(r)));
                         };

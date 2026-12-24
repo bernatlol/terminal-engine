@@ -25,6 +25,8 @@ pub struct Symbol(u32);
 pub struct Symbols {
     names: Vec<Rc<str>>,
     index: HashMap<Rc<str>, Symbol>,
+    /// What the names take. They are never freed, so they count against the limit of memory.
+    bytes: usize,
     /// For each name, how many times a class has had it written or deleted: what the inline caches
     /// check ([`super::cache`]).
     epochs: Vec<u64>,
@@ -39,8 +41,14 @@ impl Symbols {
         let name: Rc<str> = name.into();
         self.names.push(name.clone());
         self.epochs.push(0);
+        // The text, and what it takes in the list, the map and the counts of changes.
+        self.bytes += name.len() + 80;
         self.index.insert(name, symbol);
         symbol
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.bytes
     }
 
     pub fn lookup(&self, name: &str) -> Option<Symbol> {
@@ -330,9 +338,20 @@ impl Vm {
         }
     }
 
+    /// The symbol of a name that the program gives to an attribute while it runs.
+    pub(super) fn attribute_symbol(&mut self, name: &str) -> Symbol {
+        let before = self.symbols.bytes();
+        let symbol = self.symbols.intern(name);
+        let grown = self.symbols.bytes() - before;
+        if grown > 0 {
+            self.heap.grew(grown);
+        }
+        symbol
+    }
+
     /// Sets an attribute in the dictionary of an instance.
     pub(super) fn set_instance_attribute(&mut self, object: Value, name: &str, value: Value) {
-        let symbol = self.symbols.intern(name);
+        let symbol = self.attribute_symbol(name);
         if let Some(instance) = self.instance_mut(object) {
             let before = instance.attrs.size_in_bytes();
             instance.attrs.set(symbol, value);

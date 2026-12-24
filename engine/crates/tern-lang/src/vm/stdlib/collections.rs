@@ -967,27 +967,27 @@ fn move_to_end(vm: &mut Vm, mut args: Args) -> R {
         Some(&value) => vm.truthy(value)?,
         None => true,
     };
-    let Some(value) = vm.dict_remove(dict, key)? else {
+    let hash = vm.hash_for_dict(key)?;
+    let Some(at) = vm.dict_find(dict, hash, key)? else {
         return Err(vm.key_error(key));
     };
-    let roots = vm.root_all(&[dict, key, value]);
+    // What can fail or be stopped comes before the first change, so that no key is ever lost: the
+    // entry is moved with no hashing or comparing.
+    let length = vm.dict_len(dict);
+    vm.work(length)?;
+    // As CPython does, the key that the dictionary has is kept, not the one that was given.
+    let (stored, value) = vm.dict_mut(dict).remove(at);
     if last {
-        vm.dict_set(dict, key, value)?;
+        vm.dict_push(dict, hash, stored, value);
     } else {
         // The others go after it again, in their order.
         let rest = vm.dict(dict).hashed_entries();
-        vm.work(rest.len())?;
-        for &(_, k, v) in &rest {
-            vm.roots.extend([k, v]);
-        }
-        let hash = vm.hash_for_dict(key)?;
         vm.dict_mut(dict).clear();
-        vm.dict_push(dict, hash, key, value);
+        vm.dict_push(dict, hash, stored, value);
         for (hash, k, v) in rest {
             vm.dict_push(dict, hash, k, v);
         }
     }
-    vm.roots.truncate(roots);
     Ok(Value::None)
 }
 

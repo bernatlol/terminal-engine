@@ -259,6 +259,9 @@ impl Vm {
             Value::Obj(r) => match self.heap.get(r) {
                 Object::Str(s) => !s.is_empty(),
                 Object::List(items) => !items.is_empty(),
+                Object::Tuple(_) if self.overrides_any(value, &[Special::Bool, Special::Len]) => {
+                    return self.instance_truth(value);
+                }
                 Object::Tuple(items) => !items.is_empty(),
                 Object::Dict(dict) => !dict.is_empty(),
                 Object::Set(set) => !set.is_empty(),
@@ -630,7 +633,8 @@ impl Vm {
     /// `a == b`.
     pub(super) fn equals(&mut self, a: Value, b: Value) -> VmResult<bool> {
         self.nested_comparison(|vm| {
-            if vm.is_instance(a) || vm.is_instance(b) {
+            if vm.is_instance(a) || vm.is_instance(b) || vm.compares_by_their_class(CmpOp::Eq, a, b)
+            {
                 let answer = vm.rich_compare(CmpOp::Eq, a, b)?;
                 return vm.truthy(answer);
             }
@@ -660,7 +664,7 @@ impl Vm {
         Ok(a.identical(b) || self.equals(a, b)?)
     }
 
-    fn contents_equal_to(&mut self, a: Value, b: Value) -> VmResult<bool> {
+    pub(super) fn contents_equal_to(&mut self, a: Value, b: Value) -> VmResult<bool> {
         Ok(match (a, b) {
             (Value::Int(x), Value::Int(y)) => x == y,
             (Value::Float(x), Value::Float(y)) => x == y,
@@ -728,7 +732,7 @@ impl Vm {
                     (Object::Set(x), Object::Set(y)) if x.custom || y.custom => {
                         return Ok(x.len() == y.len() && self.all_contained(a, b)?);
                     }
-                    _ => return Ok(self.heap.key_eq(a, b)),
+                    _ => return self.heap.key_eq(a, b).map_err(|cut| self.cut_short(cut)),
                 }
                 // Lists or tuples of the same length.
                 let roots = self.root_all(&[a, b]);
@@ -822,7 +826,12 @@ impl Vm {
 
     /// `<` and friends between two lists or two tuples: the comparison of their first items that
     /// differ, else that of their lengths. `None` for other values.
-    fn order_sequences(&mut self, op: CmpOp, a: Value, b: Value) -> VmResult<Option<Value>> {
+    pub(super) fn order_sequences(
+        &mut self,
+        op: CmpOp,
+        a: Value,
+        b: Value,
+    ) -> VmResult<Option<Value>> {
         let (Value::Obj(x), Value::Obj(y)) = (a, b) else {
             return Ok(None);
         };
@@ -871,7 +880,7 @@ impl Vm {
         if let Some(result) = self.compare_collections(op, a, b)? {
             return Ok(result);
         }
-        if self.compares_by_its_class(op, a) || self.compares_by_its_class(op, b) {
+        if self.compares_by_their_class(op, a, b) {
             return self.rich_compare(op, a, b);
         }
         Ok(Value::Bool(match op {
@@ -992,8 +1001,11 @@ impl Vm {
         let Value::Obj(r) = container else {
             return Err(self.not_container(container));
         };
-        if self.instance_class(container).is_some() && !matches!(self.heap.get(r), Object::Tuple(_))
-        {
+        let of_class = match self.heap.get(r) {
+            Object::Tuple(_) => self.named_override(container, Special::Contains).is_some(),
+            _ => self.instance_class(container).is_some(),
+        };
+        if of_class {
             return self.instance_contains(container, item);
         }
         if matches!(self.heap.get(r), Object::Deque(_)) {

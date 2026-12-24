@@ -143,7 +143,11 @@ impl Vm {
     pub(crate) fn path_arg(&mut self, value: Value) -> VmResult<String> {
         match self.text(value) {
             Some(text) if text.contains('\0') => Err(value_error("embedded null byte")),
-            Some(text) => Ok(text.to_string()),
+            Some(text) => {
+                // What is done with a path takes as long as it is.
+                self.work_bytes(text.len())?;
+                Ok(text.to_string())
+            }
             None => Err(type_error(format!(
                 "expected str, bytes or os.PathLike object, not {}",
                 self.type_name(value)
