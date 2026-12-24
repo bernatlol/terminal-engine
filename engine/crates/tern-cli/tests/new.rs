@@ -103,6 +103,34 @@ fn the_2d_template_is_the_usual_one() {
 }
 
 #[test]
+fn a_folder_with_spaces_is_quoted_in_the_command() {
+    let work = scratch("spaces");
+    std::fs::create_dir_all(work.join("my games")).expect("a folder");
+    let made = succeeds(&work, &["new", "my games/g1"]);
+    assert!(made.contains("tern run \"my games/g1\""), "{made}");
+}
+
+#[test]
+fn the_2d_template_runs_in_a_tiny_window() {
+    let work = scratch("tiny");
+    succeeds(&work, &["new", "small"]);
+    for size in ["1x1", "10x4", "20x3", "3x20"] {
+        let run = [
+            "run",
+            "--headless",
+            "--frames",
+            "30",
+            "--size",
+            size,
+            "--keys",
+            "2:+right,20:-right",
+            "small",
+        ];
+        assert_eq!(succeeds(&work, &run), "", "{size}");
+    }
+}
+
+#[test]
 fn what_is_there_is_left_alone() {
     let work = scratch("refused");
     std::fs::create_dir_all(work.join("full")).expect("a folder");

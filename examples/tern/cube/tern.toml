@@ -5,5 +5,5 @@ main = "main.tern"
 
 [window]
 title = "Spinning cube"
-mode = "quadrant"
+mode = "half"
 fps = 60

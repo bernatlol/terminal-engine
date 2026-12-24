@@ -113,7 +113,7 @@ class Controls(Node):
         te.text((cols - len(keys)) // 2, rows - 1, keys, fg=color("#c8d4f8"))
 
 
-app = te.App(title="Spinning cube", mode="quadrant")
+app = te.App(title="Spinning cube", mode="half")
 world = app.root
 world.add(Environment(sky=(color("#0a0f24"), color("#24345e"), color("#0a0f24")),
                       ambient=color(70, 70, 90)))

@@ -119,13 +119,29 @@ fn create(folder: &Path, name: &str, template: Template) -> Result<(), String> {
     Ok(())
 }
 
+/// The folder as it is typed after `tern run`, quoted when a shell would otherwise split or change it.
+fn as_argument(folder: &str) -> String {
+    // A separator at the end would, on Windows, escape the closing quote.
+    let trimmed = folder.trim_end_matches(std::path::is_separator);
+    let folder = if trimmed.is_empty() { folder } else { trimmed };
+    let plain = |c: char| c.is_alphanumeric() || "-_./:\\".contains(c);
+    if folder.chars().all(plain) {
+        folder.to_string()
+    } else if cfg!(windows) || !folder.contains(['"', '$', '`', '\\', '!']) {
+        format!("\"{folder}\"")
+    } else {
+        format!("'{}'", folder.replace('\'', r"'\''"))
+    }
+}
+
 /// Makes the project and says how to run it; 2 when it cannot be made.
 pub fn run_new(args: &NewArgs) -> ExitCode {
     let made = name_of(&args.folder).and_then(|name| create(&args.folder, name, args.template));
     match made {
         Ok(()) => {
             let folder = args.folder.display();
-            println!("Made {folder}. Run it with: tern run {folder}");
+            let typed = as_argument(&folder.to_string());
+            println!("Made {folder}. Run it with: tern run {typed}");
             ExitCode::SUCCESS
         }
         Err(message) => {
@@ -138,6 +154,14 @@ pub fn run_new(args: &NewArgs) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_command_is_quoted_when_it_has_to_be() {
+        assert_eq!(as_argument("games/my_game-2"), "games/my_game-2");
+        assert_eq!(as_argument("my games/g1"), "\"my games/g1\"");
+        assert_eq!(as_argument("my games/g1/"), "\"my games/g1\"");
+        assert_eq!(as_argument("a&b/g1"), "\"a&b/g1\"");
+    }
 
     #[test]
     fn names_of_projects() {
