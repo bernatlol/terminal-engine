@@ -68,6 +68,33 @@ impl Operand {
 const LETTERS: [char; 4] = ['x', 'y', 'z', 'w'];
 
 impl Vector {
+    /// The call `vec2(...)`, `vec3(...)` or `vec4(...)` (`len` components): no arguments give zeros,
+    /// `len` numbers give them, and one vector of that length gives a copy.
+    pub fn construct(len: usize, args: &[Operand]) -> ApiResult<Vector> {
+        let zero = Vector::from_slice(&[0.0; 4][..len.clamp(2, 4)])
+            .ok_or_else(|| ApiError::type_error("a vector has 2 to 4 components"))?;
+        let wrong = || {
+            ApiError::type_error(format!(
+                "{}() takes no arguments, {len} numbers or a {0}",
+                zero.type_name()
+            ))
+        };
+        match args {
+            [] => Ok(zero),
+            [Operand::Vector(v)] if v.len() == len => Ok(*v),
+            numbers if numbers.len() == len => {
+                numbers
+                    .iter()
+                    .enumerate()
+                    .try_fold(zero, |v, (at, arg)| match arg {
+                        Operand::Scalar(n) => Ok(v.with(at, *n)),
+                        Operand::Vector(_) => Err(wrong()),
+                    })
+            }
+            _ => Err(wrong()),
+        }
+    }
+
     /// A vector of 2, 3 or 4 components.
     pub fn from_slice(values: &[f64]) -> Option<Vector> {
         match *values {
@@ -464,6 +491,21 @@ mod tests {
         let turned = v2(1.0, 0.0).rotated(std::f64::consts::PI).unwrap();
         assert!(turned.distance(v2(-1.0, 0.0)).unwrap() < 1e-12);
         assert!(Vector::V3(DVec3::X).angle().is_err());
+    }
+
+    #[test]
+    fn construction() {
+        let n = Operand::Scalar;
+        assert_eq!(Vector::construct(2, &[]), Ok(v2(0.0, 0.0)));
+        assert_eq!(Vector::construct(2, &[n(1.0), n(2.0)]), Ok(v2(1.0, 2.0)));
+        let copy = Vector::construct(2, &[Operand::Vector(v2(3.0, 4.0))]);
+        assert_eq!(copy, Ok(v2(3.0, 4.0)));
+        assert_eq!(
+            Vector::construct(3, &[n(1.0)]).unwrap_err().message,
+            "vec3() takes no arguments, 3 numbers or a vec3"
+        );
+        assert!(Vector::construct(3, &[Operand::Vector(v2(0.0, 0.0))]).is_err());
+        assert!(Vector::construct(2, &[n(1.0), Operand::Vector(v2(0.0, 0.0))]).is_err());
     }
 
     #[test]

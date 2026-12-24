@@ -147,7 +147,7 @@ impl MockHost {
     /// Makes a node of `kind` whose script object is `object`, which holds it: when the object is
     /// dropped, the node can be collected.
     pub fn node<K: NodeKind>(&mut self, shared: &Shared, object: &Obj, kind: K) -> Rc<NodeHandle> {
-        let handle = node::create(shared, &mock(object).name, kind);
+        let handle = node::create(shared, "Node", Some(&mock(object).name), kind);
         node::bind(shared, self, handle.id(), object);
         *mock(object).payload.borrow_mut() = Some(Box::new(handle.clone()));
         handle
@@ -299,6 +299,17 @@ impl ScriptHost for MockHost {
             .fold(0xcbf2_9ce4_8422_2325, |h, b| {
                 (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
             })
+    }
+
+    fn terminal_owned(&mut self, owned: bool) {
+        self.log.push(
+            if owned {
+                "terminal taken"
+            } else {
+                "terminal given back"
+            }
+            .to_string(),
+        );
     }
 
     fn poll_reload(&mut self, changes: &[Change]) -> Option<Result<(), ScriptError>> {

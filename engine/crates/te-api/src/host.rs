@@ -378,6 +378,10 @@ pub trait ScriptHost {
         None
     }
 
+    /// The engine took the terminal (`true`) or gave it back. While it has it, `input()` and
+    /// `sys.stdin` must raise: they would hang the game and take its keys.
+    fn terminal_owned(&mut self, _owned: bool) {}
+
     /// What the script's heap holds.
     fn memory(&self) -> MemoryStats {
         MemoryStats::default()

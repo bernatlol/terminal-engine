@@ -65,6 +65,17 @@ pub fn write(shared: &Shared, text: &str) {
     shared.with(|e| e.console.keep(text));
 }
 
+/// Takes what a script writes to `sys.stderr`: to the real standard error while there is no window,
+/// else to the console and the log.
+pub fn write_error(shared: &Shared, text: &str) {
+    if !shared.with(|e| e.session.window_open()) {
+        // What it printed before comes first.
+        flush(shared);
+        let _ = io::stderr().write_all(text.as_bytes());
+    }
+    shared.with(|e| e.console.keep(text));
+}
+
 /// Writes out what standard output has buffered.
 pub fn flush(shared: &Shared) {
     with_stdout(shared, |stdout| {

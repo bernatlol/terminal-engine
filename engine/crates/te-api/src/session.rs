@@ -313,7 +313,8 @@ impl<'a> Session<'a> {
             }
             return;
         }
-        // The mouse, from the terminal's cells to those of the screen.
+        // From the terminal's cells to those of the screen.
+        let size = self.config.size;
         let event = self.shared.with(|e| {
             let (left, top) = e.screen.offset();
             match *event {
@@ -321,6 +322,10 @@ impl<'a> Session<'a> {
                     m.col = m.col.saturating_sub(left);
                     m.row = m.row.saturating_sub(top);
                     Event::Mouse(m)
+                }
+                Event::Resize { cols, rows } => {
+                    let (cols, rows) = size.unwrap_or((cols, rows));
+                    Event::Resize { cols, rows }
                 }
                 other => other,
             }
@@ -642,6 +647,9 @@ fn window(
     config: RunConfig,
 ) -> Result<()> {
     let backend = prepare(shared, &config)?;
+    if backend.is_some() {
+        host.terminal_owned(true);
+    }
     time::start(shared, config.fixed_hz);
     let reload = shared.with(|e| e.options.reload);
     if reload && !config.headless {
@@ -721,8 +729,10 @@ fn run_window(
         &result,
         Err(Error::Script(e)) if e.class == ErrorClass::Interrupted(Interrupt::Restart)
     );
-    if !restart {
+    // A restart keeps the terminal for the next run.
+    if !restart && window_open(shared) {
         close(shared);
+        host.terminal_owned(false);
     }
     result
 }
@@ -735,7 +745,7 @@ pub fn run(
     callbacks: Callbacks,
     args: RunArgs,
 ) -> Result<()> {
-    let root: Rc<NodeHandle> = node::create(shared, "root", te_scene::Plain);
+    let root: Rc<NodeHandle> = node::create(shared, "Node", Some("root"), te_scene::Plain);
     let app = app::new_app(shared, root.id(), RunArgs::default());
     let result = run_window(shared, host, app, callbacks, args);
     let gone = shared.with(|e| e.app.apps.remove(&app));

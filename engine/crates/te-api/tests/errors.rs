@@ -217,7 +217,15 @@ fn a_reload_clears_the_error_and_the_game_goes_on() {
     result.unwrap();
     assert_eq!(count.get(), reloads);
     assert!(calls.get() >= 6, "{}", calls.get());
-    assert_eq!(host.take_log(), ["reload main.tern", "reload main.tern"]);
+    assert_eq!(
+        host.take_log(),
+        [
+            "terminal taken",
+            "reload main.tern",
+            "reload main.tern",
+            "terminal given back"
+        ]
+    );
 }
 
 /// A terminal where Ctrl+C is typed once the flag is up.
@@ -269,6 +277,20 @@ fn ctrl_c_closes_a_game_and_an_error_screen_raises_its_error() {
         assert_eq!(result.is_err(), broken, "{result:?}");
         assert!(!session::window_open(&shared));
     }
+}
+
+#[test]
+fn the_language_is_told_when_the_terminal_is_taken() {
+    let shared = Shared::new(on_terminal(|frame, _| HookActions {
+        quit: frame == 1,
+        ..HookActions::default()
+    }));
+    let mut host = MockHost::new();
+    session::run(&shared, &mut host, Callbacks::default(), quick()).unwrap();
+    assert_eq!(host.take_log(), ["terminal taken", "terminal given back"]);
+    let shared = engine(2);
+    session::run(&shared, &mut host, Callbacks::default(), quick()).unwrap();
+    assert!(host.take_log().is_empty());
 }
 
 #[test]

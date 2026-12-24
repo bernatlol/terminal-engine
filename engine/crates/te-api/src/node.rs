@@ -90,9 +90,15 @@ pub(crate) struct State {
     pending: Vec<TreeEvent>,
 }
 
-/// Makes a detached node of a kind. Call [`bind`] once its script object exists.
-pub fn create<K: NodeKind>(shared: &Shared, name: &str, kind: K) -> Rc<NodeHandle> {
-    let id = shared.with(|e| e.node.tree.create(name, kind));
+/// Makes a detached node of a kind, for a script class called `class`; without a `name`, it is
+/// called like its class. Call [`bind`] once its script object exists.
+pub fn create<K: NodeKind>(
+    shared: &Shared,
+    class: &str,
+    name: Option<&str>,
+    kind: K,
+) -> Rc<NodeHandle> {
+    let id = shared.with(|e| e.node.tree.create(name.unwrap_or(class), kind));
     crate::ledger::note(shared, || crate::ledger::Entry::Node(id));
     Rc::new(NodeHandle {
         id,
