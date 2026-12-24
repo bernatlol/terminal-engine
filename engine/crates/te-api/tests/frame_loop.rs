@@ -365,7 +365,12 @@ fn the_first_ready_sees_the_real_size_and_changes_are_told() {
     session::run_app(&shared, &mut host, app, Some(root_object)).unwrap();
     assert_eq!(
         host.take_log(),
-        ["ready 50", "resize [Int(40), Int(10)] 40"]
+        [
+            "terminal taken",
+            "ready 50",
+            "resize [Int(40), Int(10)] 40",
+            "terminal given back"
+        ]
     );
 }
 
