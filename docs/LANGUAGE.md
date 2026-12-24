@@ -161,7 +161,9 @@ encodings: asking for one raises `NotImplementedError`.
 
 - Search order: script folder → project root (the closest folder with a `tern.toml`, from the script's
   folder upwards) → its `packages/` → stdlib → native modules (`te`, planned). `sys`, `math`, `time`,
-  `itertools` and `__future__` are built in, as in CPython: no file takes their place.
+  `itertools` and `__future__` are built in, as in CPython: no file takes their place. A file may take
+  the name of another module of the stdlib, and the program then imports it; the modules of the stdlib
+  still import their own.
 - A module is a file `name.tern`; a package is a folder with `__init__.tern`. A folder without it is not
   a package. Capital letters count, also on systems whose file names ignore them.
 - `import a.b`, `import a as b`, `from a import b`, and relative imports inside a package.
