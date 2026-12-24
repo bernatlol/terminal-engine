@@ -238,7 +238,8 @@ of CPython's.
   `Value` to write bindings quickly will come with the engine bindings.
 - **Embedding interface** (`vm/host.rs`, `vm/native.rs`, ADR 010): handles instead of values, loading a module
   and calling into it, errors with traceback and frames, native modules and classes, coroutines resumed from
-  Rust and interrupting a script.
+  Rust and interrupting a script. It also has what a hot reload is built from (`vm/reload.rs`, ADR 018): running
+  a new body in a module, moving new code into functions and classes, and telling what was edited.
 - **Errors**: traceback in Python's format (`Traceback (most recent call last):` …, without the
   `^^^^` marker lines and with no traceback objects, ADR 010) and, planned, a version with the
   source underlined in the game's error overlay.

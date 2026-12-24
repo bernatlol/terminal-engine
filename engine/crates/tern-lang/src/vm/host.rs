@@ -8,6 +8,8 @@
 //!
 //! Every function here may be called from inside a native function, while a script runs: it uses
 //! the machine above what is there, and leaves it as it found it.
+//!
+//! What a host needs to run an edited module again is in `reload.rs`.
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -18,6 +20,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::bytecode::{Program, Suspends};
 
+use super::builtins;
 use super::error::{ExcKind, PyError, TraceEntry, VmResult, error, type_error};
 use super::generator::{Input, Step};
 use super::native::{ClassSpec, ModuleSpec};
@@ -91,6 +94,10 @@ impl HandleTable {
 
     pub(super) fn values(&self) -> impl Iterator<Item = Value> + '_ {
         self.values.iter().copied()
+    }
+
+    pub(super) fn values_mut(&mut self) -> impl Iterator<Item = &mut Value> {
+        self.values.iter_mut()
     }
 
     /// Forgets the objects that a collection did not reach: what weak handles need.
@@ -200,6 +207,10 @@ pub struct MemoryStats {
 /// Asked from time to time whether the script has to stop: a code to stop it with, or `None`.
 pub type InterruptHook = Box<dyn FnMut() -> Option<u32>>;
 
+/// Told after a script set or deleted an attribute: with the object and the name. See
+/// [`Vm::set_attribute_hook`].
+pub type AttributeHook = Rc<dyn Fn(&mut Vm, Value, &str)>;
+
 impl Vm {
     // ----- Values -----
 
@@ -299,7 +310,94 @@ impl Vm {
         }
     }
 
+    /// What `id()` gives for the object, the same for every handle of it; `None` for the values
+    /// that the host holds as copies. Another object can get the number once this one is freed.
+    pub fn object_id(&mut self, value: &HostValue) -> Option<u64> {
+        match value {
+            HostValue::Object(_) => Some(Vm::address(self.to_value(value)) as u64),
+            _ => None,
+        }
+    }
+
+    /// A built-in of the language by its name: `len`, `object`, `ValueError`.
+    pub fn builtin(&mut self, name: &str) -> Option<HostValue> {
+        let value = *self.builtins.get(name)?;
+        Some(self.to_host(value))
+    }
+
+    /// An error of a built-in exception class with this message, as if a script had raised it: to
+    /// give it to [`Vm::throw`] or [`Vm::reraise`].
+    pub fn new_error(&mut self, kind: ExcKind, message: &str) -> ScriptError {
+        match self.guarded(|_| Err::<(), _>(error(kind, message))) {
+            Err(made) => made,
+            Ok(()) => unreachable!("the operation fails"),
+        }
+    }
+
     // ----- Calls and operations -----
+
+    /// `callable(value)`.
+    pub fn is_callable_value(&mut self, value: &HostValue) -> bool {
+        let value = self.to_value(value);
+        self.is_callable(value)
+    }
+
+    /// `hash(value)`.
+    pub fn hash(&mut self, value: &HostValue) -> Result<i64, ScriptError> {
+        let value = self.to_value(value);
+        self.guarded(|vm| {
+            vm.roots.push(value);
+            let hash = vm.hash_of(value)?;
+            Ok(match builtins::hash_value(hash)? {
+                Value::Int(hash) => hash,
+                _ => unreachable!("a hash is an int"),
+            })
+        })
+    }
+
+    /// `object[key]`.
+    pub fn read_item(
+        &mut self,
+        object: &HostValue,
+        key: &HostValue,
+    ) -> Result<HostValue, ScriptError> {
+        let (object, key) = (self.to_value(object), self.to_value(key));
+        self.guarded(|vm| {
+            vm.roots.extend([object, key]);
+            let value = vm.get_item(object, key)?;
+            Ok(vm.to_host(value))
+        })
+    }
+
+    /// `object[key] = value`.
+    pub fn write_item(
+        &mut self,
+        object: &HostValue,
+        key: &HostValue,
+        value: &HostValue,
+    ) -> Result<(), ScriptError> {
+        let (object, key) = (self.to_value(object), self.to_value(key));
+        let value = self.to_value(value);
+        self.guarded(|vm| {
+            vm.roots.extend([object, key, value]);
+            vm.set_item(object, key, value)
+        })
+    }
+
+    // ----- Changes that the host watches -----
+
+    /// Tells `hook` after a script sets or deletes an attribute of an object of a native class
+    /// (or of one derived from it) or of a class, through an assignment, `del`, `setattr` or
+    /// `object.__setattr__`. It gets the object, which stays alive while it runs, and the name.
+    pub fn set_attribute_hook(&mut self, hook: AttributeHook) {
+        self.attribute_hook = Some(hook);
+    }
+
+    /// Grows each time an attribute of a class is written, deleted or patched: what a host that
+    /// remembers something about classes (which methods they override) compares.
+    pub fn class_changes(&self) -> u64 {
+        self.symbols.changes()
+    }
 
     /// Forgets what a comparison or an allocation of an earlier operation left to be raised, unless
     /// this one is inside another.
@@ -313,7 +411,7 @@ impl Vm {
 
     /// Runs `operation` above what the machine is doing, and takes an error of it out as a
     /// [`ScriptError`].
-    fn guarded<T>(
+    pub(super) fn guarded<T>(
         &mut self,
         operation: impl FnOnce(&mut Vm) -> VmResult<T>,
     ) -> Result<T, ScriptError> {

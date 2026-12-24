@@ -19,3 +19,4 @@ and its consequences. Number 012 is not used.
 - [015 · The light browser](015-light-browser.md)
 - [016 · Modules, the standard library, the prompt and the limits of a script](016-modules-standard-library-and-interruption.md)
 - [017 · The engine's public API, in Rust](017-engine-api.md)
+- [018 · What the machine gives a host that runs an edited module again](018-hot-reload-primitives.md)

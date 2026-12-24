@@ -213,6 +213,14 @@ impl Vm {
         made
     }
 
+    /// The module of the standard library, as the library sees it: imported if it was not.
+    pub(super) fn library_module(&mut self, standard: &'static StdModule) -> VmResult<Value> {
+        match self.is_shadowed(standard.name) {
+            true => self.standard_apart(standard),
+            false => self.import_module(standard.name),
+        }
+    }
+
     /// Imports a module by its full name, and the packages it is in.
     pub(super) fn import_module(&mut self, name: &str) -> VmResult<Value> {
         if let Some(module) = self.loaded_module(name) {

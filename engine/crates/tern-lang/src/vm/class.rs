@@ -25,6 +25,8 @@ pub struct Symbol(u32);
 pub struct Symbols {
     names: Vec<Rc<str>>,
     index: HashMap<Rc<str>, Symbol>,
+    /// How many times [`Symbols::changed`] was called.
+    changes: u64,
     /// What the names take. They are never freed, so they count against the limit of memory.
     bytes: usize,
     /// For each name, how many times a class has had it written or deleted: what the inline caches
@@ -66,6 +68,11 @@ impl Symbols {
     /// To call whenever a class of the program has the name written or deleted.
     pub fn changed(&mut self, symbol: Symbol) {
         self.epochs[symbol.0 as usize] += 1;
+        self.changes += 1;
+    }
+
+    pub fn changes(&self) -> u64 {
+        self.changes
     }
 }
 
@@ -157,6 +164,10 @@ impl Attrs {
 
     pub fn values(&self) -> impl Iterator<Item = Value> + '_ {
         self.entries.iter().map(|&(_, value)| value)
+    }
+
+    pub(super) fn entries_mut(&mut self) -> impl Iterator<Item = (Symbol, &mut Value)> {
+        self.entries.iter_mut().map(|(name, value)| (*name, value))
     }
 
     pub fn size_in_bytes(&self) -> usize {

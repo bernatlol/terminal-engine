@@ -29,6 +29,20 @@ pub enum Access {
 /// Says whether scripts may do this with this path, as they gave it.
 pub type PermissionHook = Box<dyn FnMut(&Path, Access) -> bool>;
 
+/// What a host answers to a script that is about to touch a path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Permission {
+    Allowed,
+    /// The script gets a `PermissionError`.
+    Denied,
+    /// What would change the file system is thrown away, and the script goes on as if it had
+    /// been done: for code that runs again and must not do things twice. Reading is allowed.
+    Discard,
+}
+
+/// A [`PermissionHook`] with the three answers.
+pub type FileHook = Box<dyn FnMut(&Path, Access) -> Permission>;
+
 /// Says whether scripts may see the variable of the environment with this name.
 pub type EnvironmentHook = Box<dyn FnMut(&str) -> bool>;
 
@@ -56,7 +70,16 @@ impl Vm {
     /// Asks `hook` before `open`, `os` and `os.path` touch a path: what it refuses raises
     /// `PermissionError`, or does not exist for `os.path.exists` and its like. It does not hold
     /// back `import`, whose folders [`Vm::set_import_roots`] sets.
-    pub fn set_permission_hook(&mut self, hook: PermissionHook) {
+    pub fn set_permission_hook(&mut self, mut hook: PermissionHook) {
+        self.set_file_hook(Box::new(move |path, access| match hook(path, access) {
+            true => Permission::Allowed,
+            false => Permission::Denied,
+        }));
+    }
+
+    /// As [`Vm::set_permission_hook`], with the answer that throws writes away. Only one of the
+    /// two hooks is kept: the last one that was set.
+    pub fn set_file_hook(&mut self, hook: FileHook) {
         self.permissions = Some(hook);
     }
 
@@ -122,21 +145,29 @@ impl Vm {
         }
     }
 
-    /// Whether the host lets scripts do this with the path.
-    pub(crate) fn permitted(&mut self, path: &str, access: Access) -> bool {
+    /// What the host answers about doing this with the path.
+    fn permission(&mut self, path: &str, access: Access) -> Permission {
         // Everything that looks at a path asks here first.
         self.flush_written_files();
         match &mut self.permissions {
             Some(hook) => hook(Path::new(path), access),
-            None => true,
+            None => Permission::Allowed,
         }
     }
 
-    pub(crate) fn check_permission(&mut self, path: &str, access: Access) -> VmResult<()> {
-        if self.permitted(path, access) {
-            return Ok(());
+    /// Whether the host lets scripts do this with the path.
+    pub(crate) fn permitted(&mut self, path: &str, access: Access) -> bool {
+        self.permission(path, access) != Permission::Denied
+    }
+
+    /// The `PermissionError` of what the host refuses. True when the host wants it thrown away,
+    /// which only what writes has to look at.
+    pub(crate) fn check_permission(&mut self, path: &str, access: Access) -> VmResult<bool> {
+        match self.permission(path, access) {
+            Permission::Allowed => Ok(false),
+            Permission::Discard => Ok(true),
+            Permission::Denied => Err(self.os_error(13, "Permission denied", path, None)),
         }
-        Err(self.os_error(13, "Permission denied", path, None))
     }
 
     /// The text of a path argument.
@@ -217,12 +248,17 @@ struct TextFile {
     input: Vec<u8>,
     /// Written by the script and not yet in the file.
     output: Vec<u8>,
+    /// The host throws away what is written.
+    discard: bool,
     /// It is among the files that the machine has to write out.
     listed: bool,
 }
 
 impl TextFile {
     fn flush(&mut self) -> std::io::Result<()> {
+        if self.discard {
+            self.output.clear();
+        }
         if self.output.is_empty() {
             return Ok(());
         }
@@ -694,6 +730,29 @@ static TEXT_FILE: ClassSpec = ClassSpec {
     ..ClassSpec::new("TextIOWrapper")
 };
 
+/// The file behind one whose writes are thrown away, which is never changed: the one of the
+/// path when the mode reads what there is, else an empty one. It fails when opening it for
+/// writing would.
+fn open_discarded(path: &str, mode: &str) -> std::io::Result<std::fs::File> {
+    use std::io::{Error, ErrorKind};
+    let path = Path::new(path);
+    let empty = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    if mode.contains('r') {
+        return std::fs::File::open(path);
+    }
+    if mode.contains('x') && path.exists() {
+        return Err(Error::from(ErrorKind::AlreadyExists));
+    }
+    let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
+    if folder.is_some_and(|folder| !folder.is_dir()) {
+        return Err(Error::from(ErrorKind::NotFound));
+    }
+    match mode.contains('a') && mode.contains('+') && path.exists() {
+        true => std::fs::File::open(path),
+        false => OpenOptions::new().read(true).write(true).open(empty),
+    }
+}
+
 /// The built-in `open`, for text files in UTF-8.
 pub(in crate::vm) fn open(vm: &mut Vm, mut args: Args) -> R {
     args.by_name(
@@ -791,9 +850,7 @@ pub(in crate::vm) fn open(vm: &mut Vm, mut args: Args) -> R {
     if readable {
         vm.check_permission(&path, Access::Read)?;
     }
-    if writable {
-        vm.check_permission(&path, Access::Write)?;
-    }
+    let discard = writable && vm.check_permission(&path, Access::Write)?;
     if Path::new(&path).is_dir() {
         let (number, text) = if cfg!(windows) {
             (13, "Permission denied")
@@ -810,7 +867,11 @@ pub(in crate::vm) fn open(vm: &mut Vm, mut args: Args) -> R {
         () if mode.contains('x') => options.write(true).create_new(true),
         () => options.append(true).create(true),
     };
-    let file = match options.open(&path) {
+    let opened = match discard {
+        false => options.open(&path),
+        true => open_discarded(&path, &mode),
+    };
+    let file = match opened {
         Ok(file) => file,
         Err(e) => return Err(vm.io_error(&e, &path)),
     };
@@ -826,6 +887,7 @@ pub(in crate::vm) fn open(vm: &mut Vm, mut args: Args) -> R {
         newline,
         input: Vec::new(),
         output: Vec::new(),
+        discard,
         listed: false,
     });
     vm.set_payload(object, payload);

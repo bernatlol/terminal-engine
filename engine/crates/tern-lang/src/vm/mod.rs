@@ -35,6 +35,7 @@ mod operators;
 mod ops;
 mod prompt;
 mod pystr;
+mod reload;
 mod report;
 mod repr;
 mod set;
@@ -58,12 +59,13 @@ use crate::bytecode::{CodeObject, Const, Program, Suspends};
 pub use code::SourceFile;
 pub use error::{ExcKind, PyError, TraceEntry, VmResult};
 pub use host::{
-    ErrorClass, ErrorFrame, Handle, HostValue, InterruptHook, MemoryStats, ModuleId, Resume,
-    ScriptError, WeakHandle,
+    AttributeHook, ErrorClass, ErrorFrame, Handle, HostValue, InterruptHook, MemoryStats, ModuleId,
+    Resume, ScriptError, WeakHandle,
 };
 pub use io::InputReader;
 pub use native::{BindHook, ClassSpec, Construct, ModuleSpec, PropertySpec};
-pub use stdlib::{Access, EnvironmentHook, PermissionHook};
+pub use reload::{ClassInfo, FunctionInfo, Globals};
+pub use stdlib::{Access, EnvironmentHook, FileHook, Permission, PermissionHook, RandomState};
 pub use value::{Args, Native, NativeFn, ObjRef, Value};
 
 use class::Symbols;
@@ -237,7 +239,9 @@ pub struct Vm {
     /// The seed of the generators that nothing seeds, when the host fixed one.
     random_seed: Option<u64>,
     /// What `open` and `os` ask before they touch a path.
-    permissions: Option<stdlib::PermissionHook>,
+    permissions: Option<stdlib::FileHook>,
+    /// Told of the attributes that scripts write.
+    attribute_hook: Option<host::AttributeHook>,
     /// Open files with text that is not yet written.
     written_files: Vec<ObjRef>,
     /// Which variables of the environment `os.environ` has.
@@ -308,6 +312,7 @@ impl Vm {
             argv: None,
             random_seed: None,
             permissions: None,
+            attribute_hook: None,
             environment_hook: None,
             written_files: Vec::new(),
             os_module: Value::None,
