@@ -1,0 +1,19 @@
+copied [] 0.0 0.0 0 0.0
+second key space True None None None None None None None
+second text None None None None None None None None  
+first text None None None None None None None None  
+jump True True 1.0 False
+typed ' '
+second key space False None None None None None None None
+released True
+second key x True None None None None None None None
+second text None None None None None None None None x
+first text None None None None None None None None x
+typed 'x'
+second key x False None None None None None None None
+second mouse None True 3 4 3.5 9.0 left None None
+first mouse None True 3 4 3.5 9.0 left None None
+click 3 4 3.5 9.0 True
+second mouse None False 3 4 3.5 9.0 left None None
+first mouse None False 3 4 3.5 9.0 left None None
+let go 0 0.0 0.0 False

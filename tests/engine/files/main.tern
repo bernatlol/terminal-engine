@@ -1,0 +1,44 @@
+# Files of the program, and what it saves. The test runs a copy of this folder.
+# tern run: --frames 3 --size 40x10
+import te
+import os
+import sys
+
+te.fs.write_text("data/a.txt", "hello")
+print(te.fs.read_text("data/a.txt"), te.fs.exists("data/a.txt"), te.fs.exists("data/no"), te.fs.list("data"))
+with open("data/b.txt", "w") as f:
+    f.write("x")
+print(open("data/b.txt").read(), sys.argv[1:], sorted(os.listdir("data")))
+
+def check(call):
+    try:
+        call()
+    except Exception as e:
+        print(type(e).__name__)
+
+check(lambda: open("out.txt", "w"))
+check(lambda: te.fs.write_text("x.txt", "no"))
+check(lambda: te.fs.read_text("../secret"))
+check(lambda: os.remove("tern.toml"))
+check(lambda: te.Image.new(2, 2, te.RED).save("picture.png"))
+
+te.save("s1", {"best": 10, "names": ["a", None, True, 1.5], "t": (1, 2), "in": {"x": []}})
+print(te.load("s1"), te.load("nothing", 7), te.load("nothing"))
+check(lambda: te.save("bad key", 1))
+check(lambda: te.save("x", {1: 2}))
+check(lambda: te.save("x", [te.vec2()]))
+loop = []
+loop.append(loop)
+check(lambda: te.save("x", loop))
+
+def update(dt):
+    te.debug.watch("steps", te.frame)
+    te.debug.log("frame", te.frame, te.vec2(1, 2))
+
+def draw():
+    te.debug.draw_line3d(te.vec3(), te.vec3(1, 1, 1), te.RED)
+    if te.frame == 1:
+        te.debug.snapshot("out/shot.txt")
+
+te.run(update, draw)
+te.debug.overlay(False)

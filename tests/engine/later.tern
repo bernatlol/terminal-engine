@@ -1,0 +1,21 @@
+# What is named and not built yet says so.
+import te
+
+names = [te.Node2D, te.Sprite, te.AnimatedSprite, te.Label, te.TileMap, te.Camera2D, te.Particles,
+         te.AudioSource, te.Timer, te.Area, te.Area3D, te.Body, te.Body3D, te.shapes.Rect,
+         te.shapes.Circle, te.shapes.Box, te.shapes.Sphere, te.shapes.Capsule, te.physics.raycast,
+         te.physics.overlap, te.ui.Panel, te.ui.VBox, te.ui.HBox, te.ui.Grid, te.ui.Label,
+         te.ui.Button, te.ui.TextInput, te.ui.TextArea, te.ui.Checkbox, te.ui.Slider, te.ui.List,
+         te.ui.Table, te.ui.Tabs, te.ui.ScrollView, te.ui.ImageView, te.ui.ProgressBar,
+         te.ui.Dialog, te.ui.Menu, te.ui.WebView, te.ui.theme, te.net.get, te.net.post,
+         te.net.websocket, te.net.Server, te.net.Client, te.web.open, te.media.Video]
+for name in names:
+    try:
+        name()
+    except NotImplementedError as e:
+        print(e)
+
+class Player(te.Body):
+    pass
+
+from te import ui, Node2D

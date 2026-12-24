@@ -1,0 +1,35 @@
+TypeError: vec2() takes no arguments, 2 numbers or a vec2
+TypeError: unsupported operand type(s) for +: 'vec2' and 'vec3'
+ZeroDivisionError: vec2 division by zero
+AttributeError: 'vec2' object has no attribute 'nothing'
+TypeError: unhashable type: 'vec2'
+ValueError: color: not a color: "#3a5" (use "#rrggbb", "#rrggbbaa" or a CSS name)
+ValueError: color: components go from 0 to 255, not 300
+TypeError: te.cls: c must be a color, such as color("tomato") or color(255, 99, 71), not str
+TypeError: te.circfill: r must be a number, not str
+TypeError: te.circfill() missing 1 required positional argument: 'c'
+ValueError: te.key_down: unknown key: "nokey"
+TypeError: te.action_down must be a str, not int
+TypeError: te.run: update must be callable, not int
+ValueError: mode must be "auto", "ascii", "half", "quadrant", "sextant", "braille", "octant", "mosaic" or "pixel", not "hd"
+ValueError: fps must be from 0 to 1000, not -1
+ValueError: size must be from (1, 1) to (1000, 500) cells, not (0, 1)
+TypeError: te.run() got an unexpected keyword argument 'speed'
+TypeError: te.spawn takes a coroutine: call the async def function, as in spawn(f())
+ValueError: te.every: the time must be above zero
+TypeError: te.after: fn must be callable, not int
+TypeError: te.wait: s must be a number, not str
+TypeError: te.tween moves numbers, vectors and colors
+AttributeError: 'vec2' object has no attribute 'z'
+ValueError: unknown ease "fast": "linear", or one of quad, cubic, sine, expo, back, elastic, bounce with _in, _out or _in_out
+ValueError: te.clamp: low (2.0) must not be above high (0.0)
+FileNotFoundError: Image.load: no such file: missing.png
+ValueError: Image.new: 0 x 4 is not a size of image (1 to 16384 a side, at most 64 million pixels)
+ValueError: te.load: a save name has 1 to 64 letters, digits, '_' or '-', not "../x"
+ValueError: mode must be "auto", "ascii", "half", "quadrant", "sextant", "braille", "octant", "mosaic" or "pixel", not "hd"
+TypeError: te.poly: points must be a list of points
+ValueError: te.debug.snapshot: the name must end in .png, .txt or .ans, not "picture.jpg"
+TypeError: Node.add: n must be a node
+TypeError: Camera3D() got an unexpected keyword argument 'lens'
+TypeError: update() must be a plain function, not an async one: start a coroutine with te.spawn()
+RuntimeError: te.run: a window is already running

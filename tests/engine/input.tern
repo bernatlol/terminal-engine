@@ -1,0 +1,36 @@
+# tern run: --frames 9 --size 60x20 --keys "1:space,3:x,5:click@3,4"
+import te
+from te import Node
+
+class Reader(Node):
+    def __init__(self, tag, eat=False):
+        super().__init__(name=tag)
+        self.eat = eat
+
+    def input(self, ev):
+        print(self.name, ev.type, ev.key, ev.pressed, ev.col, ev.row, ev.x, ev.y, ev.button, ev.wheel, ev.text)
+        if self.eat and ev.type == "key":
+            ev.consume()
+
+te.bind("jump", ["space", "w"])
+te.bind("duck", "s")
+app = te.App()
+app.root.add(Reader("first"))
+app.root.add(Reader("second", eat=True))
+
+def step():
+    if te.action_pressed("jump"):
+        print("jump", te.action_down("jump"), te.key_down("space"), te.axis("left", "space"), te.action_down("duck"))
+    if te.action_released("jump"):
+        print("released", te.key_released("space"))
+    if te.mouse.pressed("left"):
+        print("click", te.mouse.col, te.mouse.row, te.mouse.x, te.mouse.y, te.mouse.down("left"))
+    if te.mouse.released("left"):
+        print("let go", te.mouse.wheel, te.mouse.dx, te.mouse.dy, te.mouse.capture(True))
+    if te.text_input():
+        print("typed", repr(te.text_input()))
+
+te.every(0.001, step)
+te.clipboard.set("copied")
+print(te.clipboard.get(), te.gamepads(), te.time, te.dt, te.frame, te.fps)
+app.run()

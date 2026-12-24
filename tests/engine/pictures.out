@@ -1,0 +1,5 @@
+64 64 color(90, 60, 30, 255) color(0, 0, 0, 0)
+color(255, 255, 255, 255) color(255, 0, 0, 255) color(0, 0, 0, 0)
+4 16 8
+sprite index 2 is out of range (the sheet has 2 frames)
+80 60 color(0, 0, 255, 255)

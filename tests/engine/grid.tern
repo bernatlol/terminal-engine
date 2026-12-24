@@ -1,0 +1,30 @@
+# tern run: --frames 2 --size 60x24 --snapshot {out}
+import te
+from te import Camera3D, GridMap, Billboard, PointLight, SpotLight, AmbientLight, vec2, vec3, color
+
+app = te.App(mode="half")
+grid = app.root.add(GridMap(["1111111", "1     1", "1  2  1", "1     1", "1111111"],
+                            walls=[color("#a04030"), color("#3060a0")], floor=color("#404038"),
+                            ceiling=color("#202028")))
+camera = app.root.add(Camera3D(position=vec3(1.5, 0.5, 3.5), renderer="raycaster", current=True))
+camera.look_at(vec3(4, 0.5, 2))
+app.root.add(Billboard(position=vec3(4.5, 0.5, 1.5), size=vec2(0.5, 0.8), tint=te.YELLOW))
+print(grid.get(0, 0), grid.get(1, 1), grid.get(3, 2), grid.get(100, 100), grid.name)
+print(grid.slide(vec3(1.5, 0.5, 1.5), vec3(0, 0, 3), 0.2))
+grid.set(2, 1, 2)
+print(grid.get(2, 1), camera.current, camera.renderer)
+light = PointLight(color=te.BLUE, energy=2, range=5)
+spot = SpotLight(angle=0.3, direction=vec3(0, -1, 0))
+ambient = AmbientLight(energy=0.5)
+sign = Billboard(size=vec2(2, 3), tint=te.GREEN, upright=False)
+print(light.color, light.energy, light.range, spot.angle, round(spot.direction.y, 6), ambient.energy)
+print(sign.size, sign.tint, sign.upright, sign.texture)
+sign.size.x = 4
+spot.direction = vec3(1, 0, 0)
+print(sign.size, spot.direction.x > 0.999, abs(spot.rotation.y) > 1.5)
+env = te.Environment(sky=te.BLUE, fog={"color": te.GRAY, "start": 1, "end": 20})
+print(env.sky, env.fog, env.ambient)
+env.sky = None
+env.fog = None
+print(env.sky, env.fog)
+app.run()

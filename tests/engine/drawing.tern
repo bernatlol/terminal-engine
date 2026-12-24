@@ -1,0 +1,29 @@
+# tern run: --frames 1 --size 80x40 --snapshot {out}
+import te
+from te import color, vec2
+
+def draw():
+    te.cls(color("#202830"))
+    te.rect(2, 2, 20, 10, te.WHITE)
+    te.rectfill(25, 2, 20, 10, te.RED)
+    te.circ(10, 25, 8, te.GREEN)
+    te.circfill(30, 25, 8, te.YELLOW)
+    te.ellipse(55, 25, 12, 6, te.CYAN)
+    te.tri(2, 40, 12, 55, 0, 55, te.MAGENTA)
+    te.trifill(22, 40, 32, 55, 14, 55, te.ORANGE)
+    te.poly([(40, 40), (52, 45), vec2(46, 55), (36, 50)], te.PURPLE, fill=True)
+    te.poly([(56, 40), (68, 45), (62, 55)], te.WHITE)
+    te.line(0, 60, 79, 66, te.GRAY, aa=True)
+    te.line(0, 66, 79, 60, te.GRAY)
+    te.pset(70, 3, te.WHITE)
+    te.pixel_text(48, 3, "TERN", te.WHITE)
+    te.pixel_text(48, 12, "x2", te.BLUE, scale=2)
+    te.clip(62, 30, 10, 8)
+    te.rectfill(0, 0, 200, 200, te.WHITE)
+    te.clip()
+    te.camera2d(-4, 0)
+    te.rectfill(70, 70, 4, 4, te.RED)
+    te.camera2d(0, 0)
+    print(te.pget(30, 5) == te.RED, te.pget(70, 3), te.pget(63, 31), te.pget(75, 71), te.pget(-1, -1))
+
+te.run(draw=draw, mode="half")

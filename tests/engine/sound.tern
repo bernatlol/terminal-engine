@@ -1,0 +1,35 @@
+# Sound runs the same without a device.
+# tern run: --allow files=../../examples/assets
+import te
+
+sound = te.Sound.load("../../examples/assets/jukebox/coin.wav")
+voice = sound.play(volume=0.5, pitch=2, loop=True, pan=-1)
+print(voice.volume, voice.pitch)
+voice.volume = 0.25
+voice.pitch = 1
+print(voice.volume, voice.pitch)
+voice.stop()
+sound.play()
+te.beep()
+te.beep(880, 0.05, "saw", 0.2)
+synth = te.synth.Voice("triangle", adsr=(0.01, 0.05, 0.5, 0.1))
+synth.play(440).stop()
+synth.play(440, volume=0.3)
+te.music.volume = 0.5
+te.music.play("../../examples/assets/jukebox/coin.wav", fade=0)
+te.music.stop()
+bus = te.audio.bus("sfx")
+bus.volume = 0.75
+print(te.music.volume, te.audio.bus("sfx").volume, te.audio.bus("master").volume)
+
+def check(call):
+    try:
+        call()
+    except Exception as e:
+        print(type(e).__name__ + ": " + str(e))
+
+check(lambda: te.beep(wave="sine"))
+check(lambda: te.synth.Voice("sine"))
+check(lambda: te.synth.Voice("saw", adsr=(1, 2)))
+check(lambda: te.audio.bus("voice"))
+check(lambda: te.Sound.load("missing.wav"))

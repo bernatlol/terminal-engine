@@ -1,0 +1,19 @@
+# tern run: --frames 1 --size 40x12 --snapshot {out}
+import te
+
+def draw():
+    te.cls()
+    te.rectfill(0, 0, 40, 24, te.color("#203050"))
+    te.box(1, 1, 18, 5, bg=te.BLACK, title="single")
+    te.box(20, 1, 18, 5, style="double", fg=te.YELLOW)
+    te.box(1, 6, 18, 5, style="round", fg=te.WHITE, bg=te.BLUE, title="round")
+    te.box(20, 6, 18, 5, "heavy", te.RED)
+    te.fill_cells(21, 7, 16, 1, ch="=", fg=te.GREEN)
+    te.fill_cells(21, 8, 4, 1, bg=te.PURPLE)
+    te.text(3, 3, "bold", bold=True)
+    te.text(9, 3, "lines\nof two")
+    te.text(22, 3, "under", underline=True, fg=te.CYAN, bg=te.BLACK)
+    te.text(-2, 11, "cut on the left")
+
+te.run(draw=draw)
+print(te.text_width("abc"), te.text_width("漢字"), te.text_width("a\nlonger"))

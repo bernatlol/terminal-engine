@@ -6,7 +6,7 @@ use tern_lang::{Args, HostValue, Native, Value, Vm, VmResult};
 
 use crate::context::{ctx, functions};
 use crate::convert::{color, color_or, items, number, point, raise, string, truth_or, type_error};
-use crate::math::{new_color, new_rect};
+use crate::math::{ColorObject, new_color, new_rect};
 
 /// The arguments of a drawing call: `names` are numbers, then the color `c`.
 fn shape<const N: usize>(
@@ -15,11 +15,22 @@ fn shape<const N: usize>(
     function: &str,
     names: [&str; N],
 ) -> VmResult<([f64; N], Rgba)> {
-    let mut parameters = names.to_vec();
-    parameters.push("c");
-    let values = args.bind(function, 0, &parameters, parameters.len(), &[])?;
-    let numbers = some_numbers(vm, &values, function, names)?;
-    let color = color(vm, values[N], &format!("{function}: c"))?;
+    // The names and the messages are only made for a call that needs them: these run thousands
+    // of times a frame.
+    let values;
+    let given: &[Value] = if args.keywords.is_empty() && args.positional.len() == N + 1 {
+        &args.positional
+    } else {
+        let mut parameters = names.to_vec();
+        parameters.push("c");
+        values = args.bind(function, 0, &parameters, parameters.len(), &[])?;
+        &values
+    };
+    let numbers = some_numbers(vm, given, function, names)?;
+    let color = match vm.payload::<ColorObject>(given[N]) {
+        Some(color) => color.0,
+        None => color(vm, given[N], &format!("{function}: c"))?,
+    };
     Ok((numbers, color))
 }
 

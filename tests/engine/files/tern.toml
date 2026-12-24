@@ -1,0 +1,5 @@
+[project]
+name = "files"
+
+[permissions]
+files = ["./data"]

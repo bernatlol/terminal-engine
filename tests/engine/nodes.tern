@@ -1,0 +1,75 @@
+# The node tree.
+import te
+from te import Node
+
+class Ship(Node):
+    def ready(self):
+        print("ready", self.name)
+
+    def exit(self):
+        print("exit", self.name)
+
+    def update(self, dt):
+        print("update", self.name)
+
+    def fixed_update(self, dt):
+        print("fixed_update", self.name)
+
+    def draw(self):
+        print("draw", self.name)
+
+class Fast(Ship):
+    def update(self, dt):
+        super().update(dt)
+        print("and fast")
+
+app = te.App()
+world = app.root
+fleet = world.add(Node(name="fleet"))
+a = fleet.add(Ship())
+b = fleet.add(Fast(name="b"))
+print(a.name, b.name, a.parent is fleet, fleet.parent is world, world.parent)
+print(fleet.children == [a, b], fleet.find("b") is b, world.find("b") is b, world.find("fleet/b") is b, world.find("x"))
+print([n.name for n in world.find_all(Ship)], [n.name for n in world.find_all(Fast)])
+a.add_to_group("red")
+b.add_to_group("red")
+print(a.is_inside_tree, a.visible, a.paused)
+try:
+    world.add(a)
+except ValueError as e:
+    print(e)
+
+frames = 0
+def step():
+    global frames
+    frames += 1
+    print("-- step", frames)
+    if frames == 1:
+        print([n.name for n in te.get_group("red")], a.is_inside_tree)
+        b.paused = True
+    if frames == 2:
+        b.paused = False
+        b.visible = False
+    if frames == 3:
+        fleet.remove(b)
+        print(b.parent, fleet.children == [a])
+        a.queue_free()
+    if frames == 4:
+        print(fleet.children, a.parent, a.name)
+        late = Ship(name="late")
+        world.add(late)
+        late.update = lambda dt: print("replaced")
+    if frames == 6:
+        app.quit()
+
+te.every(0.001, step)
+app.run()
+
+loose = Node()
+loose.add(Node(name="kid")).hp = 3
+print(loose.name, loose.children[0].hp, loose.find("kid").parent is loose)
+for i in range(2000):
+    loose.add(Node()).queue_free()
+    temporary = Node()
+    temporary.add(Node())
+print("many made")

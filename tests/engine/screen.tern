@@ -1,0 +1,15 @@
+# The screen and the terminal, before and during a window.
+import te
+
+print(te.screen.cols, te.screen.rows, te.screen.width, te.screen.height, te.screen.mode)
+print(te.screen.colors, te.screen.dither, te.screen.palette, te.screen.pixel_aspect)
+print(te.caps.sixel, te.caps.kitty, te.caps.truecolor, te.caps.key_release, te.caps.glyphs)
+te.screen.set_mode("braille")
+te.screen.dither = "bayer4"
+te.screen.colors = "16"
+te.screen.palette = [te.BLACK, te.WHITE]
+print(te.screen.mode, te.screen.width, te.screen.height, te.screen.dither, te.screen.colors, te.screen.palette)
+te.screen.palette = None
+te.on_resize(lambda cols, rows: print("resized to", cols, rows))
+te.run(lambda dt: te.quit(), size=(30, 10), mode="quadrant", colors="256")
+print(te.screen.cols, te.screen.rows, te.screen.mode, te.screen.colors)

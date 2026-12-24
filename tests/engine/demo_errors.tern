@@ -1,0 +1,54 @@
+# What a wrong call says.
+import te
+from te import vec2, vec3, color
+
+def check(call):
+    try:
+        call()
+    except Exception as e:
+        print(type(e).__name__ + ": " + str(e))
+
+check(lambda: vec2(1))
+check(lambda: vec2() + vec3())
+check(lambda: vec2(1, 2) / 0)
+check(lambda: vec2().nothing)
+check(lambda: hash(vec2()))
+check(lambda: color("#3a5"))
+check(lambda: color(300, 0, 0))
+check(lambda: te.cls("red"))
+check(lambda: te.circfill(1, 2, "3", te.RED))
+check(lambda: te.circfill(1, 2, 3))
+check(lambda: te.key_down("nokey"))
+check(lambda: te.action_down(3))
+check(lambda: te.run(5))
+check(lambda: te.run(mode="hd"))
+check(lambda: te.run(fps=-1))
+check(lambda: te.run(size=(0, 1)))
+check(lambda: te.run(speed=1))
+check(lambda: te.spawn(print))
+check(lambda: te.every(0, print))
+check(lambda: te.after(1, 3))
+check(lambda: te.wait("x"))
+check(lambda: te.tween(vec2(), "x", "a", 1))
+check(lambda: te.tween(vec2(), "z", 1, 1))
+check(lambda: te.tween(vec2(), "x", 1, 1, ease="fast"))
+check(lambda: te.clamp(1, 2, 0))
+check(lambda: te.Image.load("missing.png"))
+check(lambda: te.Image.new(0, 4, te.RED))
+check(lambda: te.load("../x"))
+check(lambda: te.screen.set_mode("hd"))
+check(lambda: te.poly(5, te.RED))
+check(lambda: te.debug.snapshot("picture.jpg"))
+check(lambda: te.Node().add(1))
+check(lambda: te.Camera3D(lens=1))
+
+async def update(dt):
+    pass
+
+check(lambda: te.run(update))
+
+def again(dt):
+    check(lambda: te.run())
+    te.quit()
+
+te.run(again)

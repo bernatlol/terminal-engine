@@ -1,0 +1,29 @@
+# tern run: --allow files=../../examples/assets --frames 1 --size 80x30 --snapshot {out}
+import te
+from te import Image, SpriteSheet, color
+
+img = Image.load("../../examples/assets/crate.png")
+print(img.width, img.height, img.get(0, 0), img.get(-1, 0))
+own = Image.new(16, 8, te.BLUE)
+own.set(1, 1, te.WHITE)
+own.set(9.5, 2, te.RED)
+own.set(100, 100, te.RED)
+print(own.get(1, 1), own.get(9, 2), own.get(100, 100))
+print(own.crop(0, 0, 4, 4).width, own.scaled(32, 16).height, own.scaled(8, 4, smooth=False).width)
+sheet = SpriteSheet(own, 8, 8)
+
+def draw():
+    te.cls(color("#202830"))
+    te.image(img, 0, 0, w=30, h=30)
+    te.image(img, 34, 2, w=20, h=20, rot=0.6, alpha=0.5, src=(0, 0, 32, 32), flip_x=True)
+    te.sprite(sheet, 0, 60, 2)
+    te.sprite(sheet, 1, 70, 2, flip_y=True)
+    te.sprite(sheet, 0, 60, 14, w=16)
+    try:
+        te.sprite(sheet, 2, 0, 0)
+    except IndexError as e:
+        print(e)
+
+te.run(draw=draw, mode="half")
+shot = Image.from_frame()
+print(shot.width, shot.height, shot.get(60, 2))

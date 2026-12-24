@@ -1,0 +1,12 @@
+hello True False ['a.txt']
+x [] ['a.txt', 'b.txt']
+PermissionError
+PermissionError
+PermissionError
+PermissionError
+PermissionError
+{'best': 10, 'names': ['a', None, True, 1.5], 't': [1, 2], 'in': {'x': []}} 7 None
+ValueError
+TypeError
+TypeError
+ValueError

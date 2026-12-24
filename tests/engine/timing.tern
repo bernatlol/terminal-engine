@@ -1,0 +1,112 @@
+# Timers, tasks, what they await, tweens and signals.
+import te
+from te import Node, Signal, vec2
+
+class Enemy(Node):
+    died = Signal()
+
+    def __init__(self, hp=3):
+        super().__init__()
+        self.hp = hp
+        self.position = vec2(0, 0)
+
+    def ready(self):
+        print("ready", self.name, self.hp)
+
+    def update(self, dt):
+        self.hp -= 1
+        if self.hp == 0:
+            self.died.emit(self)
+            self.queue_free()
+
+    def exit(self):
+        print("exit", self.name)
+
+async def part():
+    await te.wait(0)
+    return "done"
+
+async def watch(e):
+    who = await e.died
+    print("died:", who.name, who is e, te.frame)
+    await te.wait(0.05)
+    print("waited", round(te.time, 3))
+    await te.next_frame()
+    await te.until(lambda: te.frame > 12)
+    print("until", te.frame, await part())
+    move = te.tween(e, "position", vec2(10, 20), 0.1, ease="linear")
+    await te.wait(0.05)
+    print("halfway", round(e.position.x, 3), move.done)
+    await move
+    print("tweened", e.position, move.done)
+    both = Signal()
+    te.after(0.02, lambda: both.emit(1, "two"))
+    print(await both)
+    nothing = Signal()
+    te.after(0.02, nothing.emit)
+    print(await nothing)
+    te.quit()
+
+async def forever():
+    try:
+        while True:
+            await te.next_frame()
+    finally:
+        print("closed")
+
+def heard(who):
+    print("signal", who.name)
+
+app = te.App(title="Time")
+e = app.root.add(Enemy())
+e.died.connect(heard)
+e.died.connect(heard)
+e.died.connect(lambda who: print("second"))
+task = te.spawn(watch(e))
+endless = te.spawn(forever())
+te.after(0.02, lambda: print("after", te.frame))
+t = te.every(0.05, lambda: print("every", round(te.time, 3)))
+te.after(0.12, t.cancel)
+app.run()
+print(task.done, endless.done, e.is_inside_tree, e.parent)
+
+s = Signal()
+def a(x): print("a", x)
+s.connect(a)
+s.emit(1)
+s.disconnect(a)
+s.disconnect(a)
+s.emit(2)
+
+class Holder:
+    def __init__(self):
+        self.n = 0
+    def bump(self, by):
+        self.n += by
+
+h = Holder()
+s.connect(h.bump)
+s.connect(h.bump)
+s.emit(5)
+s.disconnect(h.bump)
+s.emit(5)
+print(h.n)
+
+once = te.App()
+box = once.root.add(Enemy(hp=1000))
+def stopper():
+    timer = te.after(10, lambda: None)
+    timer.cancel()
+    other = te.spawn(forever())
+    other.cancel()
+    print(other.done)
+    once.paused = True
+    print(once.paused, round(te.time, 3))
+te.after(0.02, stopper)
+
+def watchful(dt):
+    if te.frame == 5:
+        te.quit()
+
+te.run(watchful)
+once.run  # an app that was not run
