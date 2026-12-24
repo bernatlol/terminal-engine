@@ -1433,7 +1433,7 @@ impl<'a> Compiler<'a> {
                 set(c, "__doc__");
             }
             c.statements(&def.body)?;
-            c.class_record(def, span);
+            c.class_record(def, span)?;
             // The cell of `__class__`, for the class to be put in it.
             let end = def.body.last().map_or(span, |s| s.span);
             match c.unit.slots.get("__class__") {
@@ -1465,13 +1465,18 @@ impl<'a> Compiler<'a> {
     /// What `dataclass` and `enum` need to know about a class body beyond its namespace: the
     /// annotated names, each with the text of its annotation (which is not evaluated), and the
     /// names that are assigned twice.
-    fn class_record(&mut self, def: &'a ClassDef, span: Span) {
+    fn class_record(&mut self, def: &'a ClassDef, span: Span) -> CResult<()> {
         let mut annotated: Vec<(&str, String)> = Vec::new();
-        let mut assigned: Vec<&str> = Vec::new();
-        let mut twice: Vec<&str> = Vec::new();
+        // Each name with what it was first given.
+        let mut assigned: Vec<(&str, Option<&Expr>)> = Vec::new();
+        let mut twice: Vec<(&str, Option<&Expr>)> = Vec::new();
         for stmt in &def.body {
-            let targets: &[Expr] = match &stmt.kind {
-                StmtKind::Assign { targets, .. } => targets,
+            let mut given = None;
+            let targets: &'a [Expr] = match &stmt.kind {
+                StmtKind::Assign { targets, value } => {
+                    given = Some(value);
+                    targets
+                }
                 StmtKind::AnnAssign {
                     target,
                     annotation,
@@ -1483,6 +1488,7 @@ impl<'a> Compiler<'a> {
                         let text = self.source.get(range).unwrap_or_default();
                         annotated.push((name, text.to_string()));
                     }
+                    given = value.as_ref();
                     if value.is_some() {
                         std::slice::from_ref(target)
                     } else {
@@ -1493,10 +1499,10 @@ impl<'a> Compiler<'a> {
             };
             for target in targets {
                 if let ExprKind::Name(name) = &target.kind {
-                    if assigned.contains(&name.as_str()) {
-                        twice.push(name);
-                    } else {
-                        assigned.push(name);
+                    let constant = given.filter(|e| matches!(e.kind, ExprKind::Constant(_)));
+                    match assigned.iter().find(|(known, _)| *known == name.as_str()) {
+                        Some(&(_, first)) => twice.push((name, first)),
+                        None => assigned.push((name, constant)),
                     }
                 }
             }
@@ -1514,13 +1520,18 @@ impl<'a> Compiler<'a> {
         }
         if !twice.is_empty() {
             let count = u16::try_from(twice.len()).unwrap_or(u16::MAX);
-            for name in twice.iter().take(count.into()) {
+            for &(name, first) in twice.iter().take(count.into()) {
                 self.string(name, span);
+                if let Some(first) = first {
+                    self.expression(first)?;
+                }
+                self.emit(Instr::BuildTuple(1 + u32::from(first.is_some())), span);
             }
             self.emit(Instr::BuildTuple(count.into()), span);
             let slot = self.globals.slot("__tern_duplicates__");
             self.emit(Instr::StoreName(slot), span);
         }
+        Ok(())
     }
 
     /// `super()` with no arguments, when `super` is not a variable of the program's own.
