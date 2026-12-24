@@ -733,6 +733,23 @@ fn attributes(element: &Element, style: &mut Style) {
                 }
             }
             "nowrap" if matches!(name, "td" | "th") => style.white_space = WhiteSpace::NoWrap,
+            "type" if matches!(name, "ol" | "ul" | "li") => {
+                // Among the letters the case says which: `a` and `A`, `i` and `I`.
+                style.list_style = match value.as_str() {
+                    "1" => ListStyle::Decimal,
+                    "a" => ListStyle::LowerAlpha,
+                    "A" => ListStyle::UpperAlpha,
+                    "i" => ListStyle::LowerRoman,
+                    "I" => ListStyle::UpperRoman,
+                    other => match other.to_ascii_lowercase().as_str() {
+                        "disc" => ListStyle::Disc,
+                        "circle" => ListStyle::Circle,
+                        "square" => ListStyle::Square,
+                        "none" => ListStyle::None,
+                        _ => continue,
+                    },
+                };
+            }
             _ => {}
         }
     }

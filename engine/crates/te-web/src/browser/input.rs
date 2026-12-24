@@ -581,8 +581,8 @@ impl Browser {
                 Key::Char('l') => self.edit_address(),
                 Key::Char('t') => self.new_tab(),
                 Key::Char('w') => self.close_tab(self.active),
-                Key::Home => self.scroll_to(0),
-                Key::End => self.scroll_to(u32::MAX),
+                Key::Home => self.show_from(0),
+                Key::End => self.show_from(u32::MAX),
                 _ => return Outcome::Ignored,
             }
             return Outcome::Used;
@@ -602,8 +602,8 @@ impl Browser {
             Key::Right => self.scroll_by(0, ACROSS),
             Key::PageUp => self.scroll_by(-page, 0),
             Key::PageDown => self.scroll_by(page, 0),
-            Key::Home => self.scroll_to(0),
-            Key::End => self.scroll_to(u32::MAX),
+            Key::Home => self.show_from(0),
+            Key::End => self.show_from(u32::MAX),
             Key::Tab => {
                 if !self.cycle(!key.shift) && self.embedded {
                     return Outcome::Ignored;
@@ -636,8 +636,8 @@ impl Browser {
                     Some(control) => self.press(control),
                     None => self.scroll_by(page, 0),
                 },
-                'g' => self.scroll_to(0),
-                'G' => self.scroll_to(u32::MAX),
+                'g' => self.show_from(0),
+                'G' => self.show_from(u32::MAX),
                 'H' => self.back(),
                 'L' => self.forward(),
                 'r' => self.reload(),
@@ -758,6 +758,14 @@ impl Browser {
             Some(row) => self.scroll_to(row),
             None => self.message = Some("no main text was found on this page".into()),
         }
+    }
+
+    /// Goes to an end of the page: row `row`, from its left edge.
+    fn show_from(&mut self, row: u32) {
+        if let Some(shown) = &mut self.tabs[self.active].shown {
+            shown.left = 0;
+        }
+        self.scroll_to(row);
     }
 
     /// Moves the keyboard to the next or previous link or field, scrolling to it. Returns `false` if

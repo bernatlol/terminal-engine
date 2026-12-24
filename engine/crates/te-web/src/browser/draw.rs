@@ -677,6 +677,15 @@ impl Browser {
             Some(100) => "Bottom".to_string(),
             Some(percent) => format!("{percent}%"),
         };
+        // A page that goes on to a side, which the arrows reach.
+        let width = u32::from(self.size.0);
+        let right = shown.left + width < shown.layout.content_width;
+        let place = match (shown.left > 0, right) {
+            (false, false) => place,
+            (false, true) => format!("{place} · wider →"),
+            (true, false) => format!("{place} · ← wider"),
+            (true, true) => format!("{place} · ← wider →"),
+        };
         if self.embedded {
             format!("{place} · f links · / find")
         } else {

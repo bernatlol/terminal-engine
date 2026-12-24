@@ -408,6 +408,7 @@ pub(super) fn break_lines(items: &[Item], room: &Room, indent: u32) -> Lines {
                 breaker.new_line();
             }
             Item::Anchor(name) => breaker.anchors.push(name.clone()),
+            Item::Room(_) => {}
         }
     }
     breaker.place();
@@ -426,7 +427,11 @@ pub(super) fn measure(items: &[Item], indent: u32) -> (u32, u32) {
     let lines = break_lines(items, &|_| (0, u32::MAX), indent);
     // Text that keeps its shape is whole up to where it may break; long words are cut.
     let min = lines.longest_word.min(MAX_WORD).max(lines.longest_fixed);
-    (min, lines.widest.max(min))
+    let room = items.iter().filter_map(|item| match item {
+        Item::Room(cells) => Some(*cells),
+        _ => None,
+    });
+    (min, room.fold(lines.widest.max(min), u32::max))
 }
 
 /// Moves the lines to where their places and the alignment put them.

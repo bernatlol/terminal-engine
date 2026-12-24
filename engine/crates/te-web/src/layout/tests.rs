@@ -604,3 +604,39 @@ fn spacers_that_a_narrow_screen_shrinks_still_tell_the_depths_apart() {
     let steps: Vec<usize> = columns.windows(2).skip(1).map(|w| w[1] - w[0]).collect();
     assert!(steps.iter().all(|&s| s == steps[0]), "{columns:?}");
 }
+
+#[test]
+fn lists_are_numbered_as_their_type_says() {
+    let html = "<ol type=a><li>one<li>two</ol><ol type=I><li>x<li>y</ol><ul type=square><li>z</ul>";
+    assert_eq!(bare(html, 20), " a. one\n b. two\n\n I. x\nII. y\n\n  ▪ z");
+}
+
+#[test]
+fn items_that_are_not_li_are_counted_too() {
+    let style = "<style>.x>*{display:list-item;list-style-type:decimal}</style>";
+    let html = format!("{style}<div class=x><div>a</div><div>b</div><li>c</li><div>d</div></div>");
+    assert_eq!(bare(&html, 20), "1. a\n2. b\n3. c\n4. d");
+    // In time in proportion to their number, as with `li`.
+    let html = format!(
+        "{style}<div class=x>{}</div>",
+        "<div>x</div>".repeat(40_000)
+    );
+    let started = std::time::Instant::now();
+    let shown = bare(&html, 20);
+    assert!(
+        shown.ends_with("40000. x"),
+        "{}",
+        &shown[shown.len() - 40..]
+    );
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_figure_keeps_its_width_without_its_picture() {
+    let html = "<style>body{margin:0} figure{display:table;float:right;margin:0 0 0 16px} \
+                figcaption{display:table-caption;caption-side:bottom}</style>\
+                <figure><img src=a.png width=250 height=100 alt=A><figcaption>A Televideo terminal \
+                of its day</figcaption></figure><p>Some text beside the figure.";
+    let shown = text(&laid_as(html, 80, &Limits::default(), false)).join("\n");
+    assert!(shown.contains("A Televideo terminal of its"), "{shown}");
+}

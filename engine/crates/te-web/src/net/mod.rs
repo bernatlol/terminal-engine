@@ -161,7 +161,7 @@ fn from_ureq(error: ureq::Error) -> NetError {
         ureq::Error::Timeout(_) => NetError::Timeout,
         ureq::Error::HostNotFound => NetError::NotFound,
         ureq::Error::ConnectionFailed => NetError::Connect,
-        ureq::Error::Rustls(e) => NetError::Tls(clean(e)),
+        ureq::Error::Rustls(e) => NetError::Tls(secure_failure(&e)),
         ureq::Error::Tls(e) => NetError::Tls(clean(e)),
         ureq::Error::Io(e) => from_io(&e),
         e => NetError::Other(clean(e)),
@@ -175,7 +175,7 @@ fn from_io(error: &std::io::Error) -> NetError {
         return NetError::Local;
     }
     if let Some(e) = inner.and_then(|e| e.downcast_ref::<rustls::Error>()) {
-        return NetError::Tls(clean(e));
+        return NetError::Tls(secure_failure(e));
     }
     if let Some(ureq::Error::Timeout(_)) = inner.and_then(|e| e.downcast_ref::<ureq::Error>()) {
         return NetError::Timeout;
@@ -183,8 +183,36 @@ fn from_io(error: &std::io::Error) -> NetError {
     match error.kind() {
         ErrorKind::TimedOut | ErrorKind::WouldBlock => NetError::Timeout,
         ErrorKind::ConnectionRefused => NetError::Connect,
+        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::UnexpectedEof => {
+            NetError::Other("the connection was lost".into())
+        }
         _ => NetError::Other(clean(error)),
     }
+}
+
+/// Why a secure connection failed, in plain words for the usual reasons.
+fn secure_failure(error: &rustls::Error) -> String {
+    use rustls::{CertificateError, Error};
+
+    let why = match error {
+        Error::InvalidMessage(_) => {
+            "the server did not answer as a secure one does: it may only have an http address"
+        }
+        Error::InvalidCertificate(certificate) => match certificate {
+            CertificateError::UnknownIssuer => {
+                "its certificate is not signed by anyone this computer trusts"
+            }
+            CertificateError::Expired | CertificateError::ExpiredContext { .. } => {
+                "its certificate has expired"
+            }
+            CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. } => {
+                "its certificate is for another name"
+            }
+            _ => return clean(error),
+        },
+        _ => return clean(error),
+    };
+    why.into()
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -243,7 +271,7 @@ impl Client {
                 .build();
             let guard = Guard {
                 inner: DefaultResolver::default(),
-                public_only: public_only && !proxy,
+                public_only,
                 classify: classify.clone(),
                 seen: seen.clone(),
             };
@@ -502,11 +530,13 @@ impl Client {
                 .eq_ignore_ascii_case("charset")
                 .then(|| value.trim().trim_matches('"').to_string())
         });
+        // Servers write addresses outside ASCII as they are, which browsers follow.
+        let address = |name: &str| headers.get(name).map(|v| header_address(v.as_bytes()));
         let location = matches!(status, 301 | 302 | 303 | 307 | 308)
-            .then(|| text("location"))
+            .then(|| address("location"))
             .flatten();
         let fresh = cache::freshness(all("cache-control"), all("vary"));
-        let refresh = text("refresh");
+        let refresh = address("refresh");
         let sets_cookie = headers.contains_key("set-cookie");
         // What was reached as a public address is one, whatever its name says by now.
         let space = if restricted {
@@ -557,7 +587,13 @@ impl Client {
 
     fn read_file(&self, url: &Url, kind: Kind) -> Result<Response, NetError> {
         let path = address::file_path(url)?;
-        let fail = |e: std::io::Error| NetError::Other(clean(e));
+        let fail = |e: std::io::Error| {
+            NetError::Other(match e.kind() {
+                std::io::ErrorKind::NotFound => "there is no file at this address".into(),
+                std::io::ErrorKind::PermissionDenied => "the file may not be read".into(),
+                _ => clean(e),
+            })
+        };
         let meta = std::fs::metadata(&path).map_err(fail)?;
         if !meta.is_file() {
             return Err(Refused::FilePath.into());
@@ -653,6 +689,23 @@ fn read_body(
         } else {
             Ok((body, true))
         };
+    }
+}
+
+/// The text of a header that holds an address. Bytes that are not UTF-8 stay the bytes they are.
+fn header_address(value: &[u8]) -> String {
+    match std::str::from_utf8(value) {
+        Ok(text) => text.to_string(),
+        Err(_) => value
+            .iter()
+            .map(|&b| {
+                if b.is_ascii() {
+                    char::from(b).to_string()
+                } else {
+                    format!("%{b:02X}")
+                }
+            })
+            .collect(),
     }
 }
 

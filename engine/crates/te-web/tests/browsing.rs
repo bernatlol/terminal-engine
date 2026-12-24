@@ -314,3 +314,46 @@ fn loading_can_be_stopped() {
     assert!(!screen.browser.busy());
     assert_eq!(screen.status(), "stopped");
 }
+
+#[test]
+fn a_redirect_written_outside_ascii_is_followed() {
+    let server = Server::start(|request| match request.path.as_str() {
+        "/" => Reply::redirect("/café"),
+        "/caf%C3%A9" => Reply::html("<p>there"),
+        _ => Reply::new(404, "text/plain", "lost"),
+    });
+    let mut screen = Screen::new(Config::default());
+    let text = screen.open(&server.url("/"));
+    assert!(text.contains("there"), "{text}");
+}
+
+#[test]
+fn errors_say_what_went_wrong() {
+    // A server without TLS answers a secure connection in clear.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut hello = [0; 512];
+        let _ = std::io::Read::read(&mut stream, &mut hello).unwrap();
+        stream
+            .write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+            .unwrap();
+        // Read until the browser hangs up, so that the answer is not cut off.
+        while std::io::Read::read(&mut stream, &mut hello).is_ok_and(|n| n > 0) {}
+    });
+    let mut screen = Screen::new(Config::default());
+    screen.open(&format!("https://127.0.0.1:{port}/"));
+    server.join().unwrap();
+    let error = screen.browser.error().unwrap().to_string();
+    assert!(!error.contains("InvalidContentType"), "{error}");
+    assert!(error.contains("http address"), "{error}");
+    let missing = std::env::temp_dir()
+        .join("te-web-no-such-folder")
+        .join("x.html");
+    screen.open(missing.to_str().unwrap());
+    assert_eq!(
+        screen.browser.error(),
+        Some("there is no file at this address")
+    );
+}

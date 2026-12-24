@@ -118,14 +118,25 @@ impl Resolver for Guard {
         config: &Config,
         timeout: NextTimeout,
     ) -> Result<ResolvedSocketAddrs, ureq::Error> {
-        let addresses = self.inner.resolve(uri, config, timeout)?;
+        // Through a proxy the names are resolved elsewhere, and what is looked up here is the proxy
+        // itself. Only what `NO_PROXY` sends direct is looked up to be connected to.
+        let direct = config
+            .proxy()
+            .is_none_or(|p| p.is_no_proxy(uri) && uri.authority() != p.uri().authority());
+        let addresses = self
+            .inner
+            .resolve(uri, config, timeout)
+            .map_err(|e| match e {
+                ureq::Error::Io(_) if direct => ureq::Error::HostNotFound,
+                e => e,
+            })?;
         let space = addresses
             .iter()
             .map(|&a| (self.classify)(a))
             .max()
             .unwrap_or(Space::Public);
         // One private address among public ones is enough: the connection could use it.
-        if self.public_only && space != Space::Public {
+        if self.public_only && direct && space != Space::Public {
             return Err(ureq::Error::Io(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 LocalAddress,
@@ -152,6 +163,38 @@ impl Resolver for Guard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn with_a_proxy_what_goes_direct_is_still_checked() {
+        use ureq::unversioned::transport::time::Duration;
+
+        let proxy = ureq::Proxy::builder(ureq::ProxyProtocol::Http)
+            .host("127.0.0.1")
+            .port(3128)
+            .no_proxy("127.0.0.1")
+            .build()
+            .unwrap();
+        let config = ureq::Agent::config_builder().proxy(Some(proxy)).build();
+        let guard = Guard {
+            inner: DefaultResolver::default(),
+            public_only: true,
+            classify: Arc::new(classify),
+            seen: Seen::default(),
+        };
+        let resolve = |uri: &str| {
+            let timeout = NextTimeout {
+                after: Duration::from_secs(5),
+                reason: ureq::Timeout::Resolve,
+                per_read: None,
+                per_write: None,
+            };
+            guard.resolve(&uri.parse().unwrap(), &config, timeout)
+        };
+        // The proxy is where it is.
+        assert!(resolve("http://127.0.0.1:3128/").is_ok());
+        // A host that does not go through it is one the browser connects to itself.
+        assert!(resolve("http://127.0.0.1:8080/").is_err());
+    }
 
     #[test]
     fn address_classes() {

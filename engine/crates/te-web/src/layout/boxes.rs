@@ -39,6 +39,9 @@ pub(super) enum Item {
     Gap(u32),
     Break,
     Anchor(String),
+    /// Columns that the words standing for a picture would like, as the picture would have: a box is
+    /// not narrowed to them for want of it.
+    Room(u32),
 }
 
 #[derive(Debug)]
@@ -172,9 +175,12 @@ impl Tree {
     /// Whether a box shows nothing.
     pub(super) fn blank(&self, id: BoxId) -> bool {
         match &self.boxes[id as usize].content {
-            Content::Inline(items) => items
-                .iter()
-                .all(|i| matches!(i, Item::Gap(_) | Item::Anchor(_) | Item::Break)),
+            Content::Inline(items) => items.iter().all(|i| {
+                matches!(
+                    i,
+                    Item::Gap(_) | Item::Anchor(_) | Item::Break | Item::Room(_)
+                )
+            }),
             Content::Blocks(children) => children.iter().all(|&c| self.blank(c)),
             Content::Table(rows) => rows
                 .iter()
@@ -463,7 +469,7 @@ impl<'a> Builder<'a> {
                     || text.contains(|c: char| !c.is_ascii_whitespace())
             }
             Item::Atom { .. } | Item::Break => true,
-            Item::Gap(_) | Item::Anchor(_) => false,
+            Item::Gap(_) | Item::Anchor(_) | Item::Room(_) => false,
         });
         if visible {
             let mut block = Block::anonymous(style, Content::Inline(items));
@@ -1022,7 +1028,13 @@ impl<'a> Builder<'a> {
         }
         let dom = self.dom;
         let parent = dom.node(node).parent?;
-        let items = || dom.children(parent).filter(|&c| dom.tag(c) == "li");
+        // Everything shown as an item counts, whatever its element.
+        let styles = self.styles;
+        let items = || {
+            dom.children(parent).filter(|&c| {
+                dom.tag(c) == "li" || styles.of(c).is_some_and(|s| s.display == Display::ListItem)
+            })
+        };
         let reversed = dom.attr(parent, "reversed").is_some();
         let step = if reversed { -1 } else { 1 };
         let mut n = number(dom, parent, "start")
@@ -1032,7 +1044,7 @@ impl<'a> Builder<'a> {
             self.numbers.insert(item, n);
             n = n.saturating_add(step);
         }
-        // What is shown as an item without being one takes the number after the last.
+        // A marker on what is not among them, a `::before` say, takes the number after the last.
         Some(*self.numbers.entry(node).or_insert(n))
     }
 
@@ -1155,6 +1167,10 @@ impl<'a> Builder<'a> {
                 self.flush(flow, context.style);
             }
             self.text(&label, inner, flow);
+            if let Some(room) = pixels(width).filter(|&w| w >= 100.0) {
+                let cells = (room / CELL_WIDTH).round().clamp(0.0, 1000.0) as u32;
+                flow.inline.push(Item::Room(cells));
+            }
         }
     }
 
@@ -1402,7 +1418,7 @@ impl<'a> Builder<'a> {
         let empty = flow.blocks.is_empty()
             && flow.inline.iter().all(|i| match i {
                 Item::Text { text, .. } => text.trim().is_empty(),
-                Item::Gap(_) | Item::Anchor(_) => true,
+                Item::Gap(_) | Item::Anchor(_) | Item::Room(_) => true,
                 _ => false,
             });
         if empty || *left == 0 {

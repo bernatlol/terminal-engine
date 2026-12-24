@@ -674,3 +674,40 @@ fn link_numbers_push_nothing_off_the_screen() {
         assert!(text.contains(&marked), "{marked}:\n{before}\n{text}");
     }
 }
+
+#[test]
+fn a_page_wider_than_the_screen_says_so_and_home_goes_back_to_its_start() {
+    let server = Server::start(|_| {
+        Reply::html(format!(
+            "<p>Start of the page<pre>{}end</pre>{}",
+            "wide ".repeat(30),
+            "<p>more".repeat(30)
+        ))
+    });
+    let mut screen = Screen::sized(Config::default(), 60, 12);
+    screen.open(&server.url("/"));
+    assert!(screen.status().contains("wider →"), "{}", screen.status());
+    for home in [Key::Home, Key::Char('g'), Key::End] {
+        screen.press(Key::Right);
+        assert!(screen.status().contains("← wider"), "{}", screen.status());
+        screen.press(home);
+        assert!(screen.status().contains("wider →"), "{}", screen.status());
+    }
+    assert!(screen.press(Key::Home).contains("Start of the page"));
+}
+
+#[test]
+fn a_focused_picture_has_a_frame() {
+    let picture = png(64, 64, (40, 90, 160));
+    let server = Server::start(move |request| match request.path.as_str() {
+        "/p.png" => Reply::new(200, "image/png", picture.clone()),
+        _ => Reply::html("<p><a href=/two><img src=p.png width=160 height=128></a>"),
+    });
+    let mut screen = Screen::sized(Config::default(), 60, 20);
+    screen.open(&server.url("/"));
+    assert!(!screen.draw().contains('┏'));
+    let text = screen.press(Key::Tab);
+    for corner in ['┏', '┓', '┗', '┛'] {
+        assert!(text.contains(corner), "{text}");
+    }
+}

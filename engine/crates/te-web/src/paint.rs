@@ -318,7 +318,14 @@ pub(crate) fn paint(
                     };
                     let mut cell = cell;
                     if focused {
-                        cell.style.attrs = cell.style.attrs.with(Attrs::REVERSE);
+                        // A frame around it; where there is no room for one, it is turned over.
+                        match frame(at, (slot.cols, slot.rows)) {
+                            Some(ch) => (cell.ch, cell.style) = (ch, focus_frame(paint.depth)),
+                            None if slot.cols < 3 || slot.rows < 2 => {
+                                cell.style.attrs = cell.style.attrs.with(Attrs::REVERSE);
+                            }
+                            None => {}
+                        }
                     }
                     set(x - left, y - top, cell.ch, cell.style);
                 }
@@ -359,6 +366,40 @@ pub(crate) fn paint(
             }
             at += 1;
         }
+    }
+}
+
+/// The character of the frame at cell `(x, y)` of a box of `cols` by `rows`, if it is on its edge and the
+/// box is large enough to have one.
+fn frame((x, y): (u16, u16), (cols, rows): (u32, u32)) -> Option<char> {
+    if cols < 3 || rows < 2 {
+        return None;
+    }
+    let (x, y) = (u32::from(x), u32::from(y));
+    Some(match (x == 0, x + 1 == cols, y == 0, y + 1 == rows) {
+        (true, _, true, _) => '┏',
+        (_, true, true, _) => '┓',
+        (true, _, _, true) => '┗',
+        (_, true, _, true) => '┛',
+        (true, ..) | (_, true, ..) => '┃',
+        (_, _, true, _) | (.., true) => '━',
+        _ => return None,
+    })
+}
+
+/// How the frame of a chosen picture is drawn: it must show over any picture.
+fn focus_frame(depth: ColorDepth) -> Style {
+    if depth == ColorDepth::Mono {
+        return Style {
+            fg: Color::Default,
+            bg: Color::Default,
+            attrs: Attrs::REVERSE,
+        };
+    }
+    Style {
+        fg: Color::Indexed(0),
+        bg: Color::Indexed(11),
+        attrs: Attrs::BOLD,
     }
 }
 
