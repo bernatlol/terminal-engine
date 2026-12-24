@@ -25,7 +25,7 @@ const DEPTH: usize = 256;
 const FLAT: u8 = 6;
 
 /// The styles of the elements that [`read`] looks at, in the order the browser is to give them.
-pub(crate) const STYLES: [&str; 13] = [
+pub(crate) const STYLES: [&str; 14] = [
     "color",
     "visibility",
     "opacity",
@@ -39,6 +39,7 @@ pub(crate) const STYLES: [&str; 13] = [
     "-webkit-text-security",
     "line-height",
     "font-size",
+    "display",
 ];
 const COLOR: usize = 0;
 const VISIBILITY: usize = 1;
@@ -53,6 +54,7 @@ const CLIP: usize = 9;
 const SECURITY: usize = 10;
 const LINE_HEIGHT: usize = 11;
 const FONT_SIZE: usize = 12;
+const DISPLAY: usize = 13;
 
 /// What a piece of text is of.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -309,6 +311,8 @@ impl<'a> Snapshot<'a> {
             if background.is_empty()
                 || alpha(background) < 0.9
                 || self.style(place, VISIBILITY) != "visible"
+                // The bounds of one that goes over several lines hold more than it covers.
+                || self.style(place, DISPLAY) == "inline"
                 || matches!(self.name(node), "HTML" | "BODY" | "#document")
             {
                 continue;
@@ -550,6 +554,9 @@ fn fields(page: &Snapshot, view: (u32, u32), found: &mut Vec<TextBox>) {
         let (x, y, width, height) = page.bounds(place);
         let seen =
             x + width > 0.0 && y + height > 0.0 && x < f64::from(view.0) && y < f64::from(view.1);
+        if !seen || written.is_empty() || found.len() >= text_pieces + MOST {
+            return;
+        }
         // The label of a button is often among the text already.
         let there = found[..text_pieces]
             .iter()
@@ -557,7 +564,7 @@ fn fields(page: &Snapshot, view: (u32, u32), found: &mut Vec<TextBox>) {
         let Some(color) = page.ink(place) else {
             return;
         };
-        if !seen || there || written.is_empty() || found.len() >= text_pieces + MOST {
+        if there {
             return;
         }
         // A list has its arrow at the right.

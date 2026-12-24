@@ -91,7 +91,8 @@ const LINKS: &str = r##"<!doctype html><meta charset=utf-8><title>links</title>
 const HIDDEN: &str = r##"<!doctype html><meta charset=utf-8><title>hidden</title>
 <style>body{font:14px sans-serif}p{margin:6px 0}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
-#cover{position:absolute;left:0;top:0;width:300px;height:100%;background:white}</style>
+#cover{position:absolute;left:0;top:0;width:300px;height:100%;background:white}
+#over{position:relative;background:#fff}</style>
 <p>seen first</p>
 <p style="color:transparent">no-color</p>
 <p style="color:rgba(0,0,0,0)">no-alpha</p>
@@ -105,6 +106,7 @@ const HIDDEN: &str = r##"<!doctype html><meta charset=utf-8><title>hidden</title
 <p><input value=plain-field> <input type=PASSWORD value=hunter2>
 <input value=masked-field style="-webkit-text-security:disc"> <input value=faded-field style="opacity:0"></p>
 <div style="width:70px;overflow:hidden;white-space:nowrap">shortened beyond-the-edge</div>
+<div style="width:200px">not-under <span id=over>a long marked phrase that goes on to the next line</span></div>
 <p>seen last</p>"##;
 
 /// An area of several lines and a list, to be written in and chosen from.
@@ -481,7 +483,10 @@ fn a_page_that_crashes_is_said_and_the_browser_goes_on() {
     };
     let site = server();
     browser.open(&format!("{site}/"));
-    until(&mut browser, "the page", |b| b.title() == "Form");
+    // Loaded whole: news of its end of loading would pass for news of the next page.
+    until(&mut browser, "the page", |b| {
+        b.title() == "Form" && b.frame().is_some() && !b.is_loading()
+    });
     // A page of the engine that ends its own process.
     browser.open("chrome://crash");
     let start = Instant::now();
@@ -577,7 +582,13 @@ fn words_that_a_page_does_not_show_are_not_written_over_it() {
     });
     find(&mut browser, "seen last");
     let shown = screen(&mut browser);
-    for seen in ["seen first", "plain-field", "•••••••", "shortened"] {
+    for seen in [
+        "seen first",
+        "plain-field",
+        "•••••••",
+        "shortened",
+        "not-under",
+    ] {
         assert!(shown.contains(seen), "no {seen:?} in\n{shown}");
     }
     for hidden in [

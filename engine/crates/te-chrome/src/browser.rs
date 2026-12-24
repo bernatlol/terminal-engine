@@ -137,6 +137,8 @@ pub(crate) struct Tab {
     pub(crate) texts: Vec<TextBox>,
     /// What the page holds is too much to be asked for its words.
     too_large: bool,
+    /// The number of the command that is reading the words of the page now shown, until answered.
+    reading: Option<u64>,
 }
 
 pub(crate) enum Overlay {
@@ -475,7 +477,12 @@ impl FullBrowser {
         {
             return;
         }
-        let Some(tab) = self.tabs.get(self.active).filter(|t| !t.too_large) else {
+        // One at a time: reading a large page takes longer than the time between two readings.
+        let Some(tab) = self
+            .tabs
+            .get(self.active)
+            .filter(|t| !t.too_large && t.reading.is_none())
+        else {
             return;
         };
         let (Some(session), None) = (tab.session.clone(), &tab.dialog) else {
@@ -492,6 +499,9 @@ impl FullBrowser {
             }),
         );
         self.waiting.insert(id, Waiting::Texts(target));
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.reading = Some(id);
+        }
         self.texts_asked = Some(Instant::now());
         self.texts_due = false;
     }
@@ -731,17 +741,28 @@ impl FullBrowser {
                     _ => self.message = Some("There is no page that way".into()),
                 }
             }
+            // An answer about a page that has been left is not wanted.
             (Waiting::Texts(target), Ok(result)) => {
-                let zoom = self.shape().view;
-                if let Some(tab) = self.tab_of_mut(&target) {
-                    tab.texts = sharp::read(&result, zoom);
+                let view = self.shape().view;
+                if let Some(tab) = self.tab_of_mut(&target)
+                    && tab.reading == Some(id)
+                {
+                    tab.reading = None;
+                    tab.texts = sharp::read(&result, view);
                 }
             }
-            (Waiting::Texts(target), Err(why)) if why == TOO_LONG => {
-                if let Some(tab) = self.tab_of_mut(&target) {
-                    tab.too_large = true;
-                    tab.texts.clear();
-                    self.message = Some("This page is too large for sharp text".into());
+            (Waiting::Texts(target), Err(why)) => {
+                if let Some(tab) = self.tab_of_mut(&target)
+                    && tab.reading == Some(id)
+                {
+                    tab.reading = None;
+                    if why == TOO_LONG {
+                        tab.too_large = true;
+                        tab.texts.clear();
+                        self.message = Some("This page is too large for sharp text".into());
+                    } else {
+                        tracing::debug!("the words of a page were not read: {why}");
+                    }
                 }
             }
             (Waiting::Info, Ok(result)) => self.note(&result["targetInfo"]),
@@ -844,9 +865,12 @@ impl FullBrowser {
             "Page.frameNavigated" if params["frame"]["parentId"].is_null() => {
                 tab.texts.clear();
                 tab.too_large = false;
+                tab.reading = None;
                 if let Some(url) = params["frame"]["url"].as_str() {
                     tab.url = clean(url);
                 }
+                // Should no picture of the new page come after this.
+                self.texts_due = true;
             }
             "Page.javascriptDialogOpening" => {
                 let kind = match params["type"].as_str() {
@@ -876,6 +900,7 @@ impl FullBrowser {
         tab.loading = false;
         tab.frame = None;
         tab.texts.clear();
+        tab.reading = None;
         tab.dialog = None;
         if tab.retried || tab.url.is_empty() {
             tab.crashed = true;
