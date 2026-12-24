@@ -10,11 +10,14 @@ use te_api::engine::TerminalFactory;
 use te_api::permissions::{self, Access};
 use te_api::project::Project;
 use te_api::session::AfterError;
-use te_api::{ErrorFrame, ErrorKind, Interrupt, Launch, ScriptError, ScriptHost, Shared, session};
-use tern_lang::{ErrorClass, Program, Vm};
+use te_api::{
+    ErrorFrame, ErrorKind, Interrupt, Launch, ScriptError, ScriptHost, Shared, ledger, session,
+};
+use tern_lang::{ErrorClass, Permission, Program, Vm};
 
 use crate::host::TernHost;
 use crate::print::{Failure, Real, Stream};
+use crate::reload;
 
 /// Makes a machine that imports from a folder, the script's, and writes to the given stream.
 pub type Machine = Box<dyn Fn(Box<dyn Write>, &Path) -> Vm>;
@@ -149,25 +152,30 @@ fn guard(vm: &mut Vm, shared: &Shared, ctrl_c: Rc<dyn Fn() -> bool>, stopped: Rc
     );
     // A project with a `tern.toml` says there what its files are; a script on its own reaches
     // what its user does, as with Python.
-    if !shared.project().root.join("tern.toml").is_file() {
-        return;
-    }
+    let limited = shared.project().root.join("tern.toml").is_file();
     let engine = shared.clone();
-    vm.set_permission_hook(Box::new(move |path, access| {
+    vm.set_file_hook(Box::new(move |path, access| {
         let access = match access {
             tern_lang::Access::Read | tern_lang::Access::List => Access::Read,
             tern_lang::Access::Write | tern_lang::Access::Delete => Access::Write,
         };
         // Scripts name files from where they were started; the engine from the project.
-        std::path::absolute(path).is_ok_and(|path| {
-            path.to_str().is_some_and(|path| {
-                let checked = permissions::check(&engine, "open", path, access);
-                if matches!(&checked, Err(e) if e.kind == ErrorKind::KeyboardInterrupt) {
-                    stopped.set(true);
-                }
-                checked.is_ok()
-            })
-        })
+        let allowed = !limited
+            || std::path::absolute(path).is_ok_and(|path| {
+                path.to_str().is_some_and(|path| {
+                    let checked = permissions::check(&engine, "open", path, access);
+                    if matches!(&checked, Err(e) if e.kind == ErrorKind::KeyboardInterrupt) {
+                        stopped.set(true);
+                    }
+                    checked.is_ok()
+                })
+            });
+        match allowed {
+            false => Permission::Denied,
+            // A module body that a reload runs again does not write twice.
+            true if access == Access::Write && ledger::reloading(&engine) => Permission::Discard,
+            true => Permission::Allowed,
+        }
     }));
 }
 
@@ -175,6 +183,12 @@ fn guard(vm: &mut Vm, shared: &Shared, ctrl_c: Rc<dyn Fn() -> bool>, stopped: Rc
 /// script, 2 for one of the call, 130 for Ctrl+C, or what `sys.exit` asked for. To be called on a
 /// thread with a stack of [`tern_lang::SCRIPT_STACK_SIZE`].
 pub fn run_script(request: RunRequest) -> u8 {
+    run_script_with(request, |_| {})
+}
+
+/// As [`run_script`], with a last word on what the engine is given: a test brings its own terminal
+/// and watches the frames.
+pub fn run_script_with(request: RunRequest, adjust: impl FnOnce(&mut Launch)) -> u8 {
     let RunRequest {
         script,
         argv,
@@ -214,6 +228,8 @@ pub fn run_script(request: RunRequest) -> u8 {
         failure: failure.clone(),
     });
     launch.open_terminal = terminal(launch.open_terminal, on_window);
+    adjust(&mut launch);
+    let reload = launch.options.reload;
     let shared = Shared::new(launch);
     let signal = ctrl_c.clone();
     session::on_ctrl_c_signal(&shared, move || signal());
@@ -228,6 +244,9 @@ pub fn run_script(request: RunRequest) -> u8 {
             vm.set_random_seed(seed);
         }
         crate::register(&mut vm, shared.clone());
+        if reload {
+            reload::enable(&mut vm, &path);
+        }
         let stopped = Rc::new(Cell::new(false));
         guard(&mut vm, &shared, ctrl_c.clone(), stopped.clone());
         // After F5 the terminal is still the game's.
@@ -235,7 +254,7 @@ pub fn run_script(request: RunRequest) -> u8 {
             TernHost::new(&mut vm).terminal_owned(true);
         }
         let outcome = match &script {
-            Ok(script) => execute(&mut vm, &shared, script),
+            Ok(script) => execute(&mut vm, &shared, &path, script),
             Err(unreadable) => unreadable_outcome(&mut vm, &shared, &path, unreadable),
         };
         match outcome {
@@ -316,8 +335,9 @@ fn unreadable_outcome(
     )
 }
 
-fn execute(vm: &mut Vm, shared: &Shared, script: &Script) -> Outcome {
+fn execute(vm: &mut Vm, shared: &Shared, path: &Path, script: &Script) -> Outcome {
     let module = vm.load_module(&script.program, "__main__", &script.name, &script.source);
+    reload::start(vm, module, path, &script.name, &script.source);
     let ran = vm.execute(module);
     // What the script printed before failing comes first.
     let flushed = vm.flush();

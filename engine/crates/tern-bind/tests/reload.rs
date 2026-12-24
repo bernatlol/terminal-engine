@@ -1,0 +1,1350 @@
+//! Hot reload of a running program: its files are rewritten between two frames, and what it
+//! prints and draws afterwards is checked. Every test runs twice, the second time with the garbage
+//! collector at every chance.
+
+use std::cell::RefCell;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use te_api::config::CliOptions;
+use te_api::session::{HookActions, RunHooks};
+use te_api::{Backend, Event, Key, KeyEvent};
+use te_term::{CellGrid, HeadlessBackend};
+use tern_bind::{RunRequest, run_script_with};
+use tern_lang::{SCRIPT_STACK_SIZE, Vm};
+
+/// The folder of a test's program.
+#[derive(Clone)]
+struct Folder(PathBuf);
+
+impl Folder {
+    fn write(&self, file: &str, text: &str) -> PathBuf {
+        let path = self.0.join(file);
+        // Written at once, so that a half file is never read.
+        let partial = self.0.join(format!("{file}.partial"));
+        std::fs::write(&partial, text).expect("the file is written");
+        std::fs::rename(&partial, &path).expect("the file is put in place");
+        path
+    }
+
+    /// Saves a file and says so.
+    fn save(&self, file: &str, text: &str) -> HookActions {
+        HookActions {
+            changed: vec![self.write(file, text)],
+            ..HookActions::default()
+        }
+    }
+}
+
+/// What a test does after each frame.
+type Hook = Box<dyn FnMut(u64, &CellGrid, &Folder) -> HookActions>;
+
+struct Hooks {
+    hook: Hook,
+    folder: Folder,
+}
+
+impl RunHooks for Hooks {
+    fn after_frame(&mut self, frame: u64, grid: &CellGrid) -> HookActions {
+        (self.hook)(frame, grid, &self.folder)
+    }
+}
+
+#[derive(Clone, Default)]
+struct Output(Rc<RefCell<Vec<u8>>>);
+
+impl Write for Output {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// How a test runs its program.
+#[derive(Clone, Copy)]
+struct Run {
+    /// Headless, for this many frames; `None` on a terminal of the test's own, until the hook
+    /// quits.
+    frames: Option<u64>,
+    reload: bool,
+}
+
+const fn headless(frames: u64) -> Run {
+    Run {
+        frames: Some(frames),
+        reload: true,
+    }
+}
+
+const ON_TERMINAL: Run = Run {
+    frames: None,
+    reload: true,
+};
+
+fn text(grid: &CellGrid) -> String {
+    te_gfx::raster::to_text(grid)
+}
+
+/// Runs `main.tern` of `files` and gives what it printed. `make_hook` is called for each run.
+fn play(
+    name: &'static str,
+    files: &'static [(&'static str, &'static str)],
+    run: Run,
+    make_hook: fn() -> Hook,
+    check: fn(&str, &Folder),
+) {
+    for stress in [false, true] {
+        let thread = std::thread::Builder::new()
+            .stack_size(SCRIPT_STACK_SIZE)
+            .spawn(move || {
+                let dir =
+                    Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("reload-{name}-{stress}"));
+                let _ = std::fs::remove_dir_all(&dir);
+                std::fs::create_dir_all(&dir).expect("a folder");
+                let folder = Folder(dir.clone());
+                for (file, source) in files {
+                    folder.write(file, &source.replace("{dir}", &dir.display().to_string()));
+                }
+                let output = Output::default();
+                let request = RunRequest {
+                    script: dir.join("main.tern"),
+                    argv: vec!["main.tern".to_string()],
+                    options: CliOptions {
+                        headless: run.frames.is_some(),
+                        frames: run.frames,
+                        seed: Some(0),
+                        reload: run.reload,
+                        audio: false,
+                        dev_keys: true,
+                        size: run.frames.map(|_| (60, 20)),
+                        ..CliOptions::default()
+                    },
+                    machine: Box::new(move |out, folder| {
+                        let mut vm = Vm::new(out);
+                        vm.set_import_roots(Some(folder), None);
+                        vm.set_gc_stress(stress);
+                        vm
+                    }),
+                    ctrl_c: Rc::new(|| false),
+                    stdout: Box::new(output.clone()),
+                    on_window: Box::new(|| {}),
+                };
+                let hooks = Hooks {
+                    hook: make_hook(),
+                    folder: folder.clone(),
+                };
+                let code = run_script_with(request, |launch| {
+                    launch.data_dir = None;
+                    launch.hooks = Some(Box::new(hooks));
+                    if run.frames.is_none() {
+                        launch.open_terminal = Box::new(|| {
+                            let backend: Box<dyn Backend> = Box::new(HeadlessBackend::new(60, 20));
+                            Ok((backend, te_api::screen::headless_caps()))
+                        });
+                    }
+                });
+                let printed = String::from_utf8_lossy(&output.0.borrow()).into_owned();
+                assert_eq!(code, 0, "gc_stress {stress}, printed:\n{printed}");
+                check(&printed, &folder);
+            })
+            .expect("a thread");
+        if let Err(panic) = thread.join() {
+            std::panic::resume_unwind(panic);
+        }
+    }
+}
+
+/// A hook that saves `main.tern` with another text after each of the frames given.
+macro_rules! edits {
+    ($(($frame:expr, $file:expr, $text:expr)),+) => {
+        || -> Hook {
+            Box::new(|frame, _, folder| {
+                $(if frame == $frame {
+                    return folder.save($file, $text);
+                })+
+                HookActions::default()
+            })
+        }
+    };
+}
+
+fn lines(printed: &str) -> Vec<&str> {
+    printed.lines().collect()
+}
+
+// ----- Globals, functions and classes -----
+
+#[test]
+fn an_edited_global_is_taken_and_the_others_are_kept() {
+    const V1: &str = "\
+import te
+SPEED = 1
+score = 0
+names = ['a']
+def update(dt):
+    global score
+    score += SPEED
+    names.append('b')
+    print(te.frame, score, SPEED, len(names))
+te.run(update)
+";
+    const V2: &str = "\
+import te
+SPEED = 10
+score = 0
+names = ['a']
+added = 'new'
+def update(dt):
+    global score
+    score += SPEED
+    names.append('b')
+    print(te.frame, score, SPEED, len(names), added)
+te.run(update)
+";
+    play(
+        "globals",
+        &[("main.tern", V1)],
+        headless(5),
+        edits!((2, "main.tern", V2)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                [
+                    "0 1 1 2",
+                    "1 2 1 3",
+                    "2 3 1 4",
+                    "3 13 10 5 new",
+                    "4 23 10 6 new"
+                ]
+            );
+        },
+    );
+}
+
+#[test]
+fn a_method_is_patched_and_instances_get_new_fields() {
+    const V1: &str = "\
+import te
+class Player:
+    kind = 'first'
+    def __init__(self):
+        self.x = 0
+    def move(self):
+        self.x += 1
+player = Player()
+handler = player.move
+def update(dt):
+    handler()
+    print(player.x, player.kind)
+te.run(update)
+";
+    const V2: &str = "\
+import te
+class Player:
+    kind = 'second'
+    def __init__(self):
+        self.x = 0
+        self.step = 100
+    def move(self):
+        self.x += self.step
+player = Player()
+handler = player.move
+def update(dt):
+    handler()
+    print(player.x, player.kind)
+te.run(update)
+";
+    play(
+        "method",
+        &[("main.tern", V1)],
+        headless(4),
+        edits!((1, "main.tern", V2)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                ["1 first", "2 first", "102 second", "202 second"]
+            );
+        },
+    );
+}
+
+#[test]
+fn an_update_inside_main_keeps_its_state() {
+    const V1: &str = "\
+import te
+def main():
+    count = 0
+    step = 1
+    def bump():
+        nonlocal count
+        count += step
+    def update(dt):
+        bump()
+        print(count)
+    te.run(update)
+main()
+";
+    // The body of a helper.
+    const V2: &str = "\
+import te
+def main():
+    count = 0
+    step = 1
+    def bump():
+        nonlocal count
+        count += step * 10
+    def update(dt):
+        bump()
+        print(count)
+    te.run(update)
+main()
+";
+    // A variable of main, and a helper that was not there.
+    const V3: &str = "\
+import te
+def main():
+    count = 0
+    step = 2
+    def bump():
+        nonlocal count
+        count += step * 10
+    def show():
+        print('count', count)
+    def update(dt):
+        bump()
+        show()
+    te.run(update)
+main()
+";
+    play(
+        "inside_main",
+        &[("main.tern", V1)],
+        headless(7),
+        edits!((2, "main.tern", V2), (4, "main.tern", V3)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                ["1", "2", "3", "13", "23", "count 43", "count 63"]
+            );
+        },
+    );
+}
+
+#[test]
+fn a_game_object_made_of_methods_keeps_its_state() {
+    const V1: &str = "\
+import te
+def main():
+    class Game:
+        def __init__(self):
+            self.ticks = 0
+        def update(self, dt):
+            self.ticks += 1
+            print(self.ticks)
+    game = Game()
+    te.run(game.update)
+main()
+";
+    const V2: &str = "\
+import te
+def main():
+    class Game:
+        def __init__(self):
+            self.ticks = 0
+        def update(self, dt):
+            self.ticks += 1
+            print('tick', self.ticks)
+    game = Game()
+    te.run(game.update)
+main()
+";
+    play(
+        "bound",
+        &[("main.tern", V1)],
+        headless(4),
+        edits!((1, "main.tern", V2)),
+        |printed, _| assert_eq!(lines(printed), ["1", "2", "tick 3", "tick 4"]),
+    );
+}
+
+#[test]
+fn an_imported_module_is_applied_and_the_state_stays() {
+    const MAIN: &str = "\
+import te
+import rules
+from rules import Ball
+ball = Ball()
+score = 0
+def update(dt):
+    global score
+    score += rules.points()
+    ball.roll()
+    print(score, ball.x, rules.NAME)
+te.run(update)
+";
+    const RULES: &str = "\
+NAME = 'one'
+def points():
+    return 1
+class Ball:
+    def __init__(self):
+        self.x = 0
+    def roll(self):
+        self.x += 1
+";
+    const RULES_2: &str = "\
+NAME = 'two'
+def points():
+    return 10
+class Ball:
+    def __init__(self):
+        self.x = 0
+    def roll(self):
+        self.x += 100
+";
+    play(
+        "module",
+        &[("main.tern", MAIN), ("rules.tern", RULES)],
+        headless(4),
+        edits!((1, "rules.tern", RULES_2)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                ["1 1 one", "2 2 one", "12 102 two", "22 202 two"]
+            );
+        },
+    );
+}
+
+#[test]
+fn random_levels_come_out_the_same_and_nothing_is_written_twice() {
+    const V1: &str = "\
+import random
+import te
+level = [random.randint(0, 999) for _ in range(4)]
+with open('{dir}/runs.txt', 'a') as log:
+    log.write('run;')
+def update(dt):
+    print(level, random.randint(0, 999))
+te.run(update)
+";
+    const V2: &str = "\
+import random
+import te
+level = [random.randint(0, 999) for _ in range(4)]
+with open('{dir}/runs.txt', 'a') as log:
+    log.write('run;')
+def update(dt):
+    print(level, 'then', random.randint(0, 999))
+te.run(update)
+";
+    fn hook() -> Hook {
+        Box::new(|frame, _, folder| match frame {
+            1 => folder.save(
+                "main.tern",
+                &V2.replace("{dir}", &folder.0.display().to_string()),
+            ),
+            _ => HookActions::default(),
+        })
+    }
+    play(
+        "random",
+        &[("main.tern", V1)],
+        headless(4),
+        hook,
+        |printed, folder| {
+            let lines = lines(printed);
+            assert_eq!(lines.len(), 4, "{printed}");
+            let level = |line: &str| line.split(']').next().unwrap_or_default().to_string();
+            assert!(
+                lines.iter().all(|l| level(l) == level(lines[0])),
+                "{printed}"
+            );
+            // The game's own sequence goes on: the number after the reload is a new one.
+            let drawn = |line: &str| line.rsplit(' ').next().unwrap_or_default().to_string();
+            assert_ne!(drawn(lines[2]), drawn(lines[0]), "{printed}");
+            assert!(lines[2].contains("then"), "{printed}");
+            let runs = std::fs::read_to_string(folder.0.join("runs.txt")).expect("the file");
+            assert_eq!(runs, "run;");
+        },
+    );
+}
+
+#[test]
+fn no_reload_means_none() {
+    const V1: &str = "\
+import te
+def update(dt):
+    print('one')
+te.run(update)
+";
+    const V2: &str = "\
+import te
+def update(dt):
+    print('two')
+te.run(update)
+";
+    play(
+        "disabled",
+        &[("main.tern", V1)],
+        Run {
+            frames: Some(3),
+            reload: false,
+        },
+        edits!((0, "main.tern", V2)),
+        |printed, _| assert_eq!(lines(printed), ["one", "one", "one"]),
+    );
+}
+
+// ----- Registrations -----
+
+#[test]
+fn a_changed_binding_applies() {
+    const V1: &str = "\
+import te
+te.bind('go', 'a')
+def update(dt):
+    print(te.frame, te.action_down('go'))
+te.run(update)
+";
+    const V2: &str = "\
+import te
+te.bind('go', 'b')
+def update(dt):
+    print(te.frame, te.action_down('go'))
+te.run(update)
+";
+    fn hook() -> Hook {
+        let press = |key| Event::Key(KeyEvent::press(Key::Char(key)));
+        let release = |key| Event::Key(KeyEvent::release(Key::Char(key)));
+        Box::new(move |frame, _, folder| {
+            let events = |events| HookActions {
+                events,
+                ..HookActions::default()
+            };
+            match frame {
+                0 => events(vec![press('a')]),
+                1 => {
+                    let mut actions = folder.save("main.tern", V2);
+                    actions.events = vec![release('a')];
+                    actions
+                }
+                2 => events(vec![press('a')]),
+                3 => events(vec![release('a'), press('b')]),
+                _ => HookActions::default(),
+            }
+        })
+    }
+    play(
+        "binding",
+        &[("main.tern", V1)],
+        headless(5),
+        hook,
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                ["0 False", "1 True", "2 False", "3 False", "4 True"]
+            );
+        },
+    );
+}
+
+#[test]
+fn connections_are_added_and_taken_away() {
+    const V1: &str = "\
+import te
+hit = te.Signal()
+def one():
+    print('one')
+hit.connect(one)
+def update(dt):
+    hit.emit()
+    print('-')
+te.run(update)
+";
+    const V2: &str = "\
+import te
+hit = te.Signal()
+def one():
+    print('one')
+def two():
+    print('two')
+hit.connect(one)
+hit.connect(two)
+def update(dt):
+    hit.emit()
+    print('-')
+te.run(update)
+";
+    const V3: &str = "\
+import te
+hit = te.Signal()
+def two():
+    print('TWO')
+hit.connect(two)
+def update(dt):
+    hit.emit()
+    print('-')
+te.run(update)
+";
+    play(
+        "connections",
+        &[("main.tern", V1)],
+        headless(3),
+        edits!((0, "main.tern", V2), (1, "main.tern", V3)),
+        |printed, _| {
+            assert_eq!(lines(printed), ["one", "-", "one", "two", "-", "TWO", "-"]);
+        },
+    );
+}
+
+#[test]
+fn a_node_signal_is_connected_and_a_lambda_takes_the_new_code() {
+    const V1: &str = "\
+import te
+app = te.App()
+clock = app.root.add(te.Timer(wait_time=2 / 60))
+clock.start()
+def main():
+    fired = 0
+    def on_time():
+        nonlocal fired
+        fired += 1
+        print('fired', fired)
+    clock.timeout.connect(on_time)
+main()
+clock.timeout.connect(lambda: print('first'))
+app.run()
+";
+    const V2: &str = "\
+import te
+app = te.App()
+clock = app.root.add(te.Timer(wait_time=2 / 60))
+clock.start()
+def main():
+    fired = 0
+    def on_time():
+        nonlocal fired
+        fired += 1
+        print('now', fired)
+    clock.timeout.connect(on_time)
+main()
+clock.timeout.connect(lambda: print('second'))
+app.run()
+";
+    play(
+        "node_signal",
+        &[("main.tern", V1)],
+        headless(6),
+        edits!((2, "main.tern", V2)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                ["fired 1", "first", "now 2", "second", "now 3", "second"]
+            );
+        },
+    );
+}
+
+#[test]
+fn timers_keep_their_time_and_tasks_restart_when_edited() {
+    const V1: &str = "\
+import te
+def tick():
+    print('tick', te.frame)
+def once():
+    print('once', te.frame)
+te.every(3 / 60, tick)
+te.after(1 / 60, once)
+async def patrol():
+    n = 0
+    while True:
+        n += 1
+        print('patrol', n)
+        await te.wait(4 / 60)
+async def guard():
+    n = 0
+    while True:
+        n += 1
+        print('guard', n)
+        await te.wait(4 / 60)
+te.spawn(patrol())
+te.spawn(guard())
+def update(dt):
+    pass
+te.run(update)
+";
+    // `guard` is edited, `tick` only in its body, and the rest not at all.
+    const V2: &str = "\
+import te
+def tick():
+    print('tock', te.frame)
+def once():
+    print('once', te.frame)
+te.every(3 / 60, tick)
+te.after(1 / 60, once)
+async def patrol():
+    n = 0
+    while True:
+        n += 1
+        print('patrol', n)
+        await te.wait(4 / 60)
+async def guard():
+    n = 100
+    while True:
+        n += 1
+        print('guard', n)
+        await te.wait(4 / 60)
+te.spawn(patrol())
+te.spawn(guard())
+def update(dt):
+    pass
+te.run(update)
+";
+    play(
+        "timers",
+        &[("main.tern", V1)],
+        headless(11),
+        edits!((3, "main.tern", V2)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                [
+                    "once 0",
+                    "patrol 1",
+                    "guard 1",
+                    "tick 2",
+                    "patrol 2",
+                    "guard 101",
+                    "tock 5",
+                    "tock 8",
+                    "patrol 3",
+                    "guard 102",
+                ]
+            );
+        },
+    );
+}
+
+// ----- Nodes -----
+
+#[test]
+fn an_edited_color_and_position_apply_and_what_the_game_moved_stays() {
+    const V1: &str = "\
+import te
+from te import color, vec3
+app = te.App()
+world = app.root
+box = world.add(te.MeshInstance(te.Mesh.cube(1), te.Material(color=color('red')),
+                                name='box', position=vec3(1, 0, 0)))
+box.rotation.y = 1
+class Watch(te.Node):
+    def __init__(self):
+        super().__init__()
+        self.speed = 1
+        self.seen = 0
+    def update(self, dt):
+        box.rotation.y += self.speed
+        box.scale.x += 1
+        self.seen += 1
+        print(box.material.color.r, box.position.x, box.rotation.y, box.scale.x, self.seen)
+world.add(Watch())
+app.run()
+";
+    const V2: &str = "\
+import te
+from te import color, vec3
+app = te.App()
+world = app.root
+box = world.add(te.MeshInstance(te.Mesh.cube(1), te.Material(color=color('lime')),
+                                name='box', position=vec3(5, 0, 0)))
+box.rotation.y = 1
+class Watch(te.Node):
+    def __init__(self):
+        super().__init__()
+        self.speed = 10
+        self.seen = 0
+    def update(self, dt):
+        box.rotation.y += self.speed
+        box.scale.x += 1
+        self.seen += 1
+        print(box.material.color.r, box.position.x, box.rotation.y, box.scale.x, self.seen)
+world.add(Watch())
+app.run()
+";
+    play(
+        "node_values",
+        &[("main.tern", V1)],
+        headless(4),
+        edits!((1, "main.tern", V2)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                [
+                    "255 1.0 2.0 2.0 1",
+                    "255 1.0 3.0 3.0 2",
+                    "0 5.0 13.0 4.0 3",
+                    "0 5.0 23.0 5.0 4"
+                ]
+            );
+        },
+    );
+}
+
+#[test]
+fn nodes_are_added_and_removed_and_what_the_game_freed_stays_gone() {
+    const V1: &str = "\
+import te
+app = te.App()
+world = app.root
+class Thing(te.Node):
+    def ready(self):
+        print('ready', self.name)
+    def exit(self):
+        print('exit', self.name)
+a = world.add(Thing('a'))
+b = world.add(Thing('b'))
+coin = world.add(Thing('coin'))
+class Watch(te.Node):
+    def update(self, dt):
+        if te.frame == 0:
+            coin.queue_free()
+        print(' '.join([c.name for c in world.children]))
+world.add(Watch())
+app.run()
+";
+    const V2: &str = "\
+import te
+app = te.App()
+world = app.root
+class Thing(te.Node):
+    def ready(self):
+        print('ready', self.name)
+    def exit(self):
+        print('exit', self.name)
+a = world.add(Thing('a'))
+coin = world.add(Thing('coin'))
+group = world.add(te.Node(name='group'))
+c = group.add(Thing('c'))
+class Watch(te.Node):
+    def update(self, dt):
+        if te.frame == 0:
+            coin.queue_free()
+        print(' '.join([c.name for c in world.children]), c.parent is group)
+world.add(Watch())
+app.run()
+";
+    play(
+        "add_remove",
+        &[("main.tern", V1)],
+        headless(3),
+        edits!((1, "main.tern", V2)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                [
+                    "ready a",
+                    "ready b",
+                    "ready coin",
+                    "a b coin Watch",
+                    "exit coin",
+                    "a b Watch",
+                    "ready c",
+                    "exit b",
+                    "a Watch group True",
+                    // As at the end of any run: the nodes leave the tree.
+                    "exit c",
+                    "exit a",
+                ]
+            );
+        },
+    );
+}
+
+#[test]
+fn an_added_enemy_is_in_the_tree_and_aims_at_the_live_player() {
+    const V1: &str = "\
+import te
+app = te.App()
+world = app.root
+class Enemy(te.Node):
+    def __init__(self, name, target=None):
+        super().__init__(name)
+        self.target = target
+        self.ticks = 0
+    def update(self, dt):
+        self.ticks += 1
+        print(self.name, self.parent is world, self.target is player, self.ticks)
+player = world.add(te.Node(name='player'))
+first = world.add(Enemy('first', player))
+everyone = [player, first]
+app.run()
+";
+    const V2: &str = "\
+import te
+app = te.App()
+world = app.root
+class Enemy(te.Node):
+    def __init__(self, name, target=None):
+        super().__init__(name)
+        self.target = target
+        self.ticks = 0
+    def update(self, dt):
+        self.ticks += 1
+        print(self.name, self.parent is world, self.target is player, self.ticks)
+player = world.add(te.Node(name='player'))
+first = world.add(Enemy('first', player))
+boss = world.add(Enemy('boss', target=player))
+everyone = [player, first, boss]
+class Check(te.Node):
+    def update(self, dt):
+        print(boss is world.find('boss'), everyone[0] is player, everyone[2] is boss,
+              len(world.children))
+world.add(Check())
+app.run()
+";
+    play(
+        "new_enemy",
+        &[("main.tern", V1)],
+        headless(2),
+        edits!((0, "main.tern", V2)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                [
+                    "first True True 1",
+                    "first True True 2",
+                    "boss True True 1",
+                    "True True True 4",
+                ]
+            );
+        },
+    );
+}
+
+#[test]
+fn a_draw_method_added_by_an_edit_is_called() {
+    const V1: &str = "\
+import te
+app = te.App()
+class Hud(te.Node):
+    def update(self, dt):
+        pass
+app.root.add(Hud())
+app.run()
+";
+    const V2: &str = "\
+import te
+app = te.App()
+class Hud(te.Node):
+    def update(self, dt):
+        pass
+    def draw(self):
+        te.text(0, 0, 'HELLO')
+app.root.add(Hud())
+app.run()
+";
+    fn hook() -> Hook {
+        Box::new(|frame, grid, folder| match frame {
+            1 => {
+                assert!(!text(grid).contains("HELLO"));
+                folder.save("main.tern", V2)
+            }
+            2 => {
+                print_to(folder, "drawn", &text(grid));
+                HookActions::default()
+            }
+            _ => HookActions::default(),
+        })
+    }
+    play(
+        "draw_added",
+        &[("main.tern", V1)],
+        headless(3),
+        hook,
+        |_, folder| {
+            let drawn = std::fs::read_to_string(folder.0.join("drawn")).expect("frame 2 ran");
+            assert!(drawn.contains("HELLO"), "{drawn}");
+        },
+    );
+}
+
+fn print_to(folder: &Folder, file: &str, text: &str) {
+    folder.write(file, text);
+}
+
+#[test]
+fn a_draw_added_to_te_run_is_called() {
+    const V1: &str = "\
+import te
+def update(dt):
+    pass
+te.run(update)
+";
+    const V2: &str = "\
+import te
+def update(dt):
+    pass
+def draw():
+    print('drawn')
+te.run(update, draw)
+";
+    play(
+        "run_draw",
+        &[("main.tern", V1)],
+        headless(3),
+        edits!((0, "main.tern", V2)),
+        |printed, _| assert_eq!(lines(printed), ["drawn", "drawn"]),
+    );
+}
+
+#[test]
+fn a_changed_model_is_loaded_again() {
+    const MAIN: &str = "\
+import te
+from te import color, vec3
+app = te.App()
+world = app.root
+shape = te.Mesh.load('shape.obj')
+world.add(te.MeshInstance(shape, te.Material(color=color('white'), shading='unlit',
+                                             double_sided=True)))
+world.add(te.Camera3D(position=vec3(0, 0, 3), current=True))
+app.run()
+";
+    const WIDE: &str = "v -2 -2 0\nv 2 -2 0\nv 2 2 0\nv -2 2 0\nf 1 2 3 4\n";
+    const SMALL: &str = "v -0.2 -0.2 0\nv 0.2 -0.2 0\nv 0 0.2 0\nf 1 2 3\n";
+    fn lit(grid: &CellGrid) -> usize {
+        let white = te_term::Color::Rgb(255, 255, 255);
+        let cells = (0..grid.rows()).flat_map(|row| (0..grid.cols()).map(move |col| (col, row)));
+        cells
+            .filter_map(|(col, row)| grid.get(col, row))
+            .filter(|cell| cell.style.fg == white || cell.style.bg == white)
+            .count()
+    }
+    fn hook() -> Hook {
+        let mut before = 0;
+        Box::new(move |frame, grid, folder| match frame {
+            1 => {
+                before = lit(grid);
+                folder.save("shape.obj", SMALL)
+            }
+            2 => {
+                folder.write("lit", &format!("{before} {}", lit(grid)));
+                HookActions::default()
+            }
+            _ => HookActions::default(),
+        })
+    }
+    play(
+        "model",
+        &[("main.tern", MAIN), ("shape.obj", WIDE)],
+        headless(3),
+        hook,
+        |_, folder| {
+            let lit = std::fs::read_to_string(folder.0.join("lit")).expect("frame 2 ran");
+            let (before, after) = lit.split_once(' ').expect("two counts");
+            let count = |text: &str| text.parse::<usize>().expect("a count");
+            assert!(count(before) > 300 && count(after) > 0, "{lit}");
+            assert!(count(after) * 4 < count(before), "{lit}");
+        },
+    );
+}
+
+// ----- Errors -----
+
+/// The program counts the steps; `{0}` is what an update does besides.
+const COUNTER: &str = "\
+import te
+count = 0
+def update(dt):
+    global count
+    count += 1
+def draw():
+    te.cls()
+    te.text(0, 0, f'count {count} one')
+te.run(update, draw, fps=200, fixed_hz=200)
+";
+const FIXED: &str = "\
+import te
+count = 0
+def update(dt):
+    global count
+    count += 1
+def draw():
+    te.cls()
+    te.text(0, 0, f'count {count} two')
+te.run(update, draw, fps=200, fixed_hz=200)
+";
+
+/// The count on the first row.
+fn count(grid: &CellGrid) -> Option<u32> {
+    let text = text(grid);
+    let rest = text.lines().next()?.strip_prefix("count ")?;
+    rest.split(' ').next()?.parse().ok()
+}
+
+/// Saves `broken` when the count reaches 5, then `fixed` when the error shows, and quits when the
+/// fixed program has run for a while. The count must go on from where it was.
+fn break_and_mend(broken: &'static str, expected: &'static str) -> Hook {
+    let mut stage = 0;
+    let mut at_error = 0;
+    Box::new(move |frame, grid, folder| {
+        assert!(frame < 4000, "stage {stage}:\n{}", text(grid));
+        let screen = text(grid);
+        match stage {
+            0 => {
+                if let Some(now) = count(grid).filter(|&n| n >= 5) {
+                    at_error = now;
+                    stage = 1;
+                    return folder.save("main.tern", broken);
+                }
+            }
+            1 => {
+                if screen.contains("Script error") {
+                    assert!(screen.contains("Save the file to reload"), "{screen}");
+                    assert!(screen.contains(expected), "{screen}");
+                    stage = 2;
+                    return folder.save("main.tern", FIXED);
+                }
+            }
+            _ => {
+                if screen.contains("two") && !screen.contains("Script error") {
+                    let now = count(grid).expect("the count");
+                    assert!(now >= at_error, "{at_error} then {now}");
+                    if now >= at_error + 5 {
+                        folder.write("mended", "yes");
+                        return HookActions {
+                            quit: true,
+                            ..HookActions::default()
+                        };
+                    }
+                }
+            }
+        }
+        HookActions::default()
+    })
+}
+
+fn mended(_: &str, folder: &Folder) {
+    assert!(folder.0.join("mended").is_file());
+}
+
+#[test]
+fn a_syntax_error_shows_and_saving_recovers() {
+    const BROKEN: &str = "\
+import te
+count = 0
+def update(dt)
+    pass
+";
+    fn hook() -> Hook {
+        break_and_mend(BROKEN, "SyntaxError")
+    }
+    play(
+        "syntax",
+        &[("main.tern", COUNTER)],
+        ON_TERMINAL,
+        hook,
+        mended,
+    );
+}
+
+#[test]
+fn an_error_in_the_body_leaves_everything_and_saving_recovers() {
+    const BROKEN: &str = "\
+import te
+count = 1000
+missing_thing()
+";
+    fn hook() -> Hook {
+        break_and_mend(BROKEN, "missing_thing")
+    }
+    play("body", &[("main.tern", COUNTER)], ON_TERMINAL, hook, mended);
+}
+
+#[test]
+fn a_runtime_error_after_a_reload_shows_and_saving_recovers() {
+    const BROKEN: &str = "\
+import te
+count = 0
+def update(dt):
+    raise ValueError('broken on purpose')
+def draw():
+    te.cls()
+    te.text(0, 0, f'count {count} one')
+te.run(update, draw, fps=200, fixed_hz=200)
+";
+    fn hook() -> Hook {
+        break_and_mend(BROKEN, "broken on purpose")
+    }
+    play(
+        "runtime",
+        &[("main.tern", COUNTER)],
+        ON_TERMINAL,
+        hook,
+        mended,
+    );
+}
+
+#[test]
+fn an_error_in_a_new_module_shows_and_saving_it_recovers() {
+    const USES: &str = "\
+import te
+import extra
+count = 0
+def update(dt):
+    global count
+    count += extra.step()
+def draw():
+    te.cls()
+    te.text(0, 0, f'count {count} two')
+te.run(update, draw, fps=200, fixed_hz=200)
+";
+    fn hook() -> Hook {
+        let mut stage = 0;
+        Box::new(move |frame, grid, folder| {
+            assert!(frame < 4000, "stage {stage}:\n{}", text(grid));
+            let screen = text(grid);
+            if stage == 0 && count(grid).is_some_and(|n| n >= 5) {
+                stage = 1;
+                folder.write("extra.tern", "def step(:\n");
+                return folder.save("main.tern", USES);
+            }
+            if stage == 1 && screen.contains("Script error") {
+                stage = 2;
+                return folder.save("extra.tern", "def step():\n    return 1\n");
+            }
+            if stage == 2 && screen.contains("two") && !screen.contains("Script error") {
+                folder.write("mended", "yes");
+                return HookActions {
+                    quit: true,
+                    ..HookActions::default()
+                };
+            }
+            HookActions::default()
+        })
+    }
+    play(
+        "new_module",
+        &[("main.tern", COUNTER)],
+        ON_TERMINAL,
+        hook,
+        mended,
+    );
+}
+
+#[test]
+fn f5_starts_again_and_a_file_that_cannot_start_waits_for_a_save() {
+    const RAISES: &str = "\
+import te
+count = 0
+def update(dt):
+    raise ValueError('first')
+def draw():
+    pass
+te.run(update, draw, fps=200, fixed_hz=200)
+";
+    fn hook() -> Hook {
+        let mut stage = 0;
+        let mut reached = 0;
+        Box::new(move |frame, grid, folder| {
+            assert!(frame < 8000, "stage {stage}:\n{}", text(grid));
+            let screen = text(grid);
+            let f5 = || HookActions {
+                events: vec![Event::Key(KeyEvent::press(Key::F(5)))],
+                ..HookActions::default()
+            };
+            match stage {
+                0 => {
+                    if let Some(now) = count(grid).filter(|&n| n >= 40) {
+                        reached = now;
+                        stage = 1;
+                        return folder.save("main.tern", RAISES);
+                    }
+                }
+                1 => {
+                    if screen.contains("first") {
+                        stage = 2;
+                        // Saved without telling: F5 reads it, and it does not compile.
+                        folder.write("main.tern", "def (\n");
+                        return f5();
+                    }
+                }
+                2 => {
+                    if screen.contains("SyntaxError") {
+                        assert!(screen.contains("Save the file to reload"), "{screen}");
+                        stage = 3;
+                        return folder.save("main.tern", FIXED);
+                    }
+                }
+                _ => {
+                    if screen.contains("two") && !screen.contains("error") {
+                        let now = count(grid).expect("the count");
+                        // Started again from nothing.
+                        assert!(now < reached, "{reached} then {now}");
+                        folder.write("mended", "yes");
+                        return HookActions {
+                            quit: true,
+                            ..HookActions::default()
+                        };
+                    }
+                }
+            }
+            HookActions::default()
+        })
+    }
+    play("f5", &[("main.tern", COUNTER)], ON_TERMINAL, hook, mended);
+}
+
+#[test]
+fn f5_runs_the_saved_file_from_the_start() {
+    const RAISES: &str = "\
+import te
+count = 0
+def update(dt):
+    raise ValueError('first')
+te.run(update, fps=200, fixed_hz=200)
+";
+    fn hook() -> Hook {
+        let mut stage = 0;
+        Box::new(move |frame, grid, folder| {
+            assert!(frame < 4000, "stage {stage}:\n{}", text(grid));
+            let screen = text(grid);
+            match stage {
+                0 if count(grid).is_some_and(|n| n >= 3) => {
+                    stage = 1;
+                    return folder.save("main.tern", RAISES);
+                }
+                1 if screen.contains("first") => {
+                    stage = 2;
+                    folder.write("main.tern", FIXED);
+                    return HookActions {
+                        events: vec![Event::Key(KeyEvent::press(Key::F(5)))],
+                        ..HookActions::default()
+                    };
+                }
+                2 if screen.contains("two") => {
+                    folder.write("mended", "yes");
+                    return HookActions {
+                        quit: true,
+                        ..HookActions::default()
+                    };
+                }
+                _ => {}
+            }
+            HookActions::default()
+        })
+    }
+    play(
+        "f5_run",
+        &[("main.tern", COUNTER)],
+        ON_TERMINAL,
+        hook,
+        mended,
+    );
+}

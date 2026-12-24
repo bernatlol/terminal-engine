@@ -85,6 +85,7 @@ fn bind(vm: &mut Vm, args: Args) -> VmResult<Value> {
         }
     };
     input::bind(&ctx(vm).shared, &action, &keys).map_err(raise)?;
+    crate::reload::binding(vm, &action, &keys);
     Ok(Value::None)
 }
 

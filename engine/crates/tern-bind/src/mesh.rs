@@ -171,7 +171,7 @@ static MESH: ClassSpec = ClassSpec {
 // ----- Material -----
 
 /// The payload of a `Material`: nothing until `__init__`.
-struct Held(Option<Material>);
+pub(crate) struct Held(pub(crate) Option<Material>);
 
 fn material_this(vm: &mut Vm, args: &Args) -> VmResult<Material> {
     let held = vm.receiver::<Held>(args.positional[0], "Material")?;

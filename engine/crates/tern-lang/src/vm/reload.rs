@@ -344,6 +344,16 @@ impl Vm {
             .collect()
     }
 
+    /// Puts a value in a cell that [`Vm::closure_cells`] gave.
+    pub fn set_closure_cell(&mut self, cell: &HostValue, value: &HostValue) {
+        let (cell, value) = (self.to_value(cell), self.to_value(value));
+        if let Value::Obj(cell) = cell
+            && let Object::Cell(content) = self.heap.get_mut(cell)
+        {
+            *content = value;
+        }
+    }
+
     /// The [`Vm::object_id`] of every object that is alive now, after collecting the garbage: what
     /// tells, later, an object that there was from one that was made since. (The place of one that
     /// is freed afterwards can be taken by a new one, which then passes for old.)
@@ -445,6 +455,25 @@ impl Vm {
             .attrs
             .names()
             .zip(class.attrs.values())
+            .map(|(name, value)| (self.symbols.name(name).clone(), value))
+            .collect();
+        Some(
+            attributes
+                .into_iter()
+                .map(|(name, value)| (name.to_string(), self.to_host(value)))
+                .collect(),
+        )
+    }
+
+    /// The attributes that an object of a class has of its own, in the order they were set;
+    /// `None` for anything else. It runs no code of the script.
+    pub fn instance_attributes(&mut self, value: &HostValue) -> Option<Vec<(String, HostValue)>> {
+        let value = self.to_value(value);
+        let instance = self.instance(value)?;
+        let attributes: Vec<(Rc<str>, Value)> = instance
+            .attrs
+            .names()
+            .zip(instance.attrs.values())
             .map(|(name, value)| (self.symbols.name(name).clone(), value))
             .collect();
         Some(
