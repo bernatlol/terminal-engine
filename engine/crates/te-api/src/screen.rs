@@ -45,6 +45,12 @@ pub(crate) struct State {
     composer: Composer,
     mode: ModeChoice,
     colors: ColorChoice,
+    /// What the script chose with `set_mode` or `.colors`, which a window that asks for nothing in
+    /// particular keeps.
+    chosen_mode: Option<ModeChoice>,
+    chosen_colors: Option<ColorChoice>,
+    /// Real pictures on the terminal, if it has them.
+    graphics: Option<Graphics>,
     /// A virtual screen of this many cells, centered in the terminal.
     size: Option<(u16, u16)>,
     /// The terminal's cells.
@@ -124,6 +130,9 @@ impl State {
             composer: Composer::new(EncodeOptions::default()),
             mode,
             colors,
+            chosen_mode: None,
+            chosen_colors: None,
+            graphics: None,
             size,
             terminal,
             offset: (0, 0),
@@ -131,7 +140,7 @@ impl State {
             inner: CellGrid::new(0, 0),
         };
         state.apply_options();
-        state.fit(terminal.0, terminal.1);
+        state.fit(terminal.0, terminal.1, None);
         state
     }
 
@@ -149,19 +158,34 @@ impl State {
     /// Sets up the screen of a window: what was asked for and what the terminal can do.
     pub(crate) fn open(&mut self, config: &RunConfig, caps: Caps, graphics: Option<Graphics>) {
         self.caps = caps;
-        self.mode = config.mode;
-        self.colors = config.colors;
+        self.mode = match config.mode {
+            ModeChoice::Auto => self.chosen_mode.unwrap_or_default(),
+            fixed => fixed,
+        };
+        self.colors = match config.colors {
+            ColorChoice::Auto => self.chosen_colors.unwrap_or_default(),
+            fixed => fixed,
+        };
         self.size = config.size;
-        self.screen.set_graphics(graphics);
+        self.graphics = graphics;
         self.screen.set_mode(resolve_mode(self.mode, &self.caps));
         self.apply_options();
     }
 
     /// Fits the screen to a terminal of `cols` x `rows`, keeping the text already written. Gives the
     /// new size in cells if it changed.
-    pub(crate) fn fit(&mut self, cols: u16, rows: u16) -> Option<(u16, u16)> {
+    pub(crate) fn fit(
+        &mut self,
+        cols: u16,
+        rows: u16,
+        graphics: Option<Graphics>,
+    ) -> Option<(u16, u16)> {
         self.terminal = (cols, rows);
+        self.graphics = graphics;
         let (w, h) = self.size.unwrap_or((cols, rows));
+        // A real picture cannot be cut: a screen that does not fit is drawn with characters.
+        let fits = w <= cols && h <= rows;
+        self.screen.set_graphics(self.graphics.filter(|_| fits));
         self.offset = (cols.saturating_sub(w) / 2, rows.saturating_sub(h) / 2);
         let changed = (w, h) != (self.screen.cols(), self.screen.rows());
         self.screen.fit(w, h);
@@ -240,6 +264,7 @@ pub fn set_mode(shared: &Shared, name: &str) -> ApiResult<()> {
     shared.with(|e| {
         let screen = &mut e.screen;
         screen.mode = choice;
+        screen.chosen_mode = Some(choice);
         screen.screen.set_mode(resolve_mode(choice, &screen.caps));
         screen.screen.canvas.clear(Rgba::BLACK);
     });
@@ -261,6 +286,7 @@ pub fn set_colors(shared: &Shared, name: &str) -> ApiResult<()> {
     let choice = ColorChoice::parse(name)?;
     shared.with(|e| {
         e.screen.colors = choice;
+        e.screen.chosen_colors = Some(choice);
         e.screen.apply_options();
     });
     Ok(())

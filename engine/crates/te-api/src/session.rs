@@ -389,8 +389,7 @@ impl<'a> Session<'a> {
         graphics: Option<Graphics>,
     ) -> std::result::Result<(), ScriptError> {
         let (resized, callback) = self.shared.with(|e| {
-            e.screen.screen.set_graphics(graphics);
-            let resized = e.screen.fit(cols, rows);
+            let resized = e.screen.fit(cols, rows, graphics);
             (resized, e.app.on_resize.clone())
         });
         match (resized, callback) {
@@ -615,7 +614,7 @@ fn prepare(shared: &Shared, config: &RunConfig) -> Result<Option<SharedBackend>>
         e.input.input.advance();
         e.input.input.set_release_events(releases);
         e.screen.open(config, caps, graphics);
-        e.screen.fit(cols, rows);
+        e.screen.fit(cols, rows, graphics);
         e.session.redraw = true;
         e.session.headless = config.headless;
     });

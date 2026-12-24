@@ -321,6 +321,68 @@ fn cls_forgets_text_and_the_canvas_is_kept() {
 }
 
 #[test]
+fn what_a_script_set_before_the_window_stays_unless_the_window_asks() {
+    for (mode, wanted) in [("auto", "braille"), ("quadrant", "quadrant")] {
+        let shared = Shared::new(headless(1));
+        screen::set_mode(&shared, "braille").unwrap();
+        screen::set_colors(&shared, "256").unwrap();
+        let mut host = MockHost::new();
+        let args = RunArgs {
+            mode: Some(te_api::config::ModeChoice::parse(mode).unwrap()),
+            ..RunArgs::default()
+        };
+        session::run(&shared, &mut host, Callbacks::default(), args).unwrap();
+        assert_eq!(screen::mode(&shared), wanted);
+        assert_eq!(screen::colors(&shared), "256");
+    }
+}
+
+/// A terminal with Sixel, in pixel mode: a fixed screen too big for it cannot be a picture.
+#[test]
+fn a_fixed_screen_bigger_than_the_terminal_is_drawn_with_characters() {
+    for (size, wanted) in [((20, 8), "pixel"), ((40, 8), "mosaic")] {
+        let mut launch = headless(100);
+        launch.options.headless = false;
+        launch.options.frames = None;
+        launch.open_terminal = Box::new(|| {
+            let mut backend = te_term::HeadlessBackend::new(30, 10);
+            backend.set_graphics(Some(te_term::Graphics {
+                protocol: te_term::Protocol::Sixel,
+                cell: (6, 12),
+                colors: 256,
+                max_size: None,
+            }));
+            Ok((
+                Box::new(backend) as Box<dyn te_api::Backend>,
+                screen::headless_caps(),
+            ))
+        });
+        let shared = Shared::new(launch);
+        let mut host = MockHost::new();
+        let engine = shared.clone();
+        let drawer = MockHost::function("draw", move |host, _| {
+            host.log.push(screen::mode(&engine).to_string());
+            te_api::app::quit(&engine);
+            Ok(Arg::None)
+        });
+        let callbacks = Callbacks {
+            update: None,
+            draw: Some(drawer),
+        };
+        let args = RunArgs {
+            mode: Some(te_api::config::ModeChoice::parse("pixel").unwrap()),
+            size: Some(size),
+            ..RunArgs::default()
+        };
+        session::run(&shared, &mut host, callbacks, args).unwrap();
+        assert_eq!(
+            host.take_log(),
+            ["terminal taken", wanted, "terminal given back"]
+        );
+    }
+}
+
+#[test]
 fn a_saved_capture_holds_the_pixels() {
     let folder = Folder::new("capture");
     let mut launch = headless(1);

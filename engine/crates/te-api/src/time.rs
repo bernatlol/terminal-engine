@@ -559,6 +559,9 @@ pub(crate) fn step(
     run_queued(shared, host, false)?;
     let tweens: Vec<TweenId> = shared.with(|e| e.time.tweens.keys().copied().collect());
     for id in tweens {
+        if crate::app::quitting(shared) {
+            break;
+        }
         step_tween(shared, host, id)?;
     }
     run_queued(shared, host, true)
