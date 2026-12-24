@@ -1,0 +1,9 @@
+[project]
+name = "options"
+version = "0.1.0"
+main = "main.tern"
+
+[window]
+title = "Star Catcher"
+mode = "half"
+fps = 60
