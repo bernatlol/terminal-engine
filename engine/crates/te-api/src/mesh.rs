@@ -9,7 +9,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use glam::{DVec2, DVec3};
+use glam::{DVec2, DVec3, Vec3};
 use te_3d::{GridMap, Shading};
 use te_gfx::Rgba;
 use te_scene::{NodeKind, Tree};
@@ -522,23 +522,27 @@ pub fn grid_slide(
     }
     let end = shared.with(|e| {
         with_grid(&mut e.node.tree, node, "slide", |map| {
-            // A movement longer than the map would only skip over walls.
+            // A movement longer than the map would only skip over walls. The height plays no part,
+            // so it must not shorten the rest.
             let longest = (map.width() + map.depth() + 2) as f32;
-            map.slide(start, step.clamp_length_max(longest), radius as f32)
+            let flat = Vec3::new(step.x, 0.0, step.z);
+            map.slide(start, flat.clamp_length_max(longest), radius as f32)
         })
     })?;
-    // The map works in single precision: an axis that no wall held back gets exactly what was asked.
-    let axis = |from: f64, asked: f64, moved: f32, step: f32| {
-        if (moved - step).abs() <= 1.0e-4 * step.abs().max(1.0) {
+    // The map works in single precision: an axis that no wall held back gets exactly what was asked,
+    // and one that a wall did stop gets the place the map found, never a step into the wall. The
+    // slack is only rounding: anything wider lets many small steps creep through a wall.
+    let axis = |from: f64, asked: f64, start: f32, end: f32, step: f32| {
+        let slack = 4.0 * f32::EPSILON * start.abs().max(1.0);
+        if (end - start - step).abs() <= slack {
             from + asked
         } else {
-            from + f64::from(moved)
+            f64::from(end)
         }
     };
-    let moved = end - start;
     Ok(DVec3::new(
-        axis(from.x, movement.x, moved.x, step.x),
+        axis(from.x, movement.x, start.x, end.x, step.x),
         from.y + movement.y,
-        axis(from.z, movement.z, moved.z, step.z),
+        axis(from.z, movement.z, start.z, end.z, step.z),
     ))
 }

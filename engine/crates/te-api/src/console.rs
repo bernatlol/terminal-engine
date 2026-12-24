@@ -44,7 +44,7 @@ impl State {
         }
     }
 
-    fn keep(&mut self, text: &str) {
+    pub(crate) fn keep(&mut self, text: &str) {
         for (at, piece) in text.split('\n').enumerate() {
             if at > 0 {
                 let line = std::mem::take(&mut self.partial);

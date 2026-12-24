@@ -648,6 +648,17 @@ pub fn vector(shared: &Shared, node: NodeId, field: Field) -> ApiResult<Vector> 
 
 /// Sets a vector property.
 pub fn set_vector(shared: &Shared, node: NodeId, field: Field, value: Vector) -> ApiResult<()> {
+    let finite = match value {
+        Vector::V2(v) => v.is_finite(),
+        Vector::V3(v) => v.is_finite(),
+        _ => true,
+    };
+    if !finite {
+        return Err(ApiError::value(format!(
+            "{} must be finite numbers",
+            field.name()
+        )));
+    }
     shared.with(|e| {
         let tree = &mut e.node.tree;
         let place = tree.place(node);

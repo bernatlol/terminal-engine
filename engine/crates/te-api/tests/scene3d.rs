@@ -853,6 +853,27 @@ fn a_grid_map_is_read_changed_and_walked() {
     assert_eq!(stopped.z, 2.0);
     let far = mesh::grid_slide(&shared, map, from, DVec3::new(1e9, 0.0, -1e9), 5.0).unwrap();
     assert!(far.is_finite() && far.x < 2.0 && far.z >= 1.0, "{far}");
+    // Height never shortens the walk.
+    let deep = mesh::grid_slide(&shared, map, from, DVec3::new(0.0, -1000.0, 0.4), 0.2).unwrap();
+    assert!((deep.z - 1.9).abs() < 1.0e-6, "{deep}");
+
+    // Many tiny steps against a wall stop at it, never creep through.
+    let mut at = DVec3::new(1.5, 0.5, 1.5);
+    for _ in 0..20_000 {
+        at = mesh::grid_slide(&shared, map, at, DVec3::new(-0.000_09, 0.0, 0.0), 0.2).unwrap();
+    }
+    assert!((at.x - 1.2).abs() < 0.01, "{at}");
+
+    // Pushing at a shallow angle never leaves it stuck: it still moves along the wall.
+    for nudge in 0..200 {
+        let mut at = DVec3::new(1.3 + f64::from(nudge) * 0.000_37, 0.5, 1.3);
+        for _ in 0..12 {
+            at = mesh::grid_slide(&shared, map, at, DVec3::new(-0.05, 0.0, 0.004), 0.2).unwrap();
+        }
+        let along = mesh::grid_slide(&shared, map, at, DVec3::new(0.0, 0.0, 0.05), 0.2).unwrap();
+        assert!(along.z > at.z + 0.01, "stuck at {at} from nudge {nudge}");
+    }
+
     for (from, step, radius) in [
         (DVec3::splat(f64::NAN), DVec3::X, 0.2),
         (from, DVec3::splat(1e300), 0.2),
@@ -933,9 +954,16 @@ fn hostile_worlds_do_not_crash_the_renderers() {
             node3d::set_fog(&world.shared, environment, Some(fog.unwrap())).unwrap();
             for &id in &ids {
                 if node3d::vector_field(&world.shared, id, "position").is_some() {
-                    world.place(id, Field::Position, bad, 0.0, bad);
-                    world.place(id, Field::Scale, bad, bad, 1.0);
-                    world.place(id, Field::Rotation, bad, 0.0, 0.0);
+                    // A place that is not a number is refused; any finite one is drawn or left out.
+                    for (field, x, y, z) in [
+                        (Field::Position, bad, 0.0, bad),
+                        (Field::Scale, bad, bad, 1.0),
+                        (Field::Rotation, bad, 0.0, 0.0),
+                    ] {
+                        let value = Vector::V3(DVec3::new(x, y, z));
+                        let set = node::set_vector(&world.shared, id, field, value);
+                        assert_eq!(set.is_ok(), bad.is_finite(), "{bad}: {set:?}");
+                    }
                 }
                 for property in [
                     Property::Fov,

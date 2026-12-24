@@ -234,6 +234,14 @@ fn vector_properties() {
         node::vector(shared, child.id(), Field::Rotation),
         Ok(v3(0.0, 1.0, 0.0))
     );
+    for bad in [f64::NAN, f64::INFINITY] {
+        let error = node::set_vector(shared, child.id(), Field::Position, v3(bad, 0.0, 0.0));
+        assert_eq!(error.unwrap_err().kind, ErrorKind::Value);
+    }
+    assert_eq!(
+        node::vector(shared, child.id(), Field::Position),
+        Ok(v3(2.0, 0.0, 0.0))
+    );
     let flat = Vector::V2(DVec2::ONE);
     let error = node::set_vector(shared, child.id(), Field::Scale, flat).unwrap_err();
     assert_eq!(error.message, "scale must be a vec3, not a vec2");

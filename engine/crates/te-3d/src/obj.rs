@@ -195,7 +195,30 @@ fn find_file(folder: &Path, name: &str) -> Option<PathBuf> {
         .iter()
         .filter(|n| !is_remote(n))
         .flat_map(|n| [folder.join(n), folder.join(n.replace('\\', "/"))])
-        .find(|path| path.is_file())
+        .find(|path| !links_to_network(path) && path.is_file())
+}
+
+/// `true` when `path` goes through a link to a place on the network. Following such a link, even only
+/// to ask whether there is a file, would give that host the sign-in of the user.
+fn links_to_network(path: &Path) -> bool {
+    let mut prefix = PathBuf::new();
+    for part in path.components() {
+        prefix.push(part);
+        let mut at = prefix.clone();
+        // A link may lead to another link; a chain longer than this leads nowhere useful.
+        for _ in 0..8 {
+            let Ok(target) = std::fs::read_link(&at) else {
+                break;
+            };
+            if is_remote(&target.to_string_lossy()) {
+                return true;
+            }
+            at = at
+                .parent()
+                .map_or_else(|| target.clone(), |p| p.join(&target));
+        }
+    }
+    false
 }
 
 /// `true` for a name that Windows reads as a place on the network: `\\host\share`, or the same written
@@ -447,6 +470,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_place_on_the_network_is_not_followed() {
+        let dir = folder("network-link");
+        std::os::unix::fs::symlink("//host/share/skin.png", dir.join("direct.png")).unwrap();
+        std::os::unix::fs::symlink("direct.png", dir.join("twice.png")).unwrap();
+        std::os::unix::fs::symlink("//host/share", dir.join("there")).unwrap();
+        std::fs::write(dir.join("real.png"), "x").unwrap();
+        for bad in ["direct.png", "twice.png", "there/skin.png"] {
+            assert!(links_to_network(&dir.join(bad)), "{bad}");
+            assert_eq!(find_file(&dir, bad), None, "{bad}");
+        }
+        assert_eq!(find_file(&dir, "real.png"), Some(dir.join("real.png")));
     }
 
     #[test]
