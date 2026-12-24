@@ -556,6 +556,7 @@ impl Vm {
             _ => match self.heap.as_str(value) {
                 Some(text) => {
                     let text = text.clone();
+                    self.work_bytes(text.len())?;
                     format_str(&text, spec)
                 }
                 None => Err(type_error(format!(
@@ -668,7 +669,9 @@ impl Vm {
                         }));
                     }
                     let field: String = chars[i + 1..end].iter().collect();
-                    out.push_str(&self.format_one(&field, args, keywords, numbering, depth)?);
+                    let piece = self.format_one(&field, args, keywords, numbering, depth)?;
+                    self.work_bytes(piece.len())?;
+                    out.push_str(&piece);
                     check_length(out.len())?;
                     self.built(out.len())?;
                     i = end + 1;
@@ -1225,6 +1228,7 @@ impl Vm {
                     )));
                 }
             };
+            self.work_bytes(piece.len())?;
             out.push_str(&piece);
             check_length(out.len())?;
             self.built(out.len())?;

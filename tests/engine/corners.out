@@ -1,0 +1,19 @@
+given
+pressed again
+pressed twice
+harder
+kept
+ui.Slider: max must not be less than min, and min is 100 and max is 0
+ui.Slider: max must not be less than min, and min is 200 and max is 100
+ui.Slider: max must not be less than min, and min is 0 and max is -1
+200.0 300.0 250.0 5.0
+changed True
+True
+left coin
+busy other 30
+arrived coin
+30 8 2 3
+13
+exit taker 30
+exit leaf
+float True

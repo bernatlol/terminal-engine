@@ -7,14 +7,22 @@
 
 use super::Vm;
 use super::error::{VmResult, type_error};
-use super::hash::{HashError, hash_slice, hash_tuple};
+use super::hash::{Cut, HashError, hash_slice, hash_tuple};
 use super::object::Object;
-use super::ops::DEPTH_LIMIT;
+use super::ops::{DEPTH_LIMIT, too_deep};
 use super::set::{Probe, Step};
 use super::special::Special;
 use super::value::Value;
 
 impl Vm {
+    /// The error of a comparison of keys that could not be finished.
+    pub(super) fn cut_short(&mut self, _: Cut) -> Box<super::PyError> {
+        if self.heap.eq_overflow.replace(false) {
+            return too_deep();
+        }
+        super::PyError::interrupt(self.heap.meter.take().unwrap_or_default())
+    }
+
     /// Whether comparing this key with another may take the machine.
     pub(super) fn needs_machine(&self, key: Value) -> bool {
         self.heap.needs_machine(key, 0)
@@ -33,6 +41,9 @@ impl Vm {
     fn hash_with_methods(&mut self, value: Value) -> VmResult<Result<u64, HashError>> {
         let (items, slice) = match self.heap.object(value) {
             Some(Object::Instance(_)) => return self.instance_hash(value),
+            Some(Object::Tuple(tuple)) if self.heap.keys_by_class(tuple) => {
+                return self.instance_hash(value);
+            }
             Some(Object::Tuple(tuple)) if tuple.hash.get() != 0 => {
                 let deep = self.hash_depth + tuple.height.get() > DEPTH_LIMIT;
                 return Ok(match deep {
@@ -60,6 +71,23 @@ impl Vm {
                 _ => hash_slice(hashes),
             }),
         )
+    }
+
+    /// What `tuple.__hash__` gives: the hash of the items, whatever the class of the tuple says.
+    pub(super) fn item_hash(&mut self, value: Value) -> VmResult<Result<u64, HashError>> {
+        let Some(Object::Tuple(tuple)) = self.heap.object(value) else {
+            return self.hash_of(value);
+        };
+        let items = tuple.to_vec();
+        if self.hash_depth >= DEPTH_LIMIT {
+            return Ok(Err(HashError::TooDeep));
+        }
+        let roots = self.root_all(&[value]);
+        self.hash_depth += 1;
+        let hashes = self.hash_items(items);
+        self.hash_depth -= 1;
+        self.roots.truncate(roots);
+        Ok(hashes?.map(hash_tuple))
     }
 
     fn hash_items(&mut self, items: Vec<Value>) -> VmResult<Result<Vec<u64>, HashError>> {
@@ -127,7 +155,9 @@ impl Vm {
     ) -> VmResult<Option<usize>> {
         let table = self.dict(dict);
         if !table.custom && !self.needs_machine(key) {
-            return Ok(table.find(&self.heap, hash, key));
+            return table
+                .find(&self.heap, hash, key)
+                .map_err(|cut| self.cut_short(cut));
         }
         let roots = self.root_all(&[dict, key]);
         let found = self.search_dict(dict, hash, key);
@@ -162,7 +192,9 @@ impl Vm {
     pub(super) fn set_probe(&mut self, set: Value, hash: u64, key: Value) -> VmResult<Probe> {
         let table = self.set(set);
         if !table.custom && !self.needs_machine(key) {
-            return Ok(table.probe(&self.heap, hash, key));
+            return table
+                .probe(&self.heap, hash, key)
+                .map_err(|cut| self.cut_short(cut));
         }
         let roots = self.root_all(&[set, key]);
         let found = self.search_set(set, hash, key);

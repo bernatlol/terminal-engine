@@ -349,6 +349,10 @@ impl Vm {
         let classes = match self.heap.object(typ) {
             Some(Object::Tuple(items)) => items
                 .iter()
+                .inspect(|_| {
+                    // A stop is raised before the next instruction.
+                    self.heap.charge(1);
+                })
                 .map(|&item| catchable(item))
                 .collect::<VmResult<Vec<ObjRef>>>()?,
             _ => vec![catchable(typ)?],

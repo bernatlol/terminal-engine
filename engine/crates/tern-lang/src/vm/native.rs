@@ -344,7 +344,7 @@ impl Vm {
             }
             return Ok(());
         }
-        let symbol = self.symbols.intern(name);
+        let symbol = self.attribute_symbol(name);
         let Value::Obj(r) = module else {
             return Ok(());
         };

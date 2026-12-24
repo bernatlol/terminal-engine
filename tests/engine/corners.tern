@@ -1,0 +1,169 @@
+# tern run: --size 60x20 --mode half --frames 40 --keys 3:ctrl+s
+# What a delivery still carries after an earlier handler took it apart, callbacks that call their
+# base, tweens of whole numbers, and errors of a tween that are at its line.
+import te
+from te import Area, Body, Image, Node, Sprite, SpriteSheet, color, shapes, ui, vec2
+
+app = te.App()
+world = app.root
+
+
+def churn():
+    return [[i] * 20 for i in range(30)]
+
+
+# A kill zone takes a body away before the zone that it has just entered hears of it.
+def gone(body):
+    print("left", body.name)
+    body.parent.remove(body)
+
+
+def busy(body):
+    print("busy", body.name, len(churn()))
+
+
+def arrived(body):
+    churn()
+    print("arrived", body.name)
+
+
+def zone(name, x, **more):
+    return world.add(Area(shapes.Rect(10, 10), name=name, position=vec2(x, 0), **more))
+
+
+zone("first", 0, mask=1).body_exited.connect(gone)
+zone("second", 100, mask=2).body_entered.connect(busy)
+zone("third", 20, mask=1).body_entered.connect(arrived)
+
+
+class Mover(Node):
+    def update(self, dt):
+        if te.frame == 3:
+            world.find("coin").position = vec2(20, 0)
+            world.find("other").position = vec2(100, 0)
+
+
+def make_bodies():
+    world.add(Body(shapes.Rect(4, 4), name="coin", kind="kinematic"))
+    world.add(Body(shapes.Rect(4, 4), name="other", kind="kinematic", layer=2,
+                   position=vec2(200, 0)))
+    world.add(Mover())
+
+
+make_bodies()
+
+
+# An `exit` that takes away what kept a node whose own `exit` is still to come.
+class Leaf(Node):
+    def exit(self):
+        churn()
+        print("exit", self.name)
+
+
+class Taker(Node):
+    def exit(self):
+        world.remove(world.find("branch"))
+        print("exit", self.name, len(churn()))
+
+
+def make_leaves():
+    holder = world.add(Node(name="holder"))
+    holder.add(Taker(name="taker"))
+    world.add(Node(name="branch")).add(Leaf(name="leaf"))
+
+
+make_leaves()
+
+
+def free_leaves():
+    world.find("holder").queue_free()
+    world.find("leaf").queue_free()
+
+
+te.after(0.2, free_leaves)
+
+
+# `super()` of a callback that a method of the class replaces.
+class Ticks(ui.Checkbox):
+    def on_change(self, value):
+        super().on_change(value)
+        print("changed", value)
+
+
+class Press(ui.Button):
+    def on_click(self):
+        super().on_click()
+        print("pressed", self.text)
+
+
+class Harder(Press):
+    def on_click(self):
+        super().on_click()
+        print("harder")
+
+
+class Plain(ui.Button):
+    def press(self):
+        super().on_click()
+
+
+ticks = world.add(Ticks("t", shortcut="ctrl+s"))
+press = Harder("go", on_click=lambda: print("given"))
+press.on_click()
+Press("again").on_click()
+Harder("twice").on_click()
+plain = Plain("p", on_click=lambda: print("kept"))
+plain.press()
+
+
+# A slider whose ends are the wrong way round would not move.
+for make in (lambda: ui.Slider(100, 0), lambda: ui.Slider(min=200), lambda: ui.Slider(max=-1)):
+    try:
+        make()
+    except ValueError as error:
+        print(error)
+slider = ui.Slider(200, 300, value=250)
+print(slider.min, slider.max, slider.value, ui.Slider(5, 5).max)
+
+
+# Tweens of whole numbers.
+box = world.add(ui.Panel("box", width=10, height=4, gap=0))
+image = Image.new(16, 4, color("#3060c0"))
+sprite = world.add(Sprite(SpriteSheet(image, 4, 4), position=vec2(30, 10)))
+widths = []
+
+
+async def grow():
+    for name, to in (("width", 30), ("height", 8), ("gap", 2)):
+        te.tween(box, name, to, 0.1)
+    await te.tween(sprite, "frame", 3, 0.1)
+    print(box.width, box.height, box.gap, sprite.frame)
+    await te.tween(box, "width", 12.6, 0.05)
+    print(box.width)
+
+
+te.spawn(grow())
+
+
+class Watch(Node):
+    def update(self, dt):
+        if len(widths) < 3:
+            widths.append(box.width)
+        elif len(widths) == 3:
+            widths.append(None)
+            print(all(type(width) is int for width in widths[:3]))
+
+
+world.add(Watch())
+
+
+# A plain attribute that starts whole moves through every value in between.
+class Meter:
+    def __init__(self):
+        self.level = 0
+
+
+meter = Meter()
+te.after(0.4, lambda: te.tween(meter, "level", 1, 0.1, ease="linear"))
+te.after(0.45, lambda: print(type(meter.level).__name__, 0 < meter.level < 1))
+app.run()

@@ -10,7 +10,7 @@ use te_api::{
     ApiError, Arg, ErrorClass, ErrorFrame, Interrupt, MemoryStats, Obj, Resumed, ScriptError,
     ScriptHost, TargetKey, Virtual, VirtualSet, WeakObj,
 };
-use tern_lang::{Args, HostValue, Native, Resume, Value, Vm, VmResult, WeakHandle};
+use tern_lang::{Args, HostValue, Native, Resume, TraceEntry, Value, Vm, VmResult, WeakHandle};
 
 use crate::context::{Ctx, ctx};
 use crate::math::{ColorObject, new_color, new_vector};
@@ -148,6 +148,17 @@ impl<'a> TernHost<'a> {
         self.vm.invoke(function, &args, &[]).map_err(engine_side)
     }
 
+    /// The exception of an error that the engine makes, as if a script had raised it.
+    fn raise(&mut self, kind: te_api::ErrorKind, message: &str) -> Option<tern_lang::ScriptError> {
+        let kind = KINDS.iter().position(|&k| k == kind).unwrap_or(4);
+        let raise = self.vm.to_host(Value::Native(&RAISE));
+        let args = [
+            HostValue::Int(kind as i64),
+            HostValue::Str(message.to_string()),
+        ];
+        self.vm.invoke(&raise, &args, &[]).err()
+    }
+
     /// A result of a function that must not be `async`.
     fn not_a_coroutine(&mut self, result: HostValue, what: &str) -> Result<(), ScriptError> {
         if !matches!(result, HostValue::Object(_)) || !self.vm.is_coroutine_value(&result) {
@@ -259,15 +270,8 @@ impl ScriptHost for TernHost<'_> {
     fn throw(&mut self, coroutine: &Obj, error: &ApiError) -> Result<Resumed, ScriptError> {
         let coroutine = held(coroutine);
         let _deadline = self.ctx.watchdog.scope(1);
-        let kind = KINDS.iter().position(|&k| k == error.kind).unwrap_or(4);
-        let raise = self.vm.to_host(Value::Native(&RAISE));
-        let args = [
-            HostValue::Int(kind as i64),
-            HostValue::Str(error.message.clone()),
-        ];
-        let raised = match self.vm.invoke(&raise, &args, &[]) {
-            Err(raised) => raised,
-            Ok(_) => return Err(ApiError::runtime(error.message.clone()).into()),
+        let Some(raised) = self.raise(error.kind, &error.message) else {
+            return Err(ApiError::runtime(error.message.clone()).into());
         };
         let step = self.vm.throw(&coroutine, &raised);
         self.coroutine_step(&coroutine, step)
@@ -351,6 +355,45 @@ impl ScriptHost for TernHost<'_> {
         let _deadline = self.ctx.watchdog.scope(1);
         let value = from_arg(self.vm, &value);
         self.vm.set_attr(&object, name, &value).map_err(engine_side)
+    }
+
+    fn is_type_error(&mut self, error: &ScriptError) -> bool {
+        error
+            .raised
+            .as_ref()
+            .and_then(|raised| raised.downcast_ref::<tern_lang::ScriptError>())
+            .is_some_and(|own| own.type_name == "TypeError")
+    }
+
+    fn call_site(&mut self) -> Option<Obj> {
+        self.vm.call_site().map(Obj::new)
+    }
+
+    fn add_call_site(&mut self, site: &Obj, error: ScriptError) -> ScriptError {
+        let Some(site) = site.downcast_ref::<TraceEntry>() else {
+            return error;
+        };
+        let _deadline = self.ctx.watchdog.scope(1);
+        let own = match error
+            .raised
+            .as_ref()
+            .and_then(|raised| raised.downcast_ref::<tern_lang::ScriptError>())
+        {
+            Some(own) => own.clone(),
+            // An error that the engine made: its exception object is made here.
+            None => match error.kind {
+                Some(kind) => match self.raise(kind, &error.message) {
+                    Some(own) => own,
+                    None => return error,
+                },
+                None => return error,
+            },
+        };
+        // What stops the program is left as it is.
+        if own.class != tern_lang::ErrorClass::Error {
+            return error;
+        }
+        engine_side(self.vm.add_call_site(&own, site.clone()))
     }
 
     fn value_key(&mut self, value: &Arg) -> u64 {

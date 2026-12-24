@@ -131,7 +131,13 @@ struct Tween {
     key: TargetKey,
     /// Read at the first step.
     from: Option<Value>,
+    /// Whether what was read is a whole number, and whether the attribute then refused one with
+    /// decimals: from then on it is given rounded.
+    whole: bool,
+    rounds: bool,
     to: Arg,
+    /// Where `te.tween` was called, for the traceback of an error at a later step.
+    site: Option<Obj>,
     /// Steps done, and in all.
     done: u64,
     steps: u64,
@@ -407,6 +413,7 @@ pub fn tween(
     for id in replaced {
         cancel_tween(shared, id);
     }
+    let site = host.call_site();
     Ok(shared.with(|e| {
         let hz = f64::from(e.time.hz);
         let tween = Tween {
@@ -414,7 +421,10 @@ pub fn tween(
             property: property.to_string(),
             key,
             from: None,
+            whole: false,
+            rounds: false,
             to,
+            site,
             done: 0,
             // `as` saturates.
             steps: ((duration * hz - 1.0e-9).ceil() as u64).max(1),
@@ -433,11 +443,16 @@ fn step_tween(
     host: &mut dyn ScriptHost,
     id: TweenId,
 ) -> std::result::Result<(), ScriptError> {
+    let site = shared.with(|e| e.time.tweens.get(&id).and_then(|t| t.site.clone()));
     let moved = move_tween(shared, host, id);
-    if moved.is_err() {
-        cancel_tween(shared, id);
-    }
-    moved
+    let Err(error) = moved else {
+        return Ok(());
+    };
+    cancel_tween(shared, id);
+    Err(match site {
+        Some(site) => host.add_call_site(&site, error),
+        None => error,
+    })
 }
 
 fn move_tween(
@@ -455,6 +470,13 @@ fn move_tween(
         Some(from) => from,
         None => {
             let now = host.get_attr(&object, &property)?;
+            if matches!(now, Arg::Int(_)) {
+                shared.with(|e| {
+                    if let Some(t) = e.time.tweens.get_mut(&id) {
+                        t.whole = true;
+                    }
+                });
+            }
             Value::of(&now).ok_or_else(|| {
                 ScriptError::from(ApiError::type_error(format!(
                     "te.tween: {property} is not a number, a vector or a color"
@@ -481,11 +503,47 @@ fn move_tween(
             "te.tween: {property} and the value to reach are of different types"
         )))
     })?;
-    host.set_attr(&object, &property, value)?;
+    set(shared, host, id, (&object, &property), value)?;
     if last {
         cancel_tween(shared, id);
     }
     Ok(())
+}
+
+/// Writes the value of a step. An attribute that holds a whole number and refuses one with
+/// decimals, such as the width of a widget, gets them rounded.
+fn set(
+    shared: &Shared,
+    host: &mut dyn ScriptHost,
+    id: TweenId,
+    (object, property): (&Obj, &str),
+    value: Arg,
+) -> std::result::Result<(), ScriptError> {
+    let Some((whole, rounds)) =
+        shared.with(|e| e.time.tweens.get(&id).map(|t| (t.whole, t.rounds)))
+    else {
+        return host.set_attr(object, property, value);
+    };
+    let Arg::Float(number) = value else {
+        return host.set_attr(object, property, value);
+    };
+    // `as` saturates.
+    let rounded = Arg::Int(number.round() as i64);
+    if rounds {
+        return host.set_attr(object, property, rounded);
+    }
+    match host.set_attr(object, property, value) {
+        Err(error) if whole && host.is_type_error(&error) => {
+            host.set_attr(object, property, rounded)?;
+            shared.with(|e| {
+                if let Some(t) = e.time.tweens.get_mut(&id) {
+                    t.rounds = true;
+                }
+            });
+            Ok(())
+        }
+        set => set,
+    }
 }
 
 /// Puts a task back to sleep, or closes it if it was cancelled while it ran.

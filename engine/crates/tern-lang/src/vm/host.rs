@@ -16,7 +16,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::bytecode::{Program, Suspends};
+use crate::bytecode::{CodeKind, Program, Suspends};
 
 use super::error::{ExcKind, PyError, TraceEntry, VmResult, error, type_error};
 use super::generator::{Input, Step};
@@ -284,18 +284,28 @@ impl Vm {
     /// Undoes one [`Vm::keep`].
     pub fn unkeep(&mut self, owner: &HostValue, value: &HostValue) {
         let owner = self.to_value(owner);
-        let Some(count) = self.instance(owner).map(|instance| instance.kept.len()) else {
+        let wanted = match value {
+            HostValue::Str(_) => Value::Undefined,
+            _ => self.to_value(value),
+        };
+        let Some(instance) = self.instance(owner) else {
             return;
         };
-        for at in 0..count {
-            let kept = self.instance(owner).expect("the owner").kept[at];
-            if self.is_value(kept, value) {
-                self.instance_mut(owner)
-                    .expect("the owner")
-                    .kept
-                    .swap_remove(at);
-                return;
-            }
+        let matches = |kept: Value| match value {
+            HostValue::Str(text) => self.heap.as_str(kept).is_some_and(|s| *s == **text),
+            _ => kept.identical(wanted),
+        };
+        // From both ends at once: things are mostly given up in the order they were kept, or in the
+        // reverse one, and an owner can keep very many, as a node does its children.
+        let kept = &instance.kept;
+        let length = kept.len();
+        let found = (0..length.div_ceil(2)).find_map(|from| {
+            [from, length - 1 - from]
+                .into_iter()
+                .find(|&at| matches(kept[at]))
+        });
+        if let Some(at) = found {
+            self.instance_mut(owner).expect("the owner").kept.remove(at);
         }
     }
 
@@ -408,6 +418,47 @@ impl Vm {
             e.interrupted = Some(code);
         }
         e
+    }
+
+    /// Where the running script is, as the innermost line a traceback would show, for a native
+    /// function to remember with something that runs later. `None` when no script is running.
+    pub fn call_site(&self) -> Option<TraceEntry> {
+        let mut line = None;
+        for (at, frame) in self.frames.iter().enumerate().rev() {
+            if frame.code.hidden {
+                continue;
+            }
+            let ip = match self.frames.get(at + 1) {
+                Some(_) => frame.ip,
+                None => self.ip,
+            };
+            let here = frame
+                .code
+                .spans
+                .get(ip.saturating_sub(1))
+                .map_or(0, |s| s.line);
+            // A comprehension shows as the function around it, at the line in it.
+            let line = *line.get_or_insert(here);
+            if frame.code.kind != CodeKind::Comprehension {
+                return Some(TraceEntry {
+                    source: frame.code.source.clone(),
+                    line,
+                    name: frame.code.name.clone(),
+                });
+            }
+        }
+        None
+    }
+
+    /// The error with a place of [`Vm::call_site`] in its traceback, as the caller of everything in
+    /// it: what led to the error without being on the stack when it happened.
+    pub fn add_call_site(&mut self, error: &ScriptError, site: TraceEntry) -> ScriptError {
+        let added = self.guarded(|vm| -> VmResult<()> {
+            let mut e = vm.reraise(error);
+            vm.add_trace(&mut e, site);
+            Err(e)
+        });
+        added.expect_err("it always fails")
     }
 
     /// Calls a value with positional and keyword arguments.
@@ -901,7 +952,7 @@ impl Vm {
     /// once. It also stops a loop that builds more than the limit of memory has room for.
     #[inline]
     pub(super) fn work(&mut self, steps: usize) -> VmResult<()> {
-        if self.heap.runaway {
+        if self.heap.runaway && self.ran_away() {
             return Err(Self::memory_error());
         }
         if self.heap.meter.count(steps) {
