@@ -10,7 +10,7 @@ use super::builtins::type_hash;
 use super::class::{Layout, Symbol};
 use super::dict::{Dict, DictKind};
 use super::error::{ExcKind, Missing, VmResult, error, type_error};
-use super::methods::{find_method, is_class_method, object};
+use super::methods::{find_method, is_class_method, object, tuple_slot};
 use super::native::BindHook;
 use super::object::{Object, Property, Super, Tuple, TypeId};
 use super::special::Special;
@@ -52,6 +52,7 @@ impl Vm {
         match class.layout {
             Layout::Object => object::of_object(name),
             Layout::Exception(ExcKind::BaseException) => object::of_exception(name),
+            Layout::Builtin(TypeId::Tuple) => tuple_slot(name),
             _ => None,
         }
     }
@@ -670,7 +671,8 @@ impl Vm {
             unreachable!("checked above");
         };
         let mut attributes = function.attributes.take().unwrap_or_default();
-        match attributes.find(&self.heap, hash, key) {
+        // The keys are strings, whose comparisons are never cut short.
+        match attributes.find(&self.heap, hash, key).unwrap_or(None) {
             Some(at) => attributes.set_value(at, value),
             None => attributes.push(hash, key, value),
         }
@@ -700,7 +702,7 @@ impl Vm {
             "__module__" => self.heap.as_str(value).map(|text| text.into_rc()),
             _ => None,
         };
-        let symbol = self.symbols.intern(name);
+        let symbol = self.attribute_symbol(name);
         self.symbols.changed(symbol);
         if let Object::Class(data) = self.heap.get_mut(class) {
             if let Some(module) = module {
@@ -813,7 +815,7 @@ impl Vm {
         let Some(mut attributes) = function.attributes.take() else {
             return Err(self.no_attribute(object, name));
         };
-        let found = attributes.find(&self.heap, hash, key);
+        let found = attributes.find(&self.heap, hash, key).unwrap_or(None);
         if let Some(at) = found {
             attributes.remove(at);
         }

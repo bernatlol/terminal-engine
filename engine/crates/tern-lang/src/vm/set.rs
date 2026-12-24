@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 
+use super::hash::Cut;
 use super::heap::Heap;
 use super::value::Value;
 
@@ -153,19 +154,32 @@ impl Set {
         }
     }
 
-    pub fn probe(&self, heap: &Heap, hash: u64, key: Value) -> Probe {
+    pub fn probe(&self, heap: &Heap, hash: u64, key: Value) -> Result<Probe, Cut> {
         let mut walk = self.walk(hash);
         loop {
             match self.step(&mut walk, hash) {
-                Step::Candidate(at, found) if heap.key_eq(found, key) => return Probe::Found(at),
-                Step::Candidate(..) => {}
-                Step::Vacant { at, reused } => return Probe::Vacant { at, reused },
+                Step::Candidate(at, found) => {
+                    if heap.key_eq(found, key)? {
+                        return Ok(Probe::Found(at));
+                    }
+                }
+                Step::Vacant { at, reused } => return Ok(Probe::Vacant { at, reused }),
             }
         }
     }
 
-    pub fn contains(&self, heap: &Heap, hash: u64, key: Value) -> bool {
-        matches!(self.probe(heap, hash, key), Probe::Found(_))
+    /// Where a member that differs from all the others goes, and whether the slot was used.
+    pub fn vacant(&self, hash: u64) -> (usize, bool) {
+        let mut walk = self.walk(hash);
+        loop {
+            if let Step::Vacant { at, reused } = self.step(&mut walk, hash) {
+                return (at, reused);
+            }
+        }
+    }
+
+    pub fn contains(&self, heap: &Heap, hash: u64, key: Value) -> Result<bool, Cut> {
+        Ok(matches!(self.probe(heap, hash, key)?, Probe::Found(_)))
     }
 
     /// Puts a key where [`Set::probe`] said it was missing.

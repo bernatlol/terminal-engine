@@ -317,6 +317,9 @@ impl Vm {
             pattern_error: Value::None,
             file_class: None,
         };
+        vm.heap.key_names = Some(
+            [special::Special::Hash, special::Special::Eq].map(|s| vm.special_names[s as usize]),
+        );
         vm.define_builtins();
         vm.sys_modules = vm.new_dict();
         vm
@@ -429,6 +432,19 @@ impl Vm {
     pub fn collect_garbage(&mut self) {
         self.handles.reclaim();
         self.weak_handles.reclaim();
+        self.mark_reachable();
+        self.free_dead_modules();
+        // A file that is about to be freed writes itself.
+        let heap = &self.heap;
+        self.written_files.retain(|&file| heap.is_marked(file));
+        let heap = &self.heap;
+        self.weak_handles.forget(|r| heap.is_marked(r));
+        self.heap.sweep();
+    }
+
+    /// Marks in the heap everything that the program can reach.
+    fn mark_reachable(&mut self) {
+        self.heap.set_outside(self.symbols.bytes());
         let mut work = Vec::new();
         for &value in self
             .stack
@@ -466,13 +482,6 @@ impl Vm {
             self.heap.mark_ref(r, &mut work);
         }
         self.heap.trace(&mut work, &self.modules);
-        self.free_dead_modules();
-        // A file that is about to be freed writes itself.
-        let heap = &self.heap;
-        self.written_files.retain(|&file| heap.is_marked(file));
-        let heap = &self.heap;
-        self.weak_handles.forget(|r| heap.is_marked(r));
-        self.heap.sweep();
     }
 
     /// Empties the places of the modules that nothing reaches any more, for new ones to take.
@@ -539,12 +548,32 @@ impl Vm {
 
     /// Fails if one allocation of this size would go over the limit of memory.
     fn check_memory(&mut self, bytes: usize) -> VmResult<()> {
-        if self.heap.too_big(bytes) {
-            // A collection before the next instruction counts what was dropped since the last.
-            self.heap.pending.set(true);
+        if self.no_room_for(bytes) {
             return Err(Self::memory_error());
         }
         Ok(())
+    }
+
+    /// Whether one allocation of `bytes` more would go over the limit of memory. What the script
+    /// has dropped since the last collection does not count, so before saying so the reachable
+    /// objects are measured again. Nothing is freed here: native code may hold values that nothing
+    /// else reaches, and the collection before the next instruction frees what was dropped.
+    fn no_room_for(&mut self, bytes: usize) -> bool {
+        if !self.heap.too_big(bytes) {
+            return false;
+        }
+        self.mark_reachable();
+        let held = self.heap.measure_marked();
+        self.heap.over(held, bytes)
+    }
+
+    /// Whether native code that allocates on and on is really past the ceiling of memory, once
+    /// what the script has dropped is left out.
+    #[cold]
+    fn ran_away(&mut self) -> bool {
+        self.mark_reachable();
+        self.heap.measure_marked();
+        self.heap.runaway
     }
 
     /// Fails when a text that is being built, now this long, has no room in the limit of memory.

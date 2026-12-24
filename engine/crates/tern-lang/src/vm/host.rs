@@ -901,7 +901,7 @@ impl Vm {
     /// once. It also stops a loop that builds more than the limit of memory has room for.
     #[inline]
     pub(super) fn work(&mut self, steps: usize) -> VmResult<()> {
-        if self.heap.runaway {
+        if self.heap.runaway && self.ran_away() {
             return Err(Self::memory_error());
         }
         if self.heap.meter.count(steps) {

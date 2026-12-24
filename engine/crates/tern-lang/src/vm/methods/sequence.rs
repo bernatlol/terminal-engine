@@ -4,10 +4,12 @@ use super::methods;
 use crate::ast::CmpOp;
 use crate::vm::Vm;
 use crate::vm::args::{expected, takes};
+use crate::vm::builtins::hash_value;
 use crate::vm::containers::{position, reserve};
 use crate::vm::error::{ExcKind, VmResult, error, overflow, type_error, value_error};
 use crate::vm::object::Object;
-use crate::vm::value::{Args, Value};
+use crate::vm::special::Special;
+use crate::vm::value::{Args, Native, Value};
 
 type R = VmResult<Value>;
 
@@ -19,6 +21,96 @@ methods! { LIST:
 
 methods! { TUPLE:
     "count" => tuple_count, "index" => tuple_index,
+}
+
+// What `tuple` itself does, which a class of named tuples reaches with `super()` when it defines
+// one of these.
+methods! { TUPLE_SLOTS:
+    "__len__" => tuple_len, "__getitem__" => tuple_getitem, "__iter__" => tuple_iter,
+    "__contains__" => tuple_contains, "__hash__" => tuple_hash, "__eq__" => tuple_eq,
+    "__ne__" => tuple_ne, "__lt__" => tuple_lt, "__le__" => tuple_le, "__gt__" => tuple_gt,
+    "__ge__" => tuple_ge,
+}
+
+/// The special method `name` of `tuple`.
+pub(in crate::vm) fn tuple_slot(name: &str) -> Option<&'static Native> {
+    TUPLE_SLOTS.iter().find(|native| native.name == name)
+}
+
+/// The tuple that one of those was called on, after checking the number of arguments.
+fn slot_receiver(vm: &Vm, args: &Args, name: &str, extra: usize) -> VmResult<Value> {
+    args.no_keywords(name)?;
+    takes(name, args.positional.len().saturating_sub(1), extra, extra)?;
+    match args.positional.first() {
+        Some(&object) if matches!(vm.heap.object(object), Some(Object::Tuple(_))) => Ok(object),
+        _ => Err(type_error(format!(
+            "descriptor '{name}' requires a 'tuple' object"
+        ))),
+    }
+}
+
+fn tuple_len(vm: &mut Vm, args: Args) -> R {
+    let tuple = slot_receiver(vm, &args, "__len__", 0)?;
+    Ok(Value::Int(vm.sequence_len(tuple) as i64))
+}
+
+fn tuple_getitem(vm: &mut Vm, args: Args) -> R {
+    let tuple = slot_receiver(vm, &args, "__getitem__", 1)?;
+    vm.tuple_item(tuple, args.positional[1])
+}
+
+fn tuple_iter(vm: &mut Vm, args: Args) -> R {
+    let tuple = slot_receiver(vm, &args, "__iter__", 0)?;
+    Ok(vm.item_iterator(tuple))
+}
+
+fn tuple_contains(vm: &mut Vm, args: Args) -> R {
+    let tuple = slot_receiver(vm, &args, "__contains__", 1)?;
+    let item = args.positional[1];
+    let mut at = 0;
+    while let Some(next) = vm.sequence_item(tuple, at) {
+        if vm.same_or_equal(next, item)? {
+            return Ok(Value::Bool(true));
+        }
+        at += 1;
+    }
+    Ok(Value::Bool(false))
+}
+
+fn tuple_hash(vm: &mut Vm, args: Args) -> R {
+    let tuple = slot_receiver(vm, &args, "__hash__", 0)?;
+    let hash = vm.item_hash(tuple)?;
+    hash_value(hash)
+}
+
+fn compared(vm: &mut Vm, args: &Args, name: &str, special: Special) -> R {
+    let tuple = slot_receiver(vm, args, name, 1)?;
+    let answer = vm.tuple_comparison(special, tuple, args.positional[1])?;
+    Ok(answer.unwrap_or(vm.not_implemented))
+}
+
+fn tuple_eq(vm: &mut Vm, args: Args) -> R {
+    compared(vm, &args, "__eq__", Special::Eq)
+}
+
+fn tuple_ne(vm: &mut Vm, args: Args) -> R {
+    compared(vm, &args, "__ne__", Special::Ne)
+}
+
+fn tuple_lt(vm: &mut Vm, args: Args) -> R {
+    compared(vm, &args, "__lt__", Special::Lt)
+}
+
+fn tuple_le(vm: &mut Vm, args: Args) -> R {
+    compared(vm, &args, "__le__", Special::Le)
+}
+
+fn tuple_gt(vm: &mut Vm, args: Args) -> R {
+    compared(vm, &args, "__gt__", Special::Gt)
+}
+
+fn tuple_ge(vm: &mut Vm, args: Args) -> R {
+    compared(vm, &args, "__ge__", Special::Ge)
 }
 
 methods! { RANGE:

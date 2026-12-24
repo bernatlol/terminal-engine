@@ -16,6 +16,9 @@ impl Vm {
         };
         let iter = match self.heap.get(r) {
             Object::Iter(_) | Object::CoroutineWrapper(_) => return Ok(value),
+            Object::Tuple(_) if self.named_override(value, Special::Iter).is_some() => {
+                return self.instance_iterator(value);
+            }
             Object::Generator(_) if self.as_iterating(value).is_some() => return Ok(value),
             Object::List(_) | Object::Tuple(_) => Iter::Seq {
                 object: r,
@@ -58,6 +61,16 @@ impl Vm {
             _ => return Err(not_iterable(self)),
         };
         Ok(self.heap.value(Object::Iter(iter)))
+    }
+
+    /// An iterator over the items of a tuple, whatever the class of a named tuple says.
+    pub(super) fn item_iterator(&mut self, tuple: Value) -> Value {
+        match tuple {
+            Value::Obj(object) => self
+                .heap
+                .value(Object::Iter(Iter::Seq { object, index: 0 })),
+            _ => unreachable!("a tuple is in the heap"),
+        }
     }
 
     /// `iter()` of an object: what `__iter__` gives, or a walk by position over `__getitem__`.
@@ -138,6 +151,7 @@ impl Vm {
             }
             Object::Iter(_) => {}
             Object::Instance(_) => return self.instance_next(iterator),
+            Object::Tuple(tuple) if tuple.class.is_some() => return self.instance_next(iterator),
             Object::Generator(_) | Object::CoroutineWrapper(_) => {
                 return match self.as_iterating(iterator) {
                     Some(generator) => self.generator_next(generator),
@@ -184,7 +198,7 @@ impl Vm {
 
     /// The item of an object at a position; `None` when it says there is none.
     fn item_at(&mut self, object: Value, index: i64) -> VmResult<Option<Value>> {
-        match self.instance_get_item(object, Value::Int(index)) {
+        match self.get_item(object, Value::Int(index)) {
             Ok(item) => Ok(Some(item)),
             Err(e) if e.kind.is_a(ExcKind::IndexError) || e.kind.is_a(ExcKind::StopIteration) => {
                 Ok(None)

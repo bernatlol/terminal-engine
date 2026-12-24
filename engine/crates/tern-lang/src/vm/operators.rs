@@ -50,17 +50,41 @@ impl Vm {
         matches!(self.heap.object(value), Some(Object::Instance(_)))
     }
 
-    /// Whether a named tuple has a class that defines this comparison: plain ones compare as
-    /// tuples.
-    pub(super) fn compares_by_its_class(&self, op: CmpOp, value: Value) -> bool {
-        let Some(Object::Tuple(tuple)) = self.heap.object(value) else {
-            return false;
+    /// Whether a named tuple on either side has a class that answers this comparison: the others
+    /// compare as tuples. The right one is asked with the mirrored method.
+    pub(super) fn compares_by_their_class(&self, op: CmpOp, a: Value, b: Value) -> bool {
+        comparison_specials(op).is_some_and(|(forward, reflected)| {
+            self.named_override(a, forward).is_some()
+                || self.named_override(b, reflected).is_some()
+                // `!=` of tuples does not ask `__eq__`, so it may not go the way of `==`.
+                || op == CmpOp::NotEq && self.compares_by_their_class(CmpOp::Eq, a, b)
+        })
+    }
+
+    /// What `tuple.__eq__`, `__lt__` and the like give; `None` unless both are tuples.
+    pub(super) fn tuple_comparison(
+        &mut self,
+        special: Special,
+        object: Value,
+        other: Value,
+    ) -> VmResult<Option<Value>> {
+        if !matches!(self.heap.object(object), Some(Object::Tuple(_)))
+            || !matches!(self.heap.object(other), Some(Object::Tuple(_)))
+        {
+            return Ok(None);
+        }
+        let op = match special {
+            Special::Eq | Special::Ne => {
+                let equal = object.identical(other) || self.contents_equal_to(object, other)?;
+                return Ok(Some(Value::Bool(equal == (special == Special::Eq))));
+            }
+            Special::Lt => CmpOp::Lt,
+            Special::Le => CmpOp::LtE,
+            Special::Gt => CmpOp::Gt,
+            Special::Ge => CmpOp::GtE,
+            _ => return Ok(None),
         };
-        let (Some(class), Some((special, _))) = (tuple.class, comparison_specials(op)) else {
-            return false;
-        };
-        self.class_special(class, special).is_some()
-            || op == CmpOp::NotEq && self.class_special(class, Special::Eq).is_some()
+        self.order_sequences(op, object, other)
     }
 
     fn is_not_implemented(&self, value: Value) -> bool {
@@ -226,6 +250,9 @@ impl Vm {
     ) -> VmResult<Option<Value>> {
         if let Some(method) = self.special(object, special) {
             return self.answer(object, method, other, None);
+        }
+        if matches!(self.heap.object(object), Some(Object::Tuple(_))) {
+            return self.tuple_comparison(special, object, other);
         }
         // Without a `__ne__` of its own, an object with `__eq__` is unequal when that says no.
         if special == Special::Ne
