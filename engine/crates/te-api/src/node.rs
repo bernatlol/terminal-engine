@@ -580,7 +580,15 @@ pub fn vector(shared: &Shared, node: NodeId, field: Field) -> ApiResult<Vector> 
             (Place::D3(t), Field::Scale) => Some(Vector::V3(t.scale)),
             (Place::D3(t), Field::Rotation) => Some(Vector::V3(t.rotation())),
             (Place::D3(_), Field::GlobalPosition) => Some(Vector::V3(tree.global_position3(node))),
-            (Place::None, _) | (Place::D2(_), Field::Rotation) => None,
+            (Place::D3(_), Field::Direction) => {
+                crate::node3d::direction(tree, node).map(Vector::V3)
+            }
+            (Place::D3(_), Field::Size) => {
+                crate::node3d::billboard_size(tree, node).map(Vector::V2)
+            }
+            (Place::None, _) | (Place::D2(_), Field::Rotation | Field::Direction | Field::Size) => {
+                None
+            }
         };
         value.ok_or_else(|| no_field(tree, node, field))
     })
@@ -599,7 +607,15 @@ pub fn set_vector(shared: &Shared, node: NodeId, field: Field, value: Vector) ->
             )))
         };
         match place {
-            Place::D2(_) if field != Field::Rotation => {
+            Place::D3(_) if matches!(field, Field::Direction | Field::Size) => {
+                crate::node3d::set_extra_vector(tree, node, field, value)
+            }
+            Place::D2(_)
+                if matches!(
+                    field,
+                    Field::Position | Field::GlobalPosition | Field::Scale
+                ) =>
+            {
                 let Vector::V2(v) = value else {
                     return mismatch("vec2");
                 };
@@ -638,7 +654,7 @@ fn set_spatial(tree: &mut Tree, node: NodeId, field: Field, v: DVec3) {
             Field::Position => t.position = v,
             Field::Scale => t.scale = v,
             Field::Rotation => t.set_rotation(v),
-            Field::GlobalPosition => {}
+            Field::GlobalPosition | Field::Direction | Field::Size => {}
         }
     }
 }
