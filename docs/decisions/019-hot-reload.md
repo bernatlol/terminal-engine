@@ -113,6 +113,11 @@ What a reload does **not** keep or apply:
 - Among nodes of the same class and name that were made alike, inserting or deleting one can give the state
   of one to its neighbor. A renamed node that no global holds is replaced. An added node goes last among its
   siblings, and last in a list that the body fills: the order of the list the game has is not changed.
+- Editing the line of a list, or renaming a list that was filled with `append`, builds it again as written: a
+  node that the game had removed and freed can then be in the list once more, though not in the tree. F5 starts
+  again.
+- Renaming a function or a class while the body still calls the old name is not noticed until that call runs
+  or the game starts again.
 - A `ui.shortcut` that is no longer written stays until a restart.
 - Nodes made by the body of an imported module, and what the main module built by calling one, are not built
   again when that module is edited.
