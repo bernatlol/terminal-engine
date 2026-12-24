@@ -114,7 +114,7 @@ def run(*args, **kwargs):
         _core.run(*args, **kwargs)
 
 
-class App:
+class App(_runtime.NotCopied):
     """`te.App(title, mode, fps, colors, fixed_hz, headless)`: a tree of nodes and its window."""
 
     def __init__(self, /, *args, **kwargs):
@@ -160,7 +160,7 @@ def _of(get, name):
 
 
 # These classes are named as Tern names them, for the messages; `__all__` leaves them out.
-class Screen:
+class Screen(_runtime.NotCopied):
     __slots__ = ()
     width = _of(_core.screen_get, "width")
     height = _of(_core.screen_get, "height")
@@ -183,7 +183,7 @@ class Screen:
     )
 
 
-class Caps:
+class Caps(_runtime.NotCopied):
     __slots__ = ()
     sixel = _of(_core.caps_get, "sixel")
     kitty = _of(_core.caps_get, "kitty")
@@ -192,7 +192,7 @@ class Caps:
     glyphs = _of(_core.caps_get, "glyphs")
 
 
-class Mouse:
+class Mouse(_runtime.NotCopied):
     __slots__ = ()
     x = _of(_core.mouse_get, "x")
     y = _of(_core.mouse_get, "y")
@@ -207,13 +207,13 @@ class Mouse:
     capture = staticmethod(_core.mouse_capture)
 
 
-class Clipboard:
+class Clipboard(_runtime.NotCopied):
     __slots__ = ()
     get = staticmethod(_core.clipboard_get)
     set = staticmethod(_core.clipboard_set)
 
 
-class Gamepad:
+class Gamepad(_runtime.NotCopied):
     __slots__ = ()
     axis = staticmethod(_core.gamepad_axis)
     down = staticmethod(_core.gamepad_down)
@@ -225,7 +225,7 @@ def gamepads(*args, **kwargs):
     return [Gamepad() for _ in range(_core.gamepad_count())]
 
 
-class Music:
+class Music(_runtime.NotCopied):
     __slots__ = ()
     play = staticmethod(_core.music_play)
     stop = staticmethod(_core.music_stop)

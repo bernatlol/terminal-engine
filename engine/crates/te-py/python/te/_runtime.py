@@ -43,6 +43,15 @@ class Wait:
         return (yield self)
 
 
+class NotCopied:
+    """What `te` hands out stands for something of the engine: as in Tern, it is not copied."""
+
+    __slots__ = ()
+
+    def __reduce_ex__(self, protocol):
+        raise TypeError(f"cannot copy or pickle a {type(self).__name__}")
+
+
 class ReadOnly(property):
     """A property that can only be read, with the same message in every version of CPython."""
 
@@ -98,7 +107,10 @@ def describe_error(exc):
     else:
         kind = "error"
     frames = [(f.filename, f.lineno or 0, f.name) for f in _frames(exc)]
-    message = "script blocked" if kind == "blocked" else str(exc)
+    try:
+        message = "script blocked" if kind == "blocked" else str(exc)
+    except Exception:
+        message = "<exception str() failed>"
     return message, report(exc), frames, kind, status
 
 

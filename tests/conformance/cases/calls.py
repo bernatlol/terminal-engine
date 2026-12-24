@@ -1,4 +1,6 @@
 # The functions of `te` called wrong, and the objects it has.
+import copy
+
 import te
 from te import color, vec2
 
@@ -166,3 +168,14 @@ for name in ("WHITE", "BLACK", "RED", "GREEN", "BLUE", "YELLOW", "CYAN", "MAGENT
     print(name, getattr(te, name), end=" ")
 print()
 print(te.time, te.dt, te.frame, te.fps, te.screen.mode, te.screen.cols, te.screen.rows)
+
+# What stands for something of the engine is not copied.
+for thing in [image, sheet, te.Mesh.cube(), te.Material(), te.Signal(), te.Node(), app,
+              te.screen, te.mouse, te.ui.Button()]:
+    for make in (copy.copy, copy.deepcopy):
+        try:
+            make(thing)
+            print("copied")
+        except TypeError:
+            print("TypeError", end=" ")
+print()

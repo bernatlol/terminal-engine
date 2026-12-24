@@ -2,7 +2,7 @@
 
 from . import _core
 from ._bind import bind
-from ._runtime import Wait, is_coroutine
+from ._runtime import NotCopied, Wait, is_coroutine
 
 
 def wait(*args, **kwargs):
@@ -21,7 +21,7 @@ def until(*args, **kwargs):
     return Wait("until", test)
 
 
-class Tween:
+class Tween(NotCopied):
     """What `te.tween` gives: it can be awaited and cancelled."""
 
     __slots__ = ("_te_id",)
@@ -45,7 +45,7 @@ def tween(*args, **kwargs):
     return Tween(_core.tween(*args, **kwargs))
 
 
-class Signal:
+class Signal(NotCopied):
     """`te.Signal()`: functions connect to it, and tasks can await it. Written in a class body, it
     is one signal per object."""
 
