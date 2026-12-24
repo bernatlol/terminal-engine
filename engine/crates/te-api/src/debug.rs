@@ -138,11 +138,8 @@ fn write(file: &Path, format: Format, grid: &CellGrid) -> std::io::Result<()> {
 
 /// `te.debug.log(...)`: to the console and the log, never to standard output.
 pub fn log(shared: &Shared, message: &str) {
-    tracing::info!(target: "script", "{message}");
-    let owned = shared.with(|e| e.session.window_open());
-    if owned {
-        crate::console::write(shared, &format!("{message}\n"));
-    }
+    // Kept for the console whether there is a window yet or not; that also logs it.
+    shared.with(|e| e.console.keep(&format!("{message}\n")));
 }
 
 /// `te.debug.draw_line3d(a, b, c)`: a line in the 3D world, for one frame (a line asked for in

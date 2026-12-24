@@ -423,3 +423,11 @@ fn a_deadline_too_far_to_tell_is_none() {
         assert!(!dog.expired());
     }
 }
+
+#[test]
+fn a_line_logged_before_there_is_a_window_reaches_the_console() {
+    let folder = Folder::new("logged");
+    let shared = Shared::new(launch(&folder, 1));
+    debug::log(&shared, "before the window");
+    assert_eq!(console::lines(&shared), ["before the window"]);
+}
