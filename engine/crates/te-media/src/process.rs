@@ -12,9 +12,12 @@ use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 /// How much of the end of what a program complains about is kept.
 const KEPT: usize = 2048;
+/// How long the last of what it wrote is waited for once it has been ended.
+const LAST_WORDS: Duration = Duration::from_millis(200);
 
 /// The name `ffmpeg` is given for the file at `path`, which must be absolute: with the `file:`
 /// protocol spelled out, nothing in the name is taken as an option or as another protocol.
@@ -31,7 +34,7 @@ pub(crate) struct Process {
     complaints: Arc<Mutex<Vec<u8>>>,
     listener: Option<JoinHandle<()>>,
     #[cfg(windows)]
-    _job: Option<job::Job>,
+    job: Option<job::Job>,
 }
 
 impl Process {
@@ -86,7 +89,7 @@ impl Process {
                 complaints,
                 listener,
                 #[cfg(windows)]
-                _job: job,
+                job,
             },
             output,
         ))
@@ -102,8 +105,19 @@ impl Process {
         // Both fail when it has ended by itself, which is as good.
         let _ = self.child.kill();
         let _ = self.child.wait();
+        // Closing the job ends whatever the program started itself.
+        #[cfg(windows)]
+        drop(self.job.take());
+        // What it wrote last is read at once. Were `ffmpeg` a script that starts the real one, that
+        // one could hold the pipe: it is not waited for.
         if let Some(listener) = self.listener.take() {
-            let _ = listener.join();
+            let since = Instant::now();
+            while !listener.is_finished() && since.elapsed() < LAST_WORDS {
+                thread::sleep(Duration::from_millis(1));
+            }
+            if listener.is_finished() {
+                let _ = listener.join();
+            }
         }
         let kept = self
             .complaints

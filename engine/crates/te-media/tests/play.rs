@@ -654,3 +654,61 @@ fn the_programs_end_with_the_player() {
     assert_eq!(ids.len(), 2);
     assert!(ids.iter().all(|&id| !command(id)), "{ids:?}");
 }
+
+/// Some installers put a small program or a script in the `PATH` that starts the real one. Letting
+/// go of a player must not wait for it, and the real one ends when nobody takes what it writes.
+#[cfg(unix)]
+#[test]
+fn an_ffmpeg_started_through_a_script_does_not_hold_the_player() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let Some(tools) = tools("an_ffmpeg_started_through_a_script") else {
+        return;
+    };
+    let folder = Folder::new("wrapper");
+    let clip = folder.file("steps.mp4");
+    steps(&tools, &clip, 30);
+    let script = folder.file("ffmpeg");
+    // Not `exec`: the real one is a child of the script.
+    let text = format!("#!/bin/sh\n'{}' \"$@\"\nexit $?\n", tools.ffmpeg.display());
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let through = Tools {
+        ffmpeg: script,
+        ffprobe: tools.ffprobe,
+    };
+    let mut run = Run::new(&clip, Some(through));
+    run.start();
+    run.seconds(0.5);
+    assert_eq!(second(run.light()), 0);
+    let since = std::time::Instant::now();
+    run.player.seek(7.0);
+    run.player.update(run.now);
+    run.seconds(0.5);
+    assert_eq!(second(run.light()), 7);
+    drop(run);
+    assert!(
+        since.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        since.elapsed()
+    );
+    // Nothing that was started for the clip stays.
+    let left = || {
+        std::fs::read_dir("/proc")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|entry| {
+                std::fs::read(entry.path().join("cmdline"))
+                    .is_ok_and(|c| String::from_utf8_lossy(&c).contains(&*clip.to_string_lossy()))
+            })
+    };
+    let since = std::time::Instant::now();
+    while cfg!(target_os = "linux") && left() {
+        assert!(
+            since.elapsed() < Duration::from_secs(10),
+            "a program was left running"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

@@ -71,8 +71,9 @@ impl Sound {
 
 #[derive(Debug)]
 struct Pictures {
-    process: Process,
+    // Before the process, so that it goes first: the thread that fills it then lets go of the pipe.
     coming: Receiver<RawPicture>,
+    process: Process,
     next: Option<RawPicture>,
     size: (u32, u32),
     start: f64,
@@ -462,8 +463,8 @@ impl Player {
         match decode::pictures(tools, &args, self.size) {
             Ok((process, coming)) => {
                 self.pictures = Some(Pictures {
-                    process,
                     coming,
+                    process,
                     next: None,
                     size: self.size,
                     start,
