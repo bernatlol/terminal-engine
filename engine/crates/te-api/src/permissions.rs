@@ -6,8 +6,15 @@
 //! yes from the user. A listed place outside the project folder is not enough by itself: a program
 //! from someone else could list the whole disk, so the user is asked about it too.
 //!
+//! Reading and writing are allowed or refused apart: a yes to reading a file does not let the program
+//! write it. An entry of `files` or `--allow` means both.
+//!
 //! Paths are compared after following links and `..` as the system would, and what is checked is what
 //! is then opened.
+//!
+//! A place on the network (`\\server\share`) is refused before it is looked at, on every system: on
+//! Windows, only asking whether a file is there sends the user's sign-in to that server. The shares
+//! that the user chose (the project, `--allow`, the data folder) can be used.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -56,7 +63,8 @@ pub struct Question {
     pub project: PathBuf,
     /// The file or folder that access is asked for, resolved.
     pub path: PathBuf,
-    /// Whether it would be written.
+    /// Whether writing is asked for too: the access writes, or `tern.toml` lists the place, which
+    /// means both.
     pub write: bool,
     /// Whether `tern.toml` lists it (and it is asked about because it is outside the project).
     pub declared: bool,
@@ -66,11 +74,18 @@ impl Question {
     /// The question as text, without the answers to choose from.
     pub fn text(&self) -> String {
         let what = if self.write { "read and write" } else { "read" };
-        // Control characters of a file name must not reach the terminal.
+        // Control characters of a file name must not reach the terminal, nor the marks that make
+        // text read in another order, which would disguise the name.
         let clean = |path: &Path| -> String {
             shown(path)
                 .chars()
-                .map(|c| if c.is_control() { '?' } else { c })
+                .map(|c| {
+                    if c.is_control() || reorders(c) {
+                        '?'
+                    } else {
+                        c
+                    }
+                })
                 .collect()
         };
         let why = if self.declared {
@@ -84,6 +99,60 @@ impl Question {
             clean(&self.path)
         )
     }
+}
+
+/// Whether a character changes the order or the lines that text is shown in.
+fn reorders(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+/// Where a path is when it is not on a disk of this machine: the server and share of a place on the
+/// network, or the device of a path of Windows that names one, in lower case. `None` for an ordinary
+/// path, a drive included. Only the text is looked at, and it is read as Windows would on every
+/// system, with either slash.
+pub(crate) fn network_place(path: &str) -> Option<String> {
+    let text = path.replace('\\', "/").to_lowercase();
+    let device = ["//?/", "//./", "/??/"]
+        .iter()
+        .find_map(|prefix| text.strip_prefix(prefix));
+    let share = match device {
+        Some(rest) => {
+            if let [letter, b':', after @ ..] = rest.as_bytes()
+                && letter.is_ascii_alphabetic()
+                && matches!(after.first(), None | Some(b'/'))
+            {
+                return None;
+            }
+            match rest.strip_prefix("unc/") {
+                Some(share) => share,
+                None => return Some(format!("device {}", rest.split('/').next().unwrap_or(""))),
+            }
+        }
+        None => text.strip_prefix("//")?,
+    };
+    let mut parts = share.split('/').filter(|part| !part.is_empty());
+    let (server, share) = (parts.next(), parts.next());
+    Some(format!("{}/{}", server.unwrap_or(""), share.unwrap_or("")))
+}
+
+/// Whether `path` is on the network and not in one of the places of `trusted`.
+fn far(path: &Path, trusted: &[String]) -> bool {
+    network_place(&path.to_string_lossy()).is_some_and(|place| !trusted.contains(&place))
+}
+
+fn leads_away() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "it is a place on the network",
+    )
+}
+
+/// The place on the network of a path the user chose, to be trusted.
+pub(crate) fn chosen(path: &Path) -> Vec<String> {
+    network_place(&path.to_string_lossy()).into_iter().collect()
 }
 
 /// Asks the user while no window is open.
@@ -145,8 +214,11 @@ impl Asker for Deny {
 pub(crate) fn shown(path: &Path) -> String {
     let text = path.display().to_string();
     match text.strip_prefix(r"\\?\") {
-        Some(rest) if !rest.starts_with("UNC\\") => rest.to_string(),
-        _ => text,
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(share) => format!(r"\\{share}"),
+            None => rest.to_string(),
+        },
+        None => text,
     }
 }
 
@@ -169,7 +241,10 @@ fn steps(path: &Path) -> impl Iterator<Item = Step> + '_ {
 
 /// The absolute path that opening `path` would reach: every link on the way followed, dangling ones
 /// too, and `..` applied to where the links led. The file itself need not exist.
-pub(crate) fn resolve(path: &Path) -> io::Result<PathBuf> {
+///
+/// A place on the network that is not in `trusted`, given or reached through a link, is an error of
+/// kind `PermissionDenied`, and it is not touched.
+pub(crate) fn resolve(path: &Path, trusted: &[String]) -> io::Result<PathBuf> {
     // A canonical path of Windows (`\\?\C:\...`) takes `/` and `..` as parts of a name: a path that
     // was joined to one goes back to the ordinary spelling first.
     let path = if cfg!(windows) {
@@ -177,6 +252,9 @@ pub(crate) fn resolve(path: &Path) -> io::Result<PathBuf> {
     } else {
         path.to_path_buf()
     };
+    if far(&path, trusted) {
+        return Err(leads_away());
+    }
     let absolute = std::path::absolute(path)?;
     let mut pending: VecDeque<Step> = steps(&absolute).collect();
     let mut reached = PathBuf::new();
@@ -199,6 +277,9 @@ pub(crate) fn resolve(path: &Path) -> io::Result<PathBuf> {
                     return Err(io::Error::other("too many links"));
                 }
                 let target = std::fs::read_link(&next)?;
+                if far(&target, trusted) {
+                    return Err(leads_away());
+                }
                 if target.has_root() {
                     reached = PathBuf::new();
                 }
@@ -230,15 +311,34 @@ pub(crate) fn resolve(path: &Path) -> io::Result<PathBuf> {
 pub(crate) struct State {
     /// The project folder, resolved.
     pub root: PathBuf,
+    /// The places on the network that the user chose, which may be looked at.
+    networks: Vec<String>,
     /// What `tern.toml` lists, resolved.
     declared: Vec<PathBuf>,
-    /// Allowed without asking: `--allow`, remembered answers and answers of this run.
-    granted: Vec<PathBuf>,
+    /// Allowed without asking.
+    granted: Places,
     /// Refused in this run, not to be asked again.
-    refused: Vec<PathBuf>,
+    refused: Places,
     /// Where answers are remembered.
     store: Option<PathBuf>,
     asker: Option<Box<dyn Asker>>,
+}
+
+/// Places that an answer was given about: those for reading only, and those for reading and writing.
+#[derive(Debug, Default)]
+struct Places {
+    read: Vec<PathBuf>,
+    write: Vec<PathBuf>,
+}
+
+impl Places {
+    fn add(&mut self, place: PathBuf, write: bool) {
+        if write {
+            self.write.push(place);
+        } else {
+            self.read.push(place);
+        }
+    }
 }
 
 /// What the engine decides without the user.
@@ -248,6 +348,10 @@ enum Decision {
     Ask(Question),
 }
 
+fn covered(places: &[PathBuf], path: &Path) -> bool {
+    places.iter().any(|place| path.starts_with(place))
+}
+
 impl State {
     pub(crate) fn new(
         project: &Project,
@@ -255,28 +359,53 @@ impl State {
         data_dir: Option<&Path>,
         asker: Box<dyn Asker>,
     ) -> Self {
-        let root = resolve(&project.root).unwrap_or_else(|_| project.root.clone());
+        // What the user chose says which shares of the network may be used; what the program
+        // declares does not.
+        let mut networks = Vec::new();
+        let mut choose = |path: &Path| {
+            let mut trusted = chosen(path);
+            let resolved = resolve(path, &trusted);
+            if let Ok(resolved) = &resolved {
+                // A mapped drive of Windows turns into its share.
+                trusted.extend(chosen(resolved));
+            }
+            networks.extend(trusted);
+            resolved
+        };
+        let root = choose(&project.root).unwrap_or_else(|_| project.root.clone());
+        // `--allow` is for reading and writing.
+        let allowed: Vec<PathBuf> = options
+            .allow_files
+            .iter()
+            .filter_map(|path| choose(path).ok())
+            .collect();
+        let store = data_dir.and_then(|dir| choose(&dir.join(STORE)).ok());
         let declared = project
             .manifest
             .permissions
             .files
             .iter()
-            .filter_map(|entry| resolve(&root.join(entry)).ok())
+            .filter_map(|entry| {
+                let place = root.join(entry);
+                // The entry itself too: joined to the project it may no longer look like a share.
+                let away = far(Path::new(entry), &networks);
+                (!away)
+                    .then(|| resolve(&place, &networks))?
+                    .inspect_err(|e| tracing::warn!("{MANIFEST}: files: {entry}: {e}"))
+                    .ok()
+            })
             .collect();
-        let mut granted: Vec<PathBuf> = options
-            .allow_files
-            .iter()
-            .filter_map(|path| resolve(path).ok())
-            .collect();
-        let store = data_dir.and_then(|dir| resolve(&dir.join(STORE)).ok());
-        if let Some(store) = &store {
-            granted.extend(remembered(store, &root));
-        }
+        let mut granted = store
+            .as_ref()
+            .map(|store| remembered(store, &root))
+            .unwrap_or_default();
+        granted.write.extend(allowed);
         State {
             root,
+            networks,
             declared,
             granted,
-            refused: Vec::new(),
+            refused: Places::default(),
             store,
             asker: Some(asker),
         }
@@ -298,14 +427,18 @@ impl State {
             Access::Snapshot => path.starts_with(self.root.join("out")),
             Access::Read | Access::Write => false,
         };
-        let covered = |places: &[PathBuf]| places.iter().any(|place| path.starts_with(place));
-        if free || covered(&self.granted) {
+        // Leave to write is leave to read; leave to read is not leave to write.
+        if free
+            || covered(&self.granted.write, path)
+            || (!write && covered(&self.granted.read, path))
+        {
             return Decision::Allow;
         }
-        if covered(&self.refused) {
+        // Who may not read may not write either.
+        if covered(&self.refused.read, path) || (write && covered(&self.refused.write, path)) {
             return Decision::Deny;
         }
-        let question = |place: &Path, declared| {
+        let question = |place: &Path, write, declared| {
             Decision::Ask(Question {
                 project: self.root.clone(),
                 path: place.to_path_buf(),
@@ -318,9 +451,31 @@ impl State {
         match listed.clone().find(|place| self.inside(place)) {
             Some(_) => Decision::Allow,
             None => match listed.max_by_key(|place| place.as_os_str().len()) {
-                Some(place) => question(place, true),
-                None => question(path, false),
+                // An entry of `files` is for reading and writing, and is asked about as such.
+                Some(place) => question(place, true, true),
+                None => question(path, write, false),
             },
+        }
+    }
+
+    /// Keeps what the user answered.
+    fn answered(&mut self, question: &Question, answer: Answer) {
+        let place = question.path.clone();
+        match answer {
+            Answer::Once | Answer::Always => {
+                self.granted.add(place.clone(), question.write);
+                if answer == Answer::Always
+                    && let Some(store) = &self.store
+                    && let Err(error) = remember(store, &self.root, &place, question.write)
+                {
+                    tracing::warn!("the permission could not be remembered: {error}");
+                }
+            }
+            // A no to a listed place, or to reading, is a no to everything there. A no to writing a
+            // file leaves reading it to be asked.
+            Answer::No => self
+                .refused
+                .add(place, question.write && !question.declared),
         }
     }
 
@@ -349,57 +504,78 @@ impl State {
     }
 }
 
-/// The places remembered for a project.
-fn remembered(store: &Path, root: &Path) -> Vec<PathBuf> {
-    let Some(file) = read_store(store) else {
-        return Vec::new();
+/// The places remembered for a project: `files` for reading and writing, `read` for reading.
+///
+/// They are compared as they are written, without following links: what was allowed is the place
+/// that was there, and a link put in its way later leads somewhere that was not.
+fn remembered(store: &Path, root: &Path) -> Places {
+    let mut places = Places::default();
+    let file = match read_store(store) {
+        Ok(file) => file,
+        Err(error) => {
+            tracing::warn!("{}: {error}", store.display());
+            return places;
+        }
     };
-    let Some(key) = root.to_str() else {
-        return Vec::new();
+    let Some(project) = root.to_str().and_then(|key| file.get(key)) else {
+        return places;
     };
-    let entries = file.get(key).and_then(|p| p.get("files"));
-    let entries = entries.and_then(toml::Value::as_array);
-    entries
-        .into_iter()
-        .flatten()
-        .filter_map(toml::Value::as_str)
-        .filter_map(|path| resolve(Path::new(path)).ok())
-        .collect()
+    let entries = |key: &str| -> Vec<PathBuf> {
+        let list = project.get(key).and_then(toml::Value::as_array);
+        list.into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_str)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .collect()
+    };
+    places.write = entries("files");
+    places.read = entries("read");
+    places
 }
 
-fn read_store(store: &Path) -> Option<toml::Table> {
-    let text = std::fs::read_to_string(store).ok()?;
-    text.parse()
-        .inspect_err(|e| tracing::warn!("{}: {e}", store.display()))
-        .ok()
+/// The remembered answers: empty if there is no file yet, an error if it cannot be read.
+fn read_store(store: &Path) -> io::Result<toml::Table> {
+    match std::fs::read_to_string(store) {
+        Ok(text) => text
+            .parse()
+            .map_err(|_| io::Error::other("the file is damaged; it is left as it is")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(toml::Table::new()),
+        Err(e) => Err(e),
+    }
 }
 
-/// Adds a place to the remembered ones of a project.
-fn remember(store: &Path, root: &Path, place: &Path) -> io::Result<()> {
+/// Adds a place to the remembered ones of a project. A file that cannot be read is not written over:
+/// it holds the answers of other projects too.
+fn remember(store: &Path, root: &Path, place: &Path, write: bool) -> io::Result<()> {
     let (Some(key), Some(place)) = (root.to_str(), place.to_str()) else {
         return Err(io::Error::other("the path is not valid text"));
     };
-    let mut file = read_store(store).unwrap_or_default();
+    let damaged = || io::Error::other("the file is damaged; it is left as it is");
+    let mut file = read_store(store)?;
     let project = file
         .entry(key)
-        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
-    let Some(project) = project.as_table_mut() else {
-        return Err(io::Error::other("the file is damaged"));
-    };
-    let files = project
-        .entry("files")
-        .or_insert_with(|| toml::Value::Array(Vec::new()));
-    let Some(files) = files.as_array_mut() else {
-        return Err(io::Error::other("the file is damaged"));
-    };
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()))
+        .as_table_mut()
+        .ok_or_else(damaged)?;
+    let places = project
+        .entry(if write { "files" } else { "read" })
+        .or_insert_with(|| toml::Value::Array(Vec::new()))
+        .as_array_mut()
+        .ok_or_else(damaged)?;
     let place = toml::Value::String(place.to_string());
-    if !files.contains(&place) {
-        files.push(place);
+    if !places.contains(&place) {
+        places.push(place);
     }
     if let Some(folder) = store.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    std::fs::write(store, file.to_string())
+    // Whole or not at all.
+    let temporary = store.with_extension(format!("toml.{}", std::process::id()));
+    std::fs::write(&temporary, file.to_string())?;
+    std::fs::rename(&temporary, store).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temporary);
+    })
 }
 
 /// Asks while the window is open. Not built yet: the access is refused.
@@ -414,9 +590,21 @@ pub fn check(shared: &Shared, function: &str, path: &str, access: Access) -> Api
     if path.is_empty() || path.contains('\0') {
         return Err(ApiError::value(format!("{function}: not a file name")));
     }
-    let root = shared.with(|e| e.permissions.root.clone());
-    let resolved = resolve(&root.join(path))
-        .map_err(|e| ApiError::os(format!("{function}: cannot use {path}: {e}")))?;
+    let (root, networks) =
+        shared.with(|e| (e.permissions.root.clone(), e.permissions.networks.clone()));
+    let away = || {
+        ApiError::permission(format!(
+            "{function}: {path} is a place on the network, which a program cannot use"
+        ))
+    };
+    // As the script wrote it too: joined to the project it may no longer look like a share.
+    if far(Path::new(path), &networks) {
+        return Err(away());
+    }
+    let resolved = resolve(&root.join(path), &networks).map_err(|e| match e.kind() {
+        io::ErrorKind::PermissionDenied if e.raw_os_error().is_none() => away(),
+        _ => ApiError::os(format!("{function}: cannot use {path}: {e}")),
+    })?;
     let decision = shared.with(|e| e.permissions.decide(&resolved, access));
     let window_open = shared.with(|e| e.session.window_open());
     let refused =
@@ -429,31 +617,94 @@ pub fn check(shared: &Shared, function: &str, path: &str, access: Access) -> Api
     if shared.with(|e| e.options.headless || e.session.headless) {
         return Err(refused(shared));
     }
-    let answer = if window_open {
-        ask_modal(shared, &question)
-    } else {
-        // Out of the engine while it waits for the user.
-        let mut asker = shared.with(|e| e.permissions.asker.take());
-        let answer = asker.as_mut().and_then(|asker| asker.ask(&question));
-        shared.with(|e| e.permissions.asker = asker);
-        answer
-    };
-    match answer {
-        Some(answer @ (Answer::Once | Answer::Always)) => shared.with(|e| {
-            let state = &mut e.permissions;
-            state.granted.push(question.path.clone());
-            if answer == Answer::Always
-                && let Some(store) = &state.store
-                && let Err(error) = remember(store, &state.root, &question.path)
-            {
-                tracing::warn!("the permission could not be remembered: {error}");
-            }
-            Ok(resolved.clone())
-        }),
-        Some(Answer::No) => {
-            shared.with(|e| e.permissions.refused.push(question.path.clone()));
-            Err(refused(shared))
+    let answer = {
+        // The time the user takes to answer is not the program's.
+        let _not_counted = crate::watchdog::watchdog(shared).pause();
+        if window_open {
+            ask_modal(shared, &question)
+        } else {
+            // Out of the engine while it waits for the user.
+            let mut asker = shared.with(|e| e.permissions.asker.take());
+            let answer = asker.as_mut().and_then(|asker| asker.ask(&question));
+            shared.with(|e| e.permissions.asker = asker);
+            answer
         }
-        None => Err(refused(shared)),
+    };
+    if let Some(answer) = answer {
+        shared.with(|e| e.permissions.answered(&question, answer));
+    }
+    match answer {
+        Some(Answer::Once | Answer::Always) => Ok(resolved),
+        Some(Answer::No) | None => Err(refused(shared)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_on_the_network_are_told_by_their_text() {
+        for (path, place) in [
+            (r"\\Host\Share\a.txt", "host/share"),
+            ("//host/share", "host/share"),
+            (r"\/host/share\x", "host/share"),
+            (r"\\?\UNC\host\share\a", "host/share"),
+            (r"\??\UNC\host\share\a", "host/share"),
+            ("//./unc/host/share", "host/share"),
+            (r"\\host", "host/"),
+            (r"\\.\pipe\x", "device pipe"),
+            (r"\\?\GLOBALROOT\Device\Mup\host\share", "device globalroot"),
+        ] {
+            assert_eq!(network_place(path).as_deref(), Some(place), "{path}");
+        }
+        for path in [
+            "a.txt",
+            "/etc/passwd",
+            r"\a",
+            r"data\\a",
+            "data//a",
+            "../a",
+            r"C:\a",
+            r"\\?\C:\a",
+            r"\??\c:\a",
+            r"\\?\C:",
+        ] {
+            assert_eq!(network_place(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn canonical_paths_of_windows_are_shown_in_the_ordinary_way() {
+        for (canonical, ordinary) in [
+            (r"\\?\C:\a\b", r"C:\a\b"),
+            (r"\\?\UNC\host\share\a", r"\\host\share\a"),
+            ("/a/b", "/a/b"),
+        ] {
+            assert_eq!(shown(Path::new(canonical)), ordinary);
+        }
+    }
+
+    #[test]
+    fn a_project_file_cannot_list_a_place_on_the_network() {
+        let mut project = Project::bare(std::env::temp_dir());
+        project.manifest.permissions.files = vec![
+            r"\\host.invalid\share".to_string(),
+            "//host.invalid/share".to_string(),
+            r"\??\UNC\host.invalid\share".to_string(),
+            "data".to_string(),
+        ];
+        let options = CliOptions::default();
+        let state = State::new(&project, &options, None, Box::new(Deny));
+        assert_eq!(state.declared, [state.root.join("data")]);
+        assert!(state.networks.is_empty());
+
+        // What the user allows on the command line is the user's choice.
+        let options = CliOptions {
+            allow_files: vec![PathBuf::from("//host.invalid/share/x")],
+            ..CliOptions::default()
+        };
+        let state = State::new(&project, &options, None, Box::new(Deny));
+        assert_eq!(state.networks, ["host.invalid/share"]);
     }
 }

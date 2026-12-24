@@ -1,9 +1,11 @@
 //! The project of a program: its folder, its `tern.toml` and the user's data folder.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::config::{ColorChoice, ModeChoice, check_fixed_hz, check_fps, check_size};
 use crate::error::{ApiError, ApiResult};
+use crate::permissions::{chosen, network_place, resolve, shown};
 
 /// The name of the project file.
 pub const MANIFEST: &str = "tern.toml";
@@ -126,6 +128,14 @@ impl Manifest {
         manifest.name = project.string("name")?;
         manifest.version = project.string("version")?;
         manifest.main = project.string("main")?;
+        // Looked at by whoever starts the program, before anything asks the user.
+        if manifest
+            .main
+            .as_deref()
+            .is_some_and(|main| network_place(main).is_some())
+        {
+            return Err(wrong("project", "main", "a file of the project"));
+        }
         project.finish(&mut manifest.warnings);
 
         let mut window = Table::take(&mut file, "window")?;
@@ -209,6 +219,27 @@ fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// The path with its links followed and `..` applied to where they lead, so that a file or a folder
+/// is the same one however it is spelled. It is a path that the user chose, so it may be on a share
+/// of the network.
+fn real(path: &Path) -> io::Result<PathBuf> {
+    let path = absolute(path);
+    resolve(&path, &chosen(&path)).map(|found| PathBuf::from(shown(&found)))
+}
+
+/// Whether the folder has a project file.
+fn has_manifest(folder: &Path) -> bool {
+    let file = folder.join(MANIFEST);
+    match std::fs::symlink_metadata(&file) {
+        // A link that cannot be followed counts, so that reading it says why.
+        Ok(found) if found.is_symlink() => {
+            resolve(&file, &chosen(folder)).map_or(true, |target| target.is_file())
+        }
+        Ok(found) => found.is_file(),
+        Err(_) => false,
+    }
+}
+
 fn read_manifest(path: &Path) -> ApiResult<Manifest> {
     let shown = path.display();
     let metadata =
@@ -228,8 +259,9 @@ fn read_manifest(path: &Path) -> ApiResult<Manifest> {
 impl Project {
     /// A folder with no project file, whatever is in it.
     pub fn bare(root: impl AsRef<Path>) -> Self {
+        let root = root.as_ref();
         Project {
-            root: absolute(root.as_ref()),
+            root: real(root).unwrap_or_else(|_| absolute(root)),
             script: None,
             manifest: Manifest::default(),
         }
@@ -239,20 +271,35 @@ impl Project {
     pub fn in_folder(root: impl AsRef<Path>) -> ApiResult<Self> {
         let mut project = Project::bare(root);
         let file = project.root.join(MANIFEST);
-        if file.exists() {
-            project.manifest = read_manifest(&file)?;
+        match resolve(&file, &chosen(&project.root)) {
+            Ok(target) if target.exists() => project.manifest = read_manifest(&file)?,
+            // A link to another machine: only looking would tell it who the user is.
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied && e.raw_os_error().is_none() => {
+                return Err(ApiError::os(format!("cannot read {}: {e}", file.display())));
+            }
+            Ok(_) | Err(_) => {}
         }
         Ok(project)
     }
 
     /// The project of a script: the nearest folder upwards from it with a `tern.toml`, or else the
-    /// folder of the script.
+    /// folder of the script. The search follows where the script really is, and it stops before the
+    /// user's home folder and the root of the disk: a `tern.toml` left in one of them is only the
+    /// project of the scripts next to it.
     pub fn of_script(script: impl AsRef<Path>) -> ApiResult<Self> {
-        let script = absolute(script.as_ref());
+        let given = script.as_ref();
+        let script = real(given)
+            .map_err(|e| ApiError::os(format!("cannot use {}: {e}", given.display())))?;
         let folder = script.parent().map(Path::to_path_buf).unwrap_or_default();
+        let home = home_dir().and_then(|home| real(&home).ok());
         let found = folder
             .ancestors()
-            .find(|folder| folder.join(MANIFEST).is_file());
+            .enumerate()
+            .take_while(|&(up, above)| {
+                up == 0 || (above.parent().is_some() && Some(above) != home.as_deref())
+            })
+            .map(|(_, above)| above)
+            .find(|above| has_manifest(above));
         let mut project = Project::in_folder(found.unwrap_or(&folder))?;
         project.script = Some(script);
         Ok(project)
@@ -279,16 +326,24 @@ impl Project {
 
 /// The folder for saves and remembered permissions: `TERN_DATA_DIR`, or `.tern` in the user's home.
 pub fn user_data_dir() -> Option<PathBuf> {
-    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
     if let Some(dir) = set("TERN_DATA_DIR") {
         return Some(absolute(Path::new(&dir)));
     }
+    home_dir().map(|home| home.join(".tern"))
+}
+
+fn set(name: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(name).filter(|v| !v.is_empty())
+}
+
+/// The user's home folder.
+fn home_dir() -> Option<PathBuf> {
     let home = if cfg!(windows) {
         set("USERPROFILE").or_else(|| set("HOME"))
     } else {
         set("HOME")
     };
-    home.map(|home| Path::new(&home).join(".tern"))
+    home.map(PathBuf::from)
 }
 
 #[cfg(test)]
@@ -346,8 +401,18 @@ mod tests {
     }
 
     #[test]
+    fn the_program_to_start_is_not_on_the_network() {
+        for main in [r"\\\\host\\share\\x.tern", "//host/share/x.tern"] {
+            let text = format!("[project]\nmain = \"{main}\"\n");
+            let error = Manifest::parse(&text).unwrap_err();
+            assert_eq!(error.kind, ErrorKind::Value, "{main}");
+        }
+    }
+
+    #[test]
     fn the_project_of_a_script_is_the_nearest_folder_with_a_file() {
-        let base = std::env::temp_dir().join(format!("te-api-project-{}", std::process::id()));
+        let temp = real(&std::env::temp_dir()).unwrap();
+        let base = temp.join(format!("te-api-project-{}", std::process::id()));
         let inner = base.join("game/scripts");
         std::fs::create_dir_all(&inner).unwrap();
         let script = inner.join("main.tern");

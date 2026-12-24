@@ -423,3 +423,267 @@ fn saving_and_loading() {
     let shared = engine(&game);
     assert_eq!(kind(fs::save(&shared, "k", &Data::None)), ErrorKind::Os);
 }
+
+#[test]
+fn a_yes_to_reading_is_not_a_yes_to_writing() {
+    let (_base, game) = project("");
+    let (start, asked) = launch(&game, &[Answer::Once, Answer::No]);
+    let shared = Shared::new(start);
+    fs::read_text(&shared, "secret.txt").unwrap();
+    assert_eq!(
+        kind(fs::write_text(&shared, "secret.txt", "over")),
+        ErrorKind::Permission
+    );
+    assert_eq!(
+        std::fs::read_to_string(game.join("secret.txt")).unwrap(),
+        "of the project"
+    );
+    // Writing was asked apart, and its refusal leaves reading as it was.
+    fs::read_text(&shared, "secret.txt").unwrap();
+    assert_eq!(
+        kind(fs::write_text(&shared, "secret.txt", "over")),
+        ErrorKind::Permission
+    );
+    let asked = asked.borrow();
+    let writes: Vec<bool> = asked.iter().map(|q| q.write).collect();
+    assert_eq!(writes, [false, true]);
+    assert!(asked[1].text().contains("wants to read and write"));
+}
+
+#[test]
+fn a_refused_write_can_still_be_asked_to_be_read_and_a_refused_read_covers_writing() {
+    let (_base, game) = project("");
+    let (start, asked) = launch(&game, &[Answer::No, Answer::Once, Answer::No]);
+    let shared = Shared::new(start);
+    assert_eq!(
+        kind(fs::write_text(&shared, "secret.txt", "over")),
+        ErrorKind::Permission
+    );
+    fs::read_text(&shared, "secret.txt").unwrap();
+    assert_eq!(asked.borrow().len(), 2);
+    assert_eq!(
+        kind(fs::read_text(&shared, "data/a.txt")),
+        ErrorKind::Permission
+    );
+    assert_eq!(
+        kind(fs::write_text(&shared, "data/a.txt", "over")),
+        ErrorKind::Permission
+    );
+    assert_eq!(asked.borrow().len(), 3);
+}
+
+#[test]
+fn always_keeps_reading_and_writing_apart() {
+    let (base, game) = project("");
+    let data_dir = base.path().join("user");
+    let start = |answers: &[Answer]| {
+        let (mut start, asked) = launch(&game, answers);
+        start.data_dir = Some(data_dir.clone());
+        (Shared::new(start), asked)
+    };
+    let (shared, _) = start(&[Answer::Always]);
+    fs::read_text(&shared, "secret.txt").unwrap();
+
+    let (shared, asked) = start(&[]);
+    fs::read_text(&shared, "secret.txt").unwrap();
+    assert_eq!(
+        kind(fs::write_text(&shared, "secret.txt", "over")),
+        ErrorKind::Permission
+    );
+    assert_eq!(asked.borrow().len(), 1);
+    assert!(asked.borrow()[0].write);
+
+    let (shared, _) = start(&[Answer::Always]);
+    fs::write_text(&shared, "secret.txt", "new").unwrap();
+    let (shared, asked) = start(&[]);
+    fs::write_text(&shared, "secret.txt", "newer").unwrap();
+    assert_eq!(fs::read_text(&shared, "secret.txt").unwrap(), "newer");
+    assert!(asked.borrow().is_empty());
+}
+
+#[test]
+fn a_listed_place_outside_is_asked_for_reading_and_writing() {
+    let (_base, game) = project("[permissions]\nfiles = [\"../other\"]\n");
+    let (start, asked) = launch(&game, &[Answer::Once]);
+    let shared = Shared::new(start);
+    fs::read_text(&shared, "../other/b.txt").unwrap();
+    fs::write_text(&shared, "../other/b.txt", "new").unwrap();
+    let asked = asked.borrow();
+    assert_eq!(asked.len(), 1);
+    assert!(
+        asked[0].write && asked[0].text().contains("read and write"),
+        "{asked:?}"
+    );
+}
+
+#[test]
+fn a_damaged_answers_file_is_not_written_over() {
+    let (base, game) = project("");
+    let store = base.write("user/permissions.toml", "[\"/elsewhere\"]\nfiles = [");
+    let (mut start, _) = launch(&game, &[Answer::Always]);
+    start.data_dir = Some(base.path().join("user"));
+    let shared = Shared::new(start);
+    // Allowed, though it cannot be remembered.
+    fs::read_text(&shared, "secret.txt").unwrap();
+    assert_eq!(
+        std::fs::read_to_string(store).unwrap(),
+        "[\"/elsewhere\"]\nfiles = ["
+    );
+}
+
+#[test]
+fn a_question_does_not_show_marks_that_reorder_text() {
+    let (_base, game) = project("");
+    let (start, asked) = launch(&game, &[Answer::No]);
+    let shared = Shared::new(start);
+    let name = "gpj.\u{202e}txt\u{2066}\u{200f}\u{2029}.a";
+    let _ = fs::read_text(&shared, name);
+    let text = asked.borrow()[0].text();
+    assert!(text.contains("gpj.?txt???.a"), "{text:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_put_where_a_file_was_allowed_is_not_allowed() {
+    let (base, game) = project("");
+    let data_dir = base.path().join("user");
+    base.write("game/notes.txt", "mine");
+    let (mut start, _) = launch(&game, &[Answer::Always]);
+    start.data_dir = Some(data_dir.clone());
+    fs::write_text(&Shared::new(start), "notes.txt", "still mine").unwrap();
+
+    std::fs::remove_file(game.join("notes.txt")).unwrap();
+    std::os::unix::fs::symlink("../other/b.txt", game.join("notes.txt")).unwrap();
+    let (mut start, asked) = launch(&game, &[]);
+    start.data_dir = Some(data_dir);
+    let shared = Shared::new(start);
+    assert_eq!(
+        kind(fs::write_text(&shared, "notes.txt", "over")),
+        ErrorKind::Permission
+    );
+    assert_eq!(
+        kind(fs::read_text(&shared, "notes.txt")),
+        ErrorKind::Permission
+    );
+    assert_eq!(asked.borrow().len(), 2, "asked about where it leads now");
+}
+
+#[test]
+fn places_on_the_network_are_refused_without_asking() {
+    let (_base, game) = project("");
+    let (mut start, asked) = launch(&game, &[Answer::Once, Answer::Once]);
+    // Everything of this machine allowed: only the network is left to refuse.
+    if cfg!(unix) {
+        start.options.allow_files = vec!["/".into()];
+    }
+    let shared = Shared::new(start);
+    for path in [
+        r"\\host.invalid\share\x",
+        "//host.invalid/share/x",
+        r"\??\UNC\host.invalid\share\x",
+        r"\\?\UNC\host.invalid\share\x",
+    ] {
+        for error in [
+            fs::read_text(&shared, path).unwrap_err(),
+            fs::exists(&shared, path).unwrap_err(),
+            fs::write_text(&shared, path, "x").unwrap_err(),
+            Image::load(&shared, path).unwrap_err(),
+        ] {
+            assert_eq!(error.kind, ErrorKind::Permission, "{path}: {error}");
+            assert!(error.message.contains("on the network"), "{error}");
+        }
+    }
+    assert!(asked.borrow().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_the_network_is_not_followed() {
+    let (_base, game) = project("");
+    let away = "//host.invalid/share";
+    std::os::unix::fs::symlink(away, game.join("away")).unwrap();
+    let mut start = Launch::headless(Project::in_folder(&game).unwrap());
+    start.options.allow_files = vec!["/".into()];
+    let shared = Shared::new(start);
+    let error = fs::exists(&shared, "away/x").unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Permission);
+    assert!(error.message.contains("on the network"), "{error}");
+
+    // Nor is a project file that is such a link.
+    std::fs::remove_file(game.join("tern.toml")).unwrap();
+    std::os::unix::fs::symlink(away, game.join("tern.toml")).unwrap();
+    assert_eq!(kind(Project::in_folder(&game)), ErrorKind::Os);
+    assert_eq!(
+        kind(Project::of_script(game.join("main.tern"))),
+        ErrorKind::Os
+    );
+}
+
+/// Takes its time to say yes.
+struct Slow;
+
+impl Asker for Slow {
+    fn ask(&mut self, _question: &Question) -> Option<Answer> {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        Some(Answer::Once)
+    }
+}
+
+#[test]
+fn the_time_to_answer_is_not_the_programs() {
+    let (_base, game) = project("");
+    let (mut start, _) = launch(&game, &[]);
+    start.asker = Box::new(Slow);
+    let shared = Shared::new(start);
+    let watchdog = te_api::watchdog::watchdog(&shared);
+    watchdog.set_budget(Some(std::time::Duration::from_millis(200)));
+    let _running = watchdog.scope(1);
+    fs::read_text(&shared, "secret.txt").unwrap();
+    assert!(!watchdog.expired());
+}
+
+#[test]
+fn a_path_with_dots_has_the_project_of_where_it_leads() {
+    let base = Folder::new("dots");
+    base.write("trusted/tern.toml", "");
+    base.write("trusted/sub/a.tern", "");
+    base.write("downloads/evil.tern", "");
+    let path = base.path().join("trusted/sub/../../downloads/evil.tern");
+    let project = Project::of_script(path).unwrap();
+    assert_eq!(project.root, base.path().join("downloads"));
+    assert_eq!(
+        project.script,
+        Some(base.path().join("downloads/evil.tern"))
+    );
+    #[cfg(unix)]
+    {
+        let link = base.path().join("trusted/link");
+        std::os::unix::fs::symlink("../downloads", &link).unwrap();
+        let project = Project::of_script(link.join("evil.tern")).unwrap();
+        assert_eq!(project.root, base.path().join("downloads"));
+    }
+}
+
+#[test]
+fn saves_do_not_depend_on_how_the_program_is_spelled() {
+    let (base, game) = project("");
+    base.write("game/main.tern", "");
+    let data_dir = base.path().join("user");
+    let start = |script: std::path::PathBuf| {
+        let mut start = Launch::headless(Project::of_script(script).unwrap());
+        start.data_dir = Some(data_dir.clone());
+        Shared::new(start)
+    };
+    fs::save(&start(game.join("main.tern")), "k", &Data::Int(1)).unwrap();
+    let mut spellings = vec![game.join("data/../main.tern")];
+    if cfg!(unix) {
+        let link = base.path().join("link");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&game, &link).unwrap();
+        spellings.push(link.join("main.tern"));
+    }
+    for script in spellings {
+        let found = fs::load(&start(script.clone()), "k");
+        assert_eq!(found, Ok(Some(Data::Int(1))), "{script:?}");
+    }
+}
