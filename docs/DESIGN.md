@@ -18,8 +18,8 @@ An engine that turns any terminal into a full platform:
 
 Today the engine draws pictures, 2D and 3D, plays sound and has widgets, all usable from Rust, and has the
 light browser (`tern web`); Tern runs as a language on its own. The API that joins the engine and Tern is being
-built in Rust (`te-api`, ADR 017); no script can reach it yet, and the full browser mode, video, networking and
-Python are not built.
+built in Rust (`te-api`, ADR 017), and Tern scripts use most of it as `import te`; the full browser mode, video,
+networking and Python are not built.
 
 ### Beyond ASCII
 
@@ -87,9 +87,9 @@ engine/           Cargo workspace
     te-net        networking (empty)
     te-web        light browser
     te-media      video and audio with ffmpeg (empty)
-    te-api        facade: the public API in neutral Rust types (not reachable from scripts yet)
+    te-api        facade: the public API in neutral Rust types
     tern-lang     the Tern language: lexer, parser, compiler, VM, GC (no engine dependencies)
-    tern-bind     exposes te-api to Tern (empty)
+    tern-bind     exposes te-api to Tern, as the module te
     te-py         exposes te-api to Python (empty)
     tern-cli      the `tern` command
     tern-lsp      language server
@@ -239,7 +239,8 @@ Built in part.
 
 ### 5.7 te-scene: node tree and loop
 
-Built for Rust; not yet reachable from scripts.
+Built. Scripts reach the loop, the nodes, the 3D nodes and coroutines through `te`, not yet the 2D and game
+nodes.
 
 - Nodes in an arena with generational identifiers, so that no script can hold a dangling one.
 - Node types: `Node2D`, `Node3D`, `Camera2D`, `Camera3D`, `Sprite`, `AnimatedSprite`, `Label`, `MeshInstance`,
@@ -295,7 +296,7 @@ Planned: asynchronous HTTP for scripts, WebSocket, TCP and UDP, and multiplayer 
 ### 5.13 te-api, tern-bind and te-py: one API, two languages
 
 [API.md](API.md) is the contract they follow. `te-api` exists in part
-([ADR 017](decisions/017-engine-api.md)); `tern-bind` and `te-py` are planned.
+([ADR 017](decisions/017-engine-api.md)), and `tern-bind` over it; `te-py` is planned.
 
 - `te-api` defines the whole public API with neutral Rust types (handles, vectors, enums).
 - `tern-bind` exposes it as the `te` module of Tern.
@@ -306,7 +307,7 @@ Planned: asynchronous HTTP for scripts, WebSocket, TCP and UDP, and multiplayer 
 
 ### 5.14 Security and permissions
 
-Planned (the `files` entry is already checked by `te-api`, ADR 017). Scripts may come from other people, so access is to be granted by capability, declared in
+Planned (the `files` entry is already checked, ADR 017). Scripts may come from other people, so access is to be granted by capability, declared in
 `tern.toml`:
 
 ```toml

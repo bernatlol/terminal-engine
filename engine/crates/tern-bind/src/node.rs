@@ -98,6 +98,9 @@ fn find_all(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let values = args.bind("Node.find_all", 1, &["type"], 1, &[])?;
     let id = this(vm, &args)?;
     let class = vm.to_host(values[0]);
+    if vm.class_name(&class) != "type" {
+        return Err(type_error("Node.find_all: type must be a class"));
+    }
     let shared = ctx(vm).shared.clone();
     let all = node::descendants(&shared, &mut TernHost::new(vm), id);
     let found: Vec<Obj> = all

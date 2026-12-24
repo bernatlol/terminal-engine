@@ -30,6 +30,7 @@ ValueError: mode must be "auto", "ascii", "half", "quadrant", "sextant", "braill
 TypeError: te.poly: points must be a list of points
 ValueError: te.debug.snapshot: the name must end in .png, .txt or .ans, not "picture.jpg"
 TypeError: Node.add: n must be a node
+TypeError: Node.find_all: type must be a class
 TypeError: Camera3D() got an unexpected keyword argument 'lens'
 TypeError: update() must be a plain function, not an async one: start a coroutine with te.spawn()
 RuntimeError: te.run: a window is already running

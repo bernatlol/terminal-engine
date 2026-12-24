@@ -16,7 +16,7 @@ Where Terminal Engine stands and where it is going. There is no release yet. The
   [docs/LANGUAGE.md](docs/LANGUAGE.md) behaving like CPython's, `tern repl`, stopping a script with Ctrl+C
   and a memory limit.
 - **Embedding Tern in Rust**: a program can load scripts, call into them, give them its own classes and
-  interrupt them. The engine will use it for its `te` module.
+  interrupt them. The engine uses it for its `te` module.
 
 ## Built, still being finished
 
@@ -31,8 +31,9 @@ These work and pass the automated tests, but are not complete or have not been t
 - **Widgets**: from Rust only.
 - **The engine's API**: the loop behind `te.run` (also headless, with snapshots), input, time and coroutines,
   the node tree, 2D drawing, images, text, math, 3D, sound, files with permissions and saving, and the
-  debugging tools, written in Rust and tested with a stand-in for the language. No script can use it yet.
-  Missing: 2D nodes, physics, widgets, reload on save ([ADR 017](docs/decisions/017-engine-api.md)).
+  debugging tools. Tern scripts use it as `import te` and run with `tern run`, also without a terminal with
+  `--headless` and `--snapshot` ([ADR 017](docs/decisions/017-engine-api.md)). Missing: 2D nodes, physics,
+  widgets, reload on save, `tern new` and the example games.
 - **Light web browser**: `tern web`, and the web view of the widgets from Rust. Pages with their text, links,
   tables, forms and pictures; tabs, history, bookmarks, find and a reader mode. No JavaScript, no downloads or
   file uploads, and real pictures only one at a time on the whole screen.
@@ -41,9 +42,8 @@ These work and pass the automated tests, but are not complete or have not been t
 
 ## Next
 
-1. **Tern inside the engine**: the `te` module, `tern run` for games, `tern new`, reload on save, an error
-   overlay, and example games written in Tern. This is what turns the engine into something to write games
-   with.
+1. **Tern inside the engine**, the rest of it: `tern new`, reload on save and example games written in
+   Tern.
 
 ## Later
 

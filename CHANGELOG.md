@@ -5,6 +5,10 @@ one day to the next.
 
 ## Not released yet · December 2026
 
+- **Games in Tern.** `import te` gives a script the engine: drawing, text, images, sprites, keys and mouse,
+  timers and coroutines, a node tree, 3D, sound, files and saving. `tern run game.tern` opens the window, and
+  `--headless --snapshot out` runs it without a terminal and writes what it would show. 2D nodes, physics
+  and widgets are not there yet.
 - **A light web browser.** `tern web` (or `play\Web browser.bat`) reads web pages in the terminal: links
   you choose by number, forms, pictures, tabs, history, bookmarks, find and a reader mode, with no
   JavaScript. Programs written in Rust can put it inside their menus.
@@ -21,7 +25,7 @@ one day to the next.
 - **Menus and buttons.** A notes editor and a small game with an options menu. For now only programs
   written in Rust can use these widgets.
 - **Tern, first steps.** `tern run` runs scripts with functions, classes, exceptions, generators,
-  `async`/`await` and the basic types. No access to the engine yet.
+  `async`/`await` and the basic types.
 - **Tern modules and standard library.** `import` of your own files and packages, and `math`, `random`,
   `json`, `re`, `collections`, `itertools`, `dataclasses`, `os` and others as in Python. `tern repl` is a
   prompt with history and completion, Ctrl+C stops a script that loops, and its memory is limited.

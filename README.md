@@ -50,7 +50,7 @@ Drag a PNG, JPEG, GIF, BMP or WebP onto `View picture.bat`. Animated GIFs move. 
 
 ## Write it in Tern
 
-Tern is the engine's own language, and it reads like Python. Today `tern run` runs scripts that print: [this one](scripts/readme/mandelbrot.tern) draws the Mandelbrot set. It has classes, exceptions, modules and a good part of Python's standard library, and `tern repl` is a prompt to try things at. `tern check` finds mistakes without running a script, and `play\Install VS Code extension.bat` brings colors and live errors to VS Code. Games written in Tern are not there yet; the 3D ones above are written in Rust.
+Tern is the engine's own language, and it reads like Python. `tern run` runs scripts that print, such as [this one](scripts/readme/mandelbrot.tern), which draws the Mandelbrot set, and games that use the engine through `import te` ([the API](docs/API.md)). It has classes, exceptions, modules and a good part of Python's standard library, and `tern repl` is a prompt to try things at. `tern check` finds mistakes without running a script, and `play\Install VS Code extension.bat` brings colors and live errors to VS Code. Writing games in Tern is new: 2D nodes, physics, widgets and reload on save are not there yet, and the 3D games above are written in Rust.
 
 <img src="docs/readme/tern.png" width="100%" alt="The function at the heart of a short Python-like script, next to what the script prints in the terminal: the Mandelbrot set, black inside, with bands of white, blue, yellow and orange around it.">
 

@@ -40,6 +40,7 @@ check(lambda: te.screen.set_mode("hd"))
 check(lambda: te.poly(5, te.RED))
 check(lambda: te.debug.snapshot("picture.jpg"))
 check(lambda: te.Node().add(1))
+check(lambda: te.Node().find_all(1))
 check(lambda: te.Camera3D(lens=1))
 
 async def update(dt):

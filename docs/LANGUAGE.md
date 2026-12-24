@@ -3,7 +3,7 @@
 > Name: **Tern**, extension `.tern` (see [DESIGN.md](DESIGN.md) §1).
 > This specification is **closed**: what does not appear here is not implemented without an ADR in
 > `docs/decisions/`.
-> Not all of it is built yet: the `te` module is still missing, and smaller parts that are not built are
+> Not all of it is built yet: parts of the `te` module are still missing, and smaller parts that are not built are
 > marked as planned (see the [roadmap](../ROADMAP.md)).
 
 ## 1. Goal
@@ -125,14 +125,16 @@ Built-in decorators: `property` (with `.setter` and `.deleter`), `staticmethod`,
 getattr hasattr hash hex id input int isinstance issubclass iter len list map max min next object oct
 open ord pow print range repr reversed round set setattr slice sorted str sum super tuple type zip`
 
-Planned, not built yet: `dir`, and the `tern.toml` permissions. Until then `open` and `os` reach
-whatever the user who runs the script can, unless the program that embeds Tern sets a permission hook.
+Planned, not built yet: `dir`. In a project with a `tern.toml`, `tern run` lets `open` and `os` reach only
+what its `files` permission lists, `--allow files=PATH`, or what the user allows when asked (ADR 017). A
+script on its own reaches whatever the user who runs it can.
 
 `open` works with text files in UTF-8. There are no binary files (Tern has no `bytes`) and no other
 encodings: asking for one raises `NotImplementedError`.
 
-`print` supports `sep`, `end`, `flush` and `file`. Planned: while the engine is drawing, `print` goes to the game's
-**debug console** (an overlay opened with F2) and to the log, never directly to the screen.
+`print` supports `sep`, `end`, `flush` and `file`. While the engine has the terminal, `print` goes to the game's
+**debug console** (an overlay opened with F2) and to the log, never directly to the screen, and `input()`
+raises `RuntimeError`.
 
 ## 8. Coroutines and execution model
 
@@ -159,7 +161,7 @@ encodings: asking for one raises `NotImplementedError`.
 ## 9. Modules and importing
 
 - Search order: script folder → project root (the closest folder with a `tern.toml`, from the script's
-  folder upwards) → its `packages/` → stdlib → native modules (`te`, planned). `sys`, `math`, `time`,
+  folder upwards) → its `packages/` → stdlib → native modules (`te`). `sys`, `math`, `time`,
   `itertools` and `__future__` are built in, as in CPython: no file takes their place.
 - A module is a file `name.tern`; a package is a folder with `__init__.tern`. A folder without it is not
   a package. Capital letters count, also on systems whose file names ignore them.
@@ -253,10 +255,8 @@ of CPython's.
 
 ## 12. Complete example
 
-> Planned, not built yet: this example does not run today.
-
 ```python
-# snake.tern — will run with: tern run snake.tern
+# snake.tern — run it with: tern run snake.tern
 import te
 from te import vec2, color
 import random
