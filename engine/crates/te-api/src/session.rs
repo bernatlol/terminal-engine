@@ -872,8 +872,10 @@ fn window(
 pub enum AfterError {
     /// F5: the program is to run again.
     Restart,
-    /// Esc or Ctrl+C.
+    /// Esc.
     Quit,
+    /// Ctrl+C, typed or sent from outside.
+    Interrupted,
 }
 
 /// The error screen for an error that came with the terminal open and no window running, as when the
@@ -904,6 +906,8 @@ pub fn show_error(
         .is_some_and(|outcome| outcome.class == ErrorClass::Interrupted(Interrupt::Restart));
     Ok(Some(if restart {
         AfterError::Restart
+    } else if session.interrupted {
+        AfterError::Interrupted
     } else {
         AfterError::Quit
     }))
