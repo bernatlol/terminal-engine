@@ -1,8 +1,8 @@
 //! Tern language: lexer, parser, compiler, VM and GC. No engine dependencies.
 //!
-//! The front end (lexer, parser, checks and formatter), the compiler and the virtual machine are
-//! implemented. The compiler does not take imports yet, and asynchronous generators are not part of
-//! Tern (see `ROADMAP.md` and `docs/LANGUAGE.md`).
+//! The front end (lexer, parser, checks and formatter), the compiler, the virtual machine with
+//! `import` and the part of the standard library of `docs/LANGUAGE.md` are implemented.
+//! Asynchronous generators are not part of Tern (see `ROADMAP.md` and `docs/LANGUAGE.md`).
 //!
 //! ```
 //! let source = "x = 1 + 2 * 3\n";

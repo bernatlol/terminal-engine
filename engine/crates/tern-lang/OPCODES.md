@@ -53,6 +53,14 @@ them. If one of the two changes, change this file in the same commit.
 | `StoreGlobal(s)` | `s`: global slot | `[v] -> []` | Pop `v` into the module global `s`. |
 | `DeleteGlobal(s)` | `s`: global slot | `[] -> []` | Unbind the module global `s`. Raises `NameError` if it is not defined. |
 
+## Modules and the prompt
+
+| Instruction | Operands | Stack effect | Meaning |
+|---|---|---|---|
+| `ImportName { name, level, top }` | `name`: index in `names`; `level`: leading dots; `top`: push the first package | `[] -> [module]` | Import the module, running it if it is new. With `top` what is pushed is `a` for `a.b`, which `import a.b` binds. |
+| `ImportFrom(n)` | `n`: index in `names` | `[module] -> [module, v]` | Push attribute `names[n]` of the module, or its submodule of that name. Raises `ImportError`. |
+| `PrintExpr` | none | `[v] -> []` | For an expression statement typed at the prompt: unless `v` is `None`, show its `repr` and keep it in `_`. |
+
 ## Names of class bodies
 
 A class body is a code object of its own (`CodeKind::Class`). Slot 0 holds the namespace of the class, a dict.

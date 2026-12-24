@@ -1,0 +1,61 @@
+# 016 · Modules, the standard library, the prompt and the limits of a script
+
+## Context
+
+Tern scripts have to import their own files, use a part of Python's standard library that behaves like
+CPython 3.14's, and run inside a program (the engine) that must be able to say what a script reaches, stop
+one that does not end and keep it from taking all the memory.
+
+## Decision
+
+**Modules.** A name is looked for in the folders that the host sets (the script's, the project's and its
+`packages/`), then in the standard library, then among the native modules of the host. `sys`, `math`,
+`time`, `itertools` and `__future__` are never taken from a file, as CPython builds them in. Names of files
+must match letter for letter, so that a project that works on Windows works elsewhere. There are no
+namespace packages and no `sys.path`: the host decides the folders.
+
+**Standard library.** Each module is native Rust, a source written in Tern and compiled in the binary, or
+both. The frames of the Tern part are marked hidden: they do not show in tracebacks and do not count
+towards the recursion limit, so that a script sees what it would see of a function written in C. What
+CPython does in C and a script can tell (the Mersenne Twister, the order of a heap, `json`'s text) is
+reproduced, and compared with CPython by the tests.
+
+**Regular expressions** run on `regex-automata`, behind our own reading of Python's syntax and its error
+messages. It matches in linear time, so backreferences, lookaround, possessive repeats and atomic groups
+are not there: they raise `PatternError`.
+
+**Objects.** The library needs a few things the language core did not have, kept as narrow as it can:
+named tuples are tuples that carry their class; `defaultdict`, `OrderedDict` and `Counter` are kinds of
+`dict`; a class may carry a second class that answers for it (what `enum` and `typing.Generic` use, not
+metaclasses that scripts can write); members of an `IntEnum` hold the int they stand for; and `dataclass`
+compiles the `__init__` of a class from source, as CPython does.
+
+**Interruption.** The hook of the host is also asked while native loops run, while `time.sleep` waits and
+while `input` waits for a line. What it raises passes every `except`, `finally` and `with`, so that a script
+cannot hold on. `tern run` and `tern repl` use it for Ctrl+C: the traceback ends in `KeyboardInterrupt`,
+`tern run` exits with 130 and the prompt goes on. A third Ctrl+C with nothing stopping ends the process.
+
+**Memory.** The host may set a limit for the estimated size of the objects of a script. When what survives
+a collection is over it, or one allocation would go over it, the script gets a `MemoryError`, which it can
+handle with a quarter of the limit more to do so. It is not a limit for the process: the memory of the
+interpreter and of the engine is not counted. `tern run` and `tern repl` set 1 GB; the library sets none.
+
+**The host** sets the folders of `import`, registers native modules and classes, gives `sys.argv` and the
+seed of `random`, replaces `sys.stdout` and `sys.stderr`, reads the lines of `input` itself or makes it
+raise, and may refuse any path that `open`, `os` and `os.path` are asked for. The permission hook does not
+hold back `import`, which only reads the folders that the host set.
+
+## Consequences
+
+Known differences from CPython:
+
+- A module has only the names of the table in LANGUAGE.md §10. What is missing raises `AttributeError`.
+- Files are UTF-8 text. There is no `bytes`, so no binary files.
+- `json` reads and writes only 64-bit integers (`OverflowError` beyond) and has no `cls=`.
+- Most of what `itertools` gives are generators, so their type and `repr` are not CPython's.
+- `deque`, `Counter`, `defaultdict` and `OrderedDict` cannot be subclassed.
+- There is no `typing.NamedTuple`, no `Flag` or `StrEnum`, no `slots` or `InitVar` in `dataclass`, and no
+  `functools.cached_property` or `cmp_to_key`.
+- A script cannot catch the interruption of its host, where CPython's `KeyboardInterrupt` can be caught.
+
+The permissions that `tern.toml` will declare are a permission hook away, but are not built.
