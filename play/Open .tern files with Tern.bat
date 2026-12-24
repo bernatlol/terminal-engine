@@ -29,9 +29,9 @@ if errorlevel 1 goto :nobuild
 set "DIR=%LOCALAPPDATA%\TerminalEngine"
 if not exist "%DIR%" mkdir "%DIR%"
 copy /y "engine\target\release\tern.exe" "%DIR%\tern.exe" >nul
-if errorlevel 1 goto :failed
+if errorlevel 1 goto :nocopy
 copy /y "tools\windows\open-tern.bat" "%DIR%\open-tern.bat" >nul
-if errorlevel 1 goto :failed
+if errorlevel 1 goto :nocopy
 
 set "EXT=HKCU\Software\Classes\.tern"
 set "TYPE=HKCU\Software\Classes\TerminalEngine.Tern"
@@ -42,12 +42,8 @@ reg query "%EXT%" /ve 2>nul | findstr /c:"TerminalEngine.Tern" >nul
 if not errorlevel 1 goto :register
 reg delete "%OURS%" /f >nul 2>&1
 reg query "%EXT%" >nul 2>&1
-if errorlevel 1 goto :new
+if errorlevel 1 goto :register
 reg copy "%EXT%" "%OURS%\previous-tern" /f >nul
-if errorlevel 1 goto :failed
-goto :register
-:new
-reg add "%OURS%" /v made-tern /d yes /f >nul
 if errorlevel 1 goto :failed
 
 :register
@@ -82,6 +78,11 @@ goto :end
 
 :nobuild
 echo tern could not be built. Run scripts\check.ps1 to see why. Nothing was changed.
+goto :end
+
+:nocopy
+echo The files could not be copied to "%DIR%". If a script opened by a double click is
+echo still running, close its window and double-click this file again. The registry was not changed.
 goto :end
 
 :failed

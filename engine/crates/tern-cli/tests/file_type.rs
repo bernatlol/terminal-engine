@@ -74,3 +74,36 @@ fn what_is_added_is_removed() {
         assert!(STOP.contains(removed), "{removed}");
     }
 }
+
+/// Where a line that is exactly this starts.
+fn at(file: &str, line: &str) -> usize {
+    file.find(&format!("\n{line}\r\n"))
+        .unwrap_or_else(|| panic!("no line {line}"))
+}
+
+#[test]
+fn a_failure_while_undoing_loses_nothing() {
+    // What was saved goes back before anything of it or of ours is removed.
+    let back = at(STOP, "reg copy \"%OURS%\\previous-tern\" \"%EXT%\" /f >nul");
+    for later in [
+        "reg delete \"%EXT%\" /ve /f >nul",
+        "reg delete \"%TYPE%\" /f >nul 2>&1",
+        "reg delete \"%OURS%\" /f >nul 2>&1",
+    ] {
+        assert!(at(STOP, later) > back, "{later}");
+    }
+    // Another program may keep values and keys of its own under .tern.
+    assert!(!registry(STOP).any(|line| line.starts_with("reg delete \"%EXT%\" /f")));
+}
+
+#[test]
+fn a_copy_that_fails_does_not_send_to_the_file_that_undoes() {
+    for line in OPEN.lines().skip_while(|line| !line.starts_with("copy ")) {
+        if line.starts_with("reg ") {
+            break;
+        }
+        assert!(!line.ends_with("goto :failed"), "{line}");
+    }
+    let message = &OPEN[at(OPEN, ":nocopy")..at(OPEN, ":failed")];
+    assert!(!message.contains("Stop opening"), "{message}");
+}

@@ -3,7 +3,8 @@ chcp 65001 >nul
 rem Undoes "Open .tern files with Tern.bat", for your Windows user. It removes what that file added:
 rem the type TerminalEngine.Tern, the key HKCU\Software\TerminalEngine and the two files it copied
 rem to %LOCALAPPDATA%\TerminalEngine. If .tern files had a type before, it is put back. If another
-rem program has taken .tern since, that is left as it is.
+rem program has taken .tern since, that is left as it is. The key HKCU\Software\Classes\.tern itself
+rem stays, perhaps empty, because other programs may keep things of theirs in it.
 setlocal
 set "EXT=HKCU\Software\Classes\.tern"
 set "TYPE=HKCU\Software\Classes\TerminalEngine.Tern"
@@ -13,21 +14,18 @@ reg delete "%EXT%\OpenWithProgids" /v TerminalEngine.Tern /f >nul 2>&1
 
 reg query "%EXT%" /ve 2>nul | findstr /c:"TerminalEngine.Tern" >nul
 if errorlevel 1 goto :type
-reg delete "%EXT%" /ve /f >nul
-if errorlevel 1 goto :failed
+rem What .tern said before is put back first: if that fails, all is still here to try again.
 reg query "%OURS%\previous-tern" >nul 2>&1
-if errorlevel 1 goto :made
+if errorlevel 1 goto :unset
 reg copy "%OURS%\previous-tern" "%EXT%" /f >nul
 if errorlevel 1 goto :failed
-goto :type
-
-:made
-rem The whole key goes only if this made it and nothing of another program is in it.
-reg query "%OURS%" /v made-tern >nul 2>&1
+reg query "%EXT%" /ve 2>nul | findstr /c:"TerminalEngine.Tern" >nul
 if errorlevel 1 goto :type
-reg query "%EXT%\OpenWithProgids" 2>nul | findstr /c:"REG_" >nul
-if not errorlevel 1 goto :type
-reg delete "%EXT%" /f >nul
+
+:unset
+rem It had no type before.
+reg delete "%EXT%" /ve /f >nul
+if errorlevel 1 goto :failed
 
 :type
 reg delete "%TYPE%" /f >nul 2>&1
