@@ -423,6 +423,10 @@ mod tests {
             let above = (40 - u32::from(ROWS_BELOW)) * te_gfx::raster::CELL_HEIGHT;
             let height = (0..above).filter(|&y| lit(image.width() / 2, y)).count() as f64;
             let width = (0..image.width()).filter(|&x| lit(x, above / 2)).count() as f64;
+            for (cols, rows) in [(0, 0), (1, 1), (5, 2), (3, 30), (200, 3)] {
+                screen.draw(&mut CellGrid::new(cols, rows), Duration::ZERO);
+                assert_eq!(screen.player.error(), None, "{cols} x {rows}");
+            }
             // ASCII draws with characters that have holes: only their reach is measured.
             if mode != Mode::Ascii && mode != Mode::Braille {
                 let shape = width / height;
@@ -474,6 +478,10 @@ mod tests {
         assert_eq!(screen.player.volume(), 0.9);
         screen.key(Key::Home);
         assert_eq!(screen.player.position(), 0.0);
+        // A window of hardly any size.
+        for (cols, rows) in [(0, 0), (1, 1), (5, 2), (3, 30), (200, 1)] {
+            screen.draw(&mut CellGrid::new(cols, rows), Duration::ZERO);
+        }
         assert_eq!(screen.key(Key::Char('q')), Control::Quit);
     }
 }

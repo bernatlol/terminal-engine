@@ -368,6 +368,32 @@ fn a_video_with_no_sound_and_a_sound_shorter_than_its_video_play_to_the_end() {
     }
 }
 
+/// A file may hold more sound than pictures: past the last picture it is not an error.
+#[test]
+fn seeking_past_the_end_of_the_pictures_is_not_a_failure() {
+    let Some(tools) = tools("seeking_past_the_end_of_the_pictures_is_not_a_failure") else {
+        return;
+    };
+    let folder = Folder::new("longer");
+    let clip = folder.file("longer.mkv");
+    let mut args = lavfi("color=white:size=64x36:rate=10:duration=2").to_vec();
+    args.extend(lavfi("sine=frequency=440:duration=8"));
+    args.extend(["-c:v", "mpeg4", "-c:a", "pcm_s16le"]);
+    make(&tools, &args, &clip);
+    let mut run = Run::new(&clip, Some(tools));
+    run.player.seek(5.0);
+    run.start();
+    run.seconds(1.0);
+    assert!(run.loudest() > 0.05);
+    assert!(
+        (run.player.position() - 6.0).abs() < 0.1,
+        "{}",
+        run.player.position()
+    );
+    run.seconds(3.0);
+    assert!(run.player.ended());
+}
+
 /// The same against a clock that runs by itself, as on a terminal.
 #[test]
 fn with_a_real_clock_it_takes_as_long_as_it_lasts() {

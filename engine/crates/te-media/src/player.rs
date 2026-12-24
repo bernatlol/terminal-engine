@@ -397,6 +397,16 @@ impl Player {
         self.error = Some(why);
     }
 
+    /// A decoder that started at `start` gave nothing. That is a failure if it said why, or if it
+    /// started at the beginning; further on, one part of a file may just be over before the other.
+    fn nothing_came(&mut self, start: f64, complaint: Option<String>, otherwise: &str) {
+        match complaint {
+            Some(why) => self.fail(why),
+            None if start < 0.5 => self.fail(otherwise.into()),
+            None => {}
+        }
+    }
+
     fn start_sound(&mut self) {
         let Some(audio) = &self.info.audio else {
             return;
@@ -521,7 +531,7 @@ impl Player {
             }
             // The sound is over, or never came: from here on the clock is the caller's.
             let silent = sound.stream.taken() == 0;
-            let early = self.info.duration.is_none_or(|d| sound.start < d - 0.5);
+            let start = sound.start;
             self.position = self
                 .position
                 .max(sound.start + sound.stream.taken() as f64 * sound.step);
@@ -529,9 +539,8 @@ impl Player {
             self.sound = None;
             self.sound_over = true;
             self.wall = Some((self.position, now));
-            if silent && early {
-                let why = why.unwrap_or_else(|| "no sound could be decoded".into());
-                self.fail(why);
+            if silent {
+                self.nothing_came(start, why, "no sound could be decoded");
             }
             return;
         }
@@ -578,16 +587,17 @@ impl Player {
         }
         if pictures.over && pictures.next.is_none() {
             let none = pictures.received == 0;
-            let early = self.info.duration.is_none_or(|d| pictures.start < d - 0.5);
+            let start = pictures.start;
             let why = pictures.process.stop();
             self.pictures = None;
             self.pictures_over = true;
-            if none && early {
-                let why = why.unwrap_or_else(|| "no picture could be decoded".into());
-                self.fail(why);
+            if none {
+                self.nothing_came(start, why, "no picture could be decoded");
             }
         } else if self.playing
             && !self.stepped
+            // One that has not given its first picture yet is still finding its place.
+            && pictures.received > 0
             && time - pictures.time(pictures.received) > TOO_LATE
             && pictures
                 .since
