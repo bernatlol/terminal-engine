@@ -701,6 +701,7 @@ impl Vm {
         let roots = self.root_all(&[set]);
         self.roots.extend(keys.iter().map(|&(_, key)| key));
         for (hash, key) in keys {
+            self.work(1)?;
             if !self.set_discard(set, hash, key)? {
                 self.set_insert(set, hash, key)?;
             }
@@ -763,6 +764,7 @@ impl Vm {
         if set.identical(source) || incoming == 0 {
             return Ok(());
         }
+        self.work(incoming)?;
         self.set_reserve_merge(set, incoming);
         // An empty table takes the slots as they are, when the two have the same shape.
         if self.set(set).takes_layout_of(self.set(source)) {
@@ -969,8 +971,16 @@ impl Vm {
     /// calling back into Tern.
     pub(super) fn sequence_items(&mut self, iterable: Value) -> VmResult<Vec<Value>> {
         match self.heap.object(iterable) {
-            Some(Object::List(items)) => return joined(items, &[]),
-            Some(Object::Tuple(items)) => return joined(items, &[]),
+            Some(Object::List(_) | Object::Tuple(_)) => {
+                let length = self.sequence_len(iterable);
+                self.check_memory(length * size_of::<Value>())?;
+                self.work(length)?;
+                return match self.heap.object(iterable) {
+                    Some(Object::List(items)) => joined(items, &[]),
+                    Some(Object::Tuple(items)) => joined(items, &[]),
+                    _ => unreachable!("a list or a tuple"),
+                };
+            }
             _ => self.check_range_length(iterable)?,
         }
         let iterator = self.iterator(iterable)?;
@@ -1275,6 +1285,8 @@ impl Vm {
             Object::List(items) => match slice {
                 Some(parts) => {
                     let items = sliced(items, &parts)?;
+                    self.check_memory(items.len() * size_of::<Value>())?;
+                    self.work(items.len())?;
                     self.list(items)
                 }
                 None => {
@@ -1286,6 +1298,8 @@ impl Vm {
             Object::Tuple(items) => match slice {
                 Some(parts) => {
                     let items = sliced(items, &parts)?;
+                    self.check_memory(items.len() * size_of::<Value>())?;
+                    self.work(items.len())?;
                     self.tuple(items)
                 }
                 None => {
@@ -1298,6 +1312,8 @@ impl Vm {
                 Some(parts) => {
                     let selected = slice_range(&parts, s.chars)?;
                     let text = s.slice(selected.start, selected.step, selected.count);
+                    self.check_memory(text.len())?;
+                    self.work_bytes(text.len())?;
                     self.str_value(PyStr::new(text.into()))
                 }
                 None => {
@@ -1385,6 +1401,7 @@ impl Vm {
         // are found afterwards, as CPython does.
         let new = self.sequence_items(value)?;
         let selected = slice_range(&parts, self.list_items(list).len())?;
+        self.work(self.list_items(list).len())?;
         if selected.step == 1 {
             check_length(self.list_items(list).len() - selected.count + new.len())?;
             reserve(
@@ -1415,6 +1432,7 @@ impl Vm {
         match self.heap.object(object) {
             Some(Object::List(items)) => {
                 let length = items.len();
+                self.work(length / 8)?;
                 if let Some(parts) = self.slice_parts(index) {
                     let selected = slice_range(&parts, length)?;
                     let mut removed = vec![false; length];

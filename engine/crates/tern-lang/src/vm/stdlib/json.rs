@@ -189,7 +189,7 @@ impl Decoder<'_> {
     }
 
     fn value(&mut self) -> Result<Value, Failure> {
-        self.vm.tick()?;
+        self.vm.work(1)?;
         let Some(first) = self.peek() else {
             return mistake("Expecting value", self.at);
         };
@@ -280,6 +280,7 @@ impl Decoder<'_> {
             Some(b'"') => loop {
                 self.at += 1;
                 let key = self.string()?;
+                self.vm.work_bytes(key.len())?;
                 let key = self.vm.string(key);
                 self.vm.roots.push(key);
                 self.space();
@@ -331,6 +332,7 @@ impl Decoder<'_> {
             let dict = self.vm.new_dict();
             self.vm.roots.push(dict);
             for pair in entries.chunks_exact(2) {
+                self.vm.work(1)?;
                 self.vm.dict_set(dict, pair[0], pair[1])?;
             }
             match self.object_hook {
@@ -496,13 +498,15 @@ impl Encoder {
     }
 
     fn value(&mut self, vm: &mut Vm, value: Value) -> VmResult<()> {
-        vm.tick()?;
+        vm.work(1)?;
         check_length(self.out.len())?;
         if self.out.len() > 1 << 16 {
             vm.check_memory(self.out.len() * 2)?;
         }
         let value = vm.unwrap_int(value);
         if let Some(text) = vm.text(value) {
+            vm.work_bytes(text.len())?;
+            vm.check_memory(self.out.len().saturating_add(text.len()))?;
             self.string(&text);
             return Ok(());
         }
@@ -561,6 +565,7 @@ impl Encoder {
         }
         self.open(r)?;
         self.out.push('{');
+        vm.work(vm.dict_len(value))?;
         let entries: Vec<(Value, Value)> = vm.dict(value).iter().collect();
         let roots = vm.roots.len();
         for &(key, item) in &entries {

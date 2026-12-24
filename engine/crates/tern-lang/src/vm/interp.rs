@@ -87,7 +87,7 @@ impl Vm {
                 e.reraise = false;
             }
             if let Some(handler) = handler
-                && e.interrupted.is_none()
+                && !e.passes_handlers()
             {
                 let exception = self.materialize(e);
                 let top = base + locals + handler.depth as usize;
@@ -587,7 +587,13 @@ impl Vm {
                         for &part in &self.stack[first..] {
                             if let Some(s) = self.heap.as_str(part) {
                                 check_length(text.len() + s.len())?;
+                                // A step is 64 bytes, as in `Vm::work_bytes`.
+                                self.heap.charge(s.len() / 64);
                                 text.push_str(&s);
+                                if text.len() > 1 << 16 && self.heap.too_big(text.len()) {
+                                    self.heap.pending.set(true);
+                                    return Err(Self::memory_error());
+                                }
                             }
                         }
                         self.check_memory(text.len())?;

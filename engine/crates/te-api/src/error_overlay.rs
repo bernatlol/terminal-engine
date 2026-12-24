@@ -101,7 +101,8 @@ impl Source {
     }
 }
 
-/// Draws `error` over `behind`, which has the size of `grid`. `scroll` is the first line of the
+/// Draws `error` over `behind`, which has the size of `grid`. With `reloads`, saving the file is
+/// offered as a way out. `scroll` is the first line of the
 /// traceback to show, counted from where the end of it fits. The source is read from the project.
 pub(crate) fn draw(
     shared: &Shared,
@@ -109,6 +110,7 @@ pub(crate) fn draw(
     behind: &CellGrid,
     error: &ScriptError,
     scroll: usize,
+    reloads: bool,
 ) {
     for row in 0..grid.rows() {
         for col in 0..grid.cols() {
@@ -148,12 +150,11 @@ pub(crate) fn draw(
         .collect();
     // What can be done, over as many rows as it takes.
     let mut footer: Vec<String> = Vec::new();
-    for hint in [
-        "Save the file to reload",
-        "F5 restart",
-        "PageUp/PageDown scroll",
-        "Esc quit",
-    ] {
+    let save = reloads.then_some("Save the file to reload");
+    for hint in save
+        .into_iter()
+        .chain(["F5 restart", "PageUp/PageDown scroll", "Esc quit"])
+    {
         match footer.last_mut() {
             Some(line) if line.chars().count() + hint.len() + 3 <= inner => {
                 line.push_str(" · ");
@@ -220,8 +221,8 @@ mod tests {
         for (cols, rows) in [(0, 0), (1, 1), (8, 4), (20, 10), (80, 24)] {
             let mut grid = CellGrid::new(cols, rows);
             let behind = grid.clone();
-            draw(&shared, &mut grid, &behind, &error, 0);
-            draw(&shared, &mut grid, &behind, &error, 1000);
+            draw(&shared, &mut grid, &behind, &error, 0, false);
+            draw(&shared, &mut grid, &behind, &error, 1000, true);
         }
         let mut grid = CellGrid::new(80, 24);
         let mut behind = grid.clone();
@@ -234,13 +235,18 @@ mod tests {
                 ..Style::default()
             },
         );
-        draw(&shared, &mut grid, &behind, &error, 0);
+        draw(&shared, &mut grid, &behind, &error, 0, false);
         let text = te_gfx::raster::to_text(&grid);
         assert!(
             text.contains("Script error") && text.contains("line 49"),
             "{text}"
         );
         assert!(!text.contains("line 1\n"), "{text}");
+        // Saving the file is offered only when that does something.
+        assert!(!text.contains("Save the file"), "{text}");
+        draw(&shared, &mut grid, &behind, &error, 0, true);
+        let text = te_gfx::raster::to_text(&grid);
+        assert!(text.contains("Save the file to reload"), "{text}");
         assert_eq!(grid.get(0, 0).unwrap().style.fg, Color::Rgb(30, 30, 30));
     }
 }

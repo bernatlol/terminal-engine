@@ -12,8 +12,9 @@
 //!    cells, the text goes over them, then the UI and the engine's overlays.
 //! 5. Changed files are reloaded, between frames only.
 //!
-//! An error in a script stops the game and shows it over the last picture until the file is saved
-//! (hot reload), F5 restarts or Esc quits. Headless, it ends the run at once.
+//! An error in a script stops the game and shows it over the last picture until F5 restarts or Esc
+//! quits, or, with a host that can reload, until the file is saved. Headless, it ends the run at
+//! once.
 
 use std::cell::RefCell;
 use std::io;
@@ -113,8 +114,13 @@ pub(crate) struct State {
     /// Events that [`poll_ctrl_c`] read and that the loop has not seen yet.
     waiting: Vec<Event>,
     polled: Option<Instant>,
+    /// Whether Ctrl+C arrived as a signal, which is asked once per frame.
+    signal: Option<Signal>,
     pub watchdog: Watchdog,
 }
+
+/// See [`on_ctrl_c_signal`].
+type Signal = Rc<dyn Fn() -> bool>;
 
 impl State {
     pub(crate) fn new(open_terminal: TerminalFactory, hooks: Option<Box<dyn RunHooks>>) -> Self {
@@ -128,6 +134,7 @@ impl State {
             headless: false,
             waiting: Vec::new(),
             polled: None,
+            signal: None,
             watchdog: Watchdog::default(),
         }
     }
@@ -141,6 +148,14 @@ impl State {
 /// Whether the engine owns a terminal now: then nothing may write to it, and `input()` cannot read.
 pub fn window_open(shared: &Shared) -> bool {
     shared.with(|e| e.session.window_open())
+}
+
+/// Tells the engine how to know that Ctrl+C arrived as a signal (sent from outside: typed in the
+/// terminal of a game it is a key). `taken` says whether it did since it was last asked. A window
+/// asks once per frame, so that one with no script code to interrupt closes too.
+pub fn on_ctrl_c_signal(shared: &Shared, taken: impl Fn() -> bool + 'static) {
+    let old = shared.with(|e| e.session.signal.replace(Rc::new(taken)));
+    drop(old);
 }
 
 /// For the interrupt hook of a binding, while script code runs for long: whether Ctrl+C was typed.
@@ -274,6 +289,8 @@ pub(crate) struct Session<'a> {
     scroll: usize,
     /// What `te.run` raises when the window has closed.
     outcome: Option<Box<ScriptError>>,
+    /// Ctrl+C closed the window.
+    interrupted: bool,
     steps_last: u32,
     /// The mouse buttons that went down on the screen and have not come up, one bit each.
     held: u8,
@@ -298,6 +315,7 @@ impl<'a> Session<'a> {
             frozen: CellGrid::new(0, 0),
             scroll: 0,
             outcome: None,
+            interrupted: false,
             steps_last: 0,
             held: 0,
         }
@@ -309,7 +327,7 @@ impl<'a> Session<'a> {
 
     /// Whether the run has to end.
     pub(crate) fn over(&self) -> bool {
-        self.outcome.is_some() || app::quitting(&self.shared)
+        self.outcome.is_some() || self.interrupted || app::quitting(&self.shared)
     }
 
     fn quit(&mut self) {
@@ -582,6 +600,11 @@ impl<'a> Session<'a> {
             Timing::Real { dt, fps } | Timing::Steps { dt, fps, .. } => (dt, fps),
         };
         self.shared.with(|e| e.time.fps = fps);
+        let signal = self.shared.with(|e| e.session.signal.clone());
+        if signal.is_some_and(|taken| taken()) {
+            self.interrupted = true;
+            return Control::Quit;
+        }
         audio::frame(&self.shared, dt);
         input::frame(&self.shared);
         if self.errored.is_none() {
@@ -599,7 +622,15 @@ impl<'a> Session<'a> {
             if (self.frozen.cols(), self.frozen.rows()) != (grid.cols(), grid.rows()) {
                 self.frozen.resize(grid.cols(), grid.rows());
             }
-            error_overlay::draw(&self.shared, grid, &self.frozen, error, self.scroll);
+            let reloads = self.host.reloads();
+            error_overlay::draw(
+                &self.shared,
+                grid,
+                &self.frozen,
+                error,
+                self.scroll,
+                reloads,
+            );
             console::overlay(&self.shared, grid);
         }
         time::end_frame(&self.shared);
@@ -624,7 +655,7 @@ impl<'a> Session<'a> {
         );
         if shown {
             let behind = grid.clone();
-            error_overlay::draw(&self.shared, grid, &behind, error, 0);
+            error_overlay::draw(&self.shared, grid, &behind, error, 0, self.host.reloads());
         }
         shown
     }
@@ -745,8 +776,9 @@ fn live(session: &mut Session<'_>, mut backend: SharedBackend) -> Result<()> {
         session,
         picture: None,
     };
-    te_term::run(&mut backend, &mut app, options)
+    let stats = te_term::run(&mut backend, &mut app, options)
         .map_err(|e| ApiError::os(format!("te.run: the terminal failed: {e}")))?;
+    session.interrupted |= stats.interrupted;
     Ok(())
 }
 
@@ -757,6 +789,7 @@ fn window(
     root: node::NodeId,
     callbacks: Callbacks,
     config: RunConfig,
+    given_up: &mut Option<Box<ScriptError>>,
 ) -> Result<()> {
     let backend = prepare(shared, &config)?;
     if backend.is_some() {
@@ -782,8 +815,10 @@ fn window(
         Some(backend) => live(&mut session, backend),
         None => headless::drive(&mut session),
     };
-    // The error on screen is what `te.run` raises when the user gives up on it (Ctrl+C).
+    // Ctrl+C on the error screen leaves as anywhere else: the error is only reported.
+    *given_up = session.errored.take().filter(|_| session.interrupted);
     let outcome = session.outcome.take().or_else(|| session.errored.take());
+    let interrupted = session.interrupted;
     drop(session);
 
     time::cancel_all(shared, host);
@@ -810,10 +845,58 @@ fn window(
     node::forget_events(shared);
     node::collect(shared);
     ran?;
-    match outcome {
-        Some(error) => Err(Error::Script(error)),
-        None => Ok(left?),
+    if let Some(error) = outcome {
+        return Err(Error::Script(error));
     }
+    left?;
+    // A script that opens a window again after each one must be able to leave.
+    if interrupted {
+        return Err(ApiError::keyboard_interrupt().into());
+    }
+    Ok(())
+}
+
+/// How the user left the screen of [`show_error`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterError {
+    /// F5: the program is to run again.
+    Restart,
+    /// Esc or Ctrl+C.
+    Quit,
+}
+
+/// The error screen for an error that came with the terminal open and no window running, as when the
+/// file does not compile after F5 or its top level fails: it stays until F5, Esc or Ctrl+C. Gives
+/// `None` at once when the engine has no terminal; then the error is the caller's to report.
+pub fn show_error(
+    shared: &Shared,
+    host: &mut dyn ScriptHost,
+    error: ScriptError,
+) -> Result<Option<AfterError>> {
+    let Some(backend) = backend(shared) else {
+        return Ok(None);
+    };
+    tracing::error!("{}", error.traceback);
+    let config = shared.with(|e| {
+        e.input.input.release_all();
+        e.input.input.advance();
+        e.input.events.clear();
+        e.session.waiting.clear();
+        e.session.redraw = true;
+        RunConfig::resolve(&RunArgs::default(), &e.options, &e.project.manifest)
+    });
+    let mut session = Session::new(shared.clone(), host, Callbacks::default(), config);
+    session.errored = Some(Box::new(error));
+    live(&mut session, backend)?;
+    let restart = session
+        .outcome
+        .as_ref()
+        .is_some_and(|outcome| outcome.class == ErrorClass::Interrupted(Interrupt::Restart));
+    Ok(Some(if restart {
+        AfterError::Restart
+    } else {
+        AfterError::Quit
+    }))
 }
 
 /// Runs one app: its settings, its root and the loop.
@@ -839,7 +922,8 @@ fn run_window(
     });
     let watchdog = crate::watchdog::watchdog(shared);
     let _not_counted = watchdog.pause();
-    let result = window(shared, host, root, callbacks, config);
+    let mut given_up = None;
+    let result = window(shared, host, root, callbacks, config, &mut given_up);
     shared.with(|e| {
         e.app.running = None;
         e.app.quit = false;
@@ -852,6 +936,9 @@ fn run_window(
     if !restart && window_open(shared) {
         close(shared);
         host.terminal_owned(false);
+    }
+    if let Some(error) = given_up {
+        console::write_error(shared, &format!("{}\n", error.traceback.trim_end()));
     }
     result
 }

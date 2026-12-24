@@ -55,6 +55,7 @@ fn writelines(vm: &mut Vm, args: Args) -> R {
     let stream = stream_of(vm, &args)?;
     let items = vm.sequence_items(args.positional[1])?;
     for item in items {
+        vm.work(1)?;
         let Some(text) = vm.text(item) else {
             return Err(type_error(format!(
                 "write() argument must be str, not {}",
@@ -105,7 +106,7 @@ fn read_all(vm: &mut Vm, args: &Args) -> VmResult<Vec<String>> {
         size += line.len();
         vm.check_memory(size)?;
         lines.push(line);
-        vm.tick()?;
+        vm.work(1)?;
     }
 }
 

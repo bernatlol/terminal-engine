@@ -60,6 +60,7 @@ impl Vm {
 
     /// Adds an item at one end, dropping one at the other when the deque is full.
     fn deque_push(&mut self, value: Value, item: Value, left: bool) -> VmResult<()> {
+        self.work(1)?;
         let deque = self.deque_mut(value)?;
         if deque.items.try_reserve(1).is_err() {
             return Err(error(ExcKind::MemoryError, "out of memory"));
@@ -143,6 +144,7 @@ impl Vm {
     }
 
     fn deque_items(&self, value: Value) -> Vec<Value> {
+        self.charge(self.sequence_len_of_deque(value));
         self.deque(value)
             .map_or_else(Vec::new, |d| d.items.iter().copied().collect())
     }
@@ -347,6 +349,7 @@ fn rotate(vm: &mut Vm, args: Args) -> R {
         }
         None => 1,
     };
+    vm.work(vm.sequence_len_of_deque(deque) / 8)?;
     let deque = vm.deque_mut(deque)?;
     let length = deque.items.len();
     if length > 1 {
@@ -367,6 +370,7 @@ fn clear(vm: &mut Vm, args: Args) -> R {
 
 fn reverse(vm: &mut Vm, args: Args) -> R {
     let deque = this_deque(vm, &args, "reverse", 0, 0)?;
+    vm.work(vm.sequence_len_of_deque(deque) / 8)?;
     let deque = vm.deque_mut(deque)?;
     deque.items.make_contiguous().reverse();
     Ok(Value::None)
@@ -374,6 +378,9 @@ fn reverse(vm: &mut Vm, args: Args) -> R {
 
 fn copy(vm: &mut Vm, args: Args) -> R {
     let deque = this_deque(vm, &args, "copy", 0, 0)?;
+    let length = vm.sequence_len_of_deque(deque);
+    vm.check_memory(length * size_of::<Value>())?;
+    vm.work(length)?;
     let items: VecDeque<Value> = vm.deque_mut(deque)?.items.clone();
     let maxlen = vm.deque(deque).and_then(|d| d.maxlen);
     let result = vm.new_deque(maxlen);
@@ -424,6 +431,7 @@ fn insert(vm: &mut Vm, args: Args) -> R {
     expected("insert", args.positional.len().saturating_sub(1), 2, 2)?;
     let value = args.get(0);
     let at = vm.index_arg(args.positional[1])?;
+    vm.work(vm.sequence_len_of_deque(value) / 8)?;
     let deque = vm.deque_mut(value)?;
     let length = deque.items.len();
     if deque.maxlen == Some(length) {
@@ -449,6 +457,7 @@ fn remove(vm: &mut Vm, args: Args) -> R {
     let Some(at) = vm.deque_find(deque, args.positional[1], 0, length)? else {
         return Err(value_error("deque.remove(x): x not in deque"));
     };
+    vm.work(length / 8)?;
     let deque = vm.deque_mut(deque)?;
     deque.items.remove(at);
     deque.version += 1;
@@ -554,6 +563,7 @@ impl Vm {
     /// The entries of a `Counter`, the highest counts first; those of equal counts keep their
     /// order.
     pub(crate) fn most_common(&mut self, counter: Value) -> VmResult<Vec<(Value, Value)>> {
+        self.work(self.dict_len(counter))?;
         let entries: Vec<(Value, Value)> = self.dict(counter).iter().collect();
         if entries.iter().all(|(_, v)| matches!(v, Value::Int(_))) {
             let mut sorted = entries;
@@ -596,6 +606,7 @@ impl Vm {
             self.roots.extend([key, count]);
         }
         for (key, count) in mine {
+            self.work(1)?;
             let other = self.count_of(b, key)?;
             self.roots.push(other);
             let total = match op {
@@ -616,6 +627,7 @@ impl Vm {
                 self.roots.extend([key, count]);
             }
             for (key, count) in theirs {
+                self.work(1)?;
                 if self.dict_get(a, key)?.is_some() {
                     continue;
                 }
@@ -641,6 +653,7 @@ impl Vm {
             self.roots.extend([key, value]);
         }
         for (key, value) in entries {
+            self.work(1)?;
             if !self.positive(value)? {
                 self.dict_remove(counter, key)?;
             }
@@ -663,6 +676,7 @@ impl Vm {
                 let items = self.sequence_items(items)?;
                 self.roots.extend_from_slice(&items);
                 for pair in items {
+                    self.work(1)?;
                     let pair = self.sequence_items(pair)?;
                     let &[key, other] = &pair[..] else {
                         return Err(value_error("not enough values to unpack (expected 2)"));
@@ -683,6 +697,7 @@ impl Vm {
                     let keys: Vec<Value> = self.dict(a).iter().map(|(k, _)| k).collect();
                     self.roots.extend_from_slice(&keys);
                     for key in keys {
+                        self.work(1)?;
                         if !self.contains(b, key)? {
                             self.dict_remove(a, key)?;
                         }
@@ -723,6 +738,7 @@ impl Vm {
         self.roots.extend_from_slice(&keys);
         let mut holds = true;
         for key in keys {
+            self.work(1)?;
             let x = self.count_of(a, key)?;
             self.roots.push(x);
             let y = self.count_of(b, key)?;
@@ -869,6 +885,7 @@ fn most_common(vm: &mut Vm, mut args: Args) -> R {
     if let Some(n) = n {
         entries.truncate(n);
     }
+    vm.work(entries.len())?;
     let pairs = entries
         .into_iter()
         .map(|(key, value)| vm.tuple(vec![key, value]))
@@ -891,6 +908,7 @@ fn elements(vm: &mut Vm, args: Args) -> R {
             return Err(error(ExcKind::MemoryError, "too many elements"));
         }
         reserve(&mut items, count)?;
+        vm.work(count + 1)?;
         items.extend(std::iter::repeat_n(key, count));
     }
     let list = vm.list(items);
@@ -909,6 +927,7 @@ fn total(vm: &mut Vm, args: Args) -> R {
     let mut total = Value::Int(0);
     vm.roots.push(total);
     for value in values {
+        vm.work(1)?;
         total = vm.binary_op(BinOp::Add, total, value, false)?;
         vm.roots[slot] = total;
     }
@@ -931,6 +950,7 @@ fn copy_dict(vm: &mut Vm, args: Args) -> R {
         return Err(type_error("copy() of what is not a dict"));
     };
     let entries = vm.dict(source).hashed_entries();
+    vm.work(entries.len())?;
     let copy = vm.new_dict_kind(kind);
     for (hash, key, value) in entries {
         vm.dict_push(copy, hash, key, value);
@@ -956,6 +976,7 @@ fn move_to_end(vm: &mut Vm, mut args: Args) -> R {
     } else {
         // The others go after it again, in their order.
         let rest = vm.dict(dict).hashed_entries();
+        vm.work(rest.len())?;
         for &(_, k, v) in &rest {
             vm.roots.extend([k, v]);
         }
@@ -1120,6 +1141,7 @@ impl Vm {
         self.heap.value(Object::Tuple(Tuple {
             items: items.into_boxed_slice(),
             class: Some(class),
+            ..Tuple::default()
         }))
     }
 
@@ -1283,17 +1305,16 @@ fn namedtuple(vm: &mut Vm, mut args: Args) -> R {
     };
     let shown = |name: &str| super::super::repr::str_repr(name);
     if rename {
-        let mut seen: Vec<String> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         for (at, field) in fields.iter_mut().enumerate() {
-            if !is_identifier(field)
+            vm.work(1)?;
+            let new = seen.insert(field.clone());
+            if !new
+                || !is_identifier(field)
                 || KEYWORDS.contains(&field.as_str())
                 || field.starts_with('_')
-                || seen.contains(field)
             {
-                seen.push(field.clone());
                 *field = format!("_{at}");
-            } else {
-                seen.push(field.clone());
             }
         }
     }
@@ -1311,14 +1332,16 @@ fn namedtuple(vm: &mut Vm, mut args: Args) -> R {
             )));
         }
     }
-    for (at, field) in fields.iter().enumerate() {
+    let mut seen = std::collections::HashSet::new();
+    for field in &fields {
+        vm.work(1)?;
         if field.starts_with('_') && !rename {
             return Err(value_error(format!(
                 "Field names cannot start with an underscore: {}",
                 shown(field)
             )));
         }
-        if fields[..at].contains(field) {
+        if !seen.insert(field) {
             return Err(value_error(format!(
                 "Encountered duplicate field name: {}",
                 shown(field)

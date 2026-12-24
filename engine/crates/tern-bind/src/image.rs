@@ -9,9 +9,19 @@ use crate::convert::{
     absent, color, integer, number, number_or, raise, rectangle, string, truth_or, type_error,
 };
 use crate::math::new_color;
+use crate::memory::{self, Kind};
 
+/// The object of an image: the one it has, or a new one with its pixels counted.
 pub(crate) fn new_image(vm: &mut Vm, image: Image) -> Value {
-    object(vm, "Image", image)
+    let id = image.id();
+    if let Some(found) = memory::find(vm, Kind::Image, id) {
+        return found;
+    }
+    let (bytes, shared) = image.memory();
+    let new = object(vm, "Image", image);
+    memory::count(vm, new, bytes, shared);
+    memory::remember(vm, Kind::Image, id, new);
+    new
 }
 
 pub(crate) fn image_of(vm: &mut Vm, value: Value, what: &str) -> VmResult<Image> {
@@ -83,7 +93,13 @@ fn set(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let values = args.bind("Image.set", 1, &["x", "y", "c"], 3, &[])?;
     let [x, y] = integers(vm, &values, "Image.set", ["x", "y"])?;
     let c = color(vm, values[2], "Image.set: c")?;
+    let shared = image.memory().1.is_some();
     image.set(x, y, c);
+    // The first write of a picture of a file makes a copy of its own.
+    let (bytes, still_shared) = image.memory();
+    if shared && still_shared.is_none() {
+        vm.grow_payload(args.positional[0], bytes);
+    }
     Ok(Value::None)
 }
 
@@ -194,7 +210,9 @@ fn sheet_init(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let image = image_of(vm, values[0], "SpriteSheet: img")?;
     let [w, h] = integers(vm, &values[1..], "SpriteSheet", ["frame_w", "frame_h"])?;
     let sheet = SpriteSheet::new(image, w, h).map_err(raise)?;
-    vm.receiver::<Sheet>(args.positional[0], "__init__")?.0 = Some(sheet);
+    let held = vm.receiver::<Sheet>(args.positional[0], "__init__")?;
+    let old = held.0.replace(sheet).map(|sheet| sheet.image().id());
+    memory::replace(vm, args.positional[0], Kind::Image, old, Some(values[0]))?;
     Ok(Value::None)
 }
 

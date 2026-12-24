@@ -1,0 +1,32 @@
+# The keys of lru_cache, ClassVar under another name and the message of a repeated member.
+import functools, dataclasses, enum, typing
+from typing import ClassVar
+import typing as t
+CV = ClassVar
+@functools.lru_cache
+def f(x): return type(x).__name__
+print(f(1), f(1.0), f(True), f(1), f.cache_info())
+print(f((1,)), f("a"), f("a"), f(None), f.cache_info())
+@functools.lru_cache(typed=True)
+def g(x): return type(x).__name__
+print(g(1), g(1.0), g(True), g.cache_info())
+@dataclasses.dataclass
+class A:
+    n: CV[int] = 0
+    m: "t.ClassVar[int]" = 1
+    k: "CV[int]" = 2
+    x: int = 1
+print(A(), len(dataclasses.fields(A)))
+for body in ["A = 1\n    A = 2", "A = 'x'\n    B = 2\n    A = 3", "A = enum.auto()\n    A = 2"]:
+    pass
+try:
+    class C(enum.Enum):
+        A = 1
+        A = 2
+except TypeError as e: print(e)
+try:
+    class D(enum.Enum):
+        B = "x"
+        C = 2
+        B = 3
+except TypeError as e: print(e)

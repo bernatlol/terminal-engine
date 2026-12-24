@@ -17,6 +17,7 @@ use crate::context::{ctx, define_class, held, object};
 use crate::convert::{absent, color, items, raise, string, text_value, type_error, vec3, vector};
 use crate::image::{new_image, optional_image};
 use crate::math::{ColorObject, new_color, new_mat, new_quat, new_ray, new_vector, quat_of};
+use crate::memory::{self, Kind};
 use crate::mesh::{material_of, mesh_of, new_material, new_mesh};
 use crate::node::this;
 
@@ -386,7 +387,11 @@ fn mesh(vm: &mut Vm, args: Args) -> VmResult<Value> {
 fn set_mesh(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let id = this(vm, &args)?;
     let mesh = mesh_of(vm, args.positional[1], "MeshInstance.mesh")?;
+    let old = node3d::mesh(&ctx(vm).shared, id).map_err(raise)?;
+    let old = old.map(|mesh| mesh.id());
+    let new = mesh.is_some().then_some(args.positional[1]);
     node3d::set_mesh(&ctx(vm).shared, id, mesh).map_err(raise)?;
+    memory::replace(vm, args.positional[0], Kind::Mesh, old, new)?;
     Ok(Value::None)
 }
 
@@ -403,7 +408,11 @@ fn material(vm: &mut Vm, args: Args) -> VmResult<Value> {
 fn set_material(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let id = this(vm, &args)?;
     let material = material_of(vm, args.positional[1], "MeshInstance.material")?;
+    let old = node3d::material(&ctx(vm).shared, id).map_err(raise)?;
+    let old = old.map(|material| material.id());
+    let new = material.is_some().then_some(args.positional[1]);
     node3d::set_material(&ctx(vm).shared, id, material).map_err(raise)?;
+    memory::replace(vm, args.positional[0], Kind::Material, old, new)?;
     Ok(Value::None)
 }
 
@@ -479,7 +488,11 @@ fn texture(vm: &mut Vm, args: Args) -> VmResult<Value> {
 fn set_texture(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let id = this(vm, &args)?;
     let texture = optional_image(vm, args.positional[1], "Billboard.texture")?;
+    let old = node3d::texture(&ctx(vm).shared, id).map_err(raise)?;
+    let old = old.map(|image| image.id());
+    let new = texture.is_some().then_some(args.positional[1]);
     node3d::set_texture(&ctx(vm).shared, id, texture).map_err(raise)?;
+    memory::replace(vm, args.positional[0], Kind::Image, old, new)?;
     Ok(Value::None)
 }
 
@@ -519,7 +532,10 @@ fn sky(vm: &mut Vm, args: Args) -> VmResult<Value> {
         SkyValue::Images(images) => {
             let parts: Vec<HostValue> = images
                 .into_iter()
-                .map(|image| held(vm, "Image", image))
+                .map(|image| {
+                    let object = new_image(vm, image);
+                    vm.to_host(object)
+                })
                 .collect();
             let tuple = vm.new_tuple(&parts);
             vm.to_value(&tuple)
@@ -532,6 +548,8 @@ const SKY: &str = "Environment.sky must be None, a color, (top, horizon, bottom)
 fn set_sky(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let id = this(vm, &args)?;
     let value = args.positional[1];
+    // The objects of the pictures of the new sky.
+    let mut pictures = Vec::new();
     let sky = if absent(value) {
         SkyValue::None
     } else if let Some(color) = vm.payload::<ColorObject>(value) {
@@ -550,13 +568,23 @@ fn set_sky(vm: &mut Vm, args: Args) -> VmResult<Value> {
                 for &image in six {
                     images.push(crate::image::image_of(vm, image, "Environment.sky")?);
                 }
+                pictures = six.to_vec();
                 let images = images.try_into().map_err(|_| type_error(SKY))?;
                 SkyValue::Images(Box::new(images))
             }
             _ => return Err(type_error(SKY)),
         }
     };
+    let old = node3d::sky(&ctx(vm).shared, id).map_err(raise)?;
     node3d::set_sky(&ctx(vm).shared, id, sky).map_err(raise)?;
+    for picture in pictures {
+        memory::replace(vm, args.positional[0], Kind::Image, None, Some(picture))?;
+    }
+    if let SkyValue::Images(images) = old {
+        for image in images.iter() {
+            memory::replace(vm, args.positional[0], Kind::Image, Some(image.id()), None)?;
+        }
+    }
     Ok(Value::None)
 }
 

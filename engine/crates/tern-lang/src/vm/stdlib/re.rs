@@ -35,6 +35,7 @@ pub(crate) struct Compiled {
     flags: i64,
     names: Vec<Option<String>>,
     dollar: bool,
+    empty_again: Vec<usize>,
     search: Regex,
     /// The same pattern that has to end where the text ends.
     full: OnceCell<Option<Regex>>,
@@ -77,6 +78,17 @@ impl Compiled {
 
     /// The first match from a byte position.
     fn run(&self, text: &str, from: usize, mode: Mode) -> Option<Groups> {
+        let mut groups = self.matched(text, from, mode)?;
+        for &group in &self.empty_again {
+            if let Some(Some((start, end))) = groups.get_mut(group) {
+                *start = *end;
+            }
+        }
+        Some(groups)
+    }
+
+    /// What the engine finds.
+    fn matched(&self, text: &str, from: usize, mode: Mode) -> Option<Groups> {
         if mode == Mode::Full {
             let full = self
                 .full
@@ -134,6 +146,7 @@ impl Vm {
     }
 
     fn compile_pattern(&mut self, pattern: &str, flags: i64) -> VmResult<Rc<Compiled>> {
+        self.work_bytes(pattern.len())?;
         let key = (pattern.to_string(), flags);
         if let Some(compiled) = self.patterns.get(&key) {
             return Ok(compiled.clone());
@@ -163,6 +176,7 @@ impl Vm {
             flags: translation.flags,
             names: translation.groups,
             dollar: translation.dollar,
+            empty_again: translation.empty_again,
             search,
             full: OnceCell::new(),
         });
@@ -262,6 +276,8 @@ impl Vm {
         };
         let start = string.byte_offset(pos);
         let end = string.byte_offset(endpos.max(pos));
+        // Every operation on a pattern walks the text from here.
+        self.work_bytes(end.saturating_sub(start))?;
         Ok(Subject {
             value,
             text,
@@ -343,6 +359,7 @@ impl Vm {
         if !template.contains('\\') {
             return Ok(vec![Piece::Text(template.to_string())]);
         }
+        self.work_bytes(template.len())?;
         let chars: Vec<char> = template.chars().collect();
         let groups = compiled.names.len();
         let mut pieces = Vec::new();
@@ -532,7 +549,7 @@ impl Vm {
             let Some((start, end)) = groups[0] else {
                 break;
             };
-            self.tick()?;
+            self.work(1 + (end - at) / 64)?;
             size += 64 + end - start;
             self.check_memory(size)?;
             let item = if matches!(operation, Operation::FindIter) {
@@ -598,7 +615,7 @@ impl Vm {
             let Some((start, end)) = groups[0] else {
                 break;
             };
-            self.tick()?;
+            self.work(1 + (end - at) / 64)?;
             out.push_str(&text[copied..start]);
             match &template {
                 Some(pieces) => expand(&mut out, pieces, &groups, text),
@@ -652,7 +669,7 @@ impl Vm {
             let Some((start, end)) = groups[0] else {
                 break;
             };
-            self.tick()?;
+            self.work(1 + (end - at) / 64)?;
             self.check_memory((self.roots.len() - roots) * 64 + text.len())?;
             let part = self.string(&text[copied..start]);
             self.roots.push(part);
@@ -1227,6 +1244,7 @@ fn escape(vm: &mut Vm, mut args: Args) -> R {
         )));
     };
     vm.check_memory(text.len() * 2)?;
+    vm.work_bytes(text.len())?;
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         if "()[]{}?*+-|^$\\.&~# \t\n\r\u{b}\u{c}".contains(c) {
@@ -1307,17 +1325,14 @@ pub(super) fn setup(vm: &mut Vm) -> Attributes {
     vm.match_class = found;
     attributes.push(("Pattern", Value::Obj(pattern)));
     attributes.push(("Match", Value::Obj(found)));
-    for (names, flag) in [
-        (["A", "ASCII"], ASCII),
-        (["I", "IGNORECASE"], IGNORECASE),
-        (["L", "LOCALE"], LOCALE),
-        (["M", "MULTILINE"], MULTILINE),
-        (["S", "DOTALL"], DOTALL),
-        (["X", "VERBOSE"], VERBOSE),
-        (["U", "UNICODE"], UNICODE),
-    ] {
-        attributes.extend(names.map(|name| (name, Value::Int(flag))));
-    }
-    attributes.push(("NOFLAG", Value::Int(0)));
+    // The flags are objects of a class of the module's own, made with these.
+    attributes.extend(super::helpers::reflection(vm));
     attributes
+}
+
+impl Vm {
+    /// Whether the object is a compiled pattern or a match, which never change.
+    pub(super) fn is_fixed_pattern(&self, object: Value) -> bool {
+        self.payload::<Rc<Compiled>>(object).is_some() || self.payload::<Found>(object).is_some()
+    }
 }

@@ -8,9 +8,11 @@ use te_api::config::CliOptions;
 use te_api::engine::TerminalFactory;
 use te_api::permissions::{self, Access};
 use te_api::project::Project;
-use te_api::{Interrupt, Launch, Shared, session};
+use te_api::session::AfterError;
+use te_api::{ErrorFrame, Interrupt, Launch, ScriptError, ScriptHost, Shared, session};
 use tern_lang::{ErrorClass, Program, Vm};
 
+use crate::host::TernHost;
 use crate::print::{Failure, Real, Stream};
 
 /// Makes a machine that imports from a folder, the script's, and writes to the given stream.
@@ -46,33 +48,47 @@ struct Script {
     program: Program,
 }
 
-/// Reads and compiles the script, or says why it cannot and gives the exit code.
-fn read(path: &Path) -> Result<Script, u8> {
+/// Why a script cannot run.
+struct Unreadable {
+    /// The exit code.
+    code: u8,
+    report: String,
+    /// The line of the first mistake.
+    line: Option<u32>,
+}
+
+/// Reads and compiles the script.
+fn read(path: &Path) -> Result<Script, Unreadable> {
     let name = path.display().to_string();
-    let bytes = std::fs::read(path).map_err(|e| {
-        say(format_args!("error: cannot read {name}: {e}"));
-        2
-    })?;
+    let unreadable = |code, report| Unreadable {
+        code,
+        report,
+        line: None,
+    };
+    let bytes = std::fs::read(path)
+        .map_err(|e| unreadable(2, format!("error: cannot read {name}: {e}\n")))?;
     let source = String::from_utf8(bytes).map_err(|e| {
         let at = e.utf8_error().valid_up_to();
-        say(format_args!("error: {name} is not valid UTF-8 (byte {at})"));
-        1
+        unreadable(1, format!("error: {name} is not valid UTF-8 (byte {at})\n"))
     })?;
-    let report = |errors: &[tern_lang::Diagnostic]| {
-        let mut stderr = io::stderr().lock();
-        for error in errors {
-            let _ = write!(stderr, "{}", error.render(&source));
-        }
-        1
+    let mistakes = |errors: &[tern_lang::Diagnostic]| Unreadable {
+        code: 1,
+        report: errors.iter().map(|error| error.render(&source)).collect(),
+        line: errors.first().map(|error| error.line),
     };
-    let module = tern_lang::parse(&source, &name).map_err(|errors| report(&errors))?;
+    let module = tern_lang::parse(&source, &name).map_err(|errors| mistakes(&errors))?;
     let program =
-        tern_lang::compile(&module).map_err(|error| report(std::slice::from_ref(&*error)))?;
+        tern_lang::compile(&module).map_err(|error| mistakes(std::slice::from_ref(&*error)))?;
     Ok(Script {
         name,
         source,
         program,
     })
+}
+
+/// An error on standard error, which by now is not the screen of a game.
+fn report(text: &str) {
+    let _ = write!(io::stderr(), "{text}");
 }
 
 /// The script to run when a folder, or nothing, is named.
@@ -164,9 +180,12 @@ pub fn run_script(request: RunRequest) -> u8 {
         Ok(path) => path,
         Err(code) => return code,
     };
-    let mut script = match read(&path) {
+    let script = match read(&path) {
         Ok(script) => script,
-        Err(code) => return code,
+        Err(unreadable) => {
+            report(&unreadable.report);
+            return unreadable.code;
+        }
     };
     let project = match Project::of_script(&path) {
         Ok(project) => project,
@@ -188,7 +207,10 @@ pub fn run_script(request: RunRequest) -> u8 {
     });
     launch.open_terminal = terminal(launch.open_terminal, on_window);
     let shared = Shared::new(launch);
+    let signal = ctrl_c.clone();
+    session::on_ctrl_c_signal(&shared, move || signal());
     let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
+    let mut script = Ok(script);
     let code = loop {
         let out = Stream::out(shared.clone(), failure.clone());
         let mut vm = machine(Box::new(out), &folder);
@@ -199,15 +221,25 @@ pub fn run_script(request: RunRequest) -> u8 {
         }
         crate::register(&mut vm, shared.clone());
         guard(&mut vm, &shared, ctrl_c.clone());
-        match execute(&mut vm, &script) {
+        // After F5 the terminal is still the game's.
+        if session::window_open(&shared) {
+            TernHost::new(&mut vm).terminal_owned(true);
+        }
+        let outcome = match &script {
+            Ok(script) => execute(&mut vm, &shared, script),
+            Err(unreadable) => unreadable_outcome(&mut vm, &shared, &path, unreadable),
+        };
+        match outcome {
             Outcome::Ended(code) => break code,
+            Outcome::Failed(code, text) => {
+                session::close(&shared);
+                report(&text);
+                break code;
+            }
             Outcome::Restart => {
                 drop(vm);
                 shared.restart();
-                script = match read(&path) {
-                    Ok(script) => script,
-                    Err(code) => break code,
-                };
+                script = read(&path);
             }
         }
     };
@@ -217,11 +249,56 @@ pub fn run_script(request: RunRequest) -> u8 {
 
 enum Outcome {
     Ended(u8),
+    /// An error that is still to be reported, once the terminal is given back.
+    Failed(u8, String),
     /// F5: run the program again from the start.
     Restart,
 }
 
-fn execute(vm: &mut Vm, script: &Script) -> Outcome {
+/// Shows an error that came with the terminal open and no window, so that the file can be put right
+/// and run again with F5. Without a terminal it is only reported.
+fn show(vm: &mut Vm, shared: &Shared, error: ScriptError, code: u8, text: String) -> Outcome {
+    match session::show_error(shared, &mut TernHost::new(vm), error) {
+        Ok(Some(AfterError::Restart)) => Outcome::Restart,
+        Ok(Some(AfterError::Quit) | None) => Outcome::Failed(code, text),
+        Err(failed) => Outcome::Failed(code, format!("{text}{failed}\n")),
+    }
+}
+
+/// What F5 does with a file that cannot run.
+fn unreadable_outcome(
+    vm: &mut Vm,
+    shared: &Shared,
+    path: &Path,
+    unreadable: &Unreadable,
+) -> Outcome {
+    let frames = unreadable
+        .line
+        .map(|line| ErrorFrame {
+            file: path.display().to_string(),
+            line,
+            function: "<module>".to_string(),
+        })
+        .into_iter()
+        .collect();
+    let error = ScriptError {
+        message: unreadable.report.clone(),
+        traceback: unreadable.report.clone(),
+        frames,
+        class: te_api::ErrorClass::Error,
+        raised: None,
+        kind: None,
+    };
+    show(
+        vm,
+        shared,
+        error,
+        unreadable.code,
+        unreadable.report.clone(),
+    )
+}
+
+fn execute(vm: &mut Vm, shared: &Shared, script: &Script) -> Outcome {
     let module = vm.load_module(&script.program, "__main__", &script.name, &script.source);
     let ran = vm.execute(module);
     // What the script printed before failing comes first.
@@ -248,15 +325,27 @@ fn execute(vm: &mut Vm, script: &Script) -> Outcome {
         ErrorClass::Error if error.type_name == "KeyboardInterrupt" => 130,
         ErrorClass::Error | ErrorClass::Interrupted(_) => 1,
     };
+    // With the terminal still open, this would be written on a screen that is about to go.
+    let showable = code == 1 && session::window_open(shared);
     // An uncaught `SystemExit` says nothing unless it was given a message. The terminal is
     // restored by now.
-    if !error.traceback.is_empty() {
-        if let ErrorClass::Interrupted(code) = error.class
-            && code == Interrupt::Blocked.code()
-        {
-            say("script blocked: it ran too long without coming back (watchdog_ms in tern.toml)");
-        }
-        say(&error.traceback);
+    if error.traceback.is_empty() {
+        return Outcome::Ended(code);
     }
-    Outcome::Ended(code)
+    let blocked =
+        matches!(error.class, ErrorClass::Interrupted(code) if code == Interrupt::Blocked.code());
+    let mut text = String::new();
+    if blocked {
+        text.push_str(
+            "script blocked: it ran too long without coming back (watchdog_ms in tern.toml)\n",
+        );
+    }
+    text.push_str(error.traceback.trim_end_matches('\n'));
+    text.push('\n');
+    if showable {
+        let shown = crate::host::engine_side(error);
+        return show(vm, shared, shown, code, text);
+    }
+    // The terminal may still be open for an exit status of the script's own.
+    Outcome::Failed(code, text)
 }

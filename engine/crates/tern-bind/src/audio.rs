@@ -9,6 +9,7 @@ use crate::context::{ctx, define_class, functions, held, module, object};
 use crate::convert::{
     absent, items, number, number_or, optional_string, raise, string, truth_or, type_error,
 };
+use crate::memory;
 
 fn new_voice(vm: &mut Vm, voice: Voice) -> Value {
     object(vm, "Voice", voice)
@@ -83,7 +84,10 @@ fn load(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let values = args.bind("te.Sound.load", 0, &["path"], 1, &[])?;
     let path = string(vm, values[0], "te.Sound.load: path")?;
     let sound = Sound::load(&ctx(vm).shared, &path).map_err(raise)?;
-    Ok(object(vm, "Sound", sound))
+    let (bytes, shared) = sound.memory();
+    let new = object(vm, "Sound", sound);
+    memory::count(vm, new, bytes, Some(shared));
+    Ok(new)
 }
 
 fn play(vm: &mut Vm, args: Args) -> VmResult<Value> {

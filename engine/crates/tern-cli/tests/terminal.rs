@@ -1,5 +1,8 @@
 //! `tern view` in a pseudo terminal whose answers are written by the test: what it asks, and what it does
 //! with answers that are late, slow or missing and with what is typed meanwhile.
+//!
+//! And `tern run` with a window in one: what only a terminal shows, such as Ctrl+C and the error
+//! screen.
 
 #![cfg(target_os = "linux")]
 
@@ -331,4 +334,156 @@ fn pixel_mode_by_name_believes_a_terminal_that_says_it_has_no_pictures() {
         assert!(!terminal.wrote(b"\x1bP"), "{file}: {screen:?}");
         terminal.quit();
     }
+}
+
+/// A folder with scripts, for `tern run` on a terminal.
+fn scripts(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = folder(name);
+    for (name, source) in files {
+        std::fs::write(dir.join(name), source).expect("a script");
+    }
+    dir
+}
+
+impl Terminal {
+    /// What was written after the terminal was last given back, as text.
+    fn after_the_window(&self) -> String {
+        let text = String::from_utf8_lossy(&self.output).into_owned();
+        let last = text.rsplit("\x1b[?1049l").next().expect("a part");
+        last.replace('\r', "")
+    }
+
+    fn signal(&mut self, signal: libc::c_int) {
+        // SAFETY: the program started by this test.
+        unsafe { libc::kill(self.child.id() as libc::pid_t, signal) };
+    }
+
+    /// Waits until a game has the screen and is drawing: `what` is on it.
+    fn playing(&mut self, what: &[u8]) {
+        self.entered();
+        self.expect(what);
+    }
+}
+
+#[test]
+fn ctrl_c_leaves_a_program_that_opens_one_window_after_another() {
+    let menu = "import te\n\
+        def menu():\n\
+        \x20   te.text(1, 1, 'MENU')\n\
+        \x20   if te.key_pressed('enter'):\n\
+        \x20       te.quit()\n\
+        def game():\n\
+        \x20   te.text(1, 1, 'GAME')\n\
+        while True:\n\
+        \x20   te.run(draw=menu)\n\
+        \x20   te.run(draw=game)\n";
+    let dir = scripts("run-ctrl-c", &[("menu.tern", menu)]);
+    let mut terminal = Terminal::start(&dir, &["run", "menu.tern"]);
+    terminal.playing(b"MENU");
+    terminal.send(b"\x03");
+    let status = terminal.wait().expect("Ctrl+C ends the program");
+    assert_eq!(status.code(), Some(130), "{status}");
+    let said = terminal.after_the_window();
+    assert!(said.ends_with("KeyboardInterrupt\n"), "{said:?}");
+}
+
+#[test]
+fn a_signal_closes_a_window_with_no_script_to_stop() {
+    let bare = "import te\nte.run(title='bare')\n";
+    let caught = "import te\n\
+        try:\n\
+        \x20   te.run()\n\
+        except KeyboardInterrupt:\n\
+        \x20   print('caught')\n";
+    let dir = scripts(
+        "run-signal",
+        &[("bare.tern", bare), ("caught.tern", caught)],
+    );
+    for (file, code, said) in [
+        ("bare.tern", 130, "KeyboardInterrupt\n"),
+        ("caught.tern", 0, "caught\n"),
+    ] {
+        let mut terminal = Terminal::start(&dir, &["run", file]);
+        terminal.entered();
+        terminal.read(Duration::from_millis(500), None);
+        terminal.signal(libc::SIGINT);
+        let status = terminal.wait().expect("the signal ends the program");
+        assert_eq!(status.code(), Some(code), "{file}: {status}");
+        let after = terminal.after_the_window();
+        assert!(after.ends_with(said), "{file}: {after:?}");
+    }
+}
+
+#[test]
+fn ctrl_c_on_the_error_screen_reports_the_error_and_leaves() {
+    let broken = "import te\n\
+        def draw():\n\
+        \x20   boom()\n\
+        while True:\n\
+        \x20   try:\n\
+        \x20       te.run(draw=draw)\n\
+        \x20   except Exception:\n\
+        \x20       pass\n";
+    let dir = scripts("run-error-ctrl-c", &[("broken.tern", broken)]);
+    let mut terminal = Terminal::start(&dir, &["run", "broken.tern"]);
+    terminal.playing(b"Script error");
+    terminal.send(b"\x03");
+    let status = terminal.wait().expect("Ctrl+C ends the program");
+    assert_eq!(status.code(), Some(130), "{status}");
+    let said = terminal.after_the_window();
+    assert!(
+        said.contains("NameError: name 'boom' is not defined"),
+        "{said:?}"
+    );
+    assert!(said.ends_with("KeyboardInterrupt\n"), "{said:?}");
+}
+
+/// F5 on the error screen with a file that does not compile, then with one whose top level fails:
+/// both are shown, and F5 goes on once the file is right.
+#[test]
+fn f5_shows_what_is_wrong_with_the_file_and_waits() {
+    let game = "import te\ndef draw():\n\x20   boom()\nte.run(draw=draw)\n";
+    let dir = scripts("run-f5", &[("game.tern", game)]);
+    let mut terminal = Terminal::start(&dir, &["run", "game.tern"]);
+    terminal.playing(b"NameError");
+    for (source, shown) in [
+        ("def (:\n", &b"SyntaxError"[..]),
+        ("x = 1 / 0\n", b"ZeroDivisionError"),
+        (
+            "import te\ndef draw():\n\x20   te.text(1, 1, 'MENDED')\nte.run(draw=draw)\n",
+            b"MENDED",
+        ),
+    ] {
+        std::fs::write(dir.join("game.tern"), source).expect("the script");
+        terminal.output.clear();
+        // F5.
+        terminal.send(b"\x1b[15~");
+        terminal.expect(shown);
+        terminal.read(Duration::from_millis(500), None);
+        let running = terminal.child.try_wait().expect("asked");
+        assert!(running.is_none(), "{source}: {running:?}");
+        assert!(!terminal.wrote(b"\x1b[?1049l"), "{source}");
+    }
+    terminal.send(b"\x03");
+    let status = terminal.wait().expect("Ctrl+C ends the game");
+    assert_eq!(status.code(), Some(130), "{status}");
+}
+
+/// Esc on that screen leaves, and then says what was wrong.
+#[test]
+fn esc_after_f5_leaves_with_the_error() {
+    let game = "import te\ndef draw():\n\x20   boom()\nte.run(draw=draw)\n";
+    let dir = scripts("run-f5-esc", &[("game.tern", game)]);
+    let mut terminal = Terminal::start(&dir, &["run", "game.tern"]);
+    terminal.playing(b"NameError");
+    std::fs::write(dir.join("game.tern"), "def (:\n").expect("the script");
+    terminal.output.clear();
+    terminal.send(b"\x1b[15~");
+    terminal.expect(b"SyntaxError");
+    terminal.read(Duration::from_millis(300), None);
+    terminal.send(b"\x1b");
+    let status = terminal.wait().expect("Esc ends the program");
+    assert_eq!(status.code(), Some(1), "{status}");
+    let said = terminal.after_the_window();
+    assert!(said.contains("SyntaxError"), "{said:?}");
 }

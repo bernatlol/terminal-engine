@@ -29,6 +29,9 @@ pub enum Access {
 /// Says whether scripts may do this with this path, as they gave it.
 pub type PermissionHook = Box<dyn FnMut(&Path, Access) -> bool>;
 
+/// Says whether scripts may see the variable of the environment with this name.
+pub type EnvironmentHook = Box<dyn FnMut(&str) -> bool>;
+
 /// The number that CPython gives the error of the system.
 fn errno(e: &std::io::Error) -> (i64, String) {
     use std::io::ErrorKind as Kind;
@@ -55,6 +58,13 @@ impl Vm {
     /// back `import`, whose folders [`Vm::set_import_roots`] sets.
     pub fn set_permission_hook(&mut self, hook: PermissionHook) {
         self.permissions = Some(hook);
+    }
+
+    /// Asks `hook` which variables of the environment `os.environ` holds, and with it `os.getenv`
+    /// and `os.path.expanduser`. It is asked when a script imports `os`; without it a script sees
+    /// them all.
+    pub fn set_environment_hook(&mut self, hook: EnvironmentHook) {
+        self.environment_hook = Some(hook);
     }
 
     /// The `OSError`, or the subclass that goes with the number, of an operation on paths.
@@ -88,8 +98,34 @@ impl Vm {
         self.os_error(number, &text, path, None)
     }
 
+    /// The error of an operation on two paths, which names both.
+    pub(crate) fn io_error_of_two(
+        &mut self,
+        e: &std::io::Error,
+        path: &str,
+        other: &str,
+    ) -> Box<PyError> {
+        let (number, text) = errno(e);
+        self.os_error(number, &text, path, Some(other))
+    }
+
+    /// Writes out what scripts wrote to files that are still open. CPython writes a file when its
+    /// last reference goes, which the collector here only finds later: so this is done before
+    /// anything looks at the files, and when the script ends.
+    pub(crate) fn flush_written_files(&mut self) {
+        for object in std::mem::take(&mut self.written_files) {
+            if let Some(file) = self.payload_mut::<TextFile>(Value::Obj(object)) {
+                file.listed = false;
+                // What cannot be written stays, and `close()` says why.
+                let _ = file.flush();
+            }
+        }
+    }
+
     /// Whether the host lets scripts do this with the path.
     pub(crate) fn permitted(&mut self, path: &str, access: Access) -> bool {
+        // Everything that looks at a path asks here first.
+        self.flush_written_files();
         match &mut self.permissions {
             Some(hook) => hook(Path::new(path), access),
             None => true,
@@ -116,6 +152,53 @@ impl Vm {
     }
 }
 
+/// What the `newline` argument of `open` says ends a line.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Newline {
+    /// `None`: any of `\n`, `\r` and `\r\n`, read as `\n`; `\n` is written as the system does.
+    Universal,
+    /// `''`: any of them, left as it is.
+    Any,
+    Lf,
+    Cr,
+    CrLf,
+}
+
+impl Newline {
+    /// What a `\n` of the script is written as, when it is not itself.
+    fn written(self) -> Option<&'static str> {
+        match self {
+            Newline::Universal if cfg!(windows) => Some("\r\n"),
+            Newline::Cr => Some("\r"),
+            Newline::CrLf => Some("\r\n"),
+            _ => None,
+        }
+    }
+
+    /// Where the line that starts the buffer ends, its end of line included; `None` when more of
+    /// the file is needed to say. `from` is how much was already seen to have none.
+    fn line_end(self, input: &[u8], from: usize) -> Option<usize> {
+        let found = input[from..].iter().position(|&b| match self {
+            Newline::Lf => b == b'\n',
+            Newline::Cr | Newline::CrLf => b == b'\r',
+            Newline::Universal | Newline::Any => b == b'\n' || b == b'\r',
+        });
+        let at = from + found?;
+        let next = input.get(at + 1);
+        match self {
+            Newline::Lf | Newline::Cr => Some(at + 1),
+            Newline::CrLf => match next {
+                Some(b'\n') => Some(at + 2),
+                Some(_) => self.line_end(input, at + 1),
+                None => None,
+            },
+            Newline::Universal | Newline::Any if input[at] == b'\n' => Some(at + 1),
+            // A `\r` at the end of the buffer may be the first half of `\r\n`.
+            Newline::Universal | Newline::Any => next.map(|&b| at + 1 + usize::from(b == b'\n')),
+        }
+    }
+}
+
 /// An open text file.
 struct TextFile {
     /// `None` once closed.
@@ -125,10 +208,13 @@ struct TextFile {
     readable: bool,
     writable: bool,
     append: bool,
+    newline: Newline,
     /// Read from the file and not yet given out.
     input: Vec<u8>,
     /// Written by the script and not yet in the file.
     output: Vec<u8>,
+    /// It is among the files that the machine has to write out.
+    listed: bool,
 }
 
 impl TextFile {
@@ -225,8 +311,8 @@ fn readable(vm: &mut Vm, args: &Args) -> VmResult<()> {
     sync(vm, args)
 }
 
-/// The text of bytes read from a file, with any kind of newline as `\n`.
-fn decode(bytes: Vec<u8>) -> VmResult<String> {
+/// The text of bytes read from a file, its newlines as `open` was told.
+fn decode(bytes: Vec<u8>, newline: Newline) -> VmResult<String> {
     let text = String::from_utf8(bytes).map_err(|e| {
         let at = e.utf8_error().valid_up_to();
         value_error(format!(
@@ -234,7 +320,7 @@ fn decode(bytes: Vec<u8>) -> VmResult<String> {
             e.as_bytes()[at]
         ))
     })?;
-    Ok(if text.contains('\r') {
+    Ok(if newline == Newline::Universal && text.contains('\r') {
         text.replace("\r\n", "\n").replace('\r', "\n")
     } else {
         text
@@ -271,7 +357,15 @@ fn read(vm: &mut Vm, args: Args) -> R {
         && fill(vm, &args)?
     {}
     let file = open_file(vm, &args)?;
+    let newline = file.newline;
     let mut bytes = std::mem::take(&mut file.input);
+    // So does a `\r` that may be the first half of `\r\n`, unless the file ends there.
+    let held = limit.is_some() && newline == Newline::Universal && bytes.ends_with(b"\r");
+    if held && fill(vm, &args)? {
+        let file = open_file(vm, &args)?;
+        bytes.append(&mut file.input);
+    }
+    let file = open_file(vm, &args)?;
     // A character cut in two by the blocks waits for the next read.
     if limit.is_some()
         && let Err(e) = std::str::from_utf8(&bytes)
@@ -279,7 +373,7 @@ fn read(vm: &mut Vm, args: Args) -> R {
     {
         file.input = bytes.split_off(e.valid_up_to());
     }
-    let text = decode(bytes)?;
+    let text = decode(bytes, newline)?;
     let text = limited(vm, &args, text, limit)?;
     Ok(vm.string(text))
 }
@@ -287,36 +381,22 @@ fn read(vm: &mut Vm, args: Args) -> R {
 /// The next line with its newline; empty at the end of the file.
 fn next_line(vm: &mut Vm, args: &Args) -> VmResult<String> {
     readable(vm, args)?;
+    let newline = open_file(vm, args)?.newline;
     let mut searched = 0;
     let end = loop {
         let input = &open_file(vm, args)?.input;
-        let found = input[searched..]
-            .iter()
-            .position(|&b| b == b'\n' || b == b'\r')
-            .map(|at| searched + at);
-        match found {
-            // A `\r` at the end of the buffer may be the first half of `\r\n`.
-            Some(at) if input[at] == b'\r' && at + 1 == input.len() => {
-                searched = at;
-                if !fill(vm, args)? {
-                    break at + 1;
-                }
-            }
-            Some(at) => {
-                let pair = input[at] == b'\r' && input.get(at + 1) == Some(&b'\n');
-                break at + 1 + usize::from(pair);
-            }
-            None => {
-                searched = input.len();
-                if !fill(vm, args)? {
-                    break open_file(vm, args)?.input.len();
-                }
-            }
+        if let Some(end) = newline.line_end(input, searched) {
+            break end;
+        }
+        // The last byte may be a `\r` that the next one completes.
+        searched = input.len().saturating_sub(1);
+        if !fill(vm, args)? {
+            break open_file(vm, args)?.input.len();
         }
     };
     let file = open_file(vm, args)?;
     let line: Vec<u8> = file.input.drain(..end).collect();
-    decode(line)
+    decode(line, newline)
 }
 
 fn readline(vm: &mut Vm, args: Args) -> R {
@@ -338,6 +418,7 @@ fn readlines(vm: &mut Vm, args: Args) -> R {
         }
         size += line.len() + 32;
         vm.check_memory(size)?;
+        vm.work(1 + line.len() / 64)?;
         lines.push(vm.string(line));
     }
     Ok(vm.list(lines))
@@ -350,16 +431,26 @@ fn write_text(vm: &mut Vm, args: &Args, value: Value) -> VmResult<usize> {
             vm.argument_type(value)
         )));
     };
+    vm.work_bytes(text.len())?;
     let file = open_file(vm, args)?;
     if !file.writable {
         return Err(error(ExcKind::OSError, "not writable"));
     }
-    if cfg!(windows) {
-        file.output
-            .extend_from_slice(text.replace('\n', "\r\n").as_bytes());
-    } else {
-        file.output.extend_from_slice(text.as_bytes());
+    let buffered = file.output.len().saturating_add(text.len());
+    vm.check_memory(buffered)?;
+    let file = open_file(vm, args)?;
+    match file.newline.written() {
+        Some(newline) => file
+            .output
+            .extend_from_slice(text.replace('\n', newline).as_bytes()),
+        None => file.output.extend_from_slice(text.as_bytes()),
     }
+    if !std::mem::replace(&mut file.listed, true)
+        && let Value::Obj(object) = args.get(0)
+    {
+        vm.written_files.push(object);
+    }
+    let file = open_file(vm, args)?;
     if file.output.len() >= 64 * 1024 {
         sync(vm, args)?;
     }
@@ -670,6 +761,25 @@ pub(in crate::vm) fn open(vm: &mut Vm, mut args: Args) -> R {
             ));
         }
     }
+    let newline = match args.positional.get(5) {
+        None | Some(Value::None) => Newline::Universal,
+        Some(&value) => match vm.text(value).as_deref() {
+            Some("") => Newline::Any,
+            Some("\n") => Newline::Lf,
+            Some("\r") => Newline::Cr,
+            Some("\r\n") => Newline::CrLf,
+            Some(other) => {
+                let message = format!("illegal newline value: {other}");
+                return Err(value_error(message));
+            }
+            None => {
+                return Err(type_error(format!(
+                    "open() argument 'newline' must be str or None, not {}",
+                    vm.argument_type(value)
+                )));
+            }
+        },
+    };
     let plus = mode.contains('+');
     let readable = mode.contains('r') || plus;
     let writable = !mode.contains('r') || plus;
@@ -709,8 +819,10 @@ pub(in crate::vm) fn open(vm: &mut Vm, mut args: Args) -> R {
         readable,
         writable,
         append,
+        newline,
         input: Vec::new(),
         output: Vec::new(),
+        listed: false,
     });
     vm.set_payload(object, payload);
     // The buffers that the file may fill count towards the next collection.

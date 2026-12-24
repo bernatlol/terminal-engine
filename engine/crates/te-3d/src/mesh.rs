@@ -53,6 +53,27 @@ pub struct Mesh {
 }
 
 impl Mesh {
+    /// The bytes that the vertices, the triangles and the textures of the mesh take.
+    pub fn bytes(&self) -> usize {
+        let mut textures: Vec<&std::sync::Arc<crate::Texture>> = self
+            .parts
+            .iter()
+            .filter_map(|part| part.material.as_ref()?.texture.as_ref())
+            .collect();
+        textures.sort_by_key(|texture| std::sync::Arc::as_ptr(texture));
+        textures.dedup_by_key(|texture| std::sync::Arc::as_ptr(texture));
+        size_of_val(&self.positions[..])
+            + size_of_val(&self.normals[..])
+            + size_of_val(&self.uvs[..])
+            + size_of_val(&self.colors[..])
+            + size_of_val(&self.indices[..])
+            + size_of_val(&self.parts[..])
+            + textures
+                .iter()
+                .map(|texture| texture.bytes())
+                .sum::<usize>()
+    }
+
     /// A mesh from its vertices and the indices of the corners of each triangle.
     ///
     /// `uvs`, `normals` and `colors` are empty or hold one value per vertex. Without normals, they

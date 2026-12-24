@@ -106,7 +106,8 @@ def _process(cls):
         init = _own(base, "__init__")
         if init is not None:
             break
-    duplicates = _own(cls, "__tern_duplicates__", ())
+    # Each name that the body assigns twice, with its first value when that is a constant.
+    duplicates = {entry[0]: entry[1:] for entry in _own(cls, "__tern_duplicates__", ())}
     names = []
     members = {}
     by_value = {}
@@ -115,7 +116,8 @@ def _process(cls):
         if _is_reserved(name) or isinstance(value, _descriptors) or isinstance(value, type):
             continue
         if name in duplicates:
-            raise TypeError(f"{name!r} already defined as {value!r}")
+            first = duplicates[name]
+            raise TypeError(f"{name!r} already defined as {(first[0] if first else value)!r}")
         if isinstance(value, auto):
             if value.value is _missing:
                 value.value = _next_value(cls, name, last_values)

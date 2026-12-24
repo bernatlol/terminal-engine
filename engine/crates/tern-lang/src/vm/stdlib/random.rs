@@ -20,6 +20,7 @@ const N: usize = 624;
 const M: usize = 397;
 
 /// The state of one generator.
+#[derive(Clone)]
 struct Twister {
     state: [u32; N],
     index: usize,
@@ -283,6 +284,98 @@ impl Vm {
     }
 }
 
+/// The method of a class of the program that the draws of its objects go through, as CPython's
+/// `Random.__init_subclass__` picks them: a subclass that overrides `random()` or `getrandbits()`
+/// changes what all the other methods give.
+enum Source {
+    /// The generator itself.
+    Own,
+    Random,
+    GetRandBits,
+}
+
+impl Vm {
+    /// The first of `random` and `getrandbits` that the classes of the program of an object define,
+    /// and whether one of them defines `random`.
+    fn draws(&mut self, object: Value) -> (Source, bool) {
+        let names = ["getrandbits", "random"].map(|name| self.symbols.intern(name));
+        let mut source = None;
+        let mut random = false;
+        for &class in &self.class(self.class_of(object)).mro {
+            let data = self.class(class);
+            // From here on are the classes of the interpreter.
+            if data.builtin {
+                break;
+            }
+            let bits = data.attrs.get(names[0]);
+            let number = data.attrs.get(names[1]);
+            random |= number.is_some();
+            if source.is_none() {
+                source = match (bits, number) {
+                    (Some(_), _) => Some(Source::GetRandBits),
+                    (None, Some(_)) => Some(Source::Random),
+                    (None, None) => None,
+                };
+            }
+        }
+        (source.unwrap_or(Source::Own), random)
+    }
+}
+
+/// What `self.random()` of the class of the program gives.
+fn called_random(vm: &mut Vm, args: &Args) -> VmResult<f64> {
+    let method = vm.get_attribute(args.get(0), "random")?;
+    let roots = vm.root_all(&[method]);
+    let result = vm.call_value(method, &[]);
+    vm.roots.truncate(roots);
+    vm.real_arg(result?)
+}
+
+/// `self.random()`, the number that `uniform`, `gauss` and `choices` are made of.
+fn number(vm: &mut Vm, args: &Args) -> VmResult<f64> {
+    match vm.draws(args.get(0)).1 {
+        true => called_random(vm, args),
+        false => Ok(twister(vm, args)?.random()),
+    }
+}
+
+/// CPython's `_randbelow`: a number from 0 up to `n`, which is not 0.
+fn below(vm: &mut Vm, args: &Args, n: u64) -> VmResult<u64> {
+    match vm.draws(args.get(0)).0 {
+        Source::Own => Ok(twister(vm, args)?.below(n)),
+        Source::GetRandBits => {
+            let bits = Value::Int(i64::from(64 - n.leading_zeros()));
+            let method = vm.get_attribute(args.get(0), "getrandbits")?;
+            let roots = vm.root_all(&[method]);
+            let found = loop {
+                let result = vm.call_value(method, &[bits])?;
+                let drawn = vm.index_arg(result)?;
+                if let Ok(drawn) = u64::try_from(drawn)
+                    && drawn < n
+                {
+                    break drawn;
+                }
+                vm.work(1)?;
+            };
+            vm.roots.truncate(roots);
+            Ok(found)
+        }
+        Source::Random => {
+            const STEPS: u64 = 1 << 53;
+            if n >= STEPS {
+                return Ok((called_random(vm, args)? * n as f64).floor() as u64);
+            }
+            let limit = (STEPS - STEPS % n) as f64 / STEPS as f64;
+            let mut r = called_random(vm, args)?;
+            while r >= limit {
+                vm.work(1)?;
+                r = called_random(vm, args)?;
+            }
+            Ok((r * STEPS as f64).floor() as u64 % n)
+        }
+    }
+}
+
 fn twister<'a>(vm: &'a mut Vm, args: &Args) -> VmResult<&'a mut Twister> {
     let value = args.get(0);
     let kind = vm.type_name(value);
@@ -352,7 +445,7 @@ fn randrange(vm: &mut Vm, args: Args) -> R {
             return Err(type_error("Missing a non-None stop argument"));
         }
         if start > 0 {
-            let r = twister(vm, &args)?.below(start as u64);
+            let r = below(vm, &args, start as u64)?;
             return Ok(Value::Int(r as i64));
         }
         return Err(value_error("empty range for randrange()"));
@@ -385,7 +478,7 @@ fn randrange(vm: &mut Vm, args: Args) -> R {
         }
     };
     let count = u64::try_from(count).map_err(|_| overflow())?;
-    let r = twister(vm, &args)?.below(count);
+    let r = below(vm, &args, count)?;
     let result = i128::from(start) + i128::from(step) * i128::from(r);
     i64::try_from(result)
         .map(Value::Int)
@@ -400,7 +493,7 @@ fn randint(vm: &mut Vm, args: Args) -> R {
         return Err(value_error(format!("empty range in randint({a}, {b})")));
     }
     let count = u64::try_from(i128::from(b) - i128::from(a) + 1).map_err(|_| overflow())?;
-    let r = twister(vm, &args)?.below(count);
+    let r = below(vm, &args, count)?;
     Ok(Value::Int(a.wrapping_add(r as i64)))
 }
 
@@ -413,7 +506,7 @@ fn choice(vm: &mut Vm, args: Args) -> R {
             "Cannot choose from an empty sequence",
         ));
     }
-    let at = twister(vm, &args)?.below(length);
+    let at = below(vm, &args, length)?;
     vm.get_item(values[0], Value::Int(at as i64))
 }
 
@@ -422,7 +515,7 @@ fn shuffle(vm: &mut Vm, args: Args) -> R {
     let sequence = values[0];
     let length = vm.length_of(sequence)?;
     for i in (1..length).rev() {
-        let j = twister(vm, &args)?.below(i + 1);
+        let j = below(vm, &args, i + 1)?;
         let (i, j) = (Value::Int(i as i64), Value::Int(j as i64));
         let roots = vm.roots.len();
         let first = vm.get_item(sequence, j)?;
@@ -433,7 +526,7 @@ fn shuffle(vm: &mut Vm, args: Args) -> R {
         vm.set_item(sequence, i, first)?;
         vm.set_item(sequence, j, second)?;
         vm.roots.truncate(roots);
-        vm.tick()?;
+        vm.work(1)?;
     }
     Ok(Value::None)
 }
@@ -463,6 +556,7 @@ fn sample(vm: &mut Vm, args: Args) -> R {
     let chosen = positions(vm, &args, n, k)?;
     let roots = vm.roots.len();
     for at in chosen {
+        vm.work(1)?;
         let item = vm.get_item(population, Value::Int(at as i64))?;
         vm.roots.push(item);
     }
@@ -482,20 +576,20 @@ fn positions(vm: &mut Vm, args: &Args, n: u64, k: u64) -> VmResult<Vec<u64>> {
     if (n as f64) <= set_size {
         let mut pool: Vec<u64> = (0..n).collect();
         for i in 0..k {
-            let j = twister(vm, args)?.below(n - i) as usize;
+            let j = below(vm, args, n - i)? as usize;
             result.push(pool[j]);
             pool[j] = pool[(n - i - 1) as usize];
-            vm.tick()?;
+            vm.work(1)?;
         }
     } else {
         let mut selected = std::collections::HashSet::new();
         for _ in 0..k {
-            let mut j = twister(vm, args)?.below(n);
+            let mut j = below(vm, args, n)?;
             while !selected.insert(j) {
-                j = twister(vm, args)?.below(n);
+                j = below(vm, args, n)?;
             }
             result.push(j);
-            vm.tick()?;
+            vm.work(1)?;
         }
     }
     Ok(result)
@@ -598,9 +692,9 @@ fn choices(vm: &mut Vm, args: Args) -> R {
         None => {
             let mut chosen = Vec::with_capacity(k);
             for _ in 0..k {
-                let r = twister(vm, &args)?.random();
+                let r = number(vm, &args)?;
                 chosen.push((r * n as f64).floor() as u64);
-                vm.tick()?;
+                vm.work(1)?;
             }
             chosen
         }
@@ -619,16 +713,17 @@ fn choices(vm: &mut Vm, args: Args) -> R {
             }
             let mut chosen = Vec::with_capacity(k);
             for _ in 0..k {
-                let r = twister(vm, &args)?.random() * total;
+                let r = number(vm, &args)? * total;
                 let at = totals[..totals.len() - 1].partition_point(|&c| c <= r);
                 chosen.push(at as u64);
-                vm.tick()?;
+                vm.work(1)?;
             }
             chosen
         }
     };
     let roots = vm.roots.len();
     for at in chosen {
+        vm.work(1)?;
         let item = vm.get_item(population, Value::Int(at as i64))?;
         vm.roots.push(item);
     }
@@ -643,7 +738,7 @@ fn uniform(vm: &mut Vm, args: Args) -> R {
     // `a + (b - a) * random()`, with the errors of those operators.
     let width = vm.binary_op(BinOp::Sub, b, a, false)?;
     vm.roots.push(width);
-    let r = Value::Float(twister(vm, &args)?.random());
+    let r = Value::Float(number(vm, &args)?);
     let part = vm.binary_op(BinOp::Mul, width, r, false)?;
     vm.roots.push(part);
     let result = vm.binary_op(BinOp::Add, a, part, false);
@@ -661,13 +756,12 @@ fn gauss(vm: &mut Vm, args: Args) -> R {
         Value::Undefined => 1.0,
         value => vm.float_arg(value)?,
     };
-    let mt = twister(vm, &args)?;
-    let z = match mt.next_gauss.take() {
+    let z = match twister(vm, &args)?.next_gauss.take() {
         Some(z) => z,
         None => {
-            let angle = mt.random() * std::f64::consts::TAU;
-            let radius = (-2.0 * (1.0 - mt.random()).ln()).sqrt();
-            mt.next_gauss = Some(angle.sin() * radius);
+            let angle = number(vm, &args)? * std::f64::consts::TAU;
+            let radius = (-2.0 * (1.0 - number(vm, &args)?).ln()).sqrt();
+            twister(vm, &args)?.next_gauss = Some(angle.sin() * radius);
             angle.cos() * radius
         }
     };
@@ -758,6 +852,14 @@ impl Vm {
     /// host that records or tests games does.
     pub fn set_random_seed(&mut self, seed: u64) {
         self.random_seed = Some(seed);
+    }
+}
+
+impl Vm {
+    /// The state of a `random.Random`, or of an object of a class derived from it, for its copy.
+    pub(super) fn copied_generator(&self, object: Value) -> Option<Box<dyn std::any::Any>> {
+        self.payload::<Twister>(object)
+            .map(|twister| Box::new(twister.clone()) as Box<dyn std::any::Any>)
     }
 }
 

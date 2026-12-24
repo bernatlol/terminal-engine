@@ -26,6 +26,7 @@ mod interp;
 mod io;
 mod iter;
 mod keys;
+mod meter;
 mod methods;
 mod model;
 mod native;
@@ -62,13 +63,13 @@ pub use host::{
 };
 pub use io::InputReader;
 pub use native::{BindHook, ClassSpec, Construct, ModuleSpec, PropertySpec};
-pub use stdlib::{Access, PermissionHook};
+pub use stdlib::{Access, EnvironmentHook, PermissionHook};
 pub use value::{Args, Native, NativeFn, ObjRef, Value};
 
 use class::Symbols;
 use code::Code;
 use dict::DictKind;
-use heap::Heap;
+use heap::{Heap, Over};
 use object::{Object, Tuple, TypeId};
 
 /// An output buffer that can be read after the machine wrote to it: for tests and embedding.
@@ -156,6 +157,12 @@ struct ModuleData {
     object: Value,
     /// Its body is running for an `import`.
     initializing: bool,
+    /// The folder of a package, where its submodules are looked for. It is kept here and not read
+    /// from `__path__`, which a script can change: that would let it run and read what is outside
+    /// the folders that the host set.
+    package: Option<std::path::PathBuf>,
+    /// The host loaded it and holds its [`ModuleId`], so it stays for good.
+    pinned: bool,
 }
 
 pub struct Vm {
@@ -163,6 +170,8 @@ pub struct Vm {
     stack: Vec<Value>,
     frames: Vec<Frame>,
     modules: Vec<ModuleData>,
+    /// Places in `modules` that the collector emptied.
+    free_modules: Vec<u32>,
     /// The classes of the built-in types, indexed by [`TypeId`].
     types: Vec<ObjRef>,
     /// The classes of the built-in exceptions, indexed by [`ExcKind`].
@@ -216,6 +225,9 @@ pub struct Vm {
     input_reader: Option<io::InputReader>,
     /// `sys.modules`.
     sys_modules: Value,
+    /// The modules of the standard library that the program's own take the name of, as the
+    /// library itself sees them.
+    apart: Vec<(&'static str, Value)>,
     /// Where the files of the program that scripts import are.
     import_roots: Vec<std::path::PathBuf>,
     /// `sys.stdin`, `stdout` and `stderr` as they were made.
@@ -226,6 +238,12 @@ pub struct Vm {
     random_seed: Option<u64>,
     /// What `open` and `os` ask before they touch a path.
     permissions: Option<stdlib::PermissionHook>,
+    /// Open files with text that is not yet written.
+    written_files: Vec<ObjRef>,
+    /// Which variables of the environment `os.environ` has.
+    environment_hook: Option<stdlib::EnvironmentHook>,
+    /// The module `os`, once a script imported it: `os.getenv` reads its `environ`.
+    os_module: Value,
     /// The patterns of `re` that are compiled.
     patterns: HashMap<(String, i64), Rc<stdlib::Compiled>>,
     pattern_class: ObjRef,
@@ -234,9 +252,6 @@ pub struct Vm {
     pattern_error: Value,
     /// The class of the files that `open` gives.
     file_class: Option<ObjRef>,
-    /// Steps left until the interrupt hook is asked.
-    ticks: u32,
-    interrupter: Option<host::Interrupter>,
 }
 
 impl Vm {
@@ -256,6 +271,7 @@ impl Vm {
             stack: Vec::with_capacity(1024),
             frames: Vec::with_capacity(64),
             modules: Vec::new(),
+            free_modules: Vec::new(),
             types,
             exc_types,
             symbols,
@@ -286,18 +302,20 @@ impl Vm {
             err: Box::new(std::io::stderr()),
             input_reader: None,
             sys_modules: Value::None,
+            apart: Vec::new(),
             import_roots: Vec::new(),
             standard_streams: [Value::None; 3],
             argv: None,
             random_seed: None,
             permissions: None,
+            environment_hook: None,
+            written_files: Vec::new(),
+            os_module: Value::None,
             patterns: HashMap::new(),
             pattern_class: ObjRef(0),
             match_class: ObjRef(0),
             pattern_error: Value::None,
             file_class: None,
-            ticks: u32::MAX,
-            interrupter: None,
         };
         vm.define_builtins();
         vm.sys_modules = vm.new_dict();
@@ -332,6 +350,7 @@ impl Vm {
     }
 
     fn write_out(&mut self, text: &str) -> VmResult<()> {
+        self.charge(text.len() / 64);
         self.out
             .write_all(text.as_bytes())
             .map_err(|e| Self::output_error(&e))
@@ -418,10 +437,16 @@ impl Vm {
             .chain(&self.roots)
             .chain(self.frames.iter().map(|f| &f.function))
             .chain([&self.handled, &self.sys_modules, &self.pattern_error])
+            .chain([&self.os_module])
             .chain(&self.standard_streams)
             .chain(&self.outer_handled)
             .chain(self.builtins.values())
-            .chain(self.native_modules.iter().map(|(_, module)| module))
+            .chain(
+                self.native_modules
+                    .iter()
+                    .chain(&self.apart)
+                    .map(|(_, module)| module),
+            )
         {
             self.heap.mark(value, &mut work);
         }
@@ -431,19 +456,44 @@ impl Vm {
         for &(_, class) in &self.native_classes {
             self.heap.mark_ref(class, &mut work);
         }
-        for module in &self.modules {
-            for &value in &module.values {
-                self.heap.mark(value, &mut work);
-            }
+        // A module lives while something can reach it: `sys.modules`, a function or a generator
+        // of its code, a frame that runs it, or the host that loaded it.
+        let running = self.frames.iter().map(|f| &self.modules[f.module as usize]);
+        for module in self.modules.iter().filter(|m| m.pinned).chain(running) {
             self.heap.mark(module.object, &mut work);
         }
         for &r in self.types.iter().chain(&self.exc_types) {
             self.heap.mark_ref(r, &mut work);
         }
-        self.heap.trace(&mut work);
+        self.heap.trace(&mut work, &self.modules);
+        self.free_dead_modules();
+        // A file that is about to be freed writes itself.
+        let heap = &self.heap;
+        self.written_files.retain(|&file| heap.is_marked(file));
         let heap = &self.heap;
         self.weak_handles.forget(|r| heap.is_marked(r));
         self.heap.sweep();
+    }
+
+    /// Empties the places of the modules that nothing reaches any more, for new ones to take.
+    fn free_dead_modules(&mut self) {
+        for (index, module) in self.modules.iter_mut().enumerate() {
+            let Value::Obj(object) = module.object else {
+                continue;
+            };
+            if !self.heap.is_marked(object) {
+                module.object = Value::Undefined;
+                module.names = Vec::new();
+                module.values = Vec::new();
+                module.fallback = Vec::new();
+                module.index = Default::default();
+                module.package = None;
+                // Under stress a place is never taken again, to catch what still points to it.
+                if !self.heap.stress() {
+                    self.free_modules.push(index as u32);
+                }
+            }
+        }
     }
 
     /// Collects if a collection is due, and raises the error of a comparison that could not finish or
@@ -460,6 +510,9 @@ impl Vm {
 
     #[cold]
     fn attend(&mut self) -> VmResult<()> {
+        if let Some(code) = self.heap.meter.take() {
+            return Err(PyError::interrupt(code));
+        }
         if self.heap.eq_overflow.replace(false) {
             return Err(ops::too_deep());
         }
@@ -467,10 +520,11 @@ impl Vm {
             return Err(error::error(ExcKind::MemoryError, "out of memory"));
         }
         self.collect_garbage();
-        if self.heap.over_limit() {
-            return Err(Self::memory_error());
+        match self.heap.over_limit() {
+            None => Ok(()),
+            Some(Over::Limit) => Err(Self::memory_error()),
+            Some(Over::Ceiling) => Err(PyError::out_of_memory_for_good()),
         }
-        Ok(())
     }
 
     fn memory_error() -> Box<PyError> {
@@ -489,6 +543,14 @@ impl Vm {
             // A collection before the next instruction counts what was dropped since the last.
             self.heap.pending.set(true);
             return Err(Self::memory_error());
+        }
+        Ok(())
+    }
+
+    /// Fails when a text that is being built, now this long, has no room in the limit of memory.
+    fn built(&mut self, length: usize) -> VmResult<()> {
+        if length > 1 << 16 {
+            self.check_memory(length.saturating_mul(2))?;
         }
         Ok(())
     }

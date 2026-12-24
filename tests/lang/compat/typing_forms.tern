@@ -1,0 +1,22 @@
+# The forms of typing as values: their texts, unions and arguments.
+from typing import List, Optional, Union, Dict, Literal, Callable, Any, ClassVar, Type, Annotated, Tuple, TypeVar, ForwardRef
+T = TypeVar("T")
+cases = [
+    lambda: List[None], lambda: Callable[[None], None], lambda: Dict[None, "x"], lambda: Literal[None, 1],
+    lambda: Literal[1, 1, 2], lambda: Literal[1], lambda: ClassVar[None], lambda: Type[None], lambda: Annotated[None, "m"],
+    lambda: Optional[List[int]], lambda: List["Node"], lambda: Dict[str, List[int]], lambda: Union[int, None],
+    lambda: Callable[[int], str], lambda: Optional[str] | None, lambda: Union[int, str] == Union[str, int],
+    lambda: Optional[int] == Union[None, int], lambda: hash(Optional[int]) == hash(Union[None, int]),
+    lambda: Union[()], lambda: Optional[int, str], lambda: List[int] | "x", lambda: "x" | List[int],
+    lambda: List | None, lambda: Any | int, lambda: T | None, lambda: Union[T, None], lambda: Optional["Node"],
+    lambda: Union["A", "A"], lambda: ForwardRef("A") == List["A"].__args__[0], lambda: List["A"] == List["A"],
+    lambda: Optional[List[None]], lambda: Optional[Union[int, None]], lambda: Union[int, Optional[str]],
+    lambda: Union[List[int], List[int]], lambda: List[int].__args__, lambda: Union[int, str].__args__,
+    lambda: Optional, lambda: Union, lambda: List[int] | List[int], lambda: Optional[1], lambda: int | List[int],
+    lambda: None | Optional[int], lambda: Optional[int], lambda: List[List["T"]],
+]
+for case in cases:
+    try:
+        print(repr(case()))
+    except TypeError as e:
+        print("TypeError", e)

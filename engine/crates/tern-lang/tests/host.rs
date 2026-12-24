@@ -341,6 +341,138 @@ fn a_watchdog_stops_what_would_never_end_and_the_machine_goes_on() {
     });
 }
 
+#[test]
+fn a_script_cannot_point_a_package_outside_the_folders_of_the_host() {
+    on_a_big_stack(|| {
+        let project = folder(
+            "host_inside",
+            &[
+                ("pkg/__init__.tern", ""),
+                ("pkg/own.tern", "value = 'inside'\n"),
+            ],
+        );
+        let outside = folder(
+            "host_outside",
+            &[
+                ("secret.tern", "print('ran a file outside')\n"),
+                ("broken.tern", "password = 'hunter2' (\n"),
+            ],
+        );
+        let outside = outside.display().to_string().replace('\\', "/");
+        for module in ["secret", "broken"] {
+            for trick in [
+                format!(
+                    "class Fake:\n    __path__ = ['{outside}']\n\
+                     sys.modules['fake'] = Fake()\nimport fake.{module}\n"
+                ),
+                format!("import pkg\npkg.__path__ = ['{outside}']\nimport pkg.{module}\n"),
+                format!("import pkg\npkg.__path__[0] = '{outside}'\nfrom pkg import {module}\n"),
+                format!("import pkg\npkg.__path__ = ['../host_outside']\nimport pkg.{module}\n"),
+                format!("import pkg\npkg.__package__ = '{outside}'\nfrom pkg import {module}\n"),
+            ] {
+                let (mut vm, output) = machine();
+                vm.set_import_roots(Some(&project), None);
+                let error = run(&mut vm, &format!("import sys\n{trick}")).expect_err(&trick);
+                assert!(
+                    error.starts_with("ModuleNotFoundError") || error.starts_with("ImportError"),
+                    "{trick}: {error}"
+                );
+                assert_eq!(output.text(), "", "{trick}");
+            }
+        }
+        // The submodules of a package are still found where it was loaded from.
+        let (mut vm, output) = machine();
+        vm.set_import_roots(Some(&project), None);
+        run(
+            &mut vm,
+            "import pkg\npkg.__path__ = []\nimport pkg.own\nprint(pkg.own.value)\n",
+        )
+        .expect("it runs");
+        assert_eq!(output.text(), "inside\n");
+    });
+}
+
+#[test]
+fn the_host_says_which_variables_of_the_environment_scripts_see() {
+    on_a_big_stack(|| {
+        let (mut vm, output) = machine();
+        vm.set_environment_hook(Box::new(|name| name == "PATH"));
+        run(
+            &mut vm,
+            "import os\n\
+             print(list(os.environ), os.getenv('PATH') is None, os.getenv('HOME'))\n\
+             print(os.path.expanduser('~/x'))\n",
+        )
+        .expect("it runs");
+        assert_eq!(output.text(), "['PATH'] False None\n~/x\n");
+    });
+}
+
+#[test]
+fn makedirs_asks_about_every_folder_it_makes() {
+    on_a_big_stack(|| {
+        let base = folder("host_makedirs", &[]);
+        let (mut vm, _) = machine();
+        let inner = base.join("a").join("b").join("c");
+        let refused = base.join("a");
+        vm.set_permission_hook(Box::new(move |path, _| path != refused));
+        let source = format!(
+            "import os\nos.makedirs('{}')\n",
+            inner.display().to_string().replace('\\', "/")
+        );
+        let error = run(&mut vm, &source).expect_err("refused");
+        assert!(error.starts_with("PermissionError"), "{error}");
+        assert!(!base.join("a").exists());
+    });
+}
+
+#[test]
+fn a_file_named_as_a_module_of_the_library_does_not_break_the_library() {
+    on_a_big_stack(|| {
+        let project = folder(
+            "host_shadow",
+            &[
+                ("collections.tern", "name = 'mine'\n"),
+                ("copy.tern", "name = 'mine too'\n"),
+            ],
+        );
+        let (mut vm, output) = machine();
+        vm.set_import_roots(Some(&project), None);
+        vm.set_gc_stress(true);
+        run(
+            &mut vm,
+            "import functools, dataclasses, sys\n\
+             import collections, copy\n\
+             print(collections.name, copy.name, sys.modules['copy'] is copy)\n\
+             @functools.lru_cache\ndef f(x):\n    return x\n\
+             @dataclasses.dataclass\nclass P:\n    a: int = 1\n\
+             print(f(1), dataclasses.asdict(P()))\n",
+        )
+        .expect("it runs");
+        assert_eq!(output.text(), "mine mine too True\n1 {'a': 1}\n");
+    });
+}
+
+#[test]
+fn the_helpers_of_the_library_cannot_change_built_in_objects() {
+    on_a_big_stack(|| {
+        let (mut vm, output) = machine();
+        run(
+            &mut vm,
+            "import dataclasses, re\n\
+             class K:\n    pass\n\
+             match = re.match('a', 'a')\n\
+             for change in [lambda: dataclasses._set_meta(int, K), lambda: dataclasses._add_base(int, K),\n\
+             \x20              lambda: dataclasses._set_int(match, 1), lambda: dataclasses._bind(len, 1)]:\n\
+             \x20   try:\n        change()\n        print('changed')\n\
+             \x20   except TypeError:\n        print('refused')\n\
+             print(match.group())\n",
+        )
+        .expect("it runs");
+        assert_eq!(output.text(), "refused\nrefused\nrefused\nrefused\na\n");
+    });
+}
+
 // ----- Memory -----
 
 #[test]

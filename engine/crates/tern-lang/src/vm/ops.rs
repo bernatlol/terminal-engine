@@ -363,7 +363,7 @@ impl Vm {
         }
         // The members of an `IntEnum` are integers in all that their class does not say.
         let (x, y) = (self.unwrap_int(a), self.unwrap_int(b));
-        if !x.identical(a) || !y.identical(b) {
+        if !takes_anything && (!x.identical(a) || !y.identical(b)) {
             return self.binary_op(op, x, y, false);
         }
         if let Some(result) = self.collection_op(op, a, b, inplace)? {
@@ -484,7 +484,9 @@ impl Vm {
                     let length = x.byte_len() + y.byte_len();
                     check_length(length)?;
                     self.check_memory(length)?;
-                    Some(self.heap.concat(a, b))
+                    let result = self.heap.concat(a, b);
+                    self.work(0)?;
+                    Some(result)
                 }
                 _ => return Err(self.cannot_concatenate("str", b)),
             },
@@ -503,6 +505,7 @@ impl Vm {
                             let length = x.len() + y.len();
                             check_length(length)?;
                             self.check_memory(length * size_of::<Value>())?;
+                            self.work(length)?;
                             let Some(Object::List(x)) = self.heap.object(a) else {
                                 unreachable!("a list");
                             };
@@ -521,6 +524,7 @@ impl Vm {
                     let length = x.len() + y.len();
                     check_length(length)?;
                     self.check_memory(length * size_of::<Value>())?;
+                    self.work(length)?;
                     let Some(Object::Tuple(x)) = self.heap.object(a) else {
                         unreachable!("a tuple");
                     };
@@ -571,7 +575,13 @@ impl Vm {
             Some(Object::Str(s)) => s.byte_len(),
             _ => self.sequence_len(sequence) * size_of::<Value>(),
         };
+        // Repeating nothing is nothing, however many times.
+        let times = if item == 0 { 0 } else { times };
         self.check_memory(item.saturating_mul(times))?;
+        match self.heap.object(sequence) {
+            Some(Object::Str(_)) => self.work_bytes(item.saturating_mul(times))?,
+            _ => self.work(self.sequence_len(sequence).saturating_mul(times))?,
+        }
         let fits = |length: usize| {
             length
                 .checked_mul(times)
@@ -645,6 +655,8 @@ impl Vm {
 
     /// Equality as containers test it: an object is equal to itself, even NaN.
     pub(super) fn same_or_equal(&mut self, a: Value, b: Value) -> VmResult<bool> {
+        // Searching and comparing containers come through here once for each item.
+        self.work(1)?;
         Ok(a.identical(b) || self.equals(a, b)?)
     }
 
@@ -687,18 +699,13 @@ impl Vm {
                         if x.len() != y.len() {
                             return Ok(false);
                         }
-                        // Two ordered dictionaries also have to agree on the order.
-                        if matches!(x.kind, DictKind::Ordered)
-                            && matches!(y.kind, DictKind::Ordered)
-                            && !x
-                                .iter()
-                                .zip(y.iter())
-                                .all(|((k, _), (l, _))| self.heap.key_eq(k, l))
-                        {
-                            return Ok(false);
-                        }
+                        let ordered = matches!(x.kind, DictKind::Ordered)
+                            && matches!(y.kind, DictKind::Ordered);
                         let entries = x.hashed_entries();
-                        return self.entries_equal(entries, b);
+                        // As in CPython: first as dictionaries, then two ordered ones also have
+                        // to agree on the order of their keys.
+                        return Ok(self.entries_equal(entries, b)?
+                            && (!ordered || self.same_key_order(a, b)?));
                     }
                     (Object::View { .. }, Object::View { .. } | Object::Set(_))
                     | (Object::Set(_), Object::View { .. }) => {
@@ -742,6 +749,23 @@ impl Vm {
                 _ => false,
             },
         })
+    }
+
+    /// Whether two dictionaries of the same size have equal keys at each position.
+    fn same_key_order(&mut self, a: Value, b: Value) -> VmResult<bool> {
+        let keys = |vm: &Vm, dict| vm.dict(dict).iter().map(|(key, _)| key).collect::<Vec<_>>();
+        let (mine, theirs) = (keys(self, a), keys(self, b));
+        let roots = self.root_all(&mine);
+        self.roots.extend_from_slice(&theirs);
+        let mut same = Ok(mine.len() == theirs.len());
+        for (x, y) in mine.into_iter().zip(theirs) {
+            if !matches!(same, Ok(true)) {
+                break;
+            }
+            same = self.same_or_equal(x, y);
+        }
+        self.roots.truncate(roots);
+        same
     }
 
     /// Whether the dictionary `b` holds the same values under the keys of these entries.
@@ -790,6 +814,7 @@ impl Vm {
         if let (Value::Obj(x), Value::Obj(y)) = (a, b)
             && let (Object::Str(x), Object::Str(y)) = (self.heap.get(x), self.heap.get(y))
         {
+            self.heap.charge(x.byte_len().min(y.byte_len()) / 64);
             return Ok(Some(x.text().cmp(&y.text())));
         }
         Err(self.not_orderable(a, b, op))
@@ -977,7 +1002,11 @@ impl Vm {
         }
         match self.heap.get(r) {
             Object::Str(haystack) => match self.heap.object(item) {
-                Some(Object::Str(needle)) => Ok(haystack.text().contains(&*needle.text())),
+                Some(Object::Str(needle)) => {
+                    let (haystack, needle) = (haystack.text(), needle.text());
+                    self.work_bytes(haystack.len())?;
+                    Ok(haystack.contains(&*needle))
+                }
                 _ => Err(type_error(format!(
                     "'in <string>' requires string as left operand, not {}",
                     self.type_name(item)

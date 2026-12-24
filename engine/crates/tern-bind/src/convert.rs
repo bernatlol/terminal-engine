@@ -19,6 +19,7 @@ fn exception(kind: ErrorKind) -> ExcKind {
         ErrorKind::FileNotFound => ExcKind::FileNotFoundError,
         ErrorKind::Os => ExcKind::OSError,
         ErrorKind::NotImplemented => ExcKind::NotImplementedError,
+        ErrorKind::KeyboardInterrupt => ExcKind::KeyboardInterrupt,
     }
 }
 
