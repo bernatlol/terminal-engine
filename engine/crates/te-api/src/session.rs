@@ -39,6 +39,10 @@ use crate::{
 
 /// Longest stretch of time that logic catches up with.
 const MAX_CATCH_UP: f64 = 0.25;
+/// How often [`poll_ctrl_c`] reads the terminal.
+const POLL_EVERY: Duration = Duration::from_millis(50);
+/// Most events read by [`poll_ctrl_c`] that wait for the next frame.
+const MOST_WAITING: usize = 4096;
 
 /// The functions given to `te.run`.
 #[derive(Debug, Clone, Default)]
@@ -104,6 +108,9 @@ pub(crate) struct State {
     titled: bool,
     /// The running window is a headless one.
     pub headless: bool,
+    /// Events that [`poll_ctrl_c`] read and that the loop has not seen yet.
+    waiting: Vec<Event>,
+    polled: Option<Instant>,
     pub watchdog: Watchdog,
 }
 
@@ -117,6 +124,8 @@ impl State {
             redraw: false,
             titled: false,
             headless: false,
+            waiting: Vec::new(),
+            polled: None,
             watchdog: Watchdog::default(),
         }
     }
@@ -130,6 +139,39 @@ impl State {
 /// Whether the engine owns a terminal now: then nothing may write to it, and `input()` cannot read.
 pub fn window_open(shared: &Shared) -> bool {
     shared.with(|e| e.session.window_open())
+}
+
+/// For the interrupt hook of a binding, while script code runs for long: whether Ctrl+C was typed.
+///
+/// With the terminal in raw mode Ctrl+C is not a signal, and the loop is not reading while a callback
+/// runs. This reads what has arrived, without waiting and at most every 50 ms; other events are given
+/// to the game at the next frame. Without an open terminal it is always false.
+pub fn poll_ctrl_c(shared: &Shared) -> bool {
+    let backend = shared.with(|e| {
+        let session = &mut e.session;
+        if session.polled.is_some_and(|at| at.elapsed() < POLL_EVERY) {
+            return None;
+        }
+        let backend = session.backend.clone()?;
+        session.polled = Some(Instant::now());
+        Some(backend)
+    });
+    let Some(mut backend) = backend else {
+        return false;
+    };
+    while let Ok(Some(event)) = backend.poll_event(Duration::ZERO) {
+        if matches!(&event, Event::Key(k) if k.is_ctrl_c()) {
+            return true;
+        }
+        let full = shared.with(|e| {
+            e.session.waiting.push(event);
+            e.session.waiting.len() >= MOST_WAITING
+        });
+        if full {
+            break;
+        }
+    }
+    false
 }
 
 /// The open terminal, for what has to draw outside the loop while a callback runs (the permission
@@ -279,6 +321,14 @@ impl<'a> Session<'a> {
         } else {
             self.outcome = Some(Box::new(error));
             self.quit();
+        }
+    }
+
+    /// Takes in what [`poll_ctrl_c`] read, which came before anything read since.
+    fn catch_up(&mut self) {
+        let waiting = self.shared.with(|e| std::mem::take(&mut e.session.waiting));
+        for event in &waiting {
+            self.event(event);
         }
     }
 
@@ -566,6 +616,7 @@ struct Live<'s, 'a> {
 
 impl App for Live<'_, '_> {
     fn event(&mut self, event: &Event) -> Control {
+        self.session.catch_up();
         self.session.event(event);
         if self.session.over() {
             Control::Quit
@@ -575,6 +626,7 @@ impl App for Live<'_, '_> {
     }
 
     fn frame(&mut self, grid: &mut CellGrid, info: &FrameInfo) -> Control {
+        self.session.catch_up();
         let timing = Timing::Real {
             dt: f64::from(info.dt),
             fps: f64::from(info.fps),
@@ -631,6 +683,7 @@ fn prepare(shared: &Shared, config: &RunConfig) -> Result<Option<SharedBackend>>
         e.input.input.release_all();
         e.input.input.advance();
         e.input.input.set_release_events(releases);
+        e.session.waiting.clear();
         e.screen.open(config, caps, graphics);
         e.screen.fit(cols, rows, graphics);
         e.session.redraw = true;

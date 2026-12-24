@@ -4,9 +4,10 @@
 mod common;
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{Folder, Hook, engine, headless};
 use te_api::config::RunArgs;
@@ -14,7 +15,7 @@ use te_api::engine::Launch;
 use te_api::mock::{MockHost, raise};
 use te_api::project::Project;
 use te_api::session::{self, Callbacks, HookActions};
-use te_api::{Arg, Error, ErrorClass, Event, Interrupt, Key, KeyEvent, Shared};
+use te_api::{Arg, Error, ErrorClass, Event, Interrupt, Key, KeyEvent, ScriptError, Shared, input};
 use te_term::{Backend, CellGrid, HeadlessBackend};
 
 fn update_only(update: te_api::Obj) -> Callbacks {
@@ -369,6 +370,75 @@ fn on_a_terminal_the_first_frame_updates_before_it_draws() {
     assert_eq!(
         host.take_log(),
         ["terminal taken", "update", "draw", "terminal given back"]
+    );
+}
+
+/// A terminal whose typing the test feeds from anywhere.
+struct Typed(HeadlessBackend, Rc<RefCell<VecDeque<Event>>>);
+
+impl Backend for Typed {
+    fn size(&self) -> (u16, u16) {
+        self.0.size()
+    }
+    fn poll_event(&mut self, _timeout: Duration) -> std::io::Result<Option<Event>> {
+        Ok(self.1.borrow_mut().pop_front())
+    }
+    fn present(&mut self, frame: Vec<u8>) -> std::io::Result<()> {
+        self.0.present(frame)
+    }
+}
+
+#[test]
+fn a_long_callback_can_hear_ctrl_c_and_other_keys_are_not_lost() {
+    let keys = Rc::new(RefCell::new(VecDeque::new()));
+    let terminal = keys.clone();
+    let mut launch = on_terminal(|frame, _| HookActions {
+        quit: frame > 2000,
+        ..HookActions::default()
+    });
+    launch.open_terminal = Box::new(move || {
+        let backend = Typed(HeadlessBackend::new(60, 16), terminal.clone());
+        Ok((
+            Box::new(backend) as Box<dyn Backend>,
+            te_api::screen::headless_caps(),
+        ))
+    });
+    let shared = Shared::new(launch);
+    assert!(!session::poll_ctrl_c(&shared), "no terminal yet");
+    let mut host = MockHost::new();
+    let engine = shared.clone();
+    let calls = Cell::new(0);
+    let update = MockHost::function("update", move |host, _| {
+        calls.set(calls.get() + 1);
+        if calls.get() == 1 {
+            // Typed while the callback runs.
+            keys.borrow_mut().push_back(press(Key::Char('a')));
+            assert!(!session::poll_ctrl_c(&engine));
+            assert!(keys.borrow().is_empty(), "it was read");
+        }
+        if input::key_pressed(&engine, "a").unwrap() {
+            host.log.push("a".into());
+            // A callback that would never end, until the user gives up.
+            keys.borrow_mut().push_back(Event::Key(KeyEvent {
+                ctrl: true,
+                ..KeyEvent::press(Key::Char('c'))
+            }));
+            let start = Instant::now();
+            while !session::poll_ctrl_c(&engine) {
+                assert!(start.elapsed() < Duration::from_secs(5));
+            }
+            return Err(ScriptError::interrupted(Interrupt::CtrlC));
+        }
+        Ok(Arg::None)
+    });
+    let result = session::run(&shared, &mut host, update_only(update), quick());
+    assert_eq!(
+        script_error(result).class,
+        ErrorClass::Interrupted(Interrupt::CtrlC)
+    );
+    assert_eq!(
+        host.take_log(),
+        ["terminal taken", "a", "terminal given back"]
     );
 }
 
