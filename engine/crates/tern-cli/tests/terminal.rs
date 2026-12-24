@@ -469,6 +469,26 @@ fn f5_shows_what_is_wrong_with_the_file_and_waits() {
     assert_eq!(status.code(), Some(130), "{status}");
 }
 
+/// Ctrl+C on that screen is Ctrl+C: status 130, after saying what was wrong.
+#[test]
+fn ctrl_c_after_f5_leaves_as_interrupted() {
+    let game = "import te\ndef draw():\n\x20   boom()\nte.run(draw=draw)\n";
+    let dir = scripts("run-f5-ctrl-c", &[("game.tern", game)]);
+    let mut terminal = Terminal::start(&dir, &["run", "game.tern"]);
+    terminal.playing(b"NameError");
+    std::fs::write(dir.join("game.tern"), "x = 1 / 0\n").expect("the script");
+    terminal.output.clear();
+    terminal.send(b"\x1b[15~");
+    terminal.expect(b"ZeroDivisionError");
+    terminal.read(Duration::from_millis(300), None);
+    terminal.send(b"\x03");
+    let status = terminal.wait().expect("Ctrl+C ends the program");
+    assert_eq!(status.code(), Some(130), "{status}");
+    let said = terminal.after_the_window();
+    assert!(said.contains("ZeroDivisionError"), "{said:?}");
+    assert!(said.ends_with("KeyboardInterrupt\n"), "{said:?}");
+}
+
 /// Esc on that screen leaves, and then says what was wrong.
 #[test]
 fn esc_after_f5_leaves_with_the_error() {

@@ -275,6 +275,10 @@ fn show(vm: &mut Vm, shared: &Shared, error: ScriptError, code: u8, text: String
     match session::show_error(shared, &mut TernHost::new(vm), error) {
         Ok(Some(AfterError::Restart)) => Outcome::Restart,
         Ok(Some(AfterError::Quit) | None) => Outcome::Failed(code, text),
+        // As from the error screen of a window: the error is reported, and Ctrl+C is Ctrl+C.
+        Ok(Some(AfterError::Interrupted)) => {
+            Outcome::Failed(130, format!("{text}KeyboardInterrupt\n"))
+        }
         Err(failed) => Outcome::Failed(code, format!("{text}{failed}\n")),
     }
 }
