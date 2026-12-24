@@ -1,0 +1,29 @@
+import copy
+from dataclasses import dataclass, field
+
+
+class Actor:
+    kind = "actor"
+
+    def __init__(self, name, inventory):
+        self.name = name
+        self.inventory = inventory
+
+
+@dataclass
+class Team:
+    members: list = field(default_factory=list)
+
+
+a = Actor("hero", ["sword"])
+b = copy.copy(a)
+c = copy.deepcopy(a)
+a.inventory.append("shield")
+b.name = "twin"
+print(a.name, a.inventory)
+print(b.name, b.inventory, b.kind)
+print(c.name, c.inventory, isinstance(c, Actor))
+t = Team([a, a])
+u = copy.deepcopy(t)
+print(u.members[0] is u.members[1], u.members[0] is a, u.members[0].inventory)
+print(copy.copy(t).members is t.members)

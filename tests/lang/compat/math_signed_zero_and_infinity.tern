@@ -1,0 +1,15 @@
+import math
+
+print(math.sqrt(-0.0), math.fmod(-0.0, 1.0), math.sin(-0.0), math.fabs(-0.0))
+print(math.floor(-0.0), math.ceil(-0.5), math.trunc(-0.9))
+print(math.atan2(0.0, -0.0), math.atan2(-0.0, 0.0), math.atan2(math.inf, -math.inf))
+print(math.modf(-math.inf))
+print(math.hypot(math.inf, math.nan), math.gcd(True, 2))
+for function in [math.floor, math.ceil, math.trunc]:
+    for value in [math.inf, math.nan]:
+        try:
+            function(value)
+        except OverflowError as error:
+            print("OverflowError:", error)
+        except ValueError as error:
+            print("ValueError:", error)

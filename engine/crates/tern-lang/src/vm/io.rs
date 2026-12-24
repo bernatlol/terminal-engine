@@ -59,9 +59,10 @@ impl Vm {
         self.err = err;
     }
 
-    /// What `sys.argv` holds. To be set before the script imports `sys`.
+    /// What `sys.argv` holds. To be set before the script imports `sys`; without it, `sys.argv`
+    /// holds the name of the file that [`Vm::run`] was given.
     pub fn set_argv(&mut self, argv: Vec<String>) {
-        self.argv = argv;
+        self.argv = Some(argv);
     }
 
     pub(super) fn write_err(&mut self, text: &str) -> VmResult<()> {

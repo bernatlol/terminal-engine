@@ -1,0 +1,4 @@
+print("first start")
+from second import two
+
+one = 1

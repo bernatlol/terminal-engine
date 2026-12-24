@@ -1,0 +1,13 @@
+from copy import copy, deepcopy
+
+level = {"map": [[0, 1], [1, 0]], "spawn": (1, [2, 3]), "name": "one", "tags": {1, 2}}
+clone = deepcopy(level)
+print(clone == level, clone is level)
+clone["map"][0][0] = 7
+clone["spawn"][1].append(4)
+clone["tags"].add(3)
+print(level["map"], level["spawn"], sorted(level["tags"]))
+print(clone["map"], clone["spawn"], sorted(clone["tags"]))
+plain = (1, (2, 3))
+print(deepcopy(plain) is plain, deepcopy(plain) == plain)
+print(copy([1]) == [1])

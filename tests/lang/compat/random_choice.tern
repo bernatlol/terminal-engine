@@ -1,0 +1,9 @@
+import random
+
+random.seed(11)
+colors = ["red", "green", "blue", "yellow"]
+print([random.choice(colors) for _ in range(10)])
+print([random.choice("abcdef") for _ in range(10)])
+print([random.choice((1, 2, 3)) for _ in range(10)])
+print([random.choice(range(100, 200)) for _ in range(5)])
+print(random.choice(["only"]))

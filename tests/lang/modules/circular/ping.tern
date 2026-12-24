@@ -1,0 +1,11 @@
+print("ping start")
+import pong
+
+
+def hit(n):
+    if n == 0:
+        return "ping wins"
+    return pong.hit(n - 1)
+
+
+print("ping end")

@@ -1,0 +1,10 @@
+import geometry
+import geometry as geo
+from geometry import area, perimeter as around
+from geometry import (
+    ORIGIN,
+)
+
+print(geometry.area(2, 3), geo.perimeter(2, 3), area(4, 5), around(1, 1), ORIGIN)
+print(geo is geometry, area is geometry.area)
+print(geometry.__name__, geometry.__doc__, __name__)

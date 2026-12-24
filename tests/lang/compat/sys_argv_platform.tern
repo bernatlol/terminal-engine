@@ -1,0 +1,11 @@
+import sys
+
+print(type(sys.argv).__name__, len(sys.argv))
+print(sys.argv[0].endswith((".tern", ".py")))
+print(sys.argv[1:])
+print(isinstance(sys.version, str), sys.version[0])
+print(sys.platform in ("win32", "linux", "darwin"))
+print("sys" in sys.modules, "no_such_module_zz" in sys.modules)
+import heapq
+
+print("heapq" in sys.modules, sys.modules["heapq"] is heapq, sys.modules["sys"] is sys)

@@ -1,0 +1,6 @@
+import math
+
+for x in [2.5, -2.5, 2.0, -0.5, 0.0, 7, -7, True, 1e15 + 0.5]:
+    print(x, math.floor(x), math.ceil(x), math.trunc(x))
+print(type(math.floor(2.5)), type(math.ceil(2.5)), type(math.trunc(2.5)))
+print(math.floor(9007199254740993), math.ceil(-9007199254740993))

@@ -1,0 +1,33 @@
+import copy
+from enum import Enum
+
+
+class Color(Enum):
+    RED = 1
+
+
+def helper():
+    return 1
+
+
+class Thing:
+    pass
+
+
+for value in [helper, Thing, len, Color.RED, range(3), "text", 2.5, frozenset([1])]:
+    print(copy.copy(value) == value, copy.deepcopy(value) == value)
+print(copy.deepcopy(helper) is helper, copy.deepcopy(Thing) is Thing, copy.deepcopy(Color.RED) is Color.RED)
+
+shared = [1]
+data = {"a": shared, "b": (shared,), "c": [shared, shared]}
+clone = copy.deepcopy(data)
+print(clone["a"] is clone["b"][0], clone["a"] is clone["c"][1], clone["a"] is shared)
+clone["a"].append(2)
+print(clone, data)
+
+one = Thing()
+two = Thing()
+one.other = two
+two.other = one
+three = copy.deepcopy(one)
+print(three.other.other is three, three is one, three.other is two)

@@ -1,0 +1,10 @@
+import re
+
+print(re.sub(r"\s+", " ", "  too    many   spaces  "))
+print(re.sub(r"(\w+)@(\w+)", r"\2 at \1", "bob@example"))
+print(re.sub(r"(?P<n>\d+)", r"<\g<n>>", "a1b22"))
+print(re.sub(r"(\d)", r"\g<1>0", "123"))
+print(re.sub(r"o", "0", "foo boo", count=2))
+print(re.sub(r"x", "y", "abc"), re.sub(r"b", "", "bbabb"))
+print(re.sub(r"\.", "\n", "a.b"))
+print(re.sub(r"a", r"\\", "banana"), re.sub(r"n", "$1", "banana"))

@@ -1,0 +1,26 @@
+from collections import deque
+
+d = deque("abc")
+print(d[-3], d[2])
+for index in [3, -4]:
+    try:
+        d[index]
+    except IndexError as error:
+        print(index, "IndexError:", error)
+try:
+    d.remove("z")
+except ValueError:
+    print("remove missing: ValueError")
+try:
+    d.index("z")
+except ValueError:
+    print("index missing: ValueError")
+empty = deque()
+empty.rotate(5)
+empty.reverse()
+print(empty, len(empty))
+for method in [empty.pop, empty.popleft]:
+    try:
+        method()
+    except IndexError as error:
+        print("IndexError:", error)

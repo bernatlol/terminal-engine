@@ -1,0 +1,10 @@
+import random
+
+random.seed(41)
+data = [10, 20, 30, 40, 50, 60]
+print(random.sample(data, 3))
+print(random.sample(data, 6))
+print(random.sample(data, 0))
+print(data)
+print(random.sample("terminal", 4))
+print(random.sample((1, 2, 3), k=2))

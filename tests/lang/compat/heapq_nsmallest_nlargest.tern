@@ -1,0 +1,9 @@
+import heapq
+
+nums = [3, 11, -2, 7, 7, 0]
+print(heapq.nsmallest(3, nums), heapq.nlargest(3, nums))
+print(heapq.nsmallest(0, nums), heapq.nlargest(-1, nums), heapq.nsmallest(20, nums))
+words = ["ccc", "a", "bbbb", "dd", "e"]
+print(heapq.nsmallest(3, words, key=len))
+print(heapq.nlargest(2, words, key=len))
+print(heapq.nlargest(2, range(5)), nums)

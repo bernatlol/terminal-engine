@@ -1,0 +1,17 @@
+from collections import Counter
+
+c = Counter("bbaaccd")
+print(c.most_common())
+print(c.most_common(0), c.most_common(100))
+c += Counter(a=1, z=2)
+print(c)
+c -= Counter(b=2, d=5)
+print(c)
+c |= Counter(z=7, q=1)
+print(c)
+c &= Counter(a=2, z=3, missing=1)
+print(c)
+n = Counter(x=-2, y=0, w=1)
+n += Counter()
+print(n)
+print(Counter(a=1) <= Counter(a=2, b=1), Counter(a=3) <= Counter(a=2))

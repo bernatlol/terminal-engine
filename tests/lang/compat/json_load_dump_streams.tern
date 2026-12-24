@@ -1,0 +1,29 @@
+import json
+
+
+class Sink:
+    def __init__(self):
+        self.parts = []
+
+    def write(self, text):
+        self.parts.append(text)
+
+    def text(self):
+        return "".join(self.parts)
+
+
+class Source:
+    def __init__(self, text):
+        self.data = text
+
+    def read(self):
+        return self.data
+
+
+out = Sink()
+print(json.dump({"b": [1, 2], "a": "x"}, out))
+print(out.text())
+pretty = Sink()
+json.dump({"b": [1, 2], "a": "x"}, pretty, indent=2, sort_keys=True)
+print(pretty.text())
+print(json.load(Source(out.text())))

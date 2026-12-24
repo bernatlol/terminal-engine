@@ -1,0 +1,15 @@
+import sys
+
+
+def main():
+    try:
+        print("working")
+        sys.exit(3)
+    except Exception:
+        print("not caught by Exception")
+    finally:
+        print("cleanup")
+
+
+main()
+print("not reached")

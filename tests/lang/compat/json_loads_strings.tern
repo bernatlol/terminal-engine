@@ -1,0 +1,9 @@
+import json
+
+s = json.loads(r'"a\nb\tc\"d\\e\/f"')
+print(repr(s), len(s))
+print(json.loads(r'"\u0041\u00e9\u20ac"'))
+emoji = json.loads(r'"\ud83d\ude00"')
+print(emoji, len(emoji), ord(emoji))
+print(json.loads('"ñ direct"'))
+print(json.loads(r'{"\u006b": "\u0076"}'))

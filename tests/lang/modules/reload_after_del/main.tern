@@ -1,0 +1,12 @@
+import sys
+import config
+
+config.seen.append("first")
+first = config
+import config
+
+print(config is first, config.seen)
+del sys.modules["config"]
+import config
+
+print(config is first, config.seen, first.seen)

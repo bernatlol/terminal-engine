@@ -1,0 +1,10 @@
+import math
+
+for n in range(6):
+    print([math.comb(n, k) for k in range(n + 2)])
+print(math.comb(52, 5), math.comb(60, 30))
+print(math.perm(5, 2), math.perm(5), math.perm(5, 0), math.perm(3, 4))
+try:
+    math.comb(-1, 1)
+except ValueError:
+    print("negative comb: ValueError")

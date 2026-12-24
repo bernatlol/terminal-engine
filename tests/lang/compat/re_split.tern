@@ -1,0 +1,8 @@
+import re
+
+print(re.split(r"[,;]\s*", "a, b;c,d"))
+print(re.split(r"([,;])", "a,b;c"))
+print(re.split(r"\s+", " lead and trail "))
+print(re.split(r"-", "a-b-c-d", maxsplit=2))
+print(re.split(r"x", "abc"), re.split(r"x", ""))
+print(re.split(r"(\d)(\d)", "a12b34c"))

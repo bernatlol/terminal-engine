@@ -217,7 +217,8 @@ pub struct Vm {
     import_roots: Vec<std::path::PathBuf>,
     /// `sys.stdin`, `stdout` and `stderr` as they were made.
     standard_streams: [Value; 3],
-    argv: Vec<String>,
+    /// `sys.argv`, when the host or [`Vm::run`] set it.
+    argv: Option<Vec<String>>,
     /// The seed of the generators that nothing seeds, when the host fixed one.
     random_seed: Option<u64>,
     /// What `open` and `os` ask before they touch a path.
@@ -283,7 +284,7 @@ impl Vm {
             sys_modules: Value::None,
             import_roots: Vec::new(),
             standard_streams: [Value::None; 3],
-            argv: vec![String::new()],
+            argv: None,
             random_seed: None,
             permissions: None,
             patterns: HashMap::new(),
@@ -302,6 +303,8 @@ impl Vm {
     /// Runs a compiled module as `__main__`. `source` is the text it was compiled from. Like the
     /// calls of the host, it may be used from a native function while a script runs.
     pub fn run(&mut self, program: &Program, filename: &str, source: &str) -> VmResult<()> {
+        // Unless the host gave the script its arguments, it has its name alone.
+        self.argv.get_or_insert_with(|| vec![filename.to_string()]);
         let module = self.load_module(program, "__main__", filename, source);
         let index = self.module_index(module);
         self.begin_operation();

@@ -1,0 +1,10 @@
+import speaker
+
+name = "main"
+only_in_main = 1
+print(speaker.who(), name)
+print(speaker.apply(lambda n: n + " " + name))
+try:
+    speaker.missing()
+except NameError as e:
+    print("NameError:", e)

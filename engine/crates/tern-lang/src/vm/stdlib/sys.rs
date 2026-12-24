@@ -312,7 +312,7 @@ pub(super) fn setup(vm: &mut Vm) -> Attributes {
         *place = object;
     }
     vm.standard_streams = streams;
-    let argv = vm.argv.clone();
+    let argv = vm.argv.clone().unwrap_or_else(|| vec![String::new()]);
     let argv = argv.into_iter().map(|a| vm.string(a)).collect();
     let argv = vm.list(argv);
     let version = vm.string(concat!("3.14.0 (Tern ", env!("CARGO_PKG_VERSION"), ")"));

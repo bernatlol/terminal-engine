@@ -1,0 +1,41 @@
+from enum import Enum, IntEnum
+
+try:
+
+    class Twice(Enum):
+        A = 1
+        A = 2
+
+except TypeError:
+    print("name defined twice")
+
+
+class Base(Enum):
+    X = 1
+
+
+try:
+
+    class Child(Base):
+        Y = 2
+
+except TypeError:
+    print("an enum with members cannot be extended")
+
+try:
+
+    class Bad(IntEnum):
+        WORD = "word"
+
+except ValueError as e:
+    print("ValueError:", e)
+
+try:
+    Base.Z
+except AttributeError:
+    print("no member Z")
+try:
+    del Base.X
+except AttributeError:
+    print("members cannot be deleted")
+print(list(Base))

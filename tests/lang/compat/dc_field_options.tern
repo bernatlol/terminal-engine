@@ -1,0 +1,22 @@
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Sprite:
+    name: str
+    cache: int = field(default=0, repr=False, compare=False)
+    area: int = field(init=False)
+    w: int = 2
+    h: int = 3
+
+    def __post_init__(self):
+        self.area = self.w * self.h
+
+
+s = Sprite("hero", w=4)
+print(s, s.cache, s.area)
+print(s == Sprite("hero", cache=99, w=4), s == Sprite("hero", w=5))
+try:
+    Sprite("x", area=1)
+except TypeError:
+    print("area is not an init argument")

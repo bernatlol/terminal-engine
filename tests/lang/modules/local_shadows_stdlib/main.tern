@@ -1,0 +1,4 @@
+import string
+import textwrap
+
+print(string.ORIGIN, textwrap.fill("local module"))

@@ -1,0 +1,29 @@
+from functools import wraps
+
+def logged(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        print("call", func.__name__, args, kwargs)
+        return func(*args, **kwargs)
+    return wrapper
+
+@logged
+def add(a, b=0):
+    """Add two numbers."""
+    return a + b
+
+print(add(1, b=2))
+print(add.__name__)
+print(add.__doc__)
+print(add.__wrapped__(3, 4))
+
+def plain(func):
+    def wrapper():
+        return func()
+    return wrapper
+
+@plain
+def hidden():
+    return 1
+
+print(hidden.__name__, hidden())

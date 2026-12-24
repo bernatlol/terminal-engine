@@ -1,0 +1,22 @@
+import functools
+
+def tag(label):
+    def decorate(func):
+        @functools.wraps(func)
+        def wrapper(*args):
+            return f"<{label}>{func(*args)}</{label}>"
+        return wrapper
+    return decorate
+
+@tag("b")
+@tag("i")
+def greet(name):
+    """Say hello."""
+    return "hi " + name
+
+print(greet("ann"))
+print(greet.__name__, greet.__doc__)
+print(greet.__wrapped__("bob"))
+print(greet.__wrapped__.__wrapped__("cy"))
+handlers = [functools.partial(greet, n) for n in ["x", "y"]]
+print([h() for h in handlers])

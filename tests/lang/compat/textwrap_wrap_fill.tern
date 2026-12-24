@@ -1,0 +1,9 @@
+import textwrap
+
+text = "The quick brown fox jumps over the lazy dog and keeps running until the sun goes down."
+for line in textwrap.wrap(text, 20):
+    print(repr(line))
+print(textwrap.fill(text, width=30))
+print(textwrap.wrap(""), textwrap.wrap("   "), repr(textwrap.fill("short")))
+print(textwrap.wrap("a\tb\nc  d", 40))
+print(textwrap.wrap(text + " " + text))

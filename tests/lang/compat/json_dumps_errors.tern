@@ -1,0 +1,19 @@
+import json
+
+
+class Thing:
+    pass
+
+
+for value in [{1, 2}, Thing(), [range(3)], {"f": object()}]:
+    try:
+        json.dumps(value)
+    except TypeError as e:
+        print("TypeError:", e)
+
+loop = [1]
+loop.append(loop)
+try:
+    json.dumps(loop)
+except ValueError as e:
+    print("ValueError:", e)

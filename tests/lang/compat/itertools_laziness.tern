@@ -1,0 +1,12 @@
+from itertools import chain, islice, accumulate, count
+
+def noisy(limit):
+    for i in range(limit):
+        print("produce", i)
+        yield i
+
+pipeline = accumulate(noisy(100))
+print("built")
+print(list(islice(pipeline, 3)))
+print(list(islice(chain([-1], noisy(100)), 3)))
+print(list(islice((n * n for n in count() if n % 3 == 0), 4)))

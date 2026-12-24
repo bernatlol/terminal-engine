@@ -1,0 +1,16 @@
+class InventoryError(Exception):
+    pass
+
+
+class Inventory:
+    def __init__(self, limit=2):
+        self.limit = limit
+        self.items = []
+
+    def add(self, item):
+        if len(self.items) >= self.limit:
+            raise InventoryError(f"no room for {item}")
+        self.items.append(item)
+
+    def __len__(self):
+        return len(self.items)

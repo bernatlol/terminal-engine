@@ -1,0 +1,24 @@
+from enum import Enum, IntEnum, auto
+
+
+class State(Enum):
+    IDLE = auto()
+    RUN = auto()
+    JUMP = auto()
+
+
+class Mixed(Enum):
+    A = 10
+    B = auto()
+    C = 3
+    D = auto()
+
+
+class Level(IntEnum):
+    LOW = auto()
+    HIGH = auto()
+
+
+print([s.value for s in State])
+print([(m.name, m.value) for m in Mixed])
+print(list(Level), Level.LOW + Level.HIGH)

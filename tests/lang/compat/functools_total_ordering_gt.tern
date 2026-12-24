@@ -1,0 +1,17 @@
+import functools
+
+@functools.total_ordering
+class Score:
+    def __init__(self, points):
+        self.points = points
+
+    def __eq__(self, other):
+        return self.points == other.points
+
+    def __gt__(self, other):
+        return self.points > other.points
+
+low, high = Score(1), Score(9)
+print(low < high, low <= high, low > high, low >= high)
+print(high < low, high <= low, high > low, high >= low)
+print(low <= Score(1), low >= Score(1), low < Score(1))

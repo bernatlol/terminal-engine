@@ -1,0 +1,9 @@
+import math
+
+for x in [3.75, -3.75, 0.0, 8, math.inf]:
+    print(math.modf(x))
+for x in [8.0, 0.1, -12.5, 0.0]:
+    mantissa, exponent = math.frexp(x)
+    print(mantissa, exponent, math.ldexp(mantissa, exponent))
+print(math.ldexp(1, 10), math.ldexp(1.5, -3))
+print(math.nextafter(1.0, 2.0), math.nextafter(1.0, 0.0), math.ulp(1.0))

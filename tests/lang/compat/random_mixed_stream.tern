@@ -1,0 +1,9 @@
+import random
+
+random.seed(1234)
+items = [1, 2, 3, 4, 5]
+for turn in range(5):
+    print(turn, random.randint(0, 9), random.choice(items), round(random.uniform(0, 1), 6))
+    random.shuffle(items)
+    print(items, random.sample(items, 2), random.choices(items, k=2))
+    print(random.gauss(0, 1), random.randrange(3), random.random())

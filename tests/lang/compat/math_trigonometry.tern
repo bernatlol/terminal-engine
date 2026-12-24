@@ -1,0 +1,7 @@
+import math
+
+for angle in [0, math.pi / 6, math.pi / 4, math.pi / 2, math.pi, -1.25]:
+    print(math.sin(angle), math.cos(angle), math.tan(angle))
+print(math.asin(1), math.acos(-1), math.atan(1))
+print(math.atan2(1, 1), math.atan2(-1, -1), math.atan2(0, -1), math.atan2(-0.0, -1))
+print(math.radians(180), math.radians(90), math.degrees(math.pi), math.degrees(1))

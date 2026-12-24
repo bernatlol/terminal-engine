@@ -1,0 +1,6 @@
+from itertools import chain
+
+it = chain([1, 2], 5)
+print(next(it))
+print(next(it))
+next(it)

@@ -1,0 +1,4 @@
+import sys
+
+print("quitter runs")
+sys.exit(4)

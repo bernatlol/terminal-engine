@@ -1,0 +1,11 @@
+import itertools
+
+records = [("a", 1), ("a", 2), ("b", 3), ("b", 4), ("c", 5)]
+keys = [k for k, _ in itertools.groupby(records, key=lambda r: r[0])]
+print(keys)
+it = itertools.groupby(records, key=lambda r: r[0])
+first_key, first_group = next(it)
+second_key, second_group = next(it)
+print(first_key, list(first_group))
+print(second_key, next(second_group))
+print(list(second_group))

@@ -1,0 +1,10 @@
+from itertools import accumulate
+
+print(list(accumulate([1, 2, 3, 4, 5])))
+print(list(accumulate([1, 2, 3, 4], lambda a, b: a * b)))
+print(list(accumulate([3, 1, 4, 1, 5, 9, 2], max)))
+print(list(accumulate([1, 2, 3], initial=100)))
+print(list(accumulate([], initial=0)), list(accumulate([])))
+print(list(accumulate(["a", "b", "c"])))
+print(list(accumulate([0.5, 0.25, 0.125])))
+print(list(accumulate(range(1, 6), func=lambda acc, n: acc * 10 + n)))

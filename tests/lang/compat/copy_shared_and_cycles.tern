@@ -1,0 +1,16 @@
+import copy
+
+row = [0, 0]
+board = [row, row]
+dup = copy.deepcopy(board)
+print(dup[0] is dup[1], dup[0] is row)
+dup[0][0] = 1
+print(board, dup)
+loop = [1]
+loop.append(loop)
+other = copy.deepcopy(loop)
+print(other, other[1] is other, other is loop)
+d = {}
+d["self"] = d
+d2 = copy.deepcopy(d)
+print(d2, d2["self"] is d2, d2 is d)

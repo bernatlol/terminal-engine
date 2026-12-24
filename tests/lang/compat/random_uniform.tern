@@ -1,0 +1,5 @@
+import random
+
+random.seed(5)
+for low, high in [(0, 1), (-10, 10), (2.5, 3.5), (10, 1), (4, 4)]:
+    print(random.uniform(low, high))

@@ -1,0 +1,13 @@
+from collections import namedtuple
+
+Point = namedtuple("Point", ["x", "y"])
+p = Point(1, 2)
+q = Point(y=4, x=3)
+print(p, q)
+print(p.x, p.y, p[0], p[-1], len(p))
+x, y = q
+print(x + y, list(p), p + q)
+print(p == (1, 2), p == Point(1, 2), p < q, hash(p) == hash((1, 2)))
+print({p: "start"}[(1, 2)])
+print(isinstance(p, tuple), isinstance(p, Point))
+print(sorted([q, p]))

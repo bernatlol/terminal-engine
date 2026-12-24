@@ -1,0 +1,10 @@
+import json
+
+print(json.dumps({1: "int", 2.5: "float", None: "none"}))
+print(json.dumps({True: "yes", False: "no"}))
+back = json.loads(json.dumps({1: [1], 2: [2]}))
+print(back, list(back.keys()))
+try:
+    json.dumps({(1, 2): 3})
+except TypeError as e:
+    print("TypeError:", e)

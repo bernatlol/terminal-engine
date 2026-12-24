@@ -1,0 +1,14 @@
+from collections import Counter
+
+c = Counter("abracadabra")
+print(c)
+print(c["a"], c["z"], "z" in c, len(c))
+print(c.most_common())
+print(c.most_common(2))
+print(list(c), list(c.values()))
+c["z"] += 1
+c["a"] -= 10
+print(c)
+del c["a"]
+print(c, sum(c.values()))
+print(Counter(), Counter({"x": 2, "y": 5}), Counter(a=1, b=3))

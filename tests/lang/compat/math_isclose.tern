@@ -1,0 +1,12 @@
+import math
+
+print(0.1 + 0.2 == 0.3, math.isclose(0.1 + 0.2, 0.3))
+print(math.isclose(100, 101), math.isclose(100, 101, rel_tol=0.02))
+print(math.isclose(0, 1e-12), math.isclose(0, 1e-12, abs_tol=1e-9))
+print(math.isclose(math.inf, math.inf), math.isclose(math.inf, 1e308))
+print(math.isclose(math.nan, math.nan))
+print(math.isclose(-1.0, -1.0 + 1e-10), math.isclose(1, 2, abs_tol=1))
+try:
+    math.isclose(1, 1, rel_tol=-1)
+except ValueError:
+    print("negative tolerance: ValueError")

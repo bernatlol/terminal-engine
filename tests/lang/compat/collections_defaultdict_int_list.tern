@@ -1,0 +1,14 @@
+from collections import defaultdict
+
+counts = defaultdict(int)
+for ch in "mississippi":
+    counts[ch] += 1
+print(counts)
+print(dict(counts))
+
+groups = defaultdict(list)
+for name in ["ann", "bob", "amy", "bill", "cat"]:
+    groups[name[0]].append(name)
+print(groups)
+print(sorted(groups.items()))
+print(groups["z"], len(groups), "q" in groups, groups.get("q"), len(groups))

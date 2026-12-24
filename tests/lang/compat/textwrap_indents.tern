@@ -1,0 +1,7 @@
+import textwrap
+
+text = "one two three four five six seven eight nine ten eleven twelve"
+print(textwrap.fill(text, 18, initial_indent="* ", subsequent_indent="  "))
+print(textwrap.fill(text, width=16, initial_indent=">>> "))
+print(textwrap.wrap(text, 15, max_lines=2))
+print(textwrap.wrap(text, 15, max_lines=2, placeholder=" ..."))

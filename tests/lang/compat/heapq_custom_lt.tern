@@ -1,0 +1,16 @@
+import heapq
+
+
+class Event:
+    def __init__(self, at, label):
+        self.at = at
+        self.label = label
+
+    def __lt__(self, other):
+        return self.at < other.at
+
+
+events = []
+for at, label in [(3.0, "c"), (1.0, "a"), (2.0, "b"), (0.5, "z")]:
+    heapq.heappush(events, Event(at, label))
+print([heapq.heappop(events).label for _ in range(len(events))])

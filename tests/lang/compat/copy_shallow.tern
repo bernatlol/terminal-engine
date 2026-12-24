@@ -1,0 +1,19 @@
+import copy
+
+a = [[1, 2], [3], 4]
+b = copy.copy(a)
+print(b == a, b is a, b[0] is a[0])
+b.append(5)
+b[0].append(99)
+print(a, b)
+d = {"k": [1]}
+e = copy.copy(d)
+e["z"] = 0
+e["k"].append(2)
+print(d, e)
+s = {1, 2}
+t = copy.copy(s)
+t.add(3)
+print(sorted(s), sorted(t))
+tup = (1, [2])
+print(copy.copy(tup) is tup, copy.copy("abc"), copy.copy(5), copy.copy(None))
