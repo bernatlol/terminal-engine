@@ -115,6 +115,16 @@ an interface (`ui.WebView` in `docs/API.md`). Everything a server sends is untru
   remembered only while the browser runs.
 - The `User-Agent` says `Mozilla/5.0 (compatible; TerminalEngine/<version>; text browser)`.
 
+### Addresses that a program gives
+
+The address bar and the command line are the user's word. The `url` of a `ui.WebView` is not: it comes from a
+script, which may come from anyone. With `network = true` alone it is held to the public internet, like what a web
+page asks for by itself, so that a program cannot reach this computer or the local network with it: not at
+once, nor by a redirect, a refresh or a reload. A project that means to, such as a panel for a server of its
+own, says `local_network = true` under `[permissions]`. Links that the user follows in the view are the user's
+choice, as in the browser. In Rust, `Config::public_only` says which of the two an embedded browser is; it is off
+by default, where the address is written by the program's own author in compiled code.
+
 ### Inside an interface
 
 - **`te-ui` has no network code.** `Widget::web_view_with` takes anything that implements `WebSurface`: it

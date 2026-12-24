@@ -312,6 +312,7 @@ Planned (the `files` entry is already checked by `te-api`, ADR 017). Scripts may
 ```toml
 [permissions]
 network = false            # HTTP, WebSocket, browser
+local_network = false      # addresses of this computer and the local network given by the program
 files   = ["./data"]       # paths with read and write access; everything else is denied
 browser = false            # start Chromium or Edge
 process = false            # run programs (ffmpeg is handled separately)

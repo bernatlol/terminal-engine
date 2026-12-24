@@ -1029,3 +1029,35 @@ fn a_button_taken_away_or_turned_off_gets_no_second_click() {
         assert_eq!(*clicks.borrow(), 1, "{what}");
     }
 }
+
+#[test]
+fn an_address_from_a_program_reaches_this_computer_only_if_the_project_says_so() {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    server.set_nonblocking(true).unwrap();
+    let address = format!("http://{}/status", server.local_addr().unwrap());
+    let knocks = move |frames: u64, permissions: &str| {
+        let folder = Folder::new("web-local");
+        folder.write("tern.toml", permissions);
+        let project = Project::in_folder(folder.path()).unwrap();
+        let mut world = World::sized(project, frames, (60, 20), None);
+        let view = world.widget(C::WebView, "web", &[(P::Url, s(&address))]);
+        world.set(&view, P::Grow, V::Int(1));
+        world.show(&view);
+        let came = Rc::new(RefCell::new(0));
+        let (count, door) = (came.clone(), server.try_clone().unwrap());
+        world.script(move |_, _| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            while let Ok((connection, _)) = door.accept() {
+                drop(connection);
+                *count.borrow_mut() += 1;
+            }
+            Vec::new()
+        });
+        world.run();
+        let came = *came.borrow();
+        came
+    };
+    assert_eq!(knocks(30, "[permissions]\nnetwork = true\n"), 0);
+    let allowed = "[permissions]\nnetwork = true\nlocal_network = true\n";
+    assert!(knocks(60, allowed) > 0);
+}

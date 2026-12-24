@@ -1340,7 +1340,8 @@ fn slide(ui: &mut Ui, entry: &mut Entry, property: Property, value: f64) {
     });
 }
 
-/// Writes a property of a widget. A web view's `url` needs `network = true` under `[permissions]`.
+/// Writes a property of a widget. A web view's `url` needs `network = true` under `[permissions]`, and
+/// reaches this computer and the local network only with `local_network = true` there too.
 pub fn set(shared: &Shared, node: NodeId, property: Property, value: UiValue) -> ApiResult<()> {
     use Property as P;
     use WidgetClass as C;
@@ -1356,6 +1357,7 @@ pub fn set(shared: &Shared, node: NodeId, property: Property, value: UiValue) ->
             arrange(e);
         }
         let network = e.project.manifest.permissions.network;
+        let local_network = e.project.manifest.permissions.local_network;
         let depth = e.screen.depth();
         let sextants = e.screen.caps_of_mosaic();
         let (ui, entry) = entry_of(&mut e.ui, &e.node.tree, node, property.name(), |c| {
@@ -1553,6 +1555,8 @@ pub fn set(shared: &Shared, node: NodeId, property: Property, value: UiValue) ->
                         mode: Mode::Half,
                         sextants: sextants.0,
                         octants: sextants.1,
+                        // The program chose the address, not the user.
+                        public_only: !local_network,
                         ..te_web::Config::embedded()
                     };
                     let browser = te_web::Browser::new(config);

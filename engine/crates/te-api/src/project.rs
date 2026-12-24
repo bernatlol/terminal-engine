@@ -18,6 +18,8 @@ const MANIFEST_LIMIT: u64 = 1 << 20;
 pub struct Declared {
     /// `network`.
     pub network: bool,
+    /// `local_network`: an address the program gives may also be of this computer or the local network.
+    pub local_network: bool,
     /// `files`: folders and files the program may read and write, relative to the project.
     pub files: Vec<String>,
     /// `browser`.
@@ -166,6 +168,7 @@ impl Manifest {
 
         let mut permissions = Table::take(&mut file, "permissions")?;
         manifest.permissions.network = permissions.boolean("network")?;
+        manifest.permissions.local_network = permissions.boolean("local_network")?;
         manifest.permissions.browser = permissions.boolean("browser")?;
         manifest.permissions.process = permissions.boolean("process")?;
         manifest.permissions.native_plugins = permissions.boolean("native_plugins")?;

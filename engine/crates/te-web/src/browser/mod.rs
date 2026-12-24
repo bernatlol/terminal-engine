@@ -63,6 +63,10 @@ pub struct Config {
     /// Shown inside another program: a status line but no tabs or address bar, and the keys it has no use
     /// for are left to the program.
     pub embedded: bool,
+    /// What is given to [`Browser::open`] does not come from the user: it is held to the public
+    /// internet, as what a web page asks for by itself, so that it cannot reach this computer or the
+    /// local network. Links that the user then follows are not.
+    pub public_only: bool,
 }
 
 impl Default for Config {
@@ -81,6 +85,7 @@ impl Default for Config {
             lookup: None,
             proxies: Proxies::from_env(),
             embedded: false,
+            public_only: false,
         }
     }
 }
@@ -336,6 +341,8 @@ pub struct Browser {
     hover: Option<u32>,
     changed: bool,
     embedded: bool,
+    /// See [`Config::public_only`].
+    public_only: bool,
     /// Whether the keyboard is on the browser: an embedded one does not always have it.
     focused: bool,
 }
@@ -379,6 +386,7 @@ impl Browser {
             hover: None,
             changed: true,
             embedded: config.embedded,
+            public_only: config.public_only,
             focused: true,
         }
     }
@@ -442,7 +450,7 @@ impl Browser {
         // What was asked about the page being left goes with it.
         self.overlay = Overlay::None;
         match address::from_input(input) {
-            Some(url) => self.navigate(url, How::Typed, None, None),
+            Some(url) => self.navigate_as(url, How::Typed, None, None, self.public_only),
             None => self.message = Some("that is not an address".into()),
         }
         self.changed = true;
@@ -469,7 +477,19 @@ impl Browser {
     }
 
     /// Goes to a new page: `from` is the page that asks, `None` when the user does.
-    fn navigate(&mut self, mut url: Url, how: How, from: Option<Origin>, post: Option<Arc<Post>>) {
+    fn navigate(&mut self, url: Url, how: How, from: Option<Origin>, post: Option<Arc<Post>>) {
+        self.navigate_as(url, how, from, post, false);
+    }
+
+    /// The same, held to public addresses if `restricted` says so.
+    fn navigate_as(
+        &mut self,
+        mut url: Url,
+        how: How,
+        from: Option<Origin>,
+        post: Option<Arc<Post>>,
+        restricted: bool,
+    ) {
         if let Err(why) = address::allowed(
             from.as_ref().map(|f| &f.url),
             &url,
@@ -489,7 +509,7 @@ impl Browser {
             from,
             reload: false,
             post,
-            restricted: false,
+            restricted,
             cross_site: false,
         };
         let mut entry = Entry::new(request.clone());

@@ -70,6 +70,7 @@ made of several.
   nowhere (`Ui::create`, `Ui::set_children`), which keeps what it is set to until it comes on screen.
 - **Callbacks** are kept alive by the widget's script object, not by the engine, so that a widget and the
   methods it calls are freed together. A shortcut's function is held by the engine until the window closes.
-- **The web view** is the light browser of ADR 015, embedded. A program must declare `network = true` to give it
+- **The web view** is the light browser of ADR 015, embedded (with `local_network` for addresses of this computer
+  or the local network: see there). A program must declare `network = true` to give it
   an address: the question for what is not declared is not made yet, so the address is refused.
 

@@ -269,7 +269,7 @@ is disabled.
 | `Tabs` | `.add_tab(title, widget)` (a page added with `add` takes its name as title), `selected`, `on_change(index)`. |
 | `Menu` | `items` (labels or `(label, hint)`), `selected`, `on_activate(index)`, `on_close()`. |
 | `ImageView` | `image`. |
-| `WebView` | `url`, `loading`, `on_change(url)`. It needs `network = true` under `[permissions]` in `tern.toml`. |
+| `WebView` | `url`, `loading`, `on_change(url)`. It needs `network = true` under `[permissions]` in `tern.toml`, and an address of this computer or the local network also `local_network = true` (ADR 015). |
 
 Widgets call their functions in the next logic step, also while the app is paused. Several changes of one widget
 before that step are one call of `on_change`, with the value there is then. A widget that has been removed by

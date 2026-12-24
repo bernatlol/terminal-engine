@@ -20,10 +20,14 @@ struct Panel {
 
 impl Panel {
     fn new(address: &str) -> Panel {
+        Panel::with(te_web::widget(address))
+    }
+
+    fn with(web: Widget) -> Panel {
         let mut ui = Ui::new();
         let root = ui.root();
         let before = ui.add(root, Widget::button("before"));
-        let view = ui.add(root, te_web::widget(address).grow(1.0));
+        let view = ui.add(root, web.grow(1.0));
         let after = ui.add(root, Widget::button("after"));
         ui.set_focus(Some(view));
         let mut panel = Panel {
@@ -192,4 +196,22 @@ fn the_pages_of_the_browser_speak_of_what_it_has() {
     assert!(text.contains("Moving"), "{text}");
     assert_eq!(panel.address(), "about:help");
     assert!(!text.contains("Ctrl+L") && !text.contains("Tabs"), "{text}");
+}
+
+#[test]
+fn a_browser_told_to_hold_what_it_is_given_does_not_reach_this_computer() {
+    let server = site();
+    let held = te_web::Config {
+        public_only: true,
+        ..te_web::Config::embedded()
+    };
+    let mut panel = Panel::with(te_web::widget_with(&server.url("/"), held));
+    let text = panel.settle();
+    assert!(!text.contains("Front page"), "{text}");
+    assert!(text.contains("may not reach this computer"), "{text}");
+    assert!(server.paths().is_empty(), "{:?}", server.paths());
+    // Writing the address again, or another of the same machine, is the same.
+    panel.ui.set_text(panel.view, &server.url("/one"));
+    panel.settle();
+    assert!(server.paths().is_empty(), "{:?}", server.paths());
 }
