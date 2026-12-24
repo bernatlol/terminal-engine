@@ -118,6 +118,13 @@ impl App for Full {
 
 /// Runs the command.
 pub(crate) fn show(args: &WebArgs) -> io::Result<ExitCode> {
+    let shown = browse(args);
+    // A signal that is ending the program ends the browser too, which looks like a failure from here.
+    te_term::wait_if_ending();
+    shown
+}
+
+fn browse(args: &WebArgs) -> io::Result<ExitCode> {
     let outputs = Outputs {
         snapshot: args.snapshot.as_deref(),
         text: args.text.as_deref(),
@@ -178,7 +185,6 @@ pub(crate) fn show(args: &WebArgs) -> io::Result<ExitCode> {
             browser.open(address);
         }
         let loaded = browser.settle(DEADLINE);
-        te_term::wait_if_ending();
         if !loaded {
             report("the page took too long");
         }
@@ -227,7 +233,6 @@ pub(crate) fn show(args: &WebArgs) -> io::Result<ExitCode> {
     // The terminal is given back before the browser is waited for.
     drop(backend);
     ran?;
-    te_term::wait_if_ending();
     if app.browser.is_closed() {
         report("the browser ended");
         return Ok(ExitCode::FAILURE);

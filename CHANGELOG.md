@@ -12,6 +12,9 @@ one day to the next.
 - **`tern new`** makes a project to start from: a 2D game, a 3D scene or a program with a list.
 - **Six examples written in Tern**, each with its launcher in `play`: pong, snake, breakout, a ghost maze in
   3D, a spinning cube and a picture viewer.
+- **A full web browser.** `tern web --full` (or `play\Full web browser.bat`) shows Edge or Chrome inside the
+  terminal: sites with JavaScript and videos, with clicks, typing, tabs and an address bar, and nothing kept
+  afterwards.
 - **A light web browser.** `tern web` (or `play\Web browser.bat`) reads web pages in the terminal: links
   you choose by number, forms, pictures, tabs, history, bookmarks, find and a reader mode, with no
   JavaScript. Programs written in Rust can put it inside their menus.

@@ -287,6 +287,16 @@ fn tabs_questions_and_downloads() {
     with(&mut browser, Key::Char('w'), true, false);
     until(&mut browser, "the form again", |b| b.title() == "Form");
 
+    // Closing the only tab leaves an empty one, which works.
+    with(&mut browser, Key::Char('w'), true, false);
+    until(&mut browser, "an empty tab", |b| {
+        b.tabs() == 1 && b.title() != "Form"
+    });
+    browser.open(&format!("{site}/"));
+    until(&mut browser, "the form in it", |b| {
+        b.title() == "Form" && b.frame().is_some()
+    });
+
     click(&mut browser, 40, 280);
     until(&mut browser, "the question", |b| {
         b.question() == Some("Sure?")

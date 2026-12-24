@@ -207,6 +207,16 @@ fn job() -> io::Result<OwnedHandle> {
 }
 
 pub(super) fn start(program: &Path, switches: &[String], profile: &Path) -> io::Result<Ends> {
+    // Windows would run a batch file through `cmd`, which reads a command line by other rules.
+    if !program
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the browser has to be a .exe program",
+        ));
+    }
     let (browser_reads, commands) = pipe()?;
     let (answers, browser_writes) = pipe()?;
     inherit(&browser_reads, true)?;

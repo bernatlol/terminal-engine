@@ -26,7 +26,7 @@ const DEADLINE: Duration = Duration::from_secs(60);
 /// Arguments of `tern web`.
 #[derive(clap::Args)]
 pub struct WebArgs {
-    /// Address, file or words to search [default: the start page]
+    /// Address, file or words to search [default: the start page, or with --full an empty one]
     pub(crate) url: Option<String>,
     /// Use Edge, Chrome or Chromium without a window: pages run their scripts and play videos. It can
     /// reach the local network, and keeps nothing: each run has an empty profile

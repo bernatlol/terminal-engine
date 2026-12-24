@@ -17,9 +17,9 @@ An engine that turns any terminal into a full platform:
   is meant to be usable from real Python.
 
 Today the engine draws pictures, 2D and 3D, plays sound and has widgets, all usable from Rust, and has the
-light browser (`tern web`); Tern runs as a language on its own. The API that joins the engine and Tern is being
-built in Rust (`te-api`, ADR 017), and Tern scripts use most of it as `import te`; the full browser mode, video,
-networking and Python are not built.
+light browser (`tern web`) and a full one that drives Edge or Chrome (`tern web --full`); Tern runs as a
+language on its own. The API that joins the engine and Tern is being built in Rust (`te-api`, ADR 017), and
+Tern scripts use most of it as `import te`; video, networking and Python are not built.
 
 ### Beyond ASCII
 
@@ -86,6 +86,7 @@ engine/           Cargo workspace
     te-ui         widgets and layout
     te-net        networking (empty)
     te-web        light browser
+    te-chrome     full browser: Edge or Chrome over the DevTools protocol
     te-media      video and audio with ffmpeg (empty)
     te-api        facade: the public API in neutral Rust types
     tern-lang     the Tern language: lexer, parser, compiler, VM, GC (no engine dependencies)
@@ -119,7 +120,7 @@ tern-cli ─┬─ tern-bind ─┬─ te-api ─┬─ te-scene ─┬─ te-3d
                                    └─ te-term ─── te-core
 ```
 
-Today `tern-cli` uses `te-term`, `te-gfx`, `te-3d`, `te-web`, `tern-lang` and `tern-lsp` directly, and the Rust
+Today `tern-cli` uses `te-term`, `te-gfx`, `te-3d`, `te-web`, `te-chrome`, `tern-lang` and `tern-lsp` directly, and the Rust
 examples use the engine crates directly. `te-web` uses `te-ui` to be the contents of its web views; `te-ui` does
 not depend on it.
 
@@ -278,9 +279,12 @@ it is bounded in size and time, a public page cannot by itself make the browser 
 network (ADR 015 says how far that goes, with a proxy above all), and certificates are always verified. How
 it behaves is in ADR 015.
 
-**Full mode**, planned: starts Edge or Chrome without a window and controls it through the Chrome DevTools Protocol.
-Its screencast frames go through the encoders, mouse and keyboard are forwarded, and it uses a separate,
-temporary profile so that the user's own is not touched.
+**Full mode**, built (`tern web --full`, crate `te-chrome`, from the command line only): starts Edge or Chrome
+without a window and controls it through the Chrome DevTools Protocol, over two private pipes. Its screencast
+frames are shown as real pictures or go through the encoders, with the page's words written over them as
+characters; mouse and keyboard are forwarded; there are tabs, an address bar, back and forward. It uses a new
+temporary profile each time, so that the user's own is not touched. A full browser reaches the local network,
+as any browser does. How it behaves is in ADR 023.
 
 ### 5.11 te-media: video and audio
 
@@ -330,7 +334,8 @@ script, `tern run` and `tern repl` stop on Ctrl+C, and the memory of a script is
 
 ### 5.15 Tools
 
-- Built: `tern doctor`, `view`, `run` (also without a terminal, with snapshots), `new`, `repl`, `web`, `check` and
+- Built: `tern doctor`, `view`, `run` (also without a terminal, with snapshots), `new`, `repl`, `web` (also
+  `--full`), `check` and
   `lsp` (diagnostics, completion and formatting), and the VS Code extension with its grammar.
 - Planned: `fmt`, `test`, `build`, `serve`, `doc`, `add`, `remove` and `home`; hover and go to definition in the
   language server.

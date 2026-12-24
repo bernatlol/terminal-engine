@@ -74,6 +74,7 @@ On Windows 10 or 11, with [Windows Terminal](https://aka.ms/terminal):
 - **`View picture.bat`**: your wallpaper, or your own picture.
 - **`Music and sounds.bat`**: music, sound effects and a little keyboard to play.
 - **`Web browser.bat`**: a light browser with tabs, forms, bookmarks and pictures. It runs no JavaScript.
+- **`Full web browser.bat`**: Edge or Chrome inside the terminal, for sites that need JavaScript and videos.
 
 And these are written in Tern:
 
@@ -100,11 +101,11 @@ cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- run my-game
 
 ## What works today, and what does not
 
-You can walk through the hall and the maze, play a platformer and a small shooter, play pong, snake, breakout and a ghost maze written in Tern, open pictures and 3D models, play a little keyboard with music behind it, read and use simple web pages with `tern web`, and run Tern scripts with functions, classes, exceptions, numbers, text, lists and dictionaries, split into modules and using parts of Python's standard library such as `math`, `random`, `json` and `re`. There are menus and buttons too: try a notes editor (`Notes.bat`) and a small game with an options menu (`Options menu.bat`).
+You can walk through the hall and the maze, play a platformer and a small shooter, play pong, snake, breakout and a ghost maze written in Tern, open pictures and 3D models, play a little keyboard with music behind it, read and use simple web pages with `tern web`, use sites with JavaScript with `tern web --full`, and run Tern scripts with functions, classes, exceptions, numbers, text, lists and dictionaries, split into modules and using parts of Python's standard library such as `math`, `random`, `json` and `re`. There are menus and buttons too: try a notes editor (`Notes.bat`) and a small game with an options menu (`Options menu.bat`).
 
 This is an early version, made for Windows. The newer parts have not been tried by hand there yet: see the [known limits](ROADMAP.md#known-limits).
 
-From Tern, 2D nodes, physics, widgets and the web are not there yet, and editing a game does not change it while it runs. Video and the Python package are not there yet, and pages that need JavaScript do not work in the web browser. The [roadmap](ROADMAP.md) says what comes next.
+From Tern, 2D nodes, physics, widgets and the web are not there yet, and editing a game does not change it while it runs. Video files and the Python package are not there yet. The [roadmap](ROADMAP.md) says what comes next.
 
 <br>
 
