@@ -747,7 +747,6 @@ fn window(
 
     time::cancel_all(shared, host);
     audio::window_closed(shared);
-    debug::window_closed(shared);
     drop(input::take_events(shared));
     shared.with(|e| {
         let top = e.node.tree.root();
@@ -761,6 +760,7 @@ fn window(
     } else {
         Ok(())
     };
+    debug::window_closed(shared);
     // What did not get its `ready` or `exit` does not get it in another window.
     node::forget_events(shared);
     node::collect(shared);
