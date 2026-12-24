@@ -333,6 +333,14 @@ impl Set {
             .map(|slot| slot.key)
     }
 
+    /// The keys to rewrite in place. A set whose keys change has to be built again afterwards.
+    pub(super) fn keys_mut(&mut self) -> impl Iterator<Item = &mut Value> {
+        self.table
+            .iter_mut()
+            .filter(|slot| !slot.key.is_undefined())
+            .map(|slot| &mut slot.key)
+    }
+
     /// The keys with their hashes, in table order.
     pub fn hashed_keys(&self) -> Vec<(u64, Value)> {
         self.table

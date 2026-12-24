@@ -585,7 +585,7 @@ impl Vm {
 
     /// `sub` and `subn`.
     #[allow(clippy::too_many_arguments)]
-    fn substitute(
+    fn re_substitute(
         &mut self,
         compiled: &Rc<Compiled>,
         pattern: Value,
@@ -754,7 +754,7 @@ fn pattern_replace(vm: &mut Vm, mut args: Args, name: &str, counted: bool) -> R 
     let (compiled, pattern) = pattern_method(vm, &mut args, name, &["repl", "string", "count"], 2)?;
     let subject = vm.subject(args.positional[1], Value::Undefined, Value::Undefined)?;
     let count = optional_int(vm, args.positional[2])?;
-    vm.substitute(
+    vm.re_substitute(
         &compiled,
         pattern,
         args.positional[0],
@@ -1187,7 +1187,7 @@ fn module_replace(vm: &mut Vm, mut args: Args, name: &str, counted: bool) -> R {
     let subject = vm.subject(args.positional[2], Value::Undefined, Value::Undefined)?;
     let pattern = vm.pattern_object(compiled.clone())?;
     let roots = vm.root_all(&[pattern]);
-    let result = vm.substitute(
+    let result = vm.re_substitute(
         &compiled,
         pattern,
         args.positional[1],

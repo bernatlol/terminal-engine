@@ -14,7 +14,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use super::Vm;
-use super::class::Symbol;
+use super::class::{Layout, Symbol};
 use super::error::VmResult;
 use super::methods::{find_method, is_class_method};
 use super::object::{Object, TypeId};
@@ -195,6 +195,10 @@ impl Vm {
         let data = self.class(class);
         // The objects of native classes are written in full: some take no attributes.
         if data.builtin {
+            return false;
+        }
+        // The host may want to know about the objects of its classes.
+        if self.attribute_hook.is_some() && matches!(data.layout, Layout::Native(_)) {
             return false;
         }
         let number = data.number;

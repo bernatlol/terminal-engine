@@ -17,3 +17,4 @@ and its consequences. Number 012 is not used.
 - [013 · Node tree and physics](013-nodes-and-physics.md)
 - [014 · How the interface widgets work](014-ui-widgets.md)
 - [016 · Modules, the standard library, the prompt and the limits of a script](016-modules-standard-library-and-interruption.md)
+- [018 · What the machine gives a host that runs an edited module again](018-hot-reload-primitives.md)

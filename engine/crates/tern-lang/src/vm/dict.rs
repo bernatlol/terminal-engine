@@ -226,6 +226,15 @@ impl Dict {
             .map(|entry| (entry.key, entry.value))
     }
 
+    /// The keys and values to rewrite in place. A dictionary whose keys change has to be built
+    /// again afterwards.
+    pub(super) fn entries_mut(&mut self) -> impl Iterator<Item = (&mut Value, &mut Value)> {
+        self.entries
+            .iter_mut()
+            .filter(|entry| !entry.key.is_undefined())
+            .map(|entry| (&mut entry.key, &mut entry.value))
+    }
+
     /// The entries with their hashes, to copy them without hashing again.
     pub fn hashed_entries(&self) -> Vec<(u64, Value, Value)> {
         self.entries

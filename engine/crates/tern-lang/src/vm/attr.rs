@@ -620,6 +620,32 @@ impl Vm {
         name: &str,
         value: Value,
     ) -> VmResult<()> {
+        self.write_attribute(object, name, value)?;
+        self.attribute_changed(object, name);
+        Ok(())
+    }
+
+    /// Tells the host of an attribute that was written or deleted, if it asked and the object is
+    /// one of those it watches.
+    fn attribute_changed(&mut self, object: Value, name: &str) {
+        let Some(hook) = self.attribute_hook.clone() else {
+            return;
+        };
+        let watched = match self.heap.object(object) {
+            Some(Object::Instance(instance)) => {
+                matches!(self.class(instance.class).layout, Layout::Native(_))
+            }
+            Some(Object::Class(class)) => !class.builtin,
+            _ => false,
+        };
+        if watched {
+            let roots = self.root_all(&[object]);
+            hook(self, object, name);
+            self.roots.truncate(roots);
+        }
+    }
+
+    fn write_attribute(&mut self, object: Value, name: &str, value: Value) -> VmResult<()> {
         if self.is_tuple_field(object, name) {
             return Err(error(ExcKind::AttributeError, "can't set attribute"));
         }
@@ -745,6 +771,12 @@ impl Vm {
 
     /// What `object.__delattr__(name)` does.
     pub(super) fn generic_delete_attribute(&mut self, object: Value, name: &str) -> VmResult<()> {
+        self.erase_attribute(object, name)?;
+        self.attribute_changed(object, name);
+        Ok(())
+    }
+
+    fn erase_attribute(&mut self, object: Value, name: &str) -> VmResult<()> {
         if self.is_tuple_field(object, name) {
             return Err(error(ExcKind::AttributeError, "can't delete attribute"));
         }

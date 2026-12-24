@@ -12,6 +12,7 @@
 //! checks afterwards that the table is as it was.
 
 use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::ModuleData;
@@ -244,6 +245,152 @@ impl Heap {
 
     pub fn collections(&self) -> u64 {
         self.collections
+    }
+
+    /// Every object of the heap, the unreachable ones that no collection has freed among them.
+    pub(super) fn objects(&self) -> impl Iterator<Item = (ObjRef, &Object)> {
+        self.objects
+            .iter()
+            .enumerate()
+            .filter(|(_, object)| !matches!(object, Object::Free))
+            .map(|(slot, object)| (ObjRef(slot as u32), object))
+    }
+
+    /// Rewrites every reference that objects hold to the keys of `map`. The keys of dictionaries
+    /// and sets are rewritten too, without moving: the caller builds those that change again.
+    /// The names of the class attributes that changed go to `renamed`.
+    pub(super) fn replace_references(
+        &mut self,
+        map: &HashMap<ObjRef, Value>,
+        renamed: &mut HashSet<Symbol>,
+    ) {
+        let value = |value: &mut Value| {
+            if let Value::Obj(r) = *value
+                && let Some(&to) = map.get(&r)
+            {
+                *value = to;
+            }
+        };
+        // A slot that only holds objects of one kind, which the caller checked.
+        let reference = |r: &mut ObjRef| {
+            if let Some(&Value::Obj(to)) = map.get(r) {
+                *r = to;
+            }
+        };
+        for object in &mut self.objects {
+            match object {
+                Object::Free
+                | Object::Str(_)
+                | Object::Range(_)
+                | Object::TupleGetter(_)
+                | Object::NotImplemented => {}
+                Object::Class(class) => {
+                    class.mro.iter_mut().for_each(reference);
+                    for (name, attribute) in class.attrs.entries_mut() {
+                        if matches!(*attribute, Value::Obj(r) if map.contains_key(&r)) {
+                            renamed.insert(name);
+                        }
+                        value(attribute);
+                    }
+                    if let Some(meta) = &mut class.meta {
+                        reference(meta);
+                    }
+                }
+                Object::Instance(instance) => {
+                    reference(&mut instance.class);
+                    instance.attrs.entries_mut().for_each(|(_, v)| value(v));
+                    instance.kept.iter_mut().for_each(value);
+                    for (member, bound) in &mut instance.bound {
+                        value(member);
+                        value(bound);
+                    }
+                    if let Some(exception) = &mut instance.exc {
+                        exception.values_mut().for_each(value);
+                    }
+                }
+                Object::List(items) => items.iter_mut().for_each(value),
+                Object::Tuple(tuple) => {
+                    tuple.items.iter_mut().for_each(value);
+                    if let Some(class) = &mut tuple.class {
+                        reference(class);
+                    }
+                    // What it hashes to may follow from what was replaced.
+                    tuple.hash.set(0);
+                    tuple.height.set(0);
+                    tuple.custom.set(0);
+                }
+                Object::Dict(dict) => {
+                    dict.entries_mut().for_each(|(k, v)| {
+                        value(k);
+                        value(v);
+                    });
+                    if let DictKind::Default(factory) = &mut dict.kind {
+                        value(factory);
+                    }
+                }
+                Object::Deque(deque) => deque.items.iter_mut().for_each(value),
+                Object::Set(set) => set.keys_mut().for_each(value),
+                Object::Slice(parts) => parts.iter_mut().for_each(value),
+                Object::Cell(content) => value(content),
+                Object::Function(function) => {
+                    function.defaults.iter_mut().for_each(value);
+                    function.kwdefaults.iter_mut().for_each(value);
+                    function.closure.iter_mut().for_each(reference);
+                    if let Some(attributes) = &mut function.attributes {
+                        attributes.entries_mut().for_each(|(_, v)| value(v));
+                    }
+                }
+                Object::BoundMethod { receiver, function } => {
+                    value(receiver);
+                    value(function);
+                }
+                Object::View { dict, .. } => reference(dict),
+                Object::Property(property) => {
+                    value(&mut property.get);
+                    value(&mut property.set);
+                    value(&mut property.delete);
+                    value(&mut property.doc);
+                    value(&mut property.name);
+                }
+                Object::MethodDescriptor { class, .. } => reference(class),
+                Object::Module(module) => module.attrs.entries_mut().for_each(|(_, v)| value(v)),
+                Object::CoroutineWrapper(coroutine) => reference(coroutine),
+                Object::Generator(generator) => {
+                    value(&mut generator.function);
+                    value(&mut generator.handled);
+                    generator.saved.iter_mut().for_each(value);
+                }
+                Object::StaticMethod(function) | Object::ClassMethod(function) => value(function),
+                Object::Super(proxy) => {
+                    reference(&mut proxy.class);
+                    value(&mut proxy.object);
+                    reference(&mut proxy.object_class);
+                }
+                Object::Iter(iter) => match iter {
+                    Iter::Seq { object, .. } | Iter::SeqReverse { object, .. } => reference(object),
+                    Iter::Dict { dict, .. } | Iter::DictReverse { dict, .. } => reference(dict),
+                    Iter::Set { set, .. } => reference(set),
+                    Iter::Deque { deque, .. } => reference(deque),
+                    Iter::Enumerate { inner, .. } => value(inner),
+                    Iter::Zip { inners, .. } => inners.iter_mut().for_each(value),
+                    Iter::Map {
+                        function, inners, ..
+                    } => {
+                        value(function);
+                        inners.iter_mut().for_each(value);
+                    }
+                    Iter::Filter { function, inner } => {
+                        value(function);
+                        value(inner);
+                    }
+                    Iter::Str { string, .. } => reference(string),
+                    Iter::GetItem { object, .. } | Iter::GetItemReverse { object, .. } => {
+                        value(object);
+                    }
+                    Iter::Range { .. } | Iter::Done(_) => {}
+                },
+            }
+        }
     }
 
     pub fn alloc(&mut self, object: Object) -> ObjRef {
