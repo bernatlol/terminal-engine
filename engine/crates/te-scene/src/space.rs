@@ -395,7 +395,18 @@ impl Space {
             self.move_and_slide(tree, id, dt);
         }
         self.sync(tree);
-        self.areas.retain(|&id, _| tree.is_inside_tree(id));
+        // An area that left the tree or has no shape any more sees nothing: what was in it has
+        // left, and whoever kept it for the signal can let go.
+        let colliders = &self.colliders;
+        self.areas.retain(|&id, inside| {
+            let watches = tree.is_inside_tree(id) && colliders.contains_key(&id);
+            if !watches {
+                for &gone in inside.iter() {
+                    tree.emit(id, "body_exited", Some(gone));
+                }
+            }
+            watches
+        });
         for &id in &active {
             let Some(area) = tree.get::<Area>(id) else {
                 continue;

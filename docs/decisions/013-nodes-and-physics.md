@@ -92,7 +92,8 @@ The names that scripts use for these nodes are those of API.md section 8, in `te
   coordinates.
 - A body or an area starts with no shape, and without one it meets nothing. A `TileMap` without a tileset too.
 - An area keeps the script object of each body inside it until `body_exited` has been called, so that a body
-  that was freed is still given to it.
+  that was freed is still given to it. An area that leaves the tree or loses its shape calls it for every body it
+  had, and notices them again if it comes back.
 - A ray or an overlap takes the body to leave out, since a ray from inside a body can meet it.
 - Gravity has no script name. Slopes, one-way platforms and pushing between bodies are still not made.
 

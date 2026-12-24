@@ -203,7 +203,8 @@ over the pixels; with `pixel_font` it is made of pixels and grows with the node 
 
 Shapes: `te.shapes.Rect(w, h)`, `Circle(r)`, `Box(vec3)`, `Sphere(r)`, `Capsule(r, h)`. `Rect` and `Circle` are
 2D, `Box` and `Sphere` 3D, and `Capsule` both. A body or area with no shape meets nothing. `layer` and `mask`
-are bits (32 of them, both 1 by default); a body or area sees the layers of its `mask`.
+are bits (32 of them, both 1 by default); a body or area sees the layers of its `mask`. An area that leaves the
+tree or loses its shape sends `body_exited` for each body that was in it.
 
 Queries: `te.physics.raycast(origin, dir, max_dist=None, mask=None, exclude=None) -> Hit | None`,
 `te.physics.overlap(shape, at, mask=None, exclude=None)` (a list of nodes). `vec2`s ask the 2D world and `vec3`s

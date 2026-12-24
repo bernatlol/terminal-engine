@@ -297,6 +297,57 @@ fn areas_tell_who_comes_and_goes_and_keep_them_until_told() {
 }
 
 #[test]
+fn an_area_that_leaves_or_loses_its_shape_lets_go_of_what_was_in_it() {
+    let mut world = World::new(16);
+    let shared = world.shared.clone();
+    let (area_object, area) =
+        world.solid(PhysicsClass::Area, "area", rect(20.0, 20.0), v2(0.0, 0.0));
+    let (body_object, body) = world.solid(PhysicsClass::Body, "coin", rect(4.0, 4.0), v2(0.0, 0.0));
+    let log = Rc::new(RefCell::new(Vec::new()));
+    for signal in ["body_entered", "body_exited"] {
+        let log = log.clone();
+        let engine = shared.clone();
+        MockHost::connect(&area_object, signal, move |_, args| {
+            let who = match args {
+                [Arg::Obj(o)] => mock(o).name.clone(),
+                other => format!("{other:?}"),
+            };
+            log.borrow_mut()
+                .push(format!("{signal} {who} at {}", time::frame(&engine)));
+            Ok(Arg::None)
+        });
+    }
+    let (engine, root, id) = (shared.clone(), world.root.id(), area.id());
+    let (watched, held) = (area_object.clone(), Rc::new(RefCell::new(Vec::new())));
+    let seen = held.clone();
+    world.during(move |host, frame| {
+        match frame {
+            3 => node::remove(&engine, host, root, id).unwrap(),
+            7 => host.add(&engine, root, id).unwrap(),
+            11 => physics::set_shape(&engine, id, None).unwrap(),
+            _ => {}
+        }
+        if matches!(frame, 2 | 5 | 9 | 13) {
+            let kept = MockHost::kept(&watched);
+            seen.borrow_mut()
+                .push(kept.iter().filter(|name| *name == "coin").count());
+        }
+    });
+    assert_eq!(
+        *log.borrow(),
+        [
+            "body_entered coin at 0",
+            "body_exited coin at 4",
+            "body_entered coin at 8",
+            "body_exited coin at 12"
+        ]
+    );
+    // Kept once while it is inside, and not at all after it left.
+    assert_eq!(*held.borrow(), [1, 0, 1, 0]);
+    drop((body_object, body));
+}
+
+#[test]
 fn a_body_in_3d_stands_on_a_floor_and_rays_and_overlaps_find_it() {
     let mut world = World::new(90);
     let shared = world.shared.clone();
