@@ -350,6 +350,8 @@ pub(crate) struct Props {
     pub layout: Layout,
     pub name: Option<String>,
     pub title: String,
+    /// The title of the page, when it is one of tabs.
+    pub tab_title: String,
     pub border: Option<Border>,
     pub shadow: bool,
     pub color: Option<Color>,
@@ -405,6 +407,7 @@ impl Widget {
                 layout: Layout::default(),
                 name: None,
                 title: String::new(),
+                tab_title: String::new(),
                 border: None,
                 shadow: false,
                 color: None,
@@ -591,9 +594,11 @@ impl Widget {
     }
 
     /// Adds a page to [`Widget::tabs`].
-    pub fn tab(mut self, title: impl Into<String>, page: Widget) -> Widget {
+    pub fn tab(mut self, title: impl Into<String>, mut page: Widget) -> Widget {
         if let Kind::Tabs { titles, .. } = &mut self.props.kind {
-            titles.push(title.into());
+            let title = title.into();
+            page.props.tab_title.clone_from(&title);
+            titles.push(title);
             self.children.push(page);
         }
         self

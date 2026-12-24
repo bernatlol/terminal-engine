@@ -231,6 +231,12 @@ impl State {
         Some(picture)
     }
 
+    /// Whether pictures made of characters can use sextants and octants.
+    pub(crate) fn caps_of_mosaic(&self) -> (bool, bool) {
+        let options = &self.composer.options;
+        (options.mosaic_sextants, options.mosaic_octants)
+    }
+
     /// The depth of the colors in use.
     pub(crate) fn depth(&self) -> ColorDepth {
         self.composer.options.colors

@@ -1,14 +1,17 @@
 //! [`Ui`]: the widgets on screen, and how a program reads and changes them.
 
+use std::collections::HashSet;
 use std::time::Instant;
 
+use te_core::cell::Color;
 use te_core::input::Key;
 use te_gfx::Framebuffer;
 
 use crate::canvas::Rect;
 use crate::events::{Shortcut, UiEvent};
-use crate::theme::Theme;
-use crate::widget::{Kind, Layout, MenuItem, Picture, Props, Rows, Widget};
+use crate::theme::{Border, Theme};
+use crate::web::{Web, WebSurface};
+use crate::widget::{Align, Kind, Layout, MenuItem, Picture, Props, Range, Rows, Widget};
 
 /// A widget of a [`Ui`]. It stays valid until the widget is removed, and is never given to another one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -201,11 +204,22 @@ impl Ui {
         } else {
             self.root
         };
-        let added = self.insert(widget.props, Some(parent));
-        if let Some(node) = self.node_mut(parent) {
+        let added = self.build(Some(parent), widget);
+        self.shown_within(added);
+        added
+    }
+
+    /// Makes `widget` and its children without putting them anywhere: they keep what they are set to and
+    /// are not seen until [`Ui::set_children`] puts them under something that is on screen.
+    pub fn create(&mut self, widget: Widget) -> WidgetId {
+        self.build(None, widget)
+    }
+
+    fn build(&mut self, parent: Option<WidgetId>, widget: Widget) -> WidgetId {
+        let added = self.insert(widget.props, parent);
+        if let Some(node) = parent.and_then(|parent| self.node_mut(parent)) {
             node.children.push(added);
         }
-        self.opened(added);
         // Without recursion, so that no depth of nesting overflows the stack.
         let mut todo: Vec<(WidgetId, Widget)> = widget
             .children
@@ -219,14 +233,122 @@ impl Ui {
                 node.children.push(id);
             }
             todo.extend(widget.children.into_iter().rev().map(|child| (id, child)));
-            self.opened(id);
         }
         self.dirty = true;
         added
     }
 
+    /// Puts the dialogs of a subtree that has just come on screen on top of the others, in tree order.
+    fn shown_within(&mut self, id: WidgetId) {
+        let mut todo = vec![id];
+        while let Some(id) = todo.pop() {
+            self.opened(id);
+            if let Some(node) = self.node(id) {
+                todo.extend(node.children.iter().rev());
+            }
+        }
+    }
+
+    /// Makes `children`, in that order, what `parent` contains. Those that it contained and are not among
+    /// them stay, loose, with what they are set to; those that were elsewhere are moved. The root, a
+    /// widget that holds `parent` and one that is gone are left out.
+    pub fn set_children(&mut self, parent: WidgetId, children: &[WidgetId]) {
+        let Some(node) = self.node(parent) else {
+            return;
+        };
+        let old = node.children.clone();
+        let above: HashSet<WidgetId> =
+            std::iter::successors(Some(parent), |&id| self.parent(id)).collect();
+        let mut seen = HashSet::new();
+        let new: Vec<WidgetId> = children
+            .iter()
+            .copied()
+            .filter(|&c| c != self.root && self.exists(c) && !above.contains(&c) && seen.insert(c))
+            .collect();
+        if old == new {
+            return;
+        }
+        let shown = match self.kind(parent) {
+            Some(Kind::Tabs { selected, .. }) => old.get(*selected).copied(),
+            _ => None,
+        };
+        let before: HashSet<WidgetId> = old.iter().copied().collect();
+        for &child in &old {
+            if !seen.contains(&child)
+                && let Some(node) = self.node_mut(child)
+            {
+                node.parent = None;
+            }
+        }
+        for &child in &new {
+            if let Some(other) = self.parent(child).filter(|&p| p != parent) {
+                let kept: Vec<WidgetId> = self
+                    .children(other)
+                    .into_iter()
+                    .filter(|&c| c != child)
+                    .collect();
+                self.set_children(other, &kept);
+            }
+            if let Some(node) = self.node_mut(child) {
+                node.parent = Some(parent);
+            }
+        }
+        if let Some(node) = self.node_mut(parent) {
+            node.children.clone_from(&new);
+        }
+        self.retitle(parent, shown);
+        for &child in new.iter().filter(|c| !before.contains(c)) {
+            self.shown_within(child);
+        }
+        self.dirty = true;
+    }
+
+    /// Gives tabs the titles of their pages, keeping `shown` as the page on screen if it is one.
+    fn retitle(&mut self, tabs: WidgetId, shown: Option<WidgetId>) {
+        if !matches!(self.kind(tabs), Some(Kind::Tabs { .. })) {
+            return;
+        }
+        let pages = self.children(tabs);
+        let new: Vec<String> = pages
+            .iter()
+            .map(|&page| {
+                self.node(page)
+                    .map_or_else(String::new, |n| n.props.tab_title.clone())
+            })
+            .collect();
+        let position = shown.and_then(|shown| pages.iter().position(|&p| p == shown));
+        if let Some(Kind::Tabs { titles, selected }) = self.kind_mut(tabs) {
+            *selected = position.unwrap_or((*selected).min(new.len().saturating_sub(1)));
+            *titles = new;
+        }
+        self.dirty = true;
+    }
+
+    /// The title of a page of tabs.
+    pub fn set_tab_title(&mut self, page: WidgetId, title: impl Into<String>) {
+        let title = title.into();
+        let Some(node) = self.node_mut(page) else {
+            return;
+        };
+        if node.props.tab_title == title {
+            return;
+        }
+        node.props.tab_title = title;
+        if let Some(tabs) = self.parent(page) {
+            let shown = match self.kind(tabs) {
+                Some(Kind::Tabs { selected, .. }) => self.children(tabs).get(*selected).copied(),
+                _ => None,
+            };
+            self.retitle(tabs, shown);
+        }
+    }
+
     /// Puts a dialog that was just shown on top of the others.
     fn opened(&mut self, id: WidgetId) {
+        // A loose dialog opens when it is put on screen.
+        if !std::iter::successors(Some(id), |&id| self.parent(id)).any(|id| id == self.root) {
+            return;
+        }
         if self
             .node(id)
             .is_some_and(|n| n.props.visible && matches!(n.props.kind, Kind::Dialog { .. }))
@@ -256,10 +378,14 @@ impl Ui {
         self.change(tabs, |node| {
             if let Kind::Tabs { titles, .. } = &mut node.props.kind {
                 titles.resize(node.children.len(), String::new());
-                titles.push(title);
+                titles.push(title.clone());
             }
         });
-        self.add(tabs, page)
+        let added = self.add(tabs, page);
+        if let Some(node) = self.node_mut(added) {
+            node.props.tab_title = title;
+        }
+        added
     }
 
     /// Removes a widget and everything in it. The root cannot be removed.
@@ -538,6 +664,112 @@ impl Ui {
                 *shown = Picture::new(picture);
             }
         });
+    }
+
+    /// The lines around a panel, dialog or menu; `None` leaves them to the theme.
+    pub fn set_border(&mut self, id: WidgetId, border: Option<Border>) {
+        self.change(id, |node| node.props.border = border);
+    }
+
+    /// Whether a panel, dialog or menu casts a shadow (when the theme has them).
+    pub fn set_shadow(&mut self, id: WidgetId, shadow: bool) {
+        self.change(id, |node| node.props.shadow = shadow);
+    }
+
+    /// The color of its text; `None` is the theme's.
+    pub fn set_color(&mut self, id: WidgetId, color: Option<Color>) {
+        self.change(id, |node| node.props.color = color);
+    }
+
+    /// The color behind it; `None` is the theme's.
+    pub fn set_background(&mut self, id: WidgetId, color: Option<Color>) {
+        self.change(id, |node| node.props.background = color);
+    }
+
+    /// Where the text of a label goes in its width.
+    pub fn set_text_align(&mut self, id: WidgetId, align: Align) {
+        self.change(id, |node| node.props.text_align = align);
+    }
+
+    /// Keys that press this button or tick this box from anywhere.
+    pub fn set_shortcut(&mut self, id: WidgetId, keys: Option<String>) {
+        self.change(id, |node| node.props.shortcut = keys);
+    }
+
+    /// The grey text of an empty field.
+    pub fn set_placeholder(&mut self, id: WidgetId, text: &str) {
+        self.change(id, |node| {
+            if let Kind::Input { placeholder, .. } | Kind::Area { placeholder, .. } =
+                &mut node.props.kind
+            {
+                text.clone_into(placeholder);
+            }
+        });
+    }
+
+    /// Whether a line of input shows dots instead of what is written.
+    pub fn set_password(&mut self, id: WidgetId, on: bool) {
+        self.change(id, |node| {
+            if let Kind::Input { password, .. } = &mut node.props.kind {
+                *password = on;
+            }
+        });
+    }
+
+    /// Whether a label or text area continues long lines below.
+    pub fn set_wrap(&mut self, id: WidgetId, on: bool) {
+        self.change(id, |node| {
+            if let Kind::Label { wrap, .. } | Kind::Area { wrap, .. } = &mut node.props.kind {
+                *wrap = on;
+            }
+        });
+    }
+
+    /// The ends of a slider and how much a key moves it (`None`: a step that suits them). The value stays
+    /// as near as it can.
+    pub fn set_range(&mut self, id: WidgetId, min: f64, max: f64, value: f64, step: Option<f64>) {
+        self.change(id, |node| {
+            if let Kind::Slider(range) = &mut node.props.kind {
+                *range = Range::new(min, max, value);
+                if let Some(step) = step.filter(|s| s.is_finite() && *s >= 0.0) {
+                    range.step = step;
+                    range.set(value);
+                }
+            }
+        });
+    }
+
+    /// The number of columns of a grid.
+    pub fn set_grid_columns(&mut self, id: WidgetId, number: u16) {
+        self.change(id, |node| {
+            if let Kind::Grid { columns } = &mut node.props.kind {
+                *columns = number.clamp(1, 256);
+            }
+        });
+    }
+
+    /// Replaces the names of the columns of a table.
+    pub fn set_table_columns(&mut self, id: WidgetId, names: Vec<String>) {
+        self.change(id, |node| {
+            if let Kind::Table { columns, .. } = &mut node.props.kind {
+                *columns = names;
+            }
+        });
+    }
+
+    /// Puts a browser in a web view and takes it to `url`. From then on [`Ui::set_text`] takes it
+    /// elsewhere.
+    pub fn set_web_surface(&mut self, id: WidgetId, url: &str, surface: Box<dyn WebSurface>) {
+        self.change(id, |node| {
+            if let Kind::Web(web) = &mut node.props.kind {
+                *web = Web::with(url.to_string(), surface);
+            }
+        });
+    }
+
+    /// Whether a web view has a browser in it.
+    pub fn has_web_surface(&self, id: WidgetId) -> bool {
+        matches!(self.kind(id), Some(Kind::Web(web)) if web.has_surface())
     }
 
     /// What the widget is set to.
