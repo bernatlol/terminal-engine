@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::fmt;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -570,6 +571,35 @@ pub fn create_grid_map(
         ceiling,
     };
     Ok(node::create(shared, class, name, kind))
+}
+
+/// Stands for the cells of a grid map and for what covers them.
+pub(crate) fn grid_key(grid: &GridNode) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    let map = &grid.map;
+    (map.width(), map.depth()).hash(&mut hasher);
+    for z in 0..map.depth() as i32 {
+        for x in 0..map.width() as i32 {
+            map.get(x, z).hash(&mut hasher);
+        }
+    }
+    let surfaces = grid.walls.iter().chain([&grid.floor]).chain(&grid.ceiling);
+    grid.ceiling.is_some().hash(&mut hasher);
+    for surface in surfaces {
+        match surface {
+            Surface::Color(color) => format!("{color:?}").hash(&mut hasher),
+            Surface::Image(image) => {
+                let pixels = image.pixels();
+                (pixels.width(), pixels.height()).hash(&mut hasher);
+                for y in 0..pixels.height() as i32 {
+                    for x in 0..pixels.width() as i32 {
+                        format!("{:?}", pixels.pget(x, y)).hash(&mut hasher);
+                    }
+                }
+            }
+        }
+    }
+    hasher.finish()
 }
 
 fn with_grid<R>(

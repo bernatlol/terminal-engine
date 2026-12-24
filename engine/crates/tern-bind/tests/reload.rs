@@ -1348,3 +1348,213 @@ te.run(update, fps=200, fixed_hz=200)
         mended,
     );
 }
+
+#[test]
+fn an_edited_level_replaces_the_map_and_an_unedited_one_keeps_its_changes() {
+    const V1: &str = "\
+import te
+app = te.App()
+world = app.root
+level = world.add(te.GridMap(['111', '1.1', '111'], walls=[te.color('red')]))
+tiles = world.add(te.TileMap(te.SpriteSheet(te.Image.new(8, 4, te.color('red')), 4, 4)))
+tiles.set(0, 0, 0)
+class Watch(te.Node):
+    def update(self, dt):
+        print(level.get(1, 1), level.get(2, 1), tiles.get(0, 0), tiles.get(1, 0), tiles.get(5, 5))
+        level.set(1, 1, 7)
+        tiles.set(5, 5, 1)
+world.add(Watch())
+app.run()
+";
+    // Only a comment is new, then the levels.
+    const V2: &str = "\
+import te
+app = te.App()
+world = app.root
+level = world.add(te.GridMap(['111', '1.1', '111'], walls=[te.color('red')]))
+tiles = world.add(te.TileMap(te.SpriteSheet(te.Image.new(8, 4, te.color('red')), 4, 4)))
+tiles.set(0, 0, 0)
+# The same.
+class Watch(te.Node):
+    def update(self, dt):
+        print(level.get(1, 1), level.get(2, 1), tiles.get(0, 0), tiles.get(1, 0), tiles.get(5, 5))
+        level.set(1, 1, 7)
+        tiles.set(5, 5, 1)
+world.add(Watch())
+app.run()
+";
+    const V3: &str = "\
+import te
+app = te.App()
+world = app.root
+level = world.add(te.GridMap(['111', '1.2', '111'], walls=[te.color('red')]))
+tiles = world.add(te.TileMap(te.SpriteSheet(te.Image.new(8, 4, te.color('red')), 4, 4)))
+tiles.set(1, 0, 1)
+class Watch(te.Node):
+    def update(self, dt):
+        print(level.get(1, 1), level.get(2, 1), tiles.get(0, 0), tiles.get(1, 0), tiles.get(5, 5))
+world.add(Watch())
+app.run()
+";
+    play(
+        "levels",
+        &[("main.tern", V1)],
+        headless(4),
+        edits!((1, "main.tern", V2), (2, "main.tern", V3)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                [
+                    "0 1 0 None None",
+                    "7 1 0 None 1",
+                    "7 1 0 None 1",
+                    "0 2 None 1 None"
+                ]
+            );
+        },
+    );
+}
+
+#[test]
+fn widgets_take_new_texts_and_callbacks_and_keep_what_was_typed() {
+    const V1: &str = "\
+import te
+from te.ui import Button, TextInput, VBox
+app = te.App()
+def main():
+    clicks = 0
+    def clicked():
+        nonlocal clicks
+        clicks += 1
+        print('click', clicks)
+    button = Button('Go', on_click=clicked)
+    name = TextInput(value='', placeholder='name')
+    app.root.add(VBox(children=[button, name]))
+    class Watch(te.Node):
+        def update(self, dt):
+            print(button.text, repr(name.value))
+            if te.frame == 0:
+                name.value = 'typed'
+            else:
+                button.on_click()
+    app.root.add(Watch())
+main()
+app.run()
+";
+    const V2: &str = "\
+import te
+from te.ui import Button, TextInput, VBox
+app = te.App()
+def main():
+    clicks = 0
+    def clicked():
+        nonlocal clicks
+        clicks += 1
+        print('pressed', clicks)
+    button = Button('Start', on_click=clicked)
+    name = TextInput(value='', placeholder='name')
+    app.root.add(VBox(children=[button, name]))
+    class Watch(te.Node):
+        def update(self, dt):
+            print(button.text, repr(name.value))
+            if te.frame == 0:
+                name.value = 'typed'
+            else:
+                button.on_click()
+    app.root.add(Watch())
+main()
+app.run()
+";
+    play(
+        "widgets",
+        &[("main.tern", V1)],
+        headless(3),
+        edits!((1, "main.tern", V2)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                [
+                    "Go ''",
+                    "Go 'typed'",
+                    "click 1",
+                    "Start 'typed'",
+                    "pressed 2"
+                ]
+            );
+        },
+    );
+}
+
+#[test]
+fn enumerations_shapes_and_nested_containers_follow() {
+    const V1: &str = "\
+import te
+from enum import Enum, auto
+class State(Enum):
+    IDLE = auto()
+    RUN = auto()
+class Player:
+    def __init__(self):
+        self.state = State.IDLE
+        self.bag = {'coins': 0}
+        self.kind = State.IDLE
+    def act(self):
+        return 'walk'
+player = Player()
+squad = [player]
+by_name = {'p': player}
+app = te.App()
+body = app.root.add(te.Body(te.shapes.Rect(1, 1)))
+class Watch(te.Node):
+    def update(self, dt):
+        print(player.state is State.RUN, player.kind.name, player.bag['coins'], player.act(),
+              squad[0] is player, by_name['p'] is player, body.shape)
+        player.state = State.RUN
+        player.bag['coins'] += 1
+app.root.add(Watch())
+app.run()
+";
+    const V2: &str = "\
+import te
+from enum import Enum, auto
+class State(Enum):
+    IDLE = auto()
+    RUN = auto()
+class Player:
+    def __init__(self):
+        self.state = State.IDLE
+        self.bag = {'coins': 0}
+        self.kind = State.RUN
+    def act(self):
+        return 'fly'
+player = Player()
+squad = [player]
+by_name = {'p': player}
+app = te.App()
+body = app.root.add(te.Body(te.shapes.Rect(2, 1)))
+class Watch(te.Node):
+    def update(self, dt):
+        print(player.state is State.RUN, player.kind.name, player.bag['coins'], player.act(),
+              squad[0] is player, by_name['p'] is player, body.shape)
+        player.state = State.RUN
+        player.bag['coins'] += 1
+app.root.add(Watch())
+app.run()
+";
+    play(
+        "values",
+        &[("main.tern", V1)],
+        headless(3),
+        edits!((1, "main.tern", V2)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                [
+                    "False IDLE 0 walk True True Rect(1.0, 1.0)",
+                    "True IDLE 1 walk True True Rect(1.0, 1.0)",
+                    "True RUN 2 fly True True Rect(2.0, 1.0)"
+                ]
+            );
+        },
+    );
+}

@@ -484,6 +484,25 @@ impl Vm {
         )
     }
 
+    /// The properties that a script can set on an object because of the native classes that its
+    /// class is or derives from, those of the most basic class first.
+    pub fn settable_properties(&mut self, value: &HostValue) -> Vec<&'static str> {
+        let value = self.to_value(value);
+        let class = self.class_of(value);
+        let mut names: Vec<&'static str> = Vec::new();
+        for &ancestor in self.class(class).mro.iter().rev() {
+            let Some(spec) = self.native_spec(ancestor) else {
+                continue;
+            };
+            for property in spec.properties.iter().filter(|p| p.set.is_some()) {
+                if !names.contains(&property.get.name) {
+                    names.push(property.get.name);
+                }
+            }
+        }
+        names
+    }
+
     /// Why the objects of `old` could not be taken for those of `new`.
     fn incompatible(&self, old: ObjRef, new: ObjRef) -> Option<&'static str> {
         let (a, b) = (self.class(old), self.class(new));

@@ -33,8 +33,6 @@ pub(crate) struct Ctx {
     /// The objects that nodes were given, to be read back as they are.
     pub given: crate::node2d::Given,
     classes: RefCell<HashMap<&'static str, HostValue>>,
-    /// The properties that a script can set on the objects of each class that has any.
-    pub properties: RefCell<Vec<(HostValue, Vec<&'static str>)>>,
     /// What hot reload remembers.
     pub reload: crate::reload::State,
     /// The builtin `callable`.
@@ -56,7 +54,6 @@ impl Ctx {
             memory: Default::default(),
             given: Default::default(),
             classes: RefCell::default(),
-            properties: RefCell::default(),
             reload: Default::default(),
             callable: RefCell::new(HostValue::None),
             setattr: RefCell::new(HostValue::None),
@@ -168,15 +165,6 @@ pub(crate) fn define_class(
     let base = base.map(|name| ctx.class(name));
     let class = vm.register_class(spec, "te", base.as_ref());
     ctx.classes.borrow_mut().insert(spec.name, class.clone());
-    let settable: Vec<&'static str> = spec
-        .properties
-        .iter()
-        .filter(|property| property.set.is_some())
-        .map(|property| property.get.name)
-        .collect();
-    if !settable.is_empty() {
-        ctx.properties.borrow_mut().push((class.clone(), settable));
-    }
     if let Some(module) = export {
         vm.define_attribute(module, spec.name, &class);
     }

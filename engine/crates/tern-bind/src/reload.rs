@@ -135,6 +135,8 @@ struct NodeShape {
     properties: Vec<(&'static str, Shape)>,
     attributes: Vec<(String, Shape)>,
     groups: Vec<String>,
+    /// What it holds besides its properties: the cells of a map.
+    content: u64,
 }
 
 #[derive(Clone)]
@@ -736,18 +738,8 @@ impl Builder {
 
 /// The names of the properties of a node object that a script can set.
 fn properties_of(vm: &mut Vm, object: &HostValue) -> Vec<&'static str> {
-    let ctx = ctx(vm);
-    let classes = ctx.properties.borrow().clone();
-    let mut names: Vec<&'static str> = Vec::new();
-    for (class, properties) in &classes {
-        if vm.is_instance_of(object, class) {
-            for name in properties {
-                if !names.contains(name) && !DERIVED.contains(name) {
-                    names.push(name);
-                }
-            }
-        }
-    }
+    let mut names = vm.settable_properties(object);
+    names.retain(|name| !DERIVED.contains(name));
     names
 }
 
@@ -795,6 +787,7 @@ fn nodes(vm: &mut Vm, builder: &mut Builder, apps: &[App]) -> Vec<NodeShape> {
                 properties,
                 attributes,
                 groups: node::groups(&shared, id),
+                content: node::content_key(&shared, id),
                 object: Ref::Strong(object),
             });
             for child in node::child_ids(&shared, id).into_iter().rev() {
@@ -1204,6 +1197,8 @@ struct Merge {
     attributes: Vec<(HostValue, String, HostValue)>,
     cells: Vec<(HostValue, HostValue)>,
     groups: Vec<(NodeId, Vec<String>, Vec<String>)>,
+    /// Maps to take from a new node into an old one.
+    contents: Vec<(NodeId, NodeId)>,
     /// New nodes to put in the tree, old ones to move and to take out.
     additions: Vec<Move>,
     moves: Vec<Move>,
@@ -1223,6 +1218,7 @@ impl Merge {
             attributes: Vec::new(),
             cells: Vec::new(),
             groups: Vec::new(),
+            contents: Vec::new(),
             additions: Vec::new(),
             moves: Vec::new(),
             removals: Vec::new(),
@@ -1610,7 +1606,8 @@ impl Merge {
             }
         }
         let alike = |a: &NodeShape, b: &NodeShape| {
-            a.properties.len() == b.properties.len()
+            a.content == b.content
+                && a.properties.len() == b.properties.len()
                 && a.properties
                     .iter()
                     .zip(&b.properties)
@@ -1681,6 +1678,9 @@ impl Merge {
                 .collect();
             self.merge_attributes(vm, &object, target, &attributes);
             if let Some(id) = node_id(vm, target) {
+                if new[n].content != before.content {
+                    self.contents.push((new[n].id, id));
+                }
                 self.groups
                     .push((id, before.groups.clone(), new[n].groups.clone()));
             }
@@ -1895,6 +1895,9 @@ impl Merge {
             if let Err(error) = vm.set_attr(&target, &name, &value) {
                 tracing::warn!("reload: {name}: {}", error.message);
             }
+        }
+        for (from, to) in std::mem::take(&mut self.contents) {
+            node::copy_content(&shared, from, to);
         }
         for (id, before, after) in std::mem::take(&mut self.groups) {
             for group in after.iter().filter(|g| !before.contains(g)) {
