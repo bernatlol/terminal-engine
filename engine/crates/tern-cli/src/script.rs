@@ -43,7 +43,10 @@ pub fn catch_ctrl_c() {
         }
     });
     if let Err(e) = installed {
-        let _ = writeln!(io::stderr(), "warning: Ctrl+C will not stop the script cleanly: {e}");
+        let _ = writeln!(
+            io::stderr(),
+            "warning: Ctrl+C will not stop the script cleanly: {e}"
+        );
     }
 }
 

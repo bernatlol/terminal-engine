@@ -296,13 +296,19 @@ fn the_host_redirects_the_streams_and_refuses_input() {
 /// Stops the script once a while has passed since the call, as a watchdog does.
 fn watchdog(vm: &mut Vm, after: Duration) {
     let start = Instant::now();
-    vm.set_interrupt_hook(100, Box::new(move || (start.elapsed() > after).then_some(1)));
+    vm.set_interrupt_hook(
+        100,
+        Box::new(move || (start.elapsed() > after).then_some(1)),
+    );
 }
 
 #[test]
 fn a_watchdog_stops_what_would_never_end_and_the_machine_goes_on() {
     on_a_big_stack(|| {
-        let project = folder("host_interrupt", &[("forever.tern", "while True:\n    pass\n")]);
+        let project = folder(
+            "host_interrupt",
+            &[("forever.tern", "while True:\n    pass\n")],
+        );
         let (mut vm, output) = machine();
         vm.set_import_roots(Some(&project), None);
         let endless = [
@@ -393,10 +399,7 @@ fn entries_of_a_prompt_share_their_module_and_show_values() {
             "Traceback (most recent call last):\n  File \"<stdin>\", line 1, in <module>\n    \
              area(missing)\nNameError: name 'missing' is not defined"
         );
-        assert_eq!(
-            output.text(),
-            "12.566370614359172\n'text'\n'text'\n0\n1\n"
-        );
+        assert_eq!(output.text(), "12.566370614359172\n'text'\n'text'\n0\n1\n");
 
         let names = |vm: &mut Vm, line: &str| vm.completions(main, line);
         assert_eq!(names(&mut vm, "x = are"), (3, vec!["area".to_string()]));

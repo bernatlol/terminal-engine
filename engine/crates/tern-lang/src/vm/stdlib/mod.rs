@@ -20,8 +20,8 @@ pub(super) use collections::{
     COUNTER, DEFAULTDICT, DEQUE, ORDEREDDICT, counter_from, defaultdict_from, deque_from,
     is_dict_class_method, ordereddict_from,
 };
-pub use files::{Access, PermissionHook};
 pub(super) use files::open;
+pub use files::{Access, PermissionHook};
 pub(super) use re::Compiled;
 pub(super) use sys::Stream;
 

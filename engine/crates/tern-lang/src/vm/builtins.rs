@@ -1367,13 +1367,29 @@ fn id(_vm: &mut Vm, args: Args) -> R {
 fn input(vm: &mut Vm, args: Args) -> R {
     args.no_keywords("input")?;
     expected("input", args.positional.len(), 0, 1)?;
-    if let Some(&prompt) = args.positional.first() {
-        let text = vm.str_of(prompt)?;
-        vm.print_text(&text)?;
+    let prompt = match args.positional.first() {
+        Some(&prompt) => vm.str_of(prompt)?,
+        None => String::new(),
+    };
+    // A reader of the host shows the prompt itself, when nothing else is in the way.
+    let by_host =
+        vm.replaced_stream(Stream::In).is_none() && vm.replaced_stream(Stream::Out).is_none();
+    let from_host = match by_host {
+        true => {
+            vm.flush()?;
+            vm.host_line(&prompt).transpose()?
+        }
+        false => None,
+    };
+    if from_host.is_none() {
+        vm.print_text(&prompt)?;
+        vm.flush()?;
     }
-    vm.flush()?;
     let line = match vm.replaced_stream(Stream::In) {
-        None => vm.read_input()?,
+        None => match from_host {
+            Some(line) => line,
+            None => vm.read_input()?,
+        },
         Some(file) => {
             let roots = vm.root_all(&[file]);
             let readline = vm.get_attribute(file, "readline")?;

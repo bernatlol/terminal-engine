@@ -446,7 +446,11 @@ fn seek(vm: &mut Vm, args: Args) -> R {
         1 if offset == 0 => SeekFrom::Current(0),
         2 if offset == 0 => SeekFrom::End(0),
         1 | 2 => return Err(error(ExcKind::OSError, "can't do nonzero relative seeks")),
-        _ => return Err(value_error(format!("invalid whence ({whence}, should be 0, 1 or 2)"))),
+        _ => {
+            return Err(value_error(format!(
+                "invalid whence ({whence}, should be 0, 1 or 2)"
+            )));
+        }
     };
     let file = open_file(vm, &args)?;
     file.input.clear();

@@ -209,7 +209,9 @@ impl Vm {
         }
         if let Some(member) = self.class_attribute(class, name) {
             if let Some(&Object::TupleGetter(at)) = self.heap.object(member) {
-                let item = self.sequence_item(object, at as usize).unwrap_or(Value::None);
+                let item = self
+                    .sequence_item(object, at as usize)
+                    .unwrap_or(Value::None);
                 return Ok((item, Value::Undefined));
             }
             return self.bind_member(member, object, class);
@@ -395,7 +397,7 @@ impl Vm {
                 "maxlen" => Some(deque.maxlen.map_or(Value::None, |m| Value::Int(m as i64))),
                 _ => None,
             },
-            &Object::Dict(ref dict) => match (dict.kind, name) {
+            Object::Dict(dict) => match (dict.kind, name) {
                 (DictKind::Default(factory), "default_factory") => Some(factory),
                 _ => None,
             },

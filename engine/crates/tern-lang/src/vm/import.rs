@@ -350,7 +350,8 @@ impl Vm {
     fn load_standard(&mut self, standard: &'static StdModule) -> VmResult<Value> {
         let roots = self.roots.len();
         let attributes = (standard.setup)(self);
-        self.roots.extend(attributes.iter().map(|&(_, value)| value));
+        self.roots
+            .extend(attributes.iter().map(|&(_, value)| value));
         let result = match standard.source {
             None => {
                 let mut attrs = Attrs::default();
@@ -406,7 +407,8 @@ impl Vm {
         if self.package_folder(module).is_some() {
             match self.import_module(&full) {
                 Ok(submodule) => return Ok(submodule),
-                Err(e) if e.kind == ExcKind::ModuleNotFoundError && missing_is(self, &e, &full) => {}
+                Err(e) if e.kind == ExcKind::ModuleNotFoundError && missing_is(self, &e, &full) => {
+                }
                 Err(e) => return Err(e),
             }
         }

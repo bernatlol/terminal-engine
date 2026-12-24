@@ -14,8 +14,8 @@ use rustyline::highlight::Highlighter;
 use rustyline::hint::Hinter;
 use rustyline::history::DefaultHistory;
 use rustyline::validate::Validator;
-use rustyline::{CompletionType, Config, Context, Editor, Helper};
-use tern_lang::{ModuleId, SCRIPT_STACK_SIZE, Vm, needs_more};
+use rustyline::{CompletionType, Config, Context, DefaultEditor, Editor, Helper};
+use tern_lang::{InputReader, ModuleId, SCRIPT_STACK_SIZE, Vm, needs_more};
 
 use crate::script;
 
@@ -121,12 +121,27 @@ impl Session {
     }
 }
 
+/// Reads the lines of `input()` with an editor too. Reading them from the standard input on the
+/// side would take keys from the editor of the prompt after a Ctrl+C.
+fn input_reader() -> Option<InputReader> {
+    let mut editor = DefaultEditor::new().ok()?;
+    Some(Box::new(move |prompt| match editor.readline(prompt) {
+        Ok(line) => Ok(Some(line)),
+        Err(ReadlineError::Eof) => Ok(None),
+        Err(ReadlineError::Interrupted) => Err(io::ErrorKind::Interrupted.into()),
+        Err(e) => Err(io::Error::other(e)),
+    }))
+}
+
 fn session(memory_limit: usize) -> u8 {
     let Some(session) = Session::new(memory_limit) else {
         say("error: the prompt could not start");
         return 70;
     };
     if io::stdin().is_terminal() && io::stdout().is_terminal() {
+        if let Some(reader) = input_reader() {
+            session.vm.borrow_mut().set_input_reader(reader);
+        }
         interactive(&session)
     } else {
         piped(&session)
@@ -234,7 +249,10 @@ fn history_file() -> Option<PathBuf> {
 
 /// The indentation that the line after this one starts with.
 fn next_indent(line: &str) -> String {
-    let mut indent: String = line.chars().take_while(|&c| c == ' ' || c == '\t').collect();
+    let mut indent: String = line
+        .chars()
+        .take_while(|&c| c == ' ' || c == '\t')
+        .collect();
     if line.trim_end().ends_with(':') {
         indent.push_str("    ");
     }

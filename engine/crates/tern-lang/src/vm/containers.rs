@@ -2,9 +2,9 @@
 
 use crate::ast::BinOp;
 
-use super::dict::DictKind;
 use super::Vm;
 use super::dict::Dict;
+use super::dict::DictKind;
 use super::error::{ExcKind, VmResult, error, overflow, type_error, value_error};
 use super::hash::HashError;
 use super::object::{Iter, Object, PyStr, Range, ViewKind};

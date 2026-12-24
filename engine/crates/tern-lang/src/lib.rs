@@ -46,9 +46,8 @@ pub use format::format_module;
 pub use parser::parse;
 pub use prompt::needs_more;
 pub use vm::{
-    Access, Args, BindHook, ClassSpec, Construct, ErrorClass, ErrorFrame, ExcKind, Handle, HostValue,
-    InterruptHook, MemoryStats, ModuleId, ModuleSpec, Native, NativeFn, ObjRef, PermissionHook,
-    PropertySpec,
-    PyError, Resume, SCRIPT_STACK_SIZE, ScriptError, SharedBuffer, TraceEntry, Value, Vm, VmResult,
-    WeakHandle,
+    Access, Args, BindHook, ClassSpec, Construct, ErrorClass, ErrorFrame, ExcKind, Handle,
+    HostValue, InputReader, InterruptHook, MemoryStats, ModuleId, ModuleSpec, Native, NativeFn,
+    ObjRef, PermissionHook, PropertySpec, PyError, Resume, SCRIPT_STACK_SIZE, ScriptError,
+    SharedBuffer, TraceEntry, Value, Vm, VmResult, WeakHandle,
 };

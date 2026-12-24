@@ -54,7 +54,9 @@ impl Vm {
             let source = format!("__value__ = ({})\n", source.unwrap_or_default());
             let globals = self.globals_of(&module);
             let index = self.execute_snippet(&source, &module, globals)?;
-            let value = self.module_global(index, "__value__").unwrap_or(Value::None);
+            let value = self
+                .module_global(index, "__value__")
+                .unwrap_or(Value::None);
             self.dict_set(result, name, value)?;
         }
         self.roots.truncate(roots);

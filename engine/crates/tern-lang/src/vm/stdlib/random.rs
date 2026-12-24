@@ -365,14 +365,17 @@ fn randrange(vm: &mut Vm, args: Args) -> R {
     let count = match step {
         0 => return Err(value_error("zero step for randrange()")),
         1 if width <= 0 => {
-            return Err(value_error(format!("empty range in randrange({start}, {stop})")));
+            return Err(value_error(format!(
+                "empty range in randrange({start}, {stop})"
+            )));
         }
         1 => width,
         _ => {
             let step = i128::from(step);
             let rounded = width + step - step.signum();
             // Rounding down, as `//` does.
-            let count = rounded / step - i128::from(rounded % step != 0 && (rounded < 0) != (step < 0));
+            let count =
+                rounded / step - i128::from(rounded % step != 0 && (rounded < 0) != (step < 0));
             if count <= 0 {
                 return Err(value_error(format!(
                     "empty range in randrange({start}, {stop}, {step})"
@@ -384,7 +387,9 @@ fn randrange(vm: &mut Vm, args: Args) -> R {
     let count = u64::try_from(count).map_err(|_| overflow())?;
     let r = twister(vm, &args)?.below(count);
     let result = i128::from(start) + i128::from(step) * i128::from(r);
-    i64::try_from(result).map(Value::Int).map_err(|_| overflow())
+    i64::try_from(result)
+        .map(Value::Int)
+        .map_err(|_| overflow())
 }
 
 fn randint(vm: &mut Vm, args: Args) -> R {

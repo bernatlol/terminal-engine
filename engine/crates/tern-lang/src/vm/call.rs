@@ -67,8 +67,7 @@ impl Vm {
                     {
                         let meta = class.meta.expect("just seen");
                         let method = self.class_special(meta, Special::Call).expect("seen");
-                        let (callable, receiver) =
-                            self.bind_member(method, Value::Obj(r), meta)?;
+                        let (callable, receiver) = self.bind_member(method, Value::Obj(r), meta)?;
                         self.stack[callee_at] = callable;
                         if !receiver.is_undefined() {
                             self.stack.insert(callee_at + 1, receiver);

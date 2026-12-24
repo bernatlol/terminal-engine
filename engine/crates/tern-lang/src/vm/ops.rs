@@ -5,8 +5,8 @@ use std::cmp::Ordering;
 use crate::ast::{BinOp, CmpOp, UnaryOp};
 
 use super::Vm;
-use super::dict::DictKind;
 use super::containers::{joined, reserve};
+use super::dict::DictKind;
 use super::error::{ExcKind, VmResult, error, overflow, type_error, value_error};
 use super::hash::int_equals_float;
 use super::object::{Object, PyStr, ViewKind};
@@ -901,9 +901,7 @@ impl Vm {
             CmpOp::Lt => {
                 self.counter_within(a, b, CmpOp::LtE)? && !self.counter_within(a, b, CmpOp::Eq)?
             }
-            _ => {
-                self.counter_within(a, b, CmpOp::GtE)? && !self.counter_within(a, b, CmpOp::Eq)?
-            }
+            _ => self.counter_within(a, b, CmpOp::GtE)? && !self.counter_within(a, b, CmpOp::Eq)?,
         };
         Ok(Some(Value::Bool(holds)))
     }
@@ -969,8 +967,7 @@ impl Vm {
         let Value::Obj(r) = container else {
             return Err(self.not_container(container));
         };
-        if self.instance_class(container).is_some()
-            && !matches!(self.heap.get(r), Object::Tuple(_))
+        if self.instance_class(container).is_some() && !matches!(self.heap.get(r), Object::Tuple(_))
         {
             return self.instance_contains(container, item);
         }

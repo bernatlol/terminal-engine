@@ -304,7 +304,12 @@ impl Decoder<'_> {
                     Some(b'}') => {
                         return mistake("Illegal trailing comma before end of object", comma);
                     }
-                    _ => return mistake("Expecting property name enclosed in double quotes", self.at),
+                    _ => {
+                        return mistake(
+                            "Expecting property name enclosed in double quotes",
+                            self.at,
+                        );
+                    }
                 }
             },
             Some(b'}') => {}
@@ -341,8 +346,15 @@ impl Decoder<'_> {
 /// `_decode(text, strict, object_hook, object_pairs_hook, parse_float, parse_int,
 /// parse_constant)`: `(None, value)`, or the message and the position of a mistake.
 fn decode(vm: &mut Vm, args: Args) -> R {
-    let &[text, strict, object_hook, pairs_hook, parse_float, parse_int, parse_constant] =
-        &args.positional[..]
+    let &[
+        text,
+        strict,
+        object_hook,
+        pairs_hook,
+        parse_float,
+        parse_int,
+        parse_constant,
+    ] = &args.positional[..]
     else {
         return Err(type_error("_decode() takes 7 arguments"));
     };
@@ -634,8 +646,18 @@ impl Encoder {
 /// `_encode(value, skipkeys, ensure_ascii, check_circular, allow_nan, indent, item_separator,
 /// key_separator, default, sort_keys)`.
 fn encode(vm: &mut Vm, args: Args) -> R {
-    let &[value, skip_keys, ascii, check, nan, indent, item, key, default, sort] =
-        &args.positional[..]
+    let &[
+        value,
+        skip_keys,
+        ascii,
+        check,
+        nan,
+        indent,
+        item,
+        key,
+        default,
+        sort,
+    ] = &args.positional[..]
     else {
         return Err(type_error("_encode() takes 10 arguments"));
     };

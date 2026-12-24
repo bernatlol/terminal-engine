@@ -48,15 +48,11 @@ impl Flavor {
                     }
                     // `\\server\share` or a device.
                     let unc = bytes.len() >= 8
-                        && path
-                            .get(..8)
-                            .is_some_and(|p| p.replace('/', "\\").eq_ignore_ascii_case(r"\\?\UNC\"));
+                        && path.get(..8).is_some_and(|p| {
+                            p.replace('/', "\\").eq_ignore_ascii_case(r"\\?\UNC\")
+                        });
                     let start = if unc { 8 } else { 2 };
-                    let next = |from: usize| {
-                        path[from..]
-                            .find(['/', '\\'])
-                            .map(|at| at + from)
-                    };
+                    let next = |from: usize| path[from..].find(['/', '\\']).map(|at| at + from);
                     match next(start).and_then(|first| next(first + 1)) {
                         Some(end) => (&path[..end], &path[end..end + 1], &path[end + 1..]),
                         None => (path, "", ""),
@@ -121,7 +117,11 @@ impl Flavor {
                             continue;
                         }
                     }
-                    if path.chars().next_back().is_some_and(|c| !self.is_separator(c)) {
+                    if path
+                        .chars()
+                        .next_back()
+                        .is_some_and(|c| !self.is_separator(c))
+                    {
                         path.push('\\');
                     }
                     path.push_str(part_path);
@@ -146,9 +146,7 @@ impl Flavor {
             Flavor::Posix => ("", "", path),
             Flavor::Nt => self.split_root(path),
         };
-        let at = rest
-            .rfind(|c| self.is_separator(c))
-            .map_or(0, |at| at + 1);
+        let at = rest.rfind(|c| self.is_separator(c)).map_or(0, |at| at + 1);
         let (head, tail) = rest.split_at(at);
         let trimmed = head.trim_end_matches(|c| self.is_separator(c));
         match self {
@@ -160,9 +158,7 @@ impl Flavor {
 
     /// The path and its extension, with the dot. The dots that start a name are not one.
     pub fn split_extension(self, path: &str) -> (&str, &str) {
-        let name = path
-            .rfind(|c| self.is_separator(c))
-            .map_or(0, |at| at + 1);
+        let name = path.rfind(|c| self.is_separator(c)).map_or(0, |at| at + 1);
         if let Some(dot) = path[name..].rfind('.').map(|at| at + name)
             && path[name..dot].chars().any(|c| c != '.')
         {
@@ -204,17 +200,14 @@ impl Flavor {
                 ".." => {
                     if parts.last().is_some_and(|&last| last != "..") {
                         parts.pop();
-                    } else if !(parts.is_empty() && !root.is_empty()) {
+                    } else if !parts.is_empty() || root.is_empty() {
                         parts.push(part);
                     }
                 }
                 _ => parts.push(part),
             }
         }
-        let joined = format!(
-            "{drive}{root}{}",
-            parts.join(&self.separator().to_string())
-        );
+        let joined = format!("{drive}{root}{}", parts.join(&self.separator().to_string()));
         if joined.is_empty() {
             ".".to_string()
         } else {

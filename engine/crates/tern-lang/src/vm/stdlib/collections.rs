@@ -497,12 +497,7 @@ impl Vm {
         result
     }
 
-    fn counter_update_rooted(
-        &mut self,
-        counter: Value,
-        source: Value,
-        op: BinOp,
-    ) -> VmResult<()> {
+    fn counter_update_rooted(&mut self, counter: Value, source: Value, op: BinOp) -> VmResult<()> {
         let mapping = matches!(self.heap.object(source), Some(Object::Dict(_)))
             || self.get_attribute(source, "items").is_ok();
         if mapping {
@@ -540,11 +535,13 @@ impl Vm {
                 self.roots.push(key);
                 let old = self.count_of(counter, key)?;
                 let total = match old {
-                    Value::Int(i) => Value::Int(match op {
-                        BinOp::Add => i.checked_add(1),
-                        _ => i.checked_sub(1),
-                    }
-                    .ok_or_else(overflow)?),
+                    Value::Int(i) => Value::Int(
+                        match op {
+                            BinOp::Add => i.checked_add(1),
+                            _ => i.checked_sub(1),
+                        }
+                        .ok_or_else(overflow)?,
+                    ),
                     old => self.binary_op(op, old, Value::Int(1), false)?,
                 };
                 self.dict_set(counter, key, total)?;
@@ -718,12 +715,7 @@ impl Vm {
     }
 
     /// Equality of counters, where a missing key counts zero, and `<=` as multisets.
-    pub(crate) fn counter_within(
-        &mut self,
-        a: Value,
-        b: Value,
-        test: CmpOp,
-    ) -> VmResult<bool> {
+    pub(crate) fn counter_within(&mut self, a: Value, b: Value, test: CmpOp) -> VmResult<bool> {
         let roots = self.roots.len();
         self.roots.extend([a, b]);
         let mut keys: Vec<Value> = self.dict(a).iter().map(|(k, _)| k).collect();
@@ -1048,10 +1040,10 @@ table! { DEFAULTDICT:
 // ----- namedtuple -----
 
 const KEYWORDS: &[&str] = &[
-    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class",
-    "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if",
-    "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try",
-    "while", "with", "yield",
+    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
+    "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import",
+    "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while",
+    "with", "yield",
 ];
 
 fn is_identifier(name: &str) -> bool {

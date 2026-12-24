@@ -338,13 +338,12 @@ impl Vm {
                     attributes
                         .iter()
                         .find(|&(key, _)| {
-                            self.heap
-                                .as_str(key)
-                                .is_some_and(|k| &*k == "__qualname__")
+                            self.heap.as_str(key).is_some_and(|k| &*k == "__qualname__")
                         })
                         .and_then(|(_, name)| self.heap.as_str(name))
                 });
-                let name = renamed.map_or_else(|| function.code.qualname.to_string(), |n| n.to_string());
+                let name =
+                    renamed.map_or_else(|| function.code.qualname.to_string(), |n| n.to_string());
                 format!("<function {name} at {:#x}>", Self::address(value))
             }
             &Object::BoundMethod { receiver, function } => {
@@ -426,10 +425,7 @@ impl Vm {
                 format!("<{name} object at {:#x}>", Self::address(value))
             }
             &Object::View { kind, dict } => {
-                let ordered = matches!(
-                    self.dict_kind(Value::Obj(dict)),
-                    Some(DictKind::Ordered)
-                );
+                let ordered = matches!(self.dict_kind(Value::Obj(dict)), Some(DictKind::Ordered));
                 let items = self.sequence_items(value)?;
                 let name = match kind {
                     ViewKind::Keys if ordered => "odict_keys",

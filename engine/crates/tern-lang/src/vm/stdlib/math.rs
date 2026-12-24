@@ -113,7 +113,7 @@ fn tan(vm: &mut Vm, args: Args) -> R {
 }
 
 fn inverse(x: f64, function: fn(f64) -> f64) -> R {
-    if x < -1.0 || x > 1.0 {
+    if !(-1.0..=1.0).contains(&x) && !x.is_nan() {
         return Err(expects("a number in range from -1 up to 1", x));
     }
     Ok(Value::Float(function(x)))
@@ -302,7 +302,10 @@ fn radians(vm: &mut Vm, args: Args) -> R {
 
 // ----- Gamma -----
 
+// The constants are written with all the digits of CPython's source.
+#[allow(clippy::excessive_precision)]
 const LANCZOS_G: f64 = 6.024680040776729583740234375;
+#[allow(clippy::excessive_precision)]
 const LANCZOS_NUMERATOR: [f64; 13] = [
     23531376880.410759688572007674451636754734846804940,
     42919803642.649098768957899047001988850926355848959,
@@ -451,7 +454,7 @@ fn lgamma(vm: &mut Vm, args: Args) -> R {
     let mut r = lanczos_sum(absx).ln() - LANCZOS_G;
     r += (absx - 0.5) * ((absx + LANCZOS_G - 0.5).ln() - 1.0);
     if x < 0.0 {
-        r = 1.144729885849400174143427351353058712 - sinpi(absx).abs().ln() - absx.ln() - r;
+        r = 1.144_729_885_849_400_2 - sinpi(absx).abs().ln() - absx.ln() - r;
     }
     if r.is_infinite() {
         return Err(range_error());
@@ -612,7 +615,11 @@ fn next_up_or_down(x: f64, towards: f64, steps: u64) -> f64 {
     } else {
         from - i128::from(steps)
     } as i64;
-    let bits = if at < 0 { i64::MIN.wrapping_sub(at) } else { at };
+    let bits = if at < 0 {
+        i64::MIN.wrapping_sub(at)
+    } else {
+        at
+    };
     let result = f64::from_bits(bits as u64);
     // Coming up to zero from below gives the negative one.
     if result == 0.0 {
@@ -630,8 +637,7 @@ fn nextafter(vm: &mut Vm, mut args: Args) -> R {
         Some(value) => {
             let value = vm.unwrap_int(value);
             let steps = vm.index_arg(value)?;
-            u64::try_from(steps)
-                .map_err(|_| value_error("steps must be a non-negative integer"))?
+            u64::try_from(steps).map_err(|_| value_error("steps must be a non-negative integer"))?
         }
         None => 1,
     };
@@ -808,7 +814,9 @@ fn gcd(vm: &mut Vm, args: Args) -> R {
     for &value in &args.positional {
         result = greatest(result, integer(vm, value)?.unsigned_abs());
     }
-    i64::try_from(result).map(Value::Int).map_err(|_| overflow())
+    i64::try_from(result)
+        .map(Value::Int)
+        .map_err(|_| overflow())
 }
 
 fn lcm(vm: &mut Vm, args: Args) -> R {
@@ -824,7 +832,9 @@ fn lcm(vm: &mut Vm, args: Args) -> R {
                 .ok_or_else(overflow)?
         };
     }
-    i64::try_from(result).map(Value::Int).map_err(|_| overflow())
+    i64::try_from(result)
+        .map(Value::Int)
+        .map_err(|_| overflow())
 }
 
 // ----- Sums and products -----

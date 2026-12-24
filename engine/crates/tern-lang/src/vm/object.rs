@@ -255,10 +255,9 @@ impl TypeId {
     /// The module that the type is shown as being in.
     pub fn module(self) -> &'static str {
         match self {
-            TypeId::Deque
-            | TypeId::DefaultDict
-            | TypeId::OrderedDict
-            | TypeId::Counter => "collections",
+            TypeId::Deque | TypeId::DefaultDict | TypeId::OrderedDict | TypeId::Counter => {
+                "collections"
+            }
             TypeId::DequeIterator => "_collections",
             _ => "builtins",
         }

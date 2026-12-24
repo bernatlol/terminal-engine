@@ -172,7 +172,8 @@ impl Translator {
                     match u32::from_str_radix(&digits, 8).ok().filter(|&n| n <= 0o377) {
                         Some(n) => Escape::Char(char::from(n as u8)),
                         None => {
-                            let message = format!("octal escape value \\{digits} outside of range 0-0o377");
+                            let message =
+                                format!("octal escape value \\{digits} outside of range 0-0o377");
                             return self.error(message, start);
                         }
                     }
@@ -268,7 +269,9 @@ impl Translator {
             }
         };
         let (Some(minimum), Some(maximum)) = (parse(&low, 0), parse(&high, u32::MAX)) else {
-            return Err(Bad::Unsupported("the repetition number is too large".into()));
+            return Err(Bad::Unsupported(
+                "the repetition number is too large".into(),
+            ));
         };
         if minimum > maximum {
             return self.error("min repeat greater than max repeat", from);
@@ -340,15 +343,13 @@ impl Translator {
         let extension = self.at - 1;
         match self.next() {
             Some(':') => self.out.push_str("(?:"),
-            Some('#') => {
-                loop {
-                    match self.next() {
-                        Some(')') => return Ok(true),
-                        Some(_) => {}
-                        None => return self.error("missing ), unterminated comment", start),
-                    }
+            Some('#') => loop {
+                match self.next() {
+                    Some(')') => return Ok(true),
+                    Some(_) => {}
+                    None => return self.error("missing ), unterminated comment", start),
                 }
-            }
+            },
             Some('P') => match self.next() {
                 Some('<') => {
                     let (name, at) = self.name('>')?;

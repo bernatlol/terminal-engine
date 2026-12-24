@@ -12,9 +12,9 @@ mod sequence;
 mod string;
 
 use super::Vm;
-use super::stdlib;
 use super::error::{VmResult, type_error};
 use super::object::{Object, TypeId};
+use super::stdlib;
 use super::value::{Args, Native, Value};
 
 /// A table of methods, searched by name.

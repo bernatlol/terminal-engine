@@ -25,7 +25,11 @@ pub enum Instr {
     DeleteGlobal(u32),
     /// Imports a module and pushes it: `names[name]`, with `level` leading dots. With `top`,
     /// what is pushed is the first package of a dotted name, which `import a.b` binds.
-    ImportName { name: u32, level: u16, top: bool },
+    ImportName {
+        name: u32,
+        level: u16,
+        top: bool,
+    },
     /// `[module] -> [module, module.names[i]]`, or the submodule of that name.
     ImportFrom(u32),
     /// Shows the value of an expression statement typed at the prompt, and keeps it in `_`.

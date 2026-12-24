@@ -132,7 +132,11 @@ impl Dict {
         self.live -= 1;
         self.version += 1;
         if position == self.first {
-            while self.entries.get(self.first).is_some_and(|e| e.key.is_undefined()) {
+            while self
+                .entries
+                .get(self.first)
+                .is_some_and(|e| e.key.is_undefined())
+            {
                 self.first += 1;
             }
         }

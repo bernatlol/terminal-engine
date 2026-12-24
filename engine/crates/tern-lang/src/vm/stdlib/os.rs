@@ -303,7 +303,8 @@ fn realpath(vm: &mut Vm, mut args: Args) -> R {
         Ok(real) if vm.permitted(&path, Access::Read) => {
             let real = real.display().to_string();
             // Windows gives the long form of the path.
-            real.strip_prefix(r"\\?\").map_or(real.clone(), str::to_string)
+            real.strip_prefix(r"\\?\")
+                .map_or(real.clone(), str::to_string)
         }
         _ => absolute(vm, &path)?,
     };
@@ -390,7 +391,9 @@ fn metadata(vm: &mut Vm, args: &mut Args, name: &str) -> VmResult<(String, fs::M
 
 fn getsize(vm: &mut Vm, mut args: Args) -> R {
     let (_, metadata) = metadata(vm, &mut args, "getsize")?;
-    Ok(Value::Int(i64::try_from(metadata.len()).unwrap_or(i64::MAX)))
+    Ok(Value::Int(
+        i64::try_from(metadata.len()).unwrap_or(i64::MAX),
+    ))
 }
 
 fn getmtime(vm: &mut Vm, mut args: Args) -> R {

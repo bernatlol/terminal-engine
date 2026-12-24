@@ -56,18 +56,19 @@ use crate::bytecode::{CodeObject, Const, Program, Suspends};
 
 pub use code::SourceFile;
 pub use error::{ExcKind, PyError, TraceEntry, VmResult};
-pub use stdlib::{Access, PermissionHook};
 pub use host::{
     ErrorClass, ErrorFrame, Handle, HostValue, InterruptHook, MemoryStats, ModuleId, Resume,
     ScriptError, WeakHandle,
 };
+pub use io::InputReader;
 pub use native::{BindHook, ClassSpec, Construct, ModuleSpec, PropertySpec};
+pub use stdlib::{Access, PermissionHook};
 pub use value::{Args, Native, NativeFn, ObjRef, Value};
 
 use class::Symbols;
 use code::Code;
-use heap::Heap;
 use dict::DictKind;
+use heap::Heap;
 use object::{Object, Tuple, TypeId};
 
 /// An output buffer that can be read after the machine wrote to it: for tests and embedding.
@@ -211,6 +212,8 @@ pub struct Vm {
     input_refusal: Option<Rc<str>>,
     /// Where `sys.stderr` writes.
     err: Box<dyn Write>,
+    /// What reads the lines of `input()` for the host, instead of the standard input.
+    input_reader: Option<io::InputReader>,
     /// `sys.modules`.
     sys_modules: Value,
     /// Where the files of the program that scripts import are.
@@ -281,6 +284,7 @@ impl Vm {
             host: None,
             input_refusal: None,
             err: Box::new(std::io::stderr()),
+            input_reader: None,
             sys_modules: Value::None,
             import_roots: Vec::new(),
             standard_streams: [Value::None; 3],

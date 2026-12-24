@@ -373,13 +373,13 @@ impl Vm {
             }
             let start = at - 1;
             let Some(&c) = chars.get(at) else {
-                fail!("bad escape (end of pattern)".to_string(), start);
+                fail!("bad escape (end of pattern)", start);
             };
             at += 1;
             match c {
                 'g' => {
                     if chars.get(at) != Some(&'<') {
-                        fail!("missing <".to_string(), at);
+                        fail!("missing <", at);
                     }
                     at += 1;
                     let from = at;
@@ -387,12 +387,12 @@ impl Vm {
                         at += 1;
                     }
                     if at >= chars.len() {
-                        fail!("missing >, unterminated name".to_string(), from);
+                        fail!("missing >, unterminated name", from);
                     }
                     let name: String = chars[from..at].iter().collect();
                     at += 1;
                     if name.is_empty() {
-                        fail!("missing group name".to_string(), from);
+                        fail!("missing group name", from);
                     }
                     if name.bytes().all(|b| b.is_ascii_digit()) {
                         let number = name.parse().unwrap_or(usize::MAX);
@@ -435,7 +435,7 @@ impl Vm {
                             let third = chars[at + 1].to_digit(8).unwrap_or(0);
                             let value = (number as u32 * 8 + second) * 8 + third;
                             let Ok(value) = u8::try_from(value) else {
-                                fail!("octal escape value outside of range 0-0o377".to_string(), start);
+                                fail!("octal escape value outside of range 0-0o377", start);
                             };
                             text.push(char::from(value));
                             at += 2;
@@ -500,7 +500,9 @@ impl Vm {
             Operation::Match => Mode::Match,
             Operation::FullMatch => Mode::Full,
             Operation::Search => Mode::Search,
-            Operation::FindAll | Operation::FindIter => return self.find_all(compiled, pattern, subject, operation),
+            Operation::FindAll | Operation::FindIter => {
+                return self.find_all(compiled, pattern, subject, operation);
+            }
         };
         if subject.empty() {
             return Ok(Value::None);
@@ -691,8 +693,7 @@ fn pattern_method(
 }
 
 fn pattern_apply(vm: &mut Vm, mut args: Args, name: &str, operation: Operation) -> R {
-    let (compiled, pattern) =
-        pattern_method(vm, &mut args, name, &["string", "pos", "endpos"], 1)?;
+    let (compiled, pattern) = pattern_method(vm, &mut args, name, &["string", "pos", "endpos"], 1)?;
     let given = |value: Value| match value {
         Value::None => Value::Undefined,
         value => value,
@@ -733,11 +734,17 @@ fn optional_int(vm: &Vm, value: Value) -> VmResult<i64> {
 }
 
 fn pattern_replace(vm: &mut Vm, mut args: Args, name: &str, counted: bool) -> R {
-    let (compiled, pattern) =
-        pattern_method(vm, &mut args, name, &["repl", "string", "count"], 2)?;
+    let (compiled, pattern) = pattern_method(vm, &mut args, name, &["repl", "string", "count"], 2)?;
     let subject = vm.subject(args.positional[1], Value::Undefined, Value::Undefined)?;
     let count = optional_int(vm, args.positional[2])?;
-    vm.substitute(&compiled, pattern, args.positional[0], &subject, count, counted)
+    vm.substitute(
+        &compiled,
+        pattern,
+        args.positional[0],
+        &subject,
+        count,
+        counted,
+    )
 }
 
 fn pattern_sub(vm: &mut Vm, args: Args) -> R {
@@ -841,7 +848,7 @@ fn copy_self(_vm: &mut Vm, args: Args) -> R {
 
 // ----- Methods of matches -----
 
-fn found_of<'a>(vm: &'a mut Vm, value: Value) -> VmResult<&'a Found> {
+fn found_of(vm: &mut Vm, value: Value) -> VmResult<&Found> {
     let kind = vm.type_name(value);
     vm.payload::<Found>(value)
         .ok_or_else(|| type_error(format!("expected a re.Match, not '{kind}'")))

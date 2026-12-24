@@ -10,6 +10,11 @@ use super::error::{ExcKind, VmResult, error};
 use super::stdlib::Stream;
 use super::value::Value;
 
+/// Reads one line for `input()`: it gets the prompt, which it has to show, and gives the line
+/// without its newline, or `None` at the end of the input. An error of kind `Interrupted` stops the
+/// script as an interruption does.
+pub type InputReader = Box<dyn FnMut(&str) -> std::io::Result<Option<String>>>;
+
 /// The lines that another thread reads for a script that can be interrupted while it waits: the
 /// thread reads one line each time it is asked.
 struct Reader {
@@ -57,6 +62,31 @@ impl Vm {
     pub fn set_stderr(&mut self, err: Box<dyn Write>) {
         let _ = self.err.flush();
         self.err = err;
+    }
+
+    /// Has `input()` and `sys.stdin` read their lines from `reader` in place of the standard
+    /// input: a host that edits lines itself sets one.
+    pub fn set_input_reader(&mut self, reader: InputReader) {
+        self.input_reader = Some(reader);
+    }
+
+    /// A line from the reader of the host, with its newline; `None` when it has none.
+    pub(super) fn host_line(&mut self, prompt: &str) -> Option<VmResult<String>> {
+        if self.input_refusal.is_some() {
+            return None;
+        }
+        let reader = self.input_reader.as_mut()?;
+        Some(match reader(prompt) {
+            Ok(Some(mut line)) => {
+                line.push('\n');
+                Ok(line)
+            }
+            Ok(None) => Ok(String::new()),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {
+                Err(super::error::PyError::interrupt(130))
+            }
+            Err(e) => Err(error(ExcKind::OSError, e.to_string())),
+        })
     }
 
     /// What `sys.argv` holds. To be set before the script imports `sys`; without it, `sys.argv`
@@ -132,6 +162,9 @@ impl Vm {
     pub(super) fn read_input(&mut self) -> VmResult<String> {
         if let Some(reason) = &self.input_refusal {
             return Err(error(ExcKind::RuntimeError, reason.to_string()));
+        }
+        if let Some(line) = self.host_line("") {
+            return line;
         }
         let failed = |e: std::io::Error| error(ExcKind::OSError, e.to_string());
         if self.interrupter.is_none() {

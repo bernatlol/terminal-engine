@@ -14,10 +14,10 @@ use super::value::Value;
 use super::{ModuleId, SourceFile, Vm};
 
 const KEYWORDS: &[&str] = &[
-    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class",
-    "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if",
-    "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try",
-    "while", "with", "yield",
+    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
+    "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import",
+    "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while",
+    "with", "yield",
 ];
 
 impl Vm {
@@ -67,7 +67,9 @@ impl Vm {
         let index = self.module_index(module);
         let start = line
             .rfind(|c: char| !(c == '_' || c == '.' || unicode_ident::is_xid_continue(c)))
-            .map_or(0, |at| at + line[at..].chars().next().map_or(1, char::len_utf8));
+            .map_or(0, |at| {
+                at + line[at..].chars().next().map_or(1, char::len_utf8)
+            });
         let word = &line[start..];
         let before = line[..start].trim_start();
         let importing = before == "import " || before == "from ";

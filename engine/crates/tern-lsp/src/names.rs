@@ -22,6 +22,7 @@ pub(crate) const BUILTINS: &[&str] = &[
     "bool",
     "callable",
     "chr",
+    "delattr",
     "dict",
     "dir",
     "divmod",
@@ -100,10 +101,17 @@ pub(crate) const BUILTINS: &[&str] = &[
     "TimeoutError",
     "EOFError",
     "MemoryError",
+    "SyntaxError",
+    "IndentationError",
+    "TabError",
+    "FileExistsError",
+    "IsADirectoryError",
+    "NotADirectoryError",
     "ascii",
     "__name__",
     "__file__",
     "__doc__",
+    "__package__",
 ];
 
 #[derive(Clone, Copy, PartialEq)]
