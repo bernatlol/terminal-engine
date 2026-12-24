@@ -18,9 +18,10 @@ CIRCLE = [(math.cos(i * math.tau / 12), math.sin(i * math.tau / 12)) for i in ra
 LEVELS = ["Easy", "Normal", "Hard"]
 # Seconds between rocks, between stars, and how fast they fall.
 PACE = [(0.9, 0.9, 15.0), (0.55, 1.0, 21.0), (0.34, 1.1, 28.0)]
-MODES = [("Half blocks", "half"), ("Quadrants", "quadrant"), ("Sextants", "sextant")]
+MODES = [("Half", "half"), ("Quad", "quadrant"), ("Sextant", "sextant")]
 
 GOLD = color("#ffd84a")
+PANEL = color("#1e2130")    # the background of the menu
 RED = color("#ff6470")
 SOFT = color("#a9a2d6")
 WHITE = te.WHITE
@@ -235,17 +236,23 @@ class Game(Node):
         back = color("#171232")
         te.fill_cells(0, 0, cols, 1, bg=back)
         te.text(1, 0, f"Stars {self.stars}/{GOAL}", fg=GOLD, bg=back, bold=True)
-        centered(0, f"Shields {self.shields}  {LEVELS[options['level']]}",
-                 RED if self.shields == 1 else SOFT, back)
+        shields = f"Shields {self.shields}"
+        if cols >= 50:
+            shields += f"  {LEVELS[options['level']]}"
+        centered(0, shields, RED if self.shields == 1 else SOFT, back)
         te.text(cols - 13, 0, "Esc: options", fg=WHITE, bg=back)
         te.fill_cells(0, rows - 1, cols, 1, bg=back)
-        centered(rows - 1, "Arrows/WASD or mouse: fly   Esc: options   Q: quit", SOFT, back)
+        help_line = "Arrows/WASD or mouse: fly   Esc: options   Q: quit"
+        if te.text_width(help_line) > cols:
+            help_line = "Arrows: fly  Esc: options  Q: quit"
+        centered(rows - 1, help_line, SOFT, back)
 
         if menu.visible:
+            mark_rows()
             return
         if self.state == "title":
             panel([("STAR CATCHER", GOLD), ("", WHITE),
-                   (f"Catch {GOAL} stars. Keep clear of the rocks.", WHITE),
+                   (f"Catch {GOAL} stars. Dodge the rocks.", WHITE),
                    ("", WHITE), ("Space: start    Esc: options", GOLD)])
         elif self.state == "won":
             panel([("YOU WIN!", GOLD), ("", WHITE),
@@ -298,33 +305,67 @@ def chose(name, value):
     keep_options()
 
 
+# The rows of the menu that hold a setting: (title, label, control).
+rows = []
+
+
 def row(title, widget):
-    return ui.HBox(gap=1, children=[ui.Label(title, width=11), widget])
+    label = ui.Label(" " + title, width=13)
+    rows.append((title, label, widget))
+    return ui.HBox(children=[label, widget])
+
+
+def choice(names, selected, on_change):
+    """One of a few, shown side by side. Left and Right change it; Up and Down only pass over it."""
+    pages = [ui.Label("", name=name) for name in names]
+    return ui.Tabs(selected=selected, on_change=on_change, grow=1, height=1, children=pages)
+
+
+def switch(name):
+    return choice(["Off", "On"], int(options[name]), lambda i: chose(name, i == 1))
+
+
+def volume(name):
+    return ui.Slider(0, 100, value=options[name], step=10, grow=1,
+                     on_change=lambda v: chose(name, int(v)))
+
+
+def mark_rows():
+    """Lights the title of the row that has the keyboard, and the track of its slider."""
+    for title, label, widget in rows:
+        lit = widget.focused
+        label.text = ("▸" if lit else " ") + title
+        label.color = color("#171232") if lit else WHITE
+        label.background = GOLD if lit else PANEL
+        if isinstance(widget, ui.Slider):
+            # The knob of a slider with the keyboard is dark, so it needs a lighter track to be seen.
+            widget.background = color("#7d83b4") if lit else PANEL
+
+
+def hint(words):
+    return ui.Label(words, wrap=False, height=1, text_align="center", color=SOFT)
 
 
 resume = ui.Button("Resume", on_click=close_menu)
-menu = ui.Dialog("Options", visible=False, width=44, border="round", on_close=close_menu, children=[
-    ui.VBox(padding=(0, 1), children=[
-        row("Music", ui.Slider(0, 100, value=options["music"], step=10, grow=1,
-                               on_change=lambda v: chose("music", int(v)))),
-        row("Effects", ui.Slider(0, 100, value=options["effects"], step=10, grow=1,
-                                 on_change=lambda v: chose("effects", int(v)))),
+menu = ui.Dialog("Options", visible=False, width=48, border="round", on_close=close_menu, children=[
+    ui.VBox(children=[
+        row("Music", volume("music")),
+        row("Effects", volume("effects")),
         ui.Label(""),
-        row("Difficulty", ui.List(LEVELS, selected=options["level"], height=3, grow=1,
-                                  on_select=lambda i: chose("level", i))),
+        row("Difficulty", choice(LEVELS, options["level"], lambda i: chose("level", i))),
+        row("Graphics", choice([name for name, _ in MODES], options["mode"],
+                               lambda i: chose("mode", i))),
         ui.Label(""),
-        row("Graphics", ui.List([name for name, _ in MODES], selected=options["mode"], height=3,
-                                grow=1, on_select=lambda i: chose("mode", i))),
-        ui.Label(""),
-        ui.Checkbox("Full screen", checked=options["full"],
-                    on_change=lambda v: chose("full", v)),
-        ui.Checkbox("Star field", checked=options["stars"],
-                    on_change=lambda v: chose("stars", v)),
+        row("Full screen", switch("full")),
+        row("Star field", switch("stars")),
         ui.Label(""),
         ui.HBox(gap=2, justify="center", children=[
             resume, ui.Button("Restart", on_click=play_again),
             # While the menu is open the keys are its own, so Q is a shortcut of this button.
             ui.Button("Quit", shortcut="q", on_click=te.quit)]),
+        ui.Label(""),
+        hint("Up/Down: choose   Left/Right: change"),
+        hint("Enter: press   Esc: resume"),
     ])])
 
 coin = te.Sound.load("assets/coin.wav")

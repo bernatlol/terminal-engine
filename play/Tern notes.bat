@@ -2,7 +2,9 @@
 chcp 65001 >nul
 rem Notes written in Tern: a list, an editor, and everything is saved by itself. Tab and the
 rem mouse move around, Ctrl+N new, Ctrl+D delete, Esc goes back to the list and then quits.
-rem The notes are kept in the .tern\saves folder of your user folder.
+rem The notes are kept in the .tern\saves folder of your user folder, in a folder named after
+rem where this project is: if you move or rename the project folder, the list starts empty
+rem until you copy the files of the old notes folder into the new one.
 rem The script is examples\tern\notes\main.tern.
 cd /d "%~dp0.."
 echo Preparing the notes...
@@ -24,4 +26,5 @@ if errorlevel 1 (
 )
 "engine\target\release\tern.exe" run examples\tern\notes
 echo.
+echo The notes are kept in %USERPROFILE%\.tern\saves
 pause

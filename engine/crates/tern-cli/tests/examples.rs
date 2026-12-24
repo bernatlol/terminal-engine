@@ -1,5 +1,5 @@
 //! Every example of `examples/tern/` runs without a terminal, shows its help in 80 columns and quits
-//! with q and with Esc.
+//! with Esc and with q (Ctrl+Q in the notes, where q is a letter).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -98,7 +98,9 @@ fn each_runs_120_frames_and_shows_its_help() {
 #[test]
 fn each_quits_with_q_and_with_esc() {
     for (name, project) in examples() {
-        for key in ["q", "esc"] {
+        // In the notes a q is something that is written, or pasted, not a way out.
+        let q = if name == "notes" { "ctrl+q" } else { "q" };
+        for key in [q, "esc"] {
             // Esc opens the menu of this one, which its own test leaves.
             if name == "options" && key == "esc" {
                 continue;
@@ -219,4 +221,49 @@ fn notes_keep_what_was_typed_just_before_leaving() {
     assert_clean("notes", &output);
     let notes = saved(&work, "notes", "notes.json");
     assert!(notes.contains(r#""title": "é!", "body": "x""#), "{notes}");
+}
+
+#[test]
+fn a_q_does_not_leave_the_notes() {
+    // With the list focused, as when something is typed or pasted before going to the editor.
+    let args = ["--frames", "60", "--every", "50", "--keys", "10:q,12:q"];
+    let (work, output) = run("notes", &example("notes"), "plain-q", &args);
+    assert_clean("notes", &output);
+    assert!(work.join("frame-000050.txt").exists());
+}
+
+#[test]
+fn the_platformer_can_wait_on_its_title_without_a_slime_coming() {
+    // Long enough for a slime to walk from the next screen to the start.
+    let args = ["--frames", "1500", "--keys", "900:space"];
+    let (work, output) = run("platformer", &example("platformer"), "wait", &args);
+    assert_clean("platformer", &output);
+    let screen = std::fs::read_to_string(work.join("frame.txt")).expect("a snapshot");
+    assert!(screen.contains("Lives 3"), "{screen}");
+}
+
+#[test]
+fn moving_through_the_options_menu_changes_nothing() {
+    let project = example("options");
+    let up = "10:esc,12:up,14:up,16:up,18:up,20:up,22:up,24:up";
+    let down = "26:down,28:down,30:down,32:down,34:down,36:down,38:down";
+    let args = ["--frames", "60", "--keys", &format!("{up},{down}")];
+    let (work, output) = run("options", &project, "browse", &args);
+    assert_clean("options", &output);
+    let kept = saved(&work, "options", "options.json");
+    for value in [
+        r#""music": 60"#,
+        r#""effects": 80"#,
+        r#""level": 1"#,
+        r#""mode": 0"#,
+    ] {
+        assert!(kept.contains(value), "{value}: {kept}");
+    }
+    // Left and Right are what change the row that was chosen: here the music, at the top.
+    let keys = format!("{up},30:right");
+    let args = ["--frames", "60", "--keys", &keys];
+    let (work, output) = run("options", &project, "change", &args);
+    assert_clean("options", &output);
+    let kept = saved(&work, "options", "options.json");
+    assert!(kept.contains(r#""music": 70"#), "{kept}");
 }

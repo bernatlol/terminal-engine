@@ -13,6 +13,8 @@ JUMP = 115.0
 GRAVITY = 330.0
 SLIME_SPEED = 13.0
 LIVES = 3
+GRACE = 1.5             # seconds after a start in which a slime does no harm
+SCREEN = 16             # columns of each of the screens in PARTS
 
 GRASS, EARTH, BRICK, SPIKE = 0, 1, 2, 3
 PLAYER_LAYER, SLIME_LAYER = 2, 4
@@ -182,7 +184,7 @@ class Player(Body):
                 if falling > 0 and y < at.y - 2:
                     self.level.squash(slime)
                     self.velocity.y = -JUMP * 0.65
-                else:
+                elif game.safe <= 0:
                     game.hurt()
                     return
         # Spikes take the lower half of their square.
@@ -201,11 +203,15 @@ class Slime(Body):
         super().__init__(shapes.Rect(6, 5), position=start, layer=SLIME_LAYER, mask=1, z=2)
         self.level = level
         self.direction = -1
+        # A slime stays on the screen it starts on, so none ever walks to where the player starts.
+        self.left = start.x // (SCREEN * TILE) * SCREEN * TILE
+        self.right = self.left + SCREEN * TILE
         picture = self.add(AnimatedSprite({"crawl": (SLIME, [0, 1], 4)}))
         picture.play("crawl")
 
     def fixed_update(self, dt):
-        if game.state not in ("play", "dead", "title"):
+        # They wait while the title is up, so that every game starts the same way.
+        if game.state not in ("play", "dead"):
             return
         self.velocity.x = self.direction * SLIME_SPEED
         self.velocity.y = min(self.velocity.y + GRAVITY * dt, 150.0)
@@ -217,6 +223,10 @@ class Slime(Body):
         if self.on_wall or (self.on_floor and below not in (GRASS, EARTH, BRICK)) \
                 or self.level.tiles.get(column, row) == SPIKE:
             self.direction = -self.direction
+        elif ahead < self.left:
+            self.direction = 1
+        elif ahead >= self.right:
+            self.direction = -1
 
 
 class Coin(Area):
@@ -367,14 +377,16 @@ class Hud(Node2D):
         lives = f"Lives {game.lives}"
         te.text(cols - len(lives) - 1, 0, lives, fg=color("#ff6470"), bg=back)
         te.fill_cells(0, rows - 1, cols, 1, bg=back)
-        centered(rows - 1, "A/D or arrows: walk  Space: jump  R: restart  Q/Esc: quit",
-                 color("#9d92c4"), back)
+        help_line = "A/D or arrows: walk  Space: jump  R: restart  Q/Esc: quit"
+        if te.text_width(help_line) > cols:
+            help_line = "Arrows: walk  Space: jump  Q: quit"
+        centered(rows - 1, help_line, color("#9d92c4"), back)
         white, gold = te.WHITE, color("#ffd84a")
         red, soft = color("#ff6470"), color("#c9c3ee")
         if game.state == "title":
             panel([("SLIME HOPPER", gold), ("", white),
                    ("Reach the green flag.", white),
-                   ("Jump on the slimes, never on the spikes.", soft),
+                   ("Jump on slimes, never on spikes.", soft),
                    ("", white), ("Space: start", gold)])
         elif game.state == "won":
             record = "A new best time!" if game.new_best else f"Best time: {game.best} s"
@@ -392,6 +404,8 @@ class Game(Node):
         super().__init__(name="Game")
         self.best = te.load("best_time")
         self.level = None
+        self.size = None        # of the screen the camera was aimed for
+        self.safe = 0.0
 
     def start(self, state):
         if self.level:
@@ -400,6 +414,7 @@ class Game(Node):
         self.lives = LIVES
         self.seconds = 0.0
         self.new_best = False
+        self.safe = GRACE
         self.state = state
         self.level = world.add(Level())
         self.aim(snap=True)
@@ -425,6 +440,7 @@ class Game(Node):
             player.position = player.spawn
             player.velocity = vec2(0, 0)
             player.visible = True
+            self.safe = GRACE
             self.state = "play"
             self.aim(snap=True)
 
@@ -464,8 +480,16 @@ class Game(Node):
         else:
             if self.state == "play":
                 self.seconds += dt
+                self.safe = max(0.0, self.safe - dt)
+                # The player blinks while the slimes can do no harm.
+                self.level.player.picture.visible = int(self.safe * 10) % 2 == 0
             if self.state != "over":
                 self.aim()
+        # In a window of another size the camera goes to its place at once, on the title too.
+        size = (te.screen.width, te.screen.height)
+        if size != self.size:
+            self.size = size
+            self.aim(snap=True)
 
 
 app = te.App(title="Slime Hopper", mode="half")

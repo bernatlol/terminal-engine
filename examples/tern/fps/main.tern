@@ -268,20 +268,27 @@ class Pickup(Area3D):
         self.cube.position.y = math.sin(te.time * 3) * 0.12
 
     def entered(self, body):
-        if not self.taken and game.state == "play":
+        # It stays where it is when it would give nothing.
+        if not self.taken and game.state == "play" and self.take():
             self.taken = True
-            self.take()
             te.beep(880, 0.07, "triangle", 0.45)
             te.after(0.08, lambda: te.beep(1320, 0.09, "triangle", 0.45))
             self.queue_free()
 
 
 def heal():
+    """Gives health, and says whether any was missing."""
+    if game.health >= 100:
+        return False
     game.health = min(100, game.health + 40)
+    return True
 
 
 def reload():
+    if game.ammo >= MOST_AMMO:
+        return False
     game.ammo = min(MOST_AMMO, game.ammo + 12)
+    return True
 
 
 class Level(Node3D):
@@ -394,8 +401,10 @@ class Hud(Node2D):
         left = f"Guards {game.left}" if game.left else "Door open!"
         te.text(cols - len(left) - 1, 0, left, fg=color("#8fd3ff"), bg=back)
         te.fill_cells(0, rows - 1, cols, 1, bg=back)
-        centered(rows - 1, "W/S walk  A/D strafe  Arrows turn  Space shoot  M map  R new  Q/Esc quit",
-                 color("#9d92c4"), back)
+        help_line = "W/S walk  A/D strafe  Arrows turn  Space shoot  M map  R new  Q/Esc quit"
+        if te.text_width(help_line) > cols:
+            help_line = "WASD move  Space shoot  Q quit"
+        centered(rows - 1, help_line, color("#9d92c4"), back)
 
         gold, soft = color("#ffd23c"), color("#c9c3ee")
         white = te.WHITE
@@ -403,7 +412,7 @@ class Hud(Node2D):
             panel([("VAULT RUN", gold), ("", white),
                    ("Three guards hold the vault.", white),
                    ("Beat them and find the way out.", white),
-                   ("Green cubes heal, yellow ones are ammunition.", soft),
+                   ("Green heals, yellow is ammunition.", soft),
                    ("", white), ("Space: start", gold)])
         elif game.state == "won":
             panel([("YOU GOT OUT!", gold), ("", white),
