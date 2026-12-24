@@ -1,0 +1,74 @@
+//! `te.debug` (`docs/API.md` §13) and the F3 overlay.
+
+use te_term::CellGrid;
+
+use crate::engine::Shared;
+use crate::error::{ApiError, ApiResult};
+
+use crate::names::{Group, Name};
+
+/// The names of `docs/API.md` that this module answers for.
+pub const NAMES: &[Name] = &[
+    ("te.debug.overlay", Group::Base),
+    ("te.debug.log", Group::Base),
+    ("te.debug.draw_line3d", Group::Base),
+    ("te.debug.watch", Group::Base),
+    ("te.debug.snapshot", Group::Base),
+];
+
+/// The debug settings of a run.
+#[derive(Default)]
+pub(crate) struct State {
+    overlay: bool,
+}
+
+/// `te.debug.overlay(on)`.
+pub fn overlay_on(shared: &Shared, on: bool) {
+    shared.with(|e| e.debug.overlay = on);
+}
+
+/// F3.
+pub(crate) fn toggle(shared: &Shared) {
+    shared.with(|e| e.debug.overlay = !e.debug.overlay);
+}
+
+/// The F3 panel: frames per second, frame number and steps.
+pub(crate) fn overlay(shared: &Shared, grid: &mut CellGrid, steps: u32) {
+    let lines = shared.with(|e| {
+        e.debug.overlay.then(|| {
+            vec![
+                format!(" fps    {:8.1} ", e.time.fps),
+                format!(" frame  {:8} ", e.time.frame),
+                format!(" steps  {steps:8} "),
+                format!(" nodes  {:8} ", e.node.tree.len()),
+            ]
+        })
+    });
+    if let Some(lines) = lines {
+        te_scene::draw_panel(grid, &lines);
+    }
+}
+
+/// `te.debug.log(...)`: to the console and the log, never to standard output.
+pub fn log(shared: &Shared, message: &str) {
+    tracing::info!(target: "script", "{message}");
+    let owned = shared.with(|e| e.session.window_open());
+    if owned {
+        crate::console::write(shared, &format!("{message}\n"));
+    }
+}
+
+/// `te.debug.draw_line3d(a, b, c)`. Not built yet.
+pub fn draw_line3d(_shared: &Shared) -> ApiResult<()> {
+    Err(ApiError::not_implemented("te.debug.draw_line3d"))
+}
+
+/// `te.debug.watch(name, value)`. Not built yet.
+pub fn watch(_shared: &Shared, _name: &str, _value: &str) -> ApiResult<()> {
+    Err(ApiError::not_implemented("te.debug.watch"))
+}
+
+/// `te.debug.snapshot(path)`. Not built yet.
+pub fn snapshot(_shared: &Shared, _path: &str) -> ApiResult<()> {
+    Err(ApiError::not_implemented("te.debug.snapshot"))
+}

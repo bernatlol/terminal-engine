@@ -1,0 +1,372 @@
+//! The project of a program: its folder, its `tern.toml` and the user's data folder.
+
+use std::path::{Path, PathBuf};
+
+use crate::config::{ColorChoice, ModeChoice, check_fixed_hz, check_fps, check_size};
+use crate::error::{ApiError, ApiResult};
+
+/// The name of the project file.
+pub const MANIFEST: &str = "tern.toml";
+
+/// Largest project file that is read, in bytes.
+const MANIFEST_LIMIT: u64 = 1 << 20;
+
+/// What a project declares under `[permissions]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Declared {
+    /// `network`.
+    pub network: bool,
+    /// `files`: folders and files the program may read and write, relative to the project.
+    pub files: Vec<String>,
+    /// `browser`.
+    pub browser: bool,
+    /// `process`.
+    pub process: bool,
+    /// `native_plugins`.
+    pub native_plugins: bool,
+}
+
+/// A read `tern.toml`. Every value is optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Manifest {
+    /// `[project] name`.
+    pub name: Option<String>,
+    /// `[project] version`.
+    pub version: Option<String>,
+    /// `[project] main`: the script that `tern run` starts.
+    pub main: Option<String>,
+    /// `[window] title`.
+    pub title: Option<String>,
+    /// `[window] mode`.
+    pub mode: Option<ModeChoice>,
+    /// `[window] fps`.
+    pub fps: Option<u32>,
+    /// `[window] colors`.
+    pub colors: Option<ColorChoice>,
+    /// `[window] size`, in cells.
+    pub size: Option<(u16, u16)>,
+    /// `[window] fixed_hz`.
+    pub fixed_hz: Option<u32>,
+    /// `[permissions]`.
+    pub permissions: Declared,
+    /// `[debug] watchdog_ms`; 0 turns the watchdog off.
+    pub watchdog_ms: Option<u64>,
+    /// Keys and tables that mean nothing, to be told to the author.
+    pub warnings: Vec<String>,
+}
+
+fn wrong(table: &str, key: &str, expected: &str) -> ApiError {
+    ApiError::value(format!("{MANIFEST}: [{table}] {key} must be {expected}"))
+}
+
+/// One table of the file, whose keys are taken one by one; what is left is unknown.
+struct Table {
+    name: &'static str,
+    keys: toml::Table,
+}
+
+impl Table {
+    fn take(file: &mut toml::Table, name: &'static str) -> ApiResult<Table> {
+        let keys = match file.remove(name) {
+            None => toml::Table::new(),
+            Some(toml::Value::Table(keys)) => keys,
+            Some(_) => {
+                return Err(ApiError::value(format!(
+                    "{MANIFEST}: `{name}` must be a table, [{name}]"
+                )));
+            }
+        };
+        Ok(Table { name, keys })
+    }
+
+    fn string(&mut self, key: &str) -> ApiResult<Option<String>> {
+        match self.keys.remove(key) {
+            None => Ok(None),
+            Some(toml::Value::String(s)) => Ok(Some(s)),
+            Some(_) => Err(wrong(self.name, key, "a string")),
+        }
+    }
+
+    fn integer(&mut self, key: &str) -> ApiResult<Option<i64>> {
+        match self.keys.remove(key) {
+            None => Ok(None),
+            Some(toml::Value::Integer(i)) => Ok(Some(i)),
+            Some(_) => Err(wrong(self.name, key, "a whole number")),
+        }
+    }
+
+    fn boolean(&mut self, key: &str) -> ApiResult<bool> {
+        match self.keys.remove(key) {
+            None => Ok(false),
+            Some(toml::Value::Boolean(b)) => Ok(b),
+            Some(_) => Err(wrong(self.name, key, "true or false")),
+        }
+    }
+
+    fn finish(self, warnings: &mut Vec<String>) {
+        warnings.extend(
+            self.keys
+                .keys()
+                .map(|key| format!("{MANIFEST}: unknown key [{}] {key}", self.name)),
+        );
+    }
+}
+
+impl Manifest {
+    /// Reads the text of a `tern.toml`. Unknown keys are warnings; a wrong type is an error.
+    pub fn parse(text: &str) -> ApiResult<Manifest> {
+        let mut file: toml::Table = text
+            .parse()
+            .map_err(|e: toml::de::Error| ApiError::value(format!("{MANIFEST}: {e}")))?;
+        let mut manifest = Manifest::default();
+        let in_window =
+            |e: ApiError| ApiError::value(format!("{MANIFEST}: [window] {}", e.message));
+
+        let mut project = Table::take(&mut file, "project")?;
+        manifest.name = project.string("name")?;
+        manifest.version = project.string("version")?;
+        manifest.main = project.string("main")?;
+        project.finish(&mut manifest.warnings);
+
+        let mut window = Table::take(&mut file, "window")?;
+        manifest.title = window.string("title")?;
+        if let Some(mode) = window.string("mode")? {
+            manifest.mode = Some(ModeChoice::parse(&mode).map_err(in_window)?);
+        }
+        if let Some(colors) = window.string("colors")? {
+            manifest.colors = Some(ColorChoice::parse(&colors).map_err(in_window)?);
+        }
+        if let Some(fps) = window.integer("fps")? {
+            manifest.fps = Some(check_fps(fps).map_err(in_window)?);
+        }
+        if let Some(hz) = window.integer("fixed_hz")? {
+            manifest.fixed_hz = Some(check_fixed_hz(hz).map_err(in_window)?);
+        }
+        match window.keys.remove("size") {
+            None => {}
+            Some(toml::Value::Array(sides)) => match sides.as_slice() {
+                [toml::Value::Integer(cols), toml::Value::Integer(rows)] => {
+                    manifest.size = Some(check_size(*cols, *rows).map_err(in_window)?);
+                }
+                _ => return Err(wrong("window", "size", "[columns, rows]")),
+            },
+            Some(_) => return Err(wrong("window", "size", "[columns, rows]")),
+        }
+        window.finish(&mut manifest.warnings);
+
+        let mut permissions = Table::take(&mut file, "permissions")?;
+        manifest.permissions.network = permissions.boolean("network")?;
+        manifest.permissions.browser = permissions.boolean("browser")?;
+        manifest.permissions.process = permissions.boolean("process")?;
+        manifest.permissions.native_plugins = permissions.boolean("native_plugins")?;
+        match permissions.keys.remove("files") {
+            None => {}
+            Some(toml::Value::Array(entries)) => {
+                for entry in entries {
+                    match entry {
+                        toml::Value::String(path) => manifest.permissions.files.push(path),
+                        _ => return Err(wrong("permissions", "files", "a list of paths")),
+                    }
+                }
+            }
+            Some(_) => return Err(wrong("permissions", "files", "a list of paths")),
+        }
+        permissions.finish(&mut manifest.warnings);
+
+        let mut debug = Table::take(&mut file, "debug")?;
+        if let Some(ms) = debug.integer("watchdog_ms")? {
+            let ms = u64::try_from(ms)
+                .map_err(|_| wrong("debug", "watchdog_ms", "zero or more milliseconds"))?;
+            manifest.watchdog_ms = Some(ms);
+        }
+        debug.finish(&mut manifest.warnings);
+
+        manifest.warnings.extend(
+            file.keys()
+                .map(|key| format!("{MANIFEST}: unknown table or key {key}")),
+        );
+        Ok(manifest)
+    }
+}
+
+/// The folder of a program and what it declares.
+#[derive(Debug, Clone)]
+pub struct Project {
+    /// The project folder, absolute.
+    pub root: PathBuf,
+    /// The script that runs, if there is one.
+    pub script: Option<PathBuf>,
+    /// Its `tern.toml`, empty if there is none.
+    pub manifest: Manifest,
+}
+
+fn absolute(path: &Path) -> PathBuf {
+    let path = if path.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        path
+    };
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn read_manifest(path: &Path) -> ApiResult<Manifest> {
+    let shown = path.display();
+    let metadata =
+        std::fs::metadata(path).map_err(|e| ApiError::os(format!("cannot read {shown}: {e}")))?;
+    if !metadata.is_file() || metadata.len() > MANIFEST_LIMIT {
+        return Err(ApiError::os(format!("{shown} is not a project file")));
+    }
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| ApiError::os(format!("cannot read {shown}: {e}")))?;
+    let manifest = Manifest::parse(&text)?;
+    for warning in &manifest.warnings {
+        tracing::warn!("{warning}");
+    }
+    Ok(manifest)
+}
+
+impl Project {
+    /// A folder with no project file, whatever is in it.
+    pub fn bare(root: impl AsRef<Path>) -> Self {
+        Project {
+            root: absolute(root.as_ref()),
+            script: None,
+            manifest: Manifest::default(),
+        }
+    }
+
+    /// The project of a folder: with its `tern.toml`, if it has one.
+    pub fn in_folder(root: impl AsRef<Path>) -> ApiResult<Self> {
+        let mut project = Project::bare(root);
+        let file = project.root.join(MANIFEST);
+        if file.exists() {
+            project.manifest = read_manifest(&file)?;
+        }
+        Ok(project)
+    }
+
+    /// The project of a script: the nearest folder upwards from it with a `tern.toml`, or else the
+    /// folder of the script.
+    pub fn of_script(script: impl AsRef<Path>) -> ApiResult<Self> {
+        let script = absolute(script.as_ref());
+        let folder = script.parent().map(Path::to_path_buf).unwrap_or_default();
+        let found = folder
+            .ancestors()
+            .find(|folder| folder.join(MANIFEST).is_file());
+        let mut project = Project::in_folder(found.unwrap_or(&folder))?;
+        project.script = Some(script);
+        Ok(project)
+    }
+
+    /// The script of the folder that `tern run` starts when none is named: `[project] main`, else
+    /// `main.tern`.
+    pub fn main_script(&self) -> PathBuf {
+        self.root
+            .join(self.manifest.main.as_deref().unwrap_or("main.tern"))
+    }
+
+    /// The name of the program: the declared one, else that of the script, else that of the folder.
+    pub fn name(&self) -> String {
+        let of = |path: Option<&std::ffi::OsStr>| path.map(|s| s.to_string_lossy().into_owned());
+        self.manifest
+            .name
+            .clone()
+            .or_else(|| of(self.script.as_deref().and_then(Path::file_stem)))
+            .or_else(|| of(self.root.file_name()))
+            .unwrap_or_else(|| "program".to_string())
+    }
+}
+
+/// The folder for saves and remembered permissions: `TERN_DATA_DIR`, or `.tern` in the user's home.
+pub fn user_data_dir() -> Option<PathBuf> {
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    if let Some(dir) = set("TERN_DATA_DIR") {
+        return Some(absolute(Path::new(&dir)));
+    }
+    let home = if cfg!(windows) {
+        set("USERPROFILE").or_else(|| set("HOME"))
+    } else {
+        set("HOME")
+    };
+    home.map(|home| Path::new(&home).join(".tern"))
+}
+
+#[cfg(test)]
+mod tests {
+    use te_gfx::encode::Mode;
+
+    use super::*;
+    use crate::error::ErrorKind;
+
+    #[test]
+    fn a_whole_project_file() {
+        let manifest = Manifest::parse(
+            "[project]\nname = \"pong\"\nversion = \"0.1.0\"\nmain = \"game.tern\"\n\
+             [window]\ntitle = \"Pong\"\nmode = \"braille\"\nfps = 30\ncolors = \"256\"\n\
+             size = [80, 30]\nfixed_hz = 120\n\
+             [permissions]\nnetwork = true\nfiles = [\"./data\"]\nbrowser = false\n\
+             [debug]\nwatchdog_ms = 0\n",
+        )
+        .unwrap();
+        assert_eq!(manifest.name.as_deref(), Some("pong"));
+        assert_eq!(manifest.main.as_deref(), Some("game.tern"));
+        assert_eq!(manifest.mode, Some(ModeChoice::Fixed(Mode::Braille)));
+        assert_eq!(manifest.fps, Some(30));
+        assert_eq!(manifest.size, Some((80, 30)));
+        assert_eq!(manifest.fixed_hz, Some(120));
+        assert!(manifest.permissions.network && !manifest.permissions.browser);
+        assert_eq!(manifest.permissions.files, ["./data"]);
+        assert_eq!(manifest.watchdog_ms, Some(0));
+        assert!(manifest.warnings.is_empty(), "{:?}", manifest.warnings);
+    }
+
+    #[test]
+    fn unknown_keys_warn_and_wrong_types_fail() {
+        let manifest = Manifest::parse("colour = 1\n[window]\nsise = 3\n[extra]\n").unwrap();
+        assert_eq!(manifest.warnings.len(), 3, "{:?}", manifest.warnings);
+        for wrong in [
+            "[window]\nfps = \"fast\"",
+            "[window]\nfps = -1",
+            "[window]\nmode = \"hd\"",
+            "[window]\ncolors = \"8\"",
+            "[window]\nsize = [80]",
+            "[window]\nsize = [0, 30]",
+            "[window]\nfixed_hz = 0",
+            "[permissions]\nfiles = \"./data\"",
+            "[permissions]\nfiles = [1]",
+            "[permissions]\nnetwork = \"yes\"",
+            "[debug]\nwatchdog_ms = -5",
+            "window = 3",
+            "[window",
+        ] {
+            let error = Manifest::parse(wrong).unwrap_err();
+            assert_eq!(error.kind, ErrorKind::Value, "{wrong}");
+            assert!(error.message.starts_with("tern.toml"), "{}", error.message);
+        }
+    }
+
+    #[test]
+    fn the_project_of_a_script_is_the_nearest_folder_with_a_file() {
+        let base = std::env::temp_dir().join(format!("te-api-project-{}", std::process::id()));
+        let inner = base.join("game/scripts");
+        std::fs::create_dir_all(&inner).unwrap();
+        let script = inner.join("main.tern");
+        std::fs::write(&script, "").unwrap();
+        let project = Project::of_script(&script).unwrap();
+        // No file anywhere: the folder of the script (unless the machine has one above).
+        if !base.ancestors().any(|a| a.join(MANIFEST).is_file()) {
+            assert_eq!(project.root, inner);
+            assert_eq!(project.name(), "main");
+        }
+        std::fs::write(
+            base.join("game").join(MANIFEST),
+            "[project]\nname = \"g\"\n",
+        )
+        .unwrap();
+        let project = Project::of_script(&script).unwrap();
+        assert_eq!(project.root, base.join("game"));
+        assert_eq!(project.name(), "g");
+        assert_eq!(project.main_script(), base.join("game/main.tern"));
+        std::fs::remove_dir_all(base).unwrap();
+    }
+}

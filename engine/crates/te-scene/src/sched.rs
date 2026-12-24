@@ -105,6 +105,28 @@ impl<C: Clone, T, V: Clone> Scheduler<C, T, V> {
         self.step
     }
 
+    /// Changes the number of steps per second. Waiting timers keep the seconds they had left, and
+    /// repeating ones their interval, counted from now. Tasks that are already asleep keep their step.
+    pub fn set_rate(&mut self, hz: u32) {
+        let hz = hz.max(1);
+        if hz == self.hz {
+            return;
+        }
+        let ratio = f64::from(hz) / f64::from(self.hz);
+        self.hz = hz;
+        let steps = |old: f64| ((old * ratio - 1.0e-9).ceil() as u64).max(1);
+        for timer in self.timers.values_mut() {
+            timer.every = timer.every.map(|every| every * ratio);
+            let left = match timer.every {
+                // From now on, so that the next ones are counted from the same place.
+                Some(every) => ((every - 1.0e-9).ceil() as u64).max(1),
+                None => steps(timer.due.saturating_sub(self.step) as f64),
+            };
+            timer.due = self.step.saturating_add(left);
+            (timer.start, timer.count) = (self.step, 0);
+        }
+    }
+
     fn id(&mut self) -> u64 {
         self.next += 1;
         self.next
@@ -421,5 +443,18 @@ mod tests {
         assert_eq!(sched.cancel(timer), None);
         assert_eq!(sched.drain(), (vec!["b"], vec!["task"]));
         assert_eq!(sched.pending(), (0, 0));
+    }
+
+    #[test]
+    fn changing_the_rate_keeps_the_seconds() {
+        let mut sched = Sched::new(60);
+        sched.after(0.1, "once");
+        sched.every(0.05, "tick").unwrap();
+        sched.set_rate(120);
+        let seen = run(&mut sched, 24);
+        assert_eq!(
+            seen,
+            [(6, "tick"), (12, "once"), (12, "tick"), (18, "tick"), (24, "tick")]
+        );
     }
 }

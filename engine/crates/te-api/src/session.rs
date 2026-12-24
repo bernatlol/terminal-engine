@@ -1,0 +1,730 @@
+//! The loop of a window, behind `te.run` and `app.run`, on the terminal or headless.
+//!
+//! One frame:
+//! 1. Events (between frames): keys go to the polled state and, as [`crate::input::InputEvent`]s, to
+//!    the nodes. F2 and F3 are the engine's.
+//! 2. The screen is fitted to the terminal; `on_resize` if its size changed.
+//! 3. Zero or more logic steps of `1 / fixed_hz` seconds (at most 0.25 s of them per frame). Each:
+//!    UI events, node `input(ev)`, then unless the app is paused: timers, tweens and tasks, node
+//!    `fixed_update`, physics, node `update`, the engine's node behaviour; then the `update(dt)` of
+//!    `te.run`, the queued nodes leave the tree, and "pressed" and "released" start over.
+//! 4. Drawing: UI layout, the 3D world, node `draw`, the `draw()` of `te.run`; the pixels become
+//!    cells, the text goes over them, then the UI and the engine's overlays.
+//! 5. Changed files are reloaded, between frames only.
+//!
+//! An error in a script stops the game and shows it over the last picture until the file is saved
+//! (hot reload), F5 restarts or Esc quits. Headless, it ends the run at once.
+
+use std::cell::RefCell;
+use std::io;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use te_term::{
+    App, Backend, CellGrid, Control, Event, FrameInfo, Graphics, Key, KeyKind, Picture, RunOptions,
+};
+
+use crate::app::{self, AppId};
+use crate::config::{RunArgs, RunConfig};
+use crate::engine::{Shared, TerminalFactory};
+use crate::error::{ApiError, Error, Result};
+use crate::host::{Arg, Change, ErrorClass, Interrupt, Obj, ScriptError, ScriptHost, Virtual};
+use crate::node::NodeHandle;
+use crate::watchdog::Watchdog;
+use crate::{
+    assets, audio, console, debug, error_overlay, headless, input, node, physics, render3d, screen,
+    time, ui,
+};
+
+/// Longest stretch of time that logic catches up with.
+const MAX_CATCH_UP: f64 = 0.25;
+
+/// The functions given to `te.run`.
+#[derive(Debug, Clone, Default)]
+pub struct Callbacks {
+    /// `update(dt)`, once per logic step.
+    pub update: Option<Obj>,
+    /// `draw()`, once per frame.
+    pub draw: Option<Obj>,
+}
+
+/// What a test or a tool does after a frame.
+#[derive(Debug, Default)]
+pub struct HookActions {
+    /// Files that changed, given to the reload as if the watcher had seen them.
+    pub changed: Vec<PathBuf>,
+    /// Events for the next frame.
+    pub events: Vec<Event>,
+    /// Closes the window.
+    pub quit: bool,
+}
+
+/// Gets control after each frame: a loop runs inside a native call, so this is how a test sees it.
+pub trait RunHooks {
+    /// `frame` is the number of the frame just composed into `grid`, from 0.
+    fn after_frame(&mut self, frame: u64, grid: &CellGrid) -> HookActions;
+}
+
+/// The terminal, shared by the loop and whatever else has to reach it while a callback runs.
+#[derive(Clone)]
+pub struct SharedBackend(Rc<RefCell<Box<dyn Backend>>>);
+
+impl Backend for SharedBackend {
+    fn size(&self) -> (u16, u16) {
+        self.0.borrow().size()
+    }
+    fn graphics(&mut self) -> Option<Graphics> {
+        self.0.borrow_mut().graphics()
+    }
+    fn poll_event(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
+        self.0.borrow_mut().poll_event(timeout)
+    }
+    fn reports_key_release(&self) -> bool {
+        self.0.borrow().reports_key_release()
+    }
+    fn take_redraw_request(&mut self) -> bool {
+        self.0.borrow_mut().take_redraw_request()
+    }
+    fn present(&mut self, frame: Vec<u8>) -> io::Result<()> {
+        self.0.borrow_mut().present(frame)
+    }
+}
+
+/// The window of a run.
+pub(crate) struct State {
+    open_terminal: Option<TerminalFactory>,
+    /// The open terminal. It stays open across a restart.
+    backend: Option<SharedBackend>,
+    caps: te_term::Caps,
+    hooks: Option<Box<dyn RunHooks>>,
+    /// The next frame must be sent whole.
+    redraw: bool,
+    /// A title was set on the terminal, to be taken back.
+    titled: bool,
+    pub watchdog: Watchdog,
+}
+
+impl State {
+    pub(crate) fn new(open_terminal: TerminalFactory, hooks: Option<Box<dyn RunHooks>>) -> Self {
+        State {
+            open_terminal: Some(open_terminal),
+            backend: None,
+            caps: screen::headless_caps(),
+            hooks,
+            redraw: false,
+            titled: false,
+            watchdog: Watchdog::default(),
+        }
+    }
+
+    /// Whether the engine owns a terminal now.
+    pub(crate) fn window_open(&self) -> bool {
+        self.backend.is_some()
+    }
+}
+
+/// Asks for the whole next frame to be sent, after writing to the terminal outside the loop: the
+/// permission question asked over the window needs it, when it exists.
+#[allow(dead_code)]
+pub(crate) fn request_redraw(shared: &Shared) {
+    shared.with(|e| e.session.redraw = true);
+}
+
+/// Gives back the terminal, if it is open. A normal return of `te.run` does it; a restart keeps it, and
+/// whoever runs the script calls this at the very end.
+pub fn close(shared: &Shared) {
+    let (backend, titled) = shared.with(|e| {
+        (
+            e.session.backend.take(),
+            std::mem::take(&mut e.session.titled),
+        )
+    });
+    if let Some(mut backend) = backend {
+        if titled {
+            let _ = backend.present(b"\x1b[23;2t".to_vec());
+        }
+        drop(backend);
+    }
+}
+
+/// Opens the terminal (if it is not open) and sets its title.
+fn open(shared: &Shared, config: &RunConfig) -> Result<SharedBackend> {
+    if let Some(backend) = shared.with(|e| e.session.backend.clone()) {
+        return Ok(backend);
+    }
+    let mut factory = shared.with(|e| e.session.open_terminal.take());
+    let opened = factory.as_mut().map(|factory| factory());
+    shared.with(|e| e.session.open_terminal = factory);
+    let (backend, caps) = opened
+        .unwrap_or_else(|| Err(io::Error::other("there is no terminal")))
+        .map_err(|e| ApiError::os(format!("te.run: cannot use the terminal: {e}")))?;
+    let mut backend = SharedBackend(Rc::new(RefCell::new(backend)));
+    let title: String = config
+        .title
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect();
+    if !title.is_empty() {
+        // Saved on the terminal's own stack, and set.
+        let sequence = format!("\x1b[22;2t\x1b]2;{title}\x07");
+        backend
+            .present(sequence.into_bytes())
+            .map_err(|e| ApiError::os(format!("te.run: cannot use the terminal: {e}")))?;
+        shared.with(|e| e.session.titled = true);
+    }
+    shared.with(|e| {
+        e.session.backend = Some(backend.clone());
+        e.session.caps = caps;
+    });
+    Ok(backend)
+}
+
+/// How much time a frame brings.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Timing {
+    /// Real seconds since the frame before, turned into steps.
+    Real { dt: f64, fps: f64 },
+    /// Exactly this many steps.
+    Steps { steps: u32, dt: f64, fps: f64 },
+}
+
+/// A window being run.
+pub(crate) struct Session<'a> {
+    shared: Shared,
+    host: &'a mut dyn ScriptHost,
+    callbacks: Callbacks,
+    pub config: RunConfig,
+    /// Seconds of one step.
+    step: f64,
+    /// Time not yet turned into steps.
+    pending: f64,
+    /// The error on screen, with the picture it was drawn over.
+    errored: Option<Box<ScriptError>>,
+    frozen: CellGrid,
+    scroll: usize,
+    /// What `te.run` raises when the window has closed.
+    outcome: Option<Box<ScriptError>>,
+    steps_last: u32,
+}
+
+impl<'a> Session<'a> {
+    fn new(
+        shared: Shared,
+        host: &'a mut dyn ScriptHost,
+        callbacks: Callbacks,
+        config: RunConfig,
+    ) -> Self {
+        let step = 1.0 / f64::from(config.fixed_hz.max(1));
+        Session {
+            shared,
+            host,
+            callbacks,
+            config,
+            step,
+            pending: 0.0,
+            errored: None,
+            frozen: CellGrid::new(0, 0),
+            scroll: 0,
+            outcome: None,
+            steps_last: 0,
+        }
+    }
+
+    pub(crate) fn shared(&self) -> Shared {
+        self.shared.clone()
+    }
+
+    /// Whether the run has to end.
+    pub(crate) fn over(&self) -> bool {
+        self.outcome.is_some() || app::quitting(&self.shared)
+    }
+
+    fn quit(&mut self) {
+        app::quit(&self.shared);
+    }
+
+    /// What a script error does: the screen of a real run shows it; anything else ends the run.
+    fn fail(&mut self, error: ScriptError) {
+        let shown = matches!(
+            error.class,
+            ErrorClass::Error | ErrorClass::Interrupted(Interrupt::Blocked)
+        );
+        if shown && !self.config.headless {
+            tracing::error!("{}", error.traceback);
+            self.errored = Some(Box::new(error));
+            self.scroll = 0;
+        } else {
+            self.outcome = Some(Box::new(error));
+            self.quit();
+        }
+    }
+
+    /// Takes in one event of the terminal.
+    pub(crate) fn event(&mut self, event: &Event) {
+        let dev = self.shared.with(|e| e.options.dev_keys);
+        if let Event::Key(k) = event
+            && dev
+            && matches!(k.key, Key::F(2) | Key::F(3))
+        {
+            if k.kind == KeyKind::Press {
+                if k.key == Key::F(2) {
+                    console::toggle(&self.shared);
+                } else {
+                    debug::toggle(&self.shared);
+                }
+            }
+            return;
+        }
+        if let Some(error) = &self.errored {
+            let Event::Key(k) = event else {
+                return;
+            };
+            if k.kind == KeyKind::Release {
+                return;
+            }
+            match k.key {
+                Key::Esc => {
+                    self.outcome = Some(error.clone());
+                    self.quit();
+                }
+                Key::F(5) => {
+                    self.outcome = Some(Box::new(ScriptError::interrupted(Interrupt::Restart)));
+                    self.quit();
+                }
+                Key::PageUp => self.scroll = self.scroll.saturating_sub(5),
+                Key::PageDown => self.scroll = self.scroll.saturating_add(5),
+                _ => {}
+            }
+            return;
+        }
+        // The mouse, from the terminal's cells to those of the screen.
+        let event = self.shared.with(|e| {
+            let (left, top) = e.screen.offset();
+            match *event {
+                Event::Mouse(mut m) => {
+                    m.col = m.col.saturating_sub(left);
+                    m.row = m.row.saturating_sub(top);
+                    Event::Mouse(m)
+                }
+                other => other,
+            }
+        });
+        // What the interface takes, the game does not see.
+        if !ui::handle(&self.shared, &event) {
+            input::handle(&self.shared, &event, Instant::now());
+        }
+    }
+
+    /// One logic step.
+    fn logic(&mut self) -> std::result::Result<(), ScriptError> {
+        let (shared, host, dt) = (&self.shared, &mut *self.host, self.step);
+        shared.with(|e| e.time.dt = dt);
+        node::flush(shared, host)?;
+        ui::step(shared, host)?;
+        let events = input::take_events(shared);
+        node::input(shared, host, &events)?;
+        let paused = shared.with(|e| e.app.paused());
+        if !paused && !app::quitting(shared) {
+            time::step(shared, host, dt)?;
+            node::run(shared, host, Virtual::FixedUpdate, dt)?;
+            if !app::quitting(shared) {
+                physics::step(shared, dt);
+                node::deliver(shared, host)?;
+                node::run(shared, host, Virtual::Update, dt)?;
+                node::step(shared, host, dt)?;
+            }
+        }
+        if let Some(update) = &self.callbacks.update
+            && !app::quitting(shared)
+        {
+            host.call(update, &[Arg::Float(dt)])?;
+        }
+        node::free_queued(shared, host)?;
+        input::advance(shared);
+        node::collect(shared);
+        Ok(())
+    }
+
+    /// The drawing callbacks, in order.
+    fn draw(&mut self, frame_dt: f64) -> std::result::Result<(), ScriptError> {
+        let (shared, host) = (&self.shared, &mut *self.host);
+        shared.with(|e| e.time.dt = frame_dt);
+        ui::layout(shared);
+        render3d::draw(shared);
+        node::draw(shared, host)?;
+        if let Some(draw) = &self.callbacks.draw
+            && !app::quitting(shared)
+        {
+            host.call(draw, &[])?;
+        }
+        Ok(())
+    }
+
+    /// Fits the screen to the terminal and tells the program if it changed size.
+    fn fit(
+        &mut self,
+        cols: u16,
+        rows: u16,
+        graphics: Option<Graphics>,
+    ) -> std::result::Result<(), ScriptError> {
+        let (resized, callback) = self.shared.with(|e| {
+            e.screen.screen.set_graphics(graphics);
+            let resized = e.screen.fit(cols, rows);
+            (resized, e.app.on_resize.clone())
+        });
+        match (resized, callback) {
+            (Some((cols, rows)), Some(callback)) => self.host.call(
+                &callback,
+                &[Arg::Int(i64::from(cols)), Arg::Int(i64::from(rows))],
+            ),
+            _ => Ok(()),
+        }
+    }
+
+    fn play(
+        &mut self,
+        timing: Timing,
+        cols: u16,
+        rows: u16,
+        graphics: Option<Graphics>,
+    ) -> std::result::Result<(), ScriptError> {
+        self.fit(cols, rows, graphics)?;
+        node::collect(&self.shared);
+        time::collect(&self.shared);
+        let (steps, frame_dt) = match timing {
+            Timing::Real { dt, .. } => {
+                self.pending = (self.pending + dt).min(MAX_CATCH_UP);
+                // A step is due a rounding error early rather than a frame late.
+                let steps = ((self.pending + 1.0e-6) / self.step).floor();
+                self.pending -= steps * self.step;
+                (steps as u32, dt)
+            }
+            Timing::Steps { steps, dt, .. } => (steps, dt),
+        };
+        self.steps_last = 0;
+        for _ in 0..steps {
+            if app::quitting(&self.shared) {
+                return Ok(());
+            }
+            self.logic()?;
+            self.steps_last += 1;
+        }
+        if !app::quitting(&self.shared) {
+            self.draw(frame_dt)?;
+        }
+        Ok(())
+    }
+
+    /// Turns the canvas and the text into the terminal's cells, with the UI and the overlays.
+    fn compose(&mut self, grid: &mut CellGrid) {
+        self.shared.with(|e| {
+            let depth = e.screen.depth();
+            e.text.flush(&mut e.screen.screen, depth);
+            e.screen.compose(grid);
+        });
+        ui::draw(&self.shared, grid);
+        console::overlay(&self.shared, grid);
+        debug::overlay(&self.shared, grid, self.steps_last);
+    }
+
+    /// Applies the files that changed.
+    fn reload(&mut self, mut changes: Vec<Change>) {
+        changes.extend(assets::poll(&self.shared));
+        if changes.is_empty() {
+            return;
+        }
+        match self.host.poll_reload(&changes) {
+            Some(Ok(())) => {
+                self.errored = None;
+                node::refresh_virtuals(&self.shared, self.host);
+            }
+            Some(Err(error)) => self.fail(error),
+            None => {}
+        }
+    }
+
+    /// One frame into `grid`, which has the size of the terminal.
+    pub(crate) fn frame(
+        &mut self,
+        grid: &mut CellGrid,
+        timing: Timing,
+        graphics: Option<Graphics>,
+    ) -> Control {
+        let (dt, fps) = match timing {
+            Timing::Real { dt, fps } | Timing::Steps { dt, fps, .. } => (dt, fps),
+        };
+        self.shared.with(|e| e.time.fps = fps);
+        audio::frame(&self.shared, dt);
+        if self.errored.is_none() {
+            let (cols, rows) = (grid.cols(), grid.rows());
+            let played = self.play(timing, cols, rows, graphics);
+            if self.outcome.is_none() {
+                self.compose(grid);
+            }
+            if let Err(error) = played {
+                self.frozen.copy_from(grid);
+                self.fail(error);
+            }
+        }
+        if let Some(error) = &self.errored {
+            if (self.frozen.cols(), self.frozen.rows()) != (grid.cols(), grid.rows()) {
+                self.frozen.resize(grid.cols(), grid.rows());
+            }
+            error_overlay::draw(grid, &self.frozen, error, self.scroll);
+            console::overlay(&self.shared, grid);
+        }
+        time::end_frame(&self.shared);
+        if !self.over() {
+            self.reload(Vec::new());
+        }
+        if self.over() {
+            Control::Quit
+        } else {
+            Control::Continue
+        }
+    }
+
+    /// Draws the error screen of the run's error into `grid`, for `--overlay-on-error`.
+    pub(crate) fn error_picture(&self, grid: &mut CellGrid) -> bool {
+        let Some(error) = &self.outcome else {
+            return false;
+        };
+        let shown = matches!(
+            error.class,
+            ErrorClass::Error | ErrorClass::Interrupted(Interrupt::Blocked)
+        );
+        if shown {
+            let behind = grid.clone();
+            error_overlay::draw(grid, &behind, error, 0);
+        }
+        shown
+    }
+
+    /// Runs the hooks after a frame; gives the events for the next one.
+    pub(crate) fn hooks(&mut self, grid: &CellGrid) -> Vec<Event> {
+        let Some(mut hooks) = self.shared.with(|e| e.session.hooks.take()) else {
+            return Vec::new();
+        };
+        let frame = time::frame(&self.shared).saturating_sub(1);
+        let actions = hooks.after_frame(frame, grid);
+        self.shared.with(|e| e.session.hooks = Some(hooks));
+        if !actions.changed.is_empty() {
+            let changes = actions.changed.into_iter();
+            self.reload(changes.map(|path| Change { path, error: None }).collect());
+        }
+        if actions.quit {
+            self.quit();
+        }
+        actions.events
+    }
+}
+
+/// The session as the application of `te_term`'s loop.
+struct Live<'s, 'a> {
+    session: &'s mut Session<'a>,
+    picture: Option<Picture>,
+}
+
+impl App for Live<'_, '_> {
+    fn event(&mut self, event: &Event) -> Control {
+        self.session.event(event);
+        if self.session.over() {
+            Control::Quit
+        } else {
+            Control::Continue
+        }
+    }
+
+    fn frame(&mut self, grid: &mut CellGrid, info: &FrameInfo) -> Control {
+        let timing = Timing::Real {
+            dt: f64::from(info.dt),
+            fps: f64::from(info.fps),
+        };
+        let control = self.session.frame(grid, timing, info.graphics);
+        self.picture = match self.session.errored {
+            Some(_) => None,
+            None => self.session.shared.with(|e| e.screen.picture()),
+        };
+        if control == Control::Quit {
+            return control;
+        }
+        for event in self.session.hooks(grid) {
+            self.session.event(&event);
+        }
+        if self.session.over() {
+            Control::Quit
+        } else {
+            Control::Continue
+        }
+    }
+
+    fn wants_pictures(&self) -> bool {
+        true
+    }
+
+    fn picture(&mut self) -> Option<Picture> {
+        self.picture.clone()
+    }
+
+    fn take_redraw(&mut self) -> bool {
+        self.session
+            .shared
+            .with(|e| std::mem::take(&mut e.session.redraw))
+    }
+}
+
+/// Runs the frames on the real terminal until the window closes.
+fn live(session: &mut Session<'_>) -> Result<()> {
+    let mut backend = open(&session.shared, &session.config)?;
+    let releases = backend.reports_key_release();
+    let graphics = backend.graphics();
+    let (cols, rows) = backend.size();
+    session.shared.with(|e| {
+        e.input.input.set_release_events(releases);
+        let caps = e.session.caps.clone();
+        e.screen.open(&session.config, caps, graphics);
+        e.screen.fit(cols, rows);
+        e.session.redraw = true;
+    });
+    let options = RunOptions {
+        fps: session.config.fps,
+        max_frames: session.shared.with(|e| e.options.frames),
+        max_duration: None,
+    };
+    let mut app = Live {
+        session,
+        picture: None,
+    };
+    te_term::run(&mut backend, &mut app, options)
+        .map_err(|e| ApiError::os(format!("te.run: the terminal failed: {e}")))?;
+    Ok(())
+}
+
+/// The window from start to end, with the app's root attached.
+fn window(
+    shared: &Shared,
+    host: &mut dyn ScriptHost,
+    root: node::NodeId,
+    callbacks: Callbacks,
+    config: RunConfig,
+) -> Result<()> {
+    time::start(shared, config.fixed_hz);
+    let reload = shared.with(|e| e.options.reload);
+    if reload && !config.headless {
+        assets::watch(shared);
+    }
+    shared
+        .with(|e| {
+            let top = e.node.tree.root();
+            e.node.tree.add(top, root)
+        })
+        .map_err(|e| ApiError::runtime(format!("te.run: the root cannot run: {e}")))?;
+    let started = node::flush(shared, host);
+    let mut session = Session::new(shared.clone(), host, callbacks, config);
+    if let Err(error) = started {
+        session.fail(error);
+    }
+    let ran = if session.config.headless {
+        headless::drive(&mut session)
+    } else {
+        live(&mut session)
+    };
+    // The error on screen is what `te.run` raises when the user gives up on it (Ctrl+C).
+    let outcome = session.outcome.take().or_else(|| session.errored.take());
+    drop(session);
+
+    time::cancel_all(shared, host);
+    drop(input::take_events(shared));
+    shared.with(|e| {
+        let top = e.node.tree.root();
+        // It is the root's child, so this cannot fail unless it was freed.
+        let _ = e.node.tree.remove(top, root);
+    });
+    // `exit` runs when a window closes normally.
+    let left = if outcome.is_none() && ran.is_ok() {
+        node::flush(shared, host)
+    } else {
+        shared.with(|e| drop(e.node.tree.take_events()));
+        Ok(())
+    };
+    node::collect(shared);
+    ran?;
+    match outcome {
+        Some(error) => Err(Error::Script(error)),
+        None => Ok(left?),
+    }
+}
+
+/// Runs one app: its settings, its root and the loop.
+fn run_window(
+    shared: &Shared,
+    host: &mut dyn ScriptHost,
+    app: AppId,
+    callbacks: Callbacks,
+    args: RunArgs,
+) -> Result<()> {
+    if app::running(shared) {
+        return Err(ApiError::runtime("te.run: a window is already running").into());
+    }
+    let (root, args) = shared
+        .with(|e| e.app.apps.get(&app).map(|a| (a.root, args.or(&a.args))))
+        .ok_or_else(|| ApiError::runtime("this app does not exist"))?;
+    let config = shared.with(|e| RunConfig::resolve(&args, &e.options, &e.project.manifest));
+    shared.with(|e| {
+        e.app.running = Some(app);
+        e.app.quit = false;
+        e.session.watchdog.set_budget(config.watchdog);
+        if config.headless {
+            let caps = screen::headless_caps();
+            e.screen.open(&config, caps, None);
+            e.input.input.set_release_events(true);
+        }
+    });
+    let watchdog = crate::watchdog::watchdog(shared);
+    let _not_counted = watchdog.pause();
+    let result = window(shared, host, root, callbacks, config);
+    shared.with(|e| {
+        e.app.running = None;
+        e.app.quit = false;
+    });
+    let restart = matches!(
+        &result,
+        Err(Error::Script(e)) if e.class == ErrorClass::Interrupted(Interrupt::Restart)
+    );
+    if !restart {
+        close(shared);
+    }
+    result
+}
+
+/// `te.run(update, draw, ...)`: an app with an empty root and these two functions. It returns when the
+/// window closes; a script error that the user did not recover from comes out of it.
+pub fn run(
+    shared: &Shared,
+    host: &mut dyn ScriptHost,
+    callbacks: Callbacks,
+    args: RunArgs,
+) -> Result<()> {
+    let root: Rc<NodeHandle> = node::create(shared, "root", te_scene::Plain);
+    let app = app::new_app(shared, root.id(), RunArgs::default());
+    let result = run_window(shared, host, app, callbacks, args);
+    let gone = shared.with(|e| e.app.apps.remove(&app));
+    drop(gone);
+    drop(root);
+    node::collect(shared);
+    result
+}
+
+/// `app.run()`. `root_object` is the root node's script object, kept alive while it runs.
+pub fn run_app(
+    shared: &Shared,
+    host: &mut dyn ScriptHost,
+    app: AppId,
+    root_object: Option<Obj>,
+) -> Result<()> {
+    let result = run_window(shared, host, app, Callbacks::default(), RunArgs::default());
+    drop(root_object);
+    result
+}

@@ -7,3 +7,30 @@ publish.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Facade: the public API in neutral Rust types"
+
+[features]
+default = []
+# Plays through the sound card. Without it sounds are silent, and nothing needs the system's audio
+# libraries to build.
+device = ["te-audio/device"]
+
+[dependencies]
+# The same `glam` and features as `te-3d`, `te-physics` and `te-scene`, with `libm`, so that results
+# are the same on every system.
+glam = { version = "0.34", default-features = false, features = ["std", "libm", "f64"] }
+libm = "0.2"
+serde = { version = "1.0.230", default-features = false, features = ["std"] }
+serde_json = "1"
+te-3d = { version = "0.0.1", path = "../te-3d" }
+te-assets = { version = "0.0.1", path = "../te-assets" }
+te-audio = { version = "0.0.1", path = "../te-audio", default-features = false }
+te-core = { version = "0.0.1", path = "../te-core" }
+te-gfx = { version = "0.0.1", path = "../te-gfx" }
+te-input = { version = "0.0.1", path = "../te-input" }
+te-physics = { version = "0.0.1", path = "../te-physics" }
+te-scene = { version = "0.0.1", path = "../te-scene" }
+te-term = { version = "0.0.1", path = "../te-term" }
+te-ui = { version = "0.0.1", path = "../te-ui" }
+toml = "1.2.3"
+tracing = "0.1.44"
+unicode-segmentation = "1.14"

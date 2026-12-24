@@ -543,11 +543,20 @@ impl Tree {
         self.node(id).is_some_and(|n| n.queued)
     }
 
+    /// The nodes queued to be freed, in the order they were queued.
+    pub fn queued(&self) -> &[NodeId] {
+        &self.queued
+    }
+
     /// Takes the queued nodes out of the tree, which records their `Exit` events. They still
-    /// exist, so that `exit` can be called; then pass each to [`Tree::free`].
+    /// exist, so that `exit` can be called; then pass each to [`Tree::free`], or keep it as a loose
+    /// node, which can be added and queued again.
     pub fn detach_queued(&mut self) -> Vec<NodeId> {
         let queued = std::mem::take(&mut self.queued);
         for &id in &queued {
+            if let Some(node) = self.node_mut(id) {
+                node.queued = false;
+            }
             if let Some(parent) = self.parent(id) {
                 // It is its parent's child, so this cannot fail.
                 let _ = self.remove(parent, id);

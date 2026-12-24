@@ -1633,6 +1633,25 @@ dependencies = [
 [[package]]
 name = "te-api"
 version = "0.0.1"
+dependencies = [
+ "glam",
+ "libm",
+ "serde",
+ "serde_json",
+ "te-3d",
+ "te-assets",
+ "te-audio",
+ "te-core",
+ "te-gfx",
+ "te-input",
+ "te-physics",
+ "te-scene",
+ "te-term",
+ "te-ui",
+ "toml",
+ "tracing",
+ "unicode-segmentation",
+]
 
 [[package]]
 name = "te-assets"
