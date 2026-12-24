@@ -131,3 +131,29 @@ fn a_style_sheet_from_the_internet_brings_in_nothing_local() {
     assert_eq!(outer.paths(), ["/sheet.css", "/next.css"]);
     assert!(inner.paths().is_empty(), "{:?}", inner.paths());
 }
+
+#[test]
+fn a_style_sheet_from_the_internet_reads_no_local_file() {
+    let dir = std::env::temp_dir().join(format!("te-web-imported-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = |name: &str| {
+        url::Url::from_file_path(dir.join(name))
+            .unwrap()
+            .to_string()
+    };
+    std::fs::write(dir.join("local.css"), "#a { display: none }").unwrap();
+    let import = format!("@import '{}';", file("local.css"));
+    let outer = Server::start(move |_| Reply::new(200, "text/css", import.clone()));
+    let page = format!(
+        "<link rel=stylesheet href='{}'><p id=a>local page",
+        outer.url("/sheet.css")
+    );
+    std::fs::write(dir.join("page.html"), page).unwrap();
+    let lookup: Lookup = Arc::new(|_, _| None);
+    let mut screen = Screen::new(config(outer.address, lookup));
+    let text = screen.open(&file("page.html"));
+    assert_eq!(outer.paths(), ["/sheet.css"]);
+    assert!(text.contains("local page"), "{text}");
+    drop(screen);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

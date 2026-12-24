@@ -397,6 +397,10 @@ impl Sheets<'_> {
     /// The text of a sheet and where it came from. `asked` is where what names it was: the page, or a
     /// sheet that imports it.
     fn fetch(&self, url: &Url, asked: Space) -> Option<(String, Space)> {
+        // Only a sheet from the internet makes a page of this computer ask in the name of one.
+        if url.scheme() == "file" && asked == Space::Public {
+            return None;
+        }
         let request = Request {
             url: url.clone(),
             how: How::Resource,
