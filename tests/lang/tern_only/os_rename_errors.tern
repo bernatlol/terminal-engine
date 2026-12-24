@@ -1,0 +1,12 @@
+# The errors of rename name both paths. Tern writes them the same on every system; CPython does not
+# (on Windows it says [WinError 2] and the words of Windows).
+import os
+
+try:
+    os.rename("nope_zz", "nope2_zz")
+except OSError as e:
+    print(e, e.filename, e.filename2)
+try:
+    os.replace("nope_zz", "nope2_zz")
+except OSError as e:
+    print(e)
