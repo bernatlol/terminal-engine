@@ -22,6 +22,8 @@ const MAX_EXPANSION: usize = 4096;
 const MAX_VAR_DEPTH: usize = 16;
 /// Most variables expanded for one value.
 const MAX_VAR_USES: usize = 256;
+/// Bytes of a value looked through or copied that count as one unit of styling work.
+const VAR_BYTES: u64 = 16;
 /// Most custom properties one rule or element may set.
 const MAX_OWN_VARIABLES: usize = 2000;
 /// Longest chain of scopes to look a variable up in before they are merged into one.
@@ -401,9 +403,10 @@ fn weigh(declarations: &[Declaration]) -> Weight {
     let mut weight = Weight::default();
     for declaration in declarations {
         // A variable is looked up, expanded and read again for every element.
-        weight.work += match declaration.what {
+        weight.work += match &declaration.what {
             What::Set(..) => 1,
-            What::Custom(..) => 4,
+            // A value is compared with the inherited one.
+            What::Custom(_, value) => 4 + value.len() as u64 / 64,
             What::WithVar(..) => 16,
         };
         if declaration.important {
@@ -482,8 +485,15 @@ fn collect<'a>(
     !matcher.stopped()
 }
 
-/// Replaces each `var()` by the value of its variable or by its fallback.
-fn expand(value: &str, variables: &Variables, depth: usize, uses: &mut usize) -> Option<String> {
+/// Replaces each `var()` by the value of its variable or by its fallback. What it looks through is work
+/// of `matcher`, which also says when to stop.
+fn expand(
+    value: &str,
+    variables: &Variables,
+    depth: usize,
+    uses: &mut usize,
+    matcher: &mut Matcher,
+) -> Option<String> {
     if depth > MAX_VAR_DEPTH {
         return None;
     }
@@ -491,6 +501,9 @@ fn expand(value: &str, variables: &Variables, depth: usize, uses: &mut usize) ->
     let mut rest = value;
     loop {
         let Some(start) = find_var(rest) else {
+            if !matcher.spend(rest.len() as u64 / VAR_BYTES) {
+                return None;
+            }
             out.push_str(rest);
             break;
         };
@@ -513,15 +526,27 @@ fn expand(value: &str, variables: &Variables, depth: usize, uses: &mut usize) ->
             }
         }
         let end = end?;
+        // The name is looked up in the scope of each ancestor that has one.
+        let scopes = variables.as_ref().map_or(0, |s| u64::from(s.length));
+        if !matcher.spend(1 + scopes + (start + end) as u64 / VAR_BYTES) {
+            return None;
+        }
         let name = inside[..comma.unwrap_or(end)].trim();
         *uses += 1;
         if *uses > MAX_VAR_USES {
             return None;
         }
-        let found = variable(variables, name).and_then(|v| expand(v, variables, depth + 1, uses));
+        let found =
+            variable(variables, name).and_then(|v| expand(v, variables, depth + 1, uses, matcher));
         let replacement = match found {
             Some(found) => found,
-            None => expand(&inside[comma? + 1..end], variables, depth + 1, uses)?,
+            None => expand(
+                &inside[comma? + 1..end],
+                variables,
+                depth + 1,
+                uses,
+                matcher,
+            )?,
         };
         out.push_str(&replacement);
         if out.len() > MAX_EXPANSION {
@@ -850,7 +875,15 @@ pub(crate) fn cascade(
         // Stable: declarations of one rule keep their order.
         matched.sort_by_key(|m| m.order);
 
-        let mut style = resolve(&matched, parent, None, Some(element), &mut variables_left);
+        matcher.limit = work_limit;
+        let mut style = resolve(
+            &matched,
+            parent,
+            None,
+            Some(element),
+            &mut variables_left,
+            &mut matcher,
+        );
         // Cells have one size of letter: a large heading stays apart from the text by its weight,
         // even where the page gives it a normal one.
         if element.html && matches!(&*element.name, "h1" | "h2" | "h3") {
@@ -858,7 +891,14 @@ pub(crate) fn cascade(
         }
         for generated in [Generated::Before, Generated::After] {
             if matched.iter().any(|m| m.generated == Some(generated)) {
-                let own = resolve(&matched, &style, Some(generated), None, &mut variables_left);
+                let own = resolve(
+                    &matched,
+                    &style,
+                    Some(generated),
+                    None,
+                    &mut variables_left,
+                    &mut matcher,
+                );
                 let Some(size) = own.content.as_ref().map(|c| c.len()) else {
                     continue;
                 };
@@ -886,7 +926,7 @@ pub(crate) fn cascade(
             stack[from..].reverse();
         }
     }
-    styles.gave_up = gave_up;
+    styles.gave_up = gave_up || matcher.work > work_limit;
     styles
 }
 
@@ -897,6 +937,7 @@ fn resolve(
     generated: Option<Generated>,
     element: Option<&Element>,
     room: &mut usize,
+    matcher: &mut Matcher,
 ) -> Style {
     // Each declaration that is meant, with the level it applies at.
     let mine = || {
@@ -936,7 +977,11 @@ fn resolve(
         match &declaration.what {
             What::Set(prop, value) => apply(&mut style, parent, *prop, value),
             What::WithVar(name, value) => {
-                if let Some(value) = expand(value, &style.variables, 0, &mut 0) {
+                let value = expand(value, &style.variables, 0, &mut 0, matcher);
+                // Reading what came of it is work too.
+                if let Some(value) = value
+                    && matcher.spend(value.len() as u64 / 4)
+                {
                     set.clear();
                     declare(name, &value, &mut set);
                     for (prop, value) in &set {
@@ -1118,6 +1163,34 @@ mod tests {
         index.candidates(p, &mut candidates);
         assert_eq!(candidates.len(), 1000);
         assert!(candidates.capacity() < 4000, "{}", candidates.capacity());
+    }
+
+    #[test]
+    fn expanding_variables_counts_what_is_looked_through_and_stops() {
+        let dom = crate::dom::parse("<p>x", &Limits::default(), || false);
+        // A value that leads to a long fallback which is walked over and not used.
+        let mut own: HashMap<Arc<str>, Arc<str>> = HashMap::new();
+        own.insert("--n".into(), "".into());
+        own.insert(
+            "--x".into(),
+            format!("var(--n,{})", "a".repeat(8000)).into(),
+        );
+        let variables = scope(own, &None, &mut 10);
+        let value = "var(--x)".repeat(100);
+        let mut matcher = Matcher::new(&dom);
+        assert!(expand(&value, &variables, 0, &mut 0, &mut matcher).is_some());
+        assert!(matcher.work > 40_000, "{}", matcher.work);
+
+        let mut matcher = Matcher::new(&dom);
+        matcher.limit = 1000;
+        assert!(expand(&value, &variables, 0, &mut 0, &mut matcher).is_none());
+        assert!(matcher.work < 3000, "{}", matcher.work);
+
+        let cancel = AtomicBool::new(true);
+        let mut matcher = Matcher::new(&dom);
+        matcher.cancel = Some(&cancel);
+        assert!(expand(&value, &variables, 0, &mut 0, &mut matcher).is_none());
+        assert!(matcher.work < 1000, "{}", matcher.work);
     }
 
     #[test]

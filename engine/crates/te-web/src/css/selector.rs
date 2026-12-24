@@ -424,7 +424,7 @@ impl<'a> Matcher<'a> {
     }
 
     /// Counts work about to be done. `false` if it must not be.
-    fn spend(&mut self, work: u64) -> bool {
+    pub(crate) fn spend(&mut self, work: u64) -> bool {
         self.work = self.work.saturating_add(work);
         !self.stopped()
     }

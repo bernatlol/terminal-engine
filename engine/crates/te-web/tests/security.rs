@@ -459,3 +459,15 @@ fn each_simple_selector_counts_as_styling_work() {
     let long = format!("<i title='{}b'>x</i>", "a".repeat(20_000));
     gives_up_its_sheets(costly_compounds(&values, &long));
 }
+
+#[test]
+fn the_bytes_looked_through_for_variables_count_as_styling_work() {
+    // Each use of --x walks over 8 KB of a fallback that is not taken.
+    let html = format!(
+        "<style>.gone {{ display: none }} :root {{ --n: ; --x: var(--n,{}) }} p {{ {} }}</style>\
+         <p>x<p class=gone>shown",
+        "a".repeat(8000),
+        format!("color:{};", "var(--x)".repeat(250)).repeat(5),
+    );
+    gives_up_its_sheets(Server::start(move |_| Reply::html(html.clone())));
+}
