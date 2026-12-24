@@ -1,5 +1,6 @@
 //! `tern run`: runs a Tern script with the virtual machine and prints what it prints.
 
+use std::ffi::OsString;
 use std::fmt::Display;
 use std::io::{self, BufWriter, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -12,11 +13,10 @@ use crate::script;
 /// Arguments of `tern run`.
 #[derive(clap::Args)]
 pub struct RunArgs {
-    /// The script to run
-    file: PathBuf,
-    /// The arguments of the script, which it finds in `sys.argv`
-    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-    args: Vec<String>,
+    /// The script to run, then its own arguments, which it finds in `sys.argv`
+    // One list, so that everything after the script is its own, what looks like an option too.
+    #[arg(required = true, trailing_var_arg = true, value_name = "FILE [ARGS]")]
+    command: Vec<OsString>,
     /// The most memory the script may take, such as 512M or 4G; 0 sets no limit
     #[arg(long, default_value = script::DEFAULT_MEMORY_LIMIT, value_parser = script::parse_size)]
     memory_limit: usize,
@@ -25,9 +25,13 @@ pub struct RunArgs {
 /// Runs the script and returns the exit code: 0 when it finishes, 1 when it fails, or what an
 /// uncaught `SystemExit` asks for.
 pub fn run_script(args: &RunArgs) -> ExitCode {
-    let path = args.file.clone();
-    let mut argv = vec![path.display().to_string()];
-    argv.extend(args.args.iter().cloned());
+    // clap asks for one value at least.
+    let path = PathBuf::from(args.command.first().cloned().unwrap_or_default());
+    let argv: Vec<String> = args
+        .command
+        .iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
     let memory_limit = args.memory_limit;
     script::catch_ctrl_c();
     let worker = std::thread::Builder::new()
