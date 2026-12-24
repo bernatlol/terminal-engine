@@ -4,6 +4,8 @@ use std::path::{Component, Path, PathBuf};
 
 use url::{Host, Url};
 
+use crate::limits::Limits;
+
 /// Where a search typed in the address bar goes.
 const SEARCH: &str = "https://html.duckduckgo.com/html/";
 
@@ -284,6 +286,16 @@ pub(crate) fn from_input(text: &str) -> Option<Url> {
     let mut url = Url::parse(SEARCH).ok()?;
     url.query_pairs_mut().append_pair("q", text);
     Some(url)
+}
+
+/// The address for what the user wrote in an address bar or on a command line, for a browser other
+/// than this one: an address, a host name, a file or words to search. The error says why it cannot be
+/// opened, as for a network share or a `javascript:` address. Only for the user's own words.
+pub fn typed_address(text: &str) -> Result<String, String> {
+    let url = from_input(text).ok_or_else(|| "this is not an address".to_string())?;
+    let limit = Limits::default().url_length;
+    allowed(None, &url, How::Typed, true, limit).map_err(|why| why.to_string())?;
+    Ok(url.into())
 }
 
 #[cfg(test)]

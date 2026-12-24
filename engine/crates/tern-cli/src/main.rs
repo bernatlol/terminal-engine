@@ -12,6 +12,7 @@ mod run;
 mod script;
 mod view;
 mod web;
+mod web_full;
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -47,7 +48,8 @@ enum Commands {
     },
     /// Show a picture or an OBJ model: keys 1-7 change the drawing mode, D the dithering, C the colors
     View(view::ViewArgs),
-    /// Browse the web: a light browser without JavaScript. Tab and Enter follow links, q quits
+    /// Browse the web: a light browser without JavaScript, or with --full Edge or Chrome shown in the
+    /// terminal
     Web(web::WebArgs),
     /// Run a Tern script (.tern); it prints to the terminal like any program
     Run(run::RunArgs),

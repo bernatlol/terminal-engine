@@ -2512,6 +2512,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "te-chrome"
+version = "0.0.1"
+dependencies = [
+ "base64",
+ "libc",
+ "serde_json",
+ "te-core",
+ "te-gfx",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "te-core"
 version = "0.0.1"
 dependencies = [
@@ -2673,6 +2686,7 @@ dependencies = [
  "rustyline",
  "te-3d",
  "te-api",
+ "te-chrome",
  "te-core",
  "te-gfx",
  "te-term",

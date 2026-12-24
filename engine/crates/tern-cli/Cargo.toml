@@ -18,6 +18,7 @@ ctrlc = "3"
 rustyline = "19.0.0"
 te-3d = { version = "0.0.1", path = "../te-3d" }
 te-api = { version = "0.0.1", path = "../te-api", features = ["device"] }
+te-chrome = { version = "0.0.1", path = "../te-chrome" }
 te-core = { version = "0.0.1", path = "../te-core" }
 te-gfx = { version = "0.0.1", path = "../te-gfx" }
 te-term = { version = "0.0.1", path = "../te-term" }

@@ -1,0 +1,393 @@
+//! The full browser against a real Edge, Chrome or Chromium, with pages served from this machine.
+//!
+//! Without a browser these tests say so and pass. `TE_BROWSER` names one that is not in the usual
+//! places, and `TE_REQUIRE_BROWSER=1` makes a missing one a failure.
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use te_chrome::{FullBrowser, Options, Outcome};
+use te_core::cell::CellGrid;
+use te_core::input::{Event, Key, KeyEvent, MouseButton, MouseEvent, MouseKind};
+use te_gfx::encode::Mode;
+
+const PATIENCE: Duration = Duration::from_secs(30);
+const COLS: u16 = 100;
+const ROWS: u16 = 33;
+
+/// Written past the capture of the test runner, so that a skipped test is seen.
+fn say(text: &str) {
+    let _ = writeln!(std::io::stderr(), "{text}");
+}
+
+fn required() -> bool {
+    std::env::var_os("TE_REQUIRE_BROWSER").is_some_and(|v| v == "1")
+}
+
+/// The address as it is: the tests write whole ones.
+fn as_written(text: &str) -> Result<String, String> {
+    Ok(text.to_string())
+}
+
+fn folder(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("chrome-{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the folder is made");
+    dir
+}
+
+/// A browser to test with, or `None` after saying why there is none.
+fn browser(temp: &Path) -> Option<FullBrowser> {
+    let named = std::env::var_os("TE_BROWSER").map(PathBuf::from);
+    let Some(program) = named.or_else(te_chrome::find) else {
+        assert!(!required(), "no browser, and TE_REQUIRE_BROWSER is set");
+        say("skipped: no Edge, Chrome or Chromium here (TE_BROWSER names one)");
+        return None;
+    };
+    let mut options = Options::new(program, as_written);
+    options.temp_dir = temp.to_path_buf();
+    options.mode = Mode::Half;
+    match FullBrowser::launch(options, COLS, ROWS) {
+        Ok(browser) => Some(browser),
+        // A system that does not let the browser make its sandbox: it is never started without it.
+        Err(e) if e.to_string().contains("sandbox") && !required() => {
+            say(&format!("skipped: the browser cannot start here: {e}"));
+            None
+        }
+        Err(e) => panic!("the browser does not start: {e}"),
+    }
+}
+
+const FORM: &str = r#"<!doctype html><meta charset=utf-8><title>loading</title>
+<style>body{margin:0;font:16px sans-serif;height:3000px}
+#b{position:absolute;left:0;top:0;width:400px;height:100px}
+#q{position:absolute;left:0;top:120px;width:400px;height:40px;font-size:20px}
+a,#c,#d{position:absolute;left:0;width:300px;height:40px;display:block;background:#ddd}
+#n{top:200px}#c{top:260px}#d{top:320px}</style>
+<button id=b onclick="document.title='clicked'">Press</button>
+<form action="/search"><input id=q name=q autocomplete=off></form>
+<a id=n href="/other" target=_blank rel=noopener>new tab</a>
+<button id=c onclick="document.title=confirm('Sure?')?'yes':'no'">ask</button>
+<a id=d href="/file" download="got.bin">download</a>
+<script>document.title='Form';
+addEventListener('scroll',()=>{if(scrollY>50)document.title='scrolled'});</script>"#;
+
+/// Serves the pages of the tests, a thread for each connection.
+fn server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = format!("http://{}", listener.local_addr().expect("its address"));
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            thread::spawn(move || {
+                let Ok(reading) = stream.try_clone() else {
+                    return;
+                };
+                let mut lines = BufReader::new(reading).lines();
+                let Some(Ok(request)) = lines.next() else {
+                    return;
+                };
+                while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
+                let path = request.split(' ').nth(1).unwrap_or("/");
+                let (kind, body) = if path == "/" {
+                    ("text/html", FORM.to_string())
+                } else if let Some(query) = path.strip_prefix("/search?") {
+                    let query: String = query
+                        .chars()
+                        .filter(|c| c.is_ascii_alphanumeric() || "=+".contains(*c))
+                        .collect();
+                    ("text/html", format!("<title>Results {query}</title>Found"))
+                } else if path == "/file" {
+                    ("application/octet-stream", "data".to_string())
+                } else {
+                    ("text/html", "<title>Other</title>Another page".to_string())
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}; charset=utf-8\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            });
+        }
+    });
+    address
+}
+
+/// Updates the browser until `done` holds.
+fn until(browser: &mut FullBrowser, what: &str, done: impl Fn(&FullBrowser) -> bool) {
+    let start = Instant::now();
+    loop {
+        browser.update();
+        if done(browser) {
+            return;
+        }
+        assert!(
+            start.elapsed() < PATIENCE && !browser.is_closed(),
+            "waiting for {what}: title {:?}, address {:?}, message {:?}",
+            browser.title(),
+            browser.url(),
+            browser.message()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn press(browser: &mut FullBrowser, key: Key) -> Outcome {
+    browser.handle(&Event::Key(KeyEvent::press(key)))
+}
+
+fn with(browser: &mut FullBrowser, key: Key, ctrl: bool, alt: bool) -> Outcome {
+    let mut event = KeyEvent::press(key);
+    (event.ctrl, event.alt) = (ctrl, alt);
+    if ctrl || alt {
+        event.text = None;
+    }
+    browser.handle(&Event::Key(event))
+}
+
+fn write(browser: &mut FullBrowser, text: &str) {
+    for c in text.chars() {
+        press(browser, Key::Char(c));
+    }
+}
+
+fn mouse(browser: &mut FullBrowser, col: u16, row: u16, kind: MouseKind) {
+    browser.handle(&Event::Mouse(MouseEvent { col, row, kind }));
+}
+
+/// Clicks the cell over a place of the page: a column is 7 of its pixels and a row 14, under the two
+/// rows of bars.
+fn click(browser: &mut FullBrowser, x: u16, y: u16) {
+    let (col, row) = (x / 7, y / 14 + 2);
+    mouse(browser, col, row, MouseKind::Down(MouseButton::Left));
+    mouse(browser, col, row, MouseKind::Up(MouseButton::Left));
+}
+
+/// The characters of the screen.
+fn screen(browser: &mut FullBrowser) -> String {
+    let mut grid = CellGrid::new(COLS, ROWS);
+    browser.draw(&mut grid);
+    te_gfx::raster::to_text(&grid)
+}
+
+/// The process numbers whose command line names `folder`.
+#[cfg(target_os = "linux")]
+fn processes(folder: &Path) -> Vec<u32> {
+    let folder = folder.to_string_lossy().into_owned();
+    std::fs::read_dir("/proc")
+        .expect("/proc")
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|id| {
+            std::fs::read(format!("/proc/{id}/cmdline"))
+                .is_ok_and(|line| String::from_utf8_lossy(&line).contains(&folder))
+        })
+        .collect()
+}
+
+#[test]
+fn a_page_with_scripts_is_clicked_scrolled_and_searched_from() {
+    let temp = folder("use");
+    let Some(mut browser) = browser(&temp) else {
+        return;
+    };
+    let site = server();
+
+    browser.open(&format!("{site}/"));
+    until(&mut browser, "the script", |b| b.title() == "Form");
+    until(&mut browser, "a picture", |b| b.frame().is_some());
+
+    click(&mut browser, 40, 40);
+    until(&mut browser, "the click", |b| b.title() == "clicked");
+
+    mouse(&mut browser, 60, 20, MouseKind::WheelDown);
+    until(&mut browser, "the scroll", |b| b.title() == "scrolled");
+    for _ in 0..5 {
+        mouse(&mut browser, 60, 20, MouseKind::WheelUp);
+    }
+    thread::sleep(Duration::from_millis(600));
+
+    // The search box, written in and sent with Enter.
+    click(&mut browser, 40, 140);
+    write(&mut browser, "tern bird");
+    press(&mut browser, Key::Enter);
+    until(&mut browser, "the results", |b| {
+        b.title() == "Results q=tern+bird"
+    });
+
+    // The words of the page are on the screen as characters, and its address in the bar.
+    until(&mut browser, "the text", |b| !b.is_loading());
+    let start = Instant::now();
+    while !screen(&mut browser).contains("Found") {
+        assert!(start.elapsed() < PATIENCE, "{}", screen(&mut browser));
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert!(screen(&mut browser).contains("/search?q=tern+bird"));
+
+    with(&mut browser, Key::Left, false, true);
+    until(&mut browser, "the page before", |b| {
+        !b.url().contains("search")
+    });
+    with(&mut browser, Key::Right, false, true);
+    until(&mut browser, "the page after", |b| {
+        b.url().contains("search")
+    });
+
+    // The address bar.
+    with(&mut browser, Key::Char('l'), true, false);
+    write(&mut browser, &format!("{site}/other"));
+    press(&mut browser, Key::Enter);
+    until(&mut browser, "the other page", |b| b.title() == "Other");
+
+    assert_eq!(
+        with(&mut browser, Key::Char('q'), true, false),
+        Outcome::Quit
+    );
+    assert_eq!(
+        with(&mut browser, Key::Char('c'), true, false),
+        Outcome::Quit
+    );
+}
+
+#[test]
+fn tabs_questions_and_downloads() {
+    let temp = folder("tabs");
+    let Some(mut browser) = browser(&temp) else {
+        return;
+    };
+    let site = server();
+    browser.open(&format!("{site}/"));
+    until(&mut browser, "the page", |b| {
+        b.title() == "Form" && b.frame().is_some()
+    });
+
+    // A link that asks for a new tab opens one, shown at once.
+    click(&mut browser, 40, 220);
+    until(&mut browser, "the new tab", |b| {
+        b.tabs() == 2 && b.title() == "Other"
+    });
+    with(&mut browser, Key::Char('1'), false, true);
+    until(&mut browser, "the first tab", |b| b.title() == "Form");
+    with(&mut browser, Key::Char('2'), false, true);
+    with(&mut browser, Key::Char('w'), true, false);
+    until(&mut browser, "one tab", |b| {
+        b.tabs() == 1 && b.title() == "Form"
+    });
+    with(&mut browser, Key::Char('t'), true, false);
+    write(&mut browser, &format!("{site}/other"));
+    press(&mut browser, Key::Enter);
+    until(&mut browser, "a tab of one's own", |b| {
+        b.tabs() == 2 && b.title() == "Other"
+    });
+    with(&mut browser, Key::Char('w'), true, false);
+    until(&mut browser, "the form again", |b| b.title() == "Form");
+
+    click(&mut browser, 40, 280);
+    until(&mut browser, "the question", |b| {
+        b.question() == Some("Sure?")
+    });
+    assert!(screen(&mut browser).contains("The page says:"));
+    press(&mut browser, Key::Char('y'));
+    until(&mut browser, "the answer", |b| b.title() == "yes");
+
+    click(&mut browser, 40, 340);
+    until(&mut browser, "the refusal", |b| {
+        b.message()
+            .is_some_and(|m| m.starts_with("Download refused"))
+    });
+    thread::sleep(Duration::from_millis(500));
+    let saved = std::fs::read_dir(browser.profile().join("downloads")).map(Iterator::count);
+    assert_eq!(saved.ok(), Some(0));
+}
+
+#[test]
+fn a_video_plays_and_the_size_of_the_screen_is_followed() {
+    let temp = folder("video");
+    let video = temp.join("video.webm");
+    let made = Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-f", "lavfi", "-i"])
+        .args(["testsrc2=size=320x240:rate=15", "-t", "3", "-c:v", "libvpx"])
+        .arg(&video)
+        .status();
+    if !made.is_ok_and(|s| s.success()) {
+        say("skipped: no ffmpeg here to make a video with");
+        return;
+    }
+    let page = temp.join("video.html");
+    std::fs::write(
+        &page,
+        "<!doctype html><title>Video</title><body style='margin:0'>\
+         <video src=video.webm autoplay muted loop style='width:100%'></video>",
+    )
+    .expect("written");
+    let Some(mut browser) = browser(&temp) else {
+        return;
+    };
+    let file =
+        format!("file:///{}", page.to_string_lossy().trim_start_matches('/')).replace('\\', "/");
+    browser.open(&file);
+    until(&mut browser, "the page", |b| {
+        b.title() == "Video" && b.frame().is_some()
+    });
+
+    // The picture keeps changing.
+    let mut seen = Vec::new();
+    let start = Instant::now();
+    while seen.len() < 5 {
+        browser.update();
+        if let Some(frame) = browser.frame()
+            && seen.last() != Some(&*frame)
+        {
+            seen.push((*frame).clone());
+        }
+        assert!(start.elapsed() < PATIENCE, "{} pictures", seen.len());
+        thread::sleep(Duration::from_millis(30));
+    }
+
+    // A smaller screen asks for smaller pictures. Half blocks take two pixels a column.
+    let wide = browser.frame().expect("a picture").width();
+    browser.handle(&Event::Resize { cols: 50, rows: 20 });
+    until(&mut browser, "a smaller picture", |b| {
+        b.frame().is_some_and(|f| f.width() <= 100)
+    });
+    assert!(wide > 100, "{wide}");
+}
+
+#[test]
+fn closing_ends_the_browser_and_deletes_its_profile() {
+    let temp = folder("close");
+    let Some(mut browser) = browser(&temp) else {
+        return;
+    };
+    let profile = browser.profile().to_path_buf();
+    assert!(profile.starts_with(&temp) && profile.is_dir());
+    browser.update();
+    #[cfg(target_os = "linux")]
+    assert!(!processes(&profile).is_empty());
+    drop(browser);
+    assert!(!profile.exists());
+    #[cfg(target_os = "linux")]
+    {
+        let start = Instant::now();
+        while !processes(&profile).is_empty() {
+            assert!(start.elapsed() < PATIENCE, "{:?}", processes(&profile));
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+#[test]
+fn a_program_that_is_not_there_leaves_nothing() {
+    let temp = folder("missing");
+    for program in [PathBuf::from("chrome"), temp.join("no-such-browser")] {
+        let mut options = Options::new(program, as_written);
+        options.temp_dir = temp.clone();
+        assert!(FullBrowser::launch(options, 80, 24).is_err());
+    }
+    assert_eq!(std::fs::read_dir(&temp).expect("the folder").count(), 0);
+}
