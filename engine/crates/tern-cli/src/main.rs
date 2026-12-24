@@ -77,8 +77,10 @@ fn main() -> ExitCode {
             init_log();
             return web::run_web(args);
         }
+        Commands::Doctor { .. } | Commands::View(_) => {}
     }
     let result = match cli.command {
+        Commands::Doctor { glyphs } => doctor(glyphs),
         Commands::View(args) => {
             init_log();
             view::run_view(&args)
