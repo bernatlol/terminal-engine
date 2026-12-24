@@ -86,3 +86,17 @@ fn the_arguments_after_the_script_are_in_sys_argv() {
     );
     assert_eq!(output.status.code(), Some(0));
 }
+
+#[test]
+fn an_uncaught_keyboard_interrupt_of_the_scripts_own_exits_as_ctrl_c_does() {
+    let path = script(
+        "own_interrupt",
+        "class Stopped(KeyboardInterrupt):\n    pass\n\nraise Stopped(\"by hand\")\n",
+    );
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_tern"))
+        .arg("run")
+        .arg(&path)
+        .output()
+        .expect("tern runs");
+    assert_eq!(output.status.code(), Some(130));
+}

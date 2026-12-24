@@ -1,0 +1,29 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "terminal-engine"
+dynamic = ["version"]
+description = "Terminal Engine: a game and app engine that runs inside the terminal, from Python"
+requires-python = ">=3.10"
+license = "GPL-3.0-only"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Rust",
+    "Topic :: Games/Entertainment",
+]
+
+[project.urls]
+Repository = "https://github.com/bernatlol/terminal-engine"
+
+[tool.maturin]
+python-source = "python"
+module-name = "te._core"
+features = ["python", "device"]
+# A wheel for this machine: on Linux it uses the system's ALSA and udev, as `tern` does, instead of
+# carrying copies of them.
+compatibility = "linux"

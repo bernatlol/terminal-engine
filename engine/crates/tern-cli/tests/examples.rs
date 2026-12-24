@@ -84,6 +84,24 @@ fn assert_clean(name: &str, output: &Output) {
     );
 }
 
+/// The `main.py` of an example is its program for the Python package: the same source, which is
+/// valid in both languages (`tests/conformance/run.py` runs the two).
+#[test]
+fn each_has_the_same_program_in_python() {
+    for (name, project) in examples() {
+        let read = |file: &str| {
+            std::fs::read_to_string(project.join(file))
+                .unwrap_or_else(|e| panic!("{name}/{file}: {e}"))
+                .replace("\r\n", "\n")
+        };
+        assert_eq!(
+            read("main.py"),
+            read("main.tern"),
+            "{name}: copy main.tern to main.py"
+        );
+    }
+}
+
 #[test]
 fn each_runs_120_frames_and_shows_its_help() {
     for (name, project) in examples() {

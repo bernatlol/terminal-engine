@@ -50,7 +50,8 @@ These work and pass the automated tests, but are not complete or have not been t
 ## Later
 
 - A full browser mode that drives Edge or Chrome.
-- The same API from real Python, as a package (not published yet).
+- The Python package on PyPI, with wheels for each system (today it is built from the source: see
+  [DEVELOPMENT.md](docs/DEVELOPMENT.md#the-python-package)).
 - Networking and multiplayer.
 - Standalone builds, packages and native plugins, with permissions for scripts.
 - Tern Home, a desktop inside the terminal.
