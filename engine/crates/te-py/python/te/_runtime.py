@@ -259,7 +259,7 @@ class _NoInput(io.TextIOBase):
 
 
 _REFUSED = "input() and sys.stdin cannot be read while the game has the terminal"
-_owned = []
+_owned: list = []
 
 
 def _refuse_input(*args, **kwargs):

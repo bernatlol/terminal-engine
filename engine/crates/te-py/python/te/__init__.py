@@ -269,8 +269,9 @@ shapes = _submodule(
     Box=_nodes.Box,
     Sphere=_nodes.Sphere,
     Capsule=_nodes.Capsule,
+    Shape=_nodes._Shape,
 )
-physics = _submodule("physics", raycast=_nodes.raycast, overlap=_core.overlap)
+physics = _submodule("physics", raycast=_nodes.raycast, overlap=_core.overlap, Hit=_nodes.Hit)
 synth = _submodule("synth", Voice=_core.Synth)
 audio = _submodule("audio", bus=_core.bus)
 fs = _submodule(
