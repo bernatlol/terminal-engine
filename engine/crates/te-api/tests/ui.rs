@@ -885,4 +885,25 @@ fn a_web_view_browses_only_with_the_network_permission() {
         text.to_lowercase().contains("help") || text.contains("Keys"),
         "{text}"
     );
+
+    // The files of this computer are not pages for a program to show.
+    let secret = folder.write("secret.txt", "a-word-that-stays-on-disk");
+    let written = secret.display().to_string();
+    for address in [format!("file://{written}"), written] {
+        let project = Project::in_folder(folder.path()).unwrap();
+        let mut world = World::sized(project, 20, (80, 20), None);
+        let view = world.widget(C::WebView, "web", &[(P::Url, s(&address))]);
+        world.set(&view, P::Grow, V::Int(1));
+        world.show(&view);
+        world.script(|_, _| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            Vec::new()
+        });
+        world.run();
+        let text = world.text();
+        assert!(
+            !text.contains("a-word-that-stays-on-disk"),
+            "{address}: {text}"
+        );
+    }
 }

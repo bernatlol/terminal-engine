@@ -7,7 +7,7 @@
 //!
 //! What the user did is read in the logic step, and the script's functions are called from it.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use te_gfx::color::Palette;
@@ -672,8 +672,8 @@ fn arrange(e: &mut Engine) {
         .iter()
         .filter_map(|id| state.widgets.remove(id))
         .collect();
-    let widgets = &state.widgets;
 
+    let widgets = &state.widgets;
     // What each widget, and the screen, holds now.
     let mut shown = HashMap::new();
     let mut wanted: Vec<(WidgetId, Vec<WidgetId>)> = Vec::new();
@@ -688,11 +688,25 @@ fn arrange(e: &mut Engine) {
         ));
         shown.extend(children);
     }
+    // Before anything moves, so that a hidden dialog does not open where it is put.
+    for (&node, entry) in &mut state.widgets {
+        let visible = tree.visible(node) && shown.get(&node).copied().unwrap_or(true);
+        if entry.visible != visible {
+            entry.visible = visible;
+            ui.set_visible(entry.widget, visible);
+        }
+        let enabled = entry.usable && !tree.is_paused(node);
+        if entry.enabled != enabled {
+            entry.enabled = enabled;
+            ui.set_enabled(entry.widget, enabled);
+        }
+    }
     for entry in &gone {
         ui.set_children(entry.widget, &[]);
     }
     // First what leaves, so that nothing is refused for being above its new holder.
     for (widget, children) in &wanted {
+        let children: HashSet<&WidgetId> = children.iter().collect();
         let kept: Vec<WidgetId> = ui
             .children(*widget)
             .into_iter()
@@ -708,17 +722,7 @@ fn arrange(e: &mut Engine) {
         state.nodes.remove(&entry.widget);
     }
 
-    for (&node, entry) in &mut state.widgets {
-        let visible = tree.visible(node) && shown.get(&node).copied().unwrap_or(true);
-        if entry.visible != visible {
-            entry.visible = visible;
-            ui.set_visible(entry.widget, visible);
-        }
-        let enabled = entry.usable && !tree.is_paused(node);
-        if entry.enabled != enabled {
-            entry.enabled = enabled;
-            ui.set_enabled(entry.widget, enabled);
-        }
+    for (&node, entry) in &state.widgets {
         let title = entry.title.as_deref().unwrap_or_else(|| tree.name(node));
         ui.set_tab_title(entry.widget, title);
     }
@@ -1072,7 +1076,10 @@ fn read(ui: &Ui, entry: &Entry, property: Property) -> UiValue {
 /// Reads a property of a widget.
 pub fn get(shared: &Shared, node: NodeId, property: Property) -> ApiResult<UiValue> {
     shared.with(|e| {
-        lay_out(e);
+        // Only the focus depends on where things are on the screen.
+        if property == Property::Focused {
+            lay_out(e);
+        }
         let (ui, entry) = entry_of(&mut e.ui, &e.node.tree, node, property.name(), |c| {
             property.belongs(c)
         })?;
