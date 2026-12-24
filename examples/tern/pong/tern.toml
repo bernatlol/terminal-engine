@@ -1,0 +1,9 @@
+[project]
+name = "pong"
+version = "0.1.0"
+main = "main.tern"
+
+[window]
+title = "Pong"
+mode = "half"
+fps = 60

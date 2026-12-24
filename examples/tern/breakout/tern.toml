@@ -1,0 +1,9 @@
+[project]
+name = "breakout"
+version = "0.1.0"
+main = "main.tern"
+
+[window]
+title = "Breakout"
+mode = "half"
+fps = 60

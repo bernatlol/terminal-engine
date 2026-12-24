@@ -1,0 +1,9 @@
+[project]
+name = "maze"
+version = "0.1.0"
+main = "main.tern"
+
+[window]
+title = "Ghost maze"
+mode = "half"
+fps = 30

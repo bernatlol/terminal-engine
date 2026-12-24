@@ -1,0 +1,9 @@
+[project]
+name = "cube"
+version = "0.1.0"
+main = "main.tern"
+
+[window]
+title = "Spinning cube"
+mode = "quadrant"
+fps = 60
