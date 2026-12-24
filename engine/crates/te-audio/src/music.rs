@@ -86,6 +86,67 @@ impl Stream for Decoded {
     }
 }
 
+/// A WAV, OGG Vorbis, MP3 or FLAC file decoded frame by frame, for a player that moves about in it.
+pub struct FileDecoder {
+    stream: Box<dyn Stream>,
+    duration: Option<f64>,
+}
+
+impl std::fmt::Debug for FileDecoder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FileDecoder")
+            .field("rate", &self.rate())
+            .field("duration", &self.duration)
+            .finish()
+    }
+}
+
+impl FileDecoder {
+    /// Opens the file at its start. It is read whole, at most 256 MB of it.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, AudioError> {
+        let path = path.as_ref();
+        let in_file = |e: AudioError| e.in_file(path);
+        let Cleaned { bytes, frames } = {
+            let bytes = read_file(path)?;
+            contain(|| clean(bytes))
+                .unwrap_or_else(|| Err(AudioError::new("this file cannot be decoded")))
+                .map_err(in_file)?
+        };
+        let bytes: Arc<[u8]> = bytes.into();
+        let first = contain(|| decoder(bytes.clone()))
+            .unwrap_or_else(|| Err(AudioError::new("this file cannot be decoded")))
+            .map_err(in_file)?;
+        let rate = f64::from(first.sample_rate().get().max(1));
+        // An OGG says where it ends; the others are asked, and an MP3 may not know.
+        let duration = frames
+            .map(|frames| frames as f64 / rate)
+            .or_else(|| first.total_duration().map(|d| d.as_secs_f64()));
+        drop(first);
+        let stream = build(
+            Box::new(move || decoder(bytes.clone())),
+            false,
+            frames.unwrap_or(usize::MAX),
+        )
+        .map_err(in_file)?;
+        Ok(Self { stream, duration })
+    }
+
+    /// Frames per second.
+    pub fn rate(&self) -> u32 {
+        self.stream.rate()
+    }
+
+    /// Length in seconds, if the file says.
+    pub fn duration(&self) -> Option<f64> {
+        self.duration
+    }
+
+    /// The next left and right pair, or `None` at the end. A damaged file may end early.
+    pub fn frame(&mut self) -> Option<[f32; 2]> {
+        contain(|| self.stream.frame()).flatten()
+    }
+}
+
 fn build(open: Opener, looping: bool, end: usize) -> Result<Box<dyn Stream>, AudioError> {
     let reader =
         contain(&open).unwrap_or_else(|| Err(AudioError::new("this file cannot be decoded")))?;
@@ -219,5 +280,31 @@ fn fade_speed(seconds: f32) -> f32 {
         1.0 / seconds.min(crate::synth::MAX_SECONDS)
     } else {
         f32::INFINITY
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_decoded_frame_by_frame_to_its_end() {
+        let jukebox =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/assets/jukebox");
+        for name in ["music.ogg", "coin.wav"] {
+            let mut file = FileDecoder::open(jukebox.join(name)).expect(name);
+            let length = file.duration().expect("a length");
+            let mut frames = 0u64;
+            while file.frame().is_some() {
+                frames += 1;
+            }
+            let played = frames as f64 / f64::from(file.rate());
+            assert!(
+                (played - length).abs() < 0.05,
+                "{name}: {played} of {length}"
+            );
+        }
+        assert!(FileDecoder::open(jukebox.join("picture.png")).is_err());
+        assert!(FileDecoder::open(jukebox.join("missing.ogg")).is_err());
     }
 }

@@ -1,8 +1,10 @@
-//! `tern view`: shows a picture or a 3D model in the terminal, or renders it to files without one.
+//! `tern view`: shows a picture, a video, a sound or a 3D model in the terminal, or renders it to files
+//! without one.
 //!
 //! Where the terminal can show real pictures (Sixel, Kitty or iTerm2), a picture is shown as it is;
 //! elsewhere it is drawn with characters.
 
+mod media;
 mod model;
 
 use std::io;
@@ -28,8 +30,12 @@ use crate::output::{Outputs, default_colors, parse_colors, parse_size};
 /// Arguments of `tern view`.
 #[derive(clap::Args)]
 pub struct ViewArgs {
-    /// Picture (PNG, JPEG, GIF also animated, BMP, WebP) or 3D model (OBJ) to show
+    /// Picture (PNG, JPEG, GIF and PNG also animated, BMP, WebP), video or sound (with ffmpeg; WAV, MP3,
+    /// OGG and FLAC also without it) or 3D model (OBJ) to show
     file: PathBuf,
+    /// Where in a video or a sound to start, in seconds; with --snapshot, the moment saved
+    #[arg(long, value_name = "SECONDS")]
+    at: Option<f64>,
     /// Drawing mode: auto, pixel (the real picture), ascii, half, quadrant, sextant, braille, octant or
     /// mosaic [default: auto, which is pixel for a picture where the terminal can show it and mosaic
     /// elsewhere, and the finest block mode of the font for a model]
@@ -112,11 +118,27 @@ impl Painter {
         let (pw, ph) = settings.mode.cell_pixels();
         let area_width = u32::from(grid.cols()) * pw;
         let area_height = u32::from(grid.rows()) * ph;
-        let (width, height) = fit(
+        let size = fit(
             (image.width(), image.height()),
             (area_width, area_height),
             settings.mode.pixel_aspect(),
         );
+        self.paint_sized(image, size, settings, grid);
+        None
+    }
+
+    /// Draws `image` scaled to `size` pixels of the mode, centered in the grid.
+    fn paint_sized(
+        &mut self,
+        image: &Framebuffer,
+        (width, height): (u32, u32),
+        settings: Settings,
+        grid: &mut CellGrid,
+    ) {
+        let (pw, ph) = settings.mode.cell_pixels();
+        let area_width = u32::from(grid.cols()) * pw;
+        let area_height = u32::from(grid.rows()) * ph;
+        let (width, height) = (width.min(area_width), height.min(area_height));
         // Offsets on whole cells, so that the edges of the picture stay clean.
         let left = (area_width - width) / 2 / pw * pw;
         let top = (area_height - height) / 2 / ph * ph;
@@ -134,7 +156,6 @@ impl Painter {
             ..EncodeOptions::default()
         };
         self.encoder.encode(&canvas, settings.mode, &options, grid);
-        None
     }
 }
 
@@ -332,10 +353,29 @@ fn without_pictures(
     Some("no real pictures here")
 }
 
+/// Whether a file is shown as a picture: by its name, so that a damaged one is reported as such, or else
+/// by what it holds.
+fn is_picture(file: &std::path::Path) -> bool {
+    let kind = file
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase());
+    matches!(
+        kind.as_deref(),
+        Some("png" | "apng" | "jpg" | "jpeg" | "gif" | "bmp" | "webp")
+    ) || te_gfx::io::is_picture(file)
+}
+
 /// Runs the command.
 pub fn run_view(args: &ViewArgs) -> io::Result<()> {
     if model::is_model(&args.file) {
         return model::run_model(args);
+    }
+    if !is_picture(&args.file) {
+        let caps = terminal_caps(args);
+        if probe::interrupted() {
+            return Ok(());
+        }
+        return media::run_media(args, &caps, wants_files(args));
     }
     let frames = te_gfx::io::load_frames(&args.file).map_err(io::Error::other)?;
     let caps = terminal_caps(args);

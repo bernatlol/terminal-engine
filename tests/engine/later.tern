@@ -1,8 +1,7 @@
 # What is named and not built yet says so.
 import te
 
-names = [te.net.get, te.net.post, te.net.websocket, te.net.Server, te.net.Client, te.web.open,
-         te.media.Video]
+names = [te.net.get, te.net.post, te.net.websocket, te.net.Server, te.net.Client, te.web.open]
 for name in names:
     try:
         name()

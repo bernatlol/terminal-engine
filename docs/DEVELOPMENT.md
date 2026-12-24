@@ -18,8 +18,8 @@ and [DESIGN.md](DESIGN.md) for how it all fits together.
   `build-essential pkg-config libasound2-dev libudev-dev`.
 - **CPython 3.14** to run the tests that compare Tern with Python.
 - **Edge, Chrome or Chromium** for the full browser and its tests; without one they are skipped, and say so.
-- ffmpeg is not needed to build or run. One test of the full browser makes a video with it, and is skipped
-  without it.
+- **ffmpeg** (with `ffprobe`), to play videos: `winget install ffmpeg` on Windows, `apt install ffmpeg` on
+  Ubuntu. Everything else works without it, and the tests that need it say that they are skipped.
 
 ## Build and check
 
@@ -90,8 +90,9 @@ hand on Linux, with PowerShell 7.
 | `tern --version` | Shows the version. |
 | `tern doctor` | Terminal diagnostic: type, size, color, images and a glyph test. |
 | `tern doctor --glyphs` | Repeats the glyph test even if the answers are already saved. |
-| `tern view FILE` | Shows a picture (PNG, JPEG, GIF, BMP, WebP) or an OBJ model. |
-| `tern view FILE --mode half --size 160x40 --snapshot out/shot.png` | Saves what would be shown as a PNG, without a terminal. `--text` and `--ansi` save the characters. |
+| `tern view FILE` | Shows a picture (PNG, JPEG, GIF, BMP, WebP) or an OBJ model, or plays a video or a sound file. |
+| `tern view clip.mp4` | Plays a video or a sound file. Space pauses, left and right seek 5 s (Page Up and Down 60 s), up and down set the volume, `[` and `]` the speed, M mutes, 1-8 the drawing mode, D dithering, C colors, Q quits. |
+| `tern view FILE --mode half --size 160x40 --snapshot out/shot.png` | Saves what would be shown as a PNG, without a terminal. `--text` and `--ansi` save the characters. `--at SECONDS` picks the moment of a video. |
 | `tern run SCRIPT.tern [ARGS]` | Runs a Tern script. What follows the script is its `sys.argv`; options of `tern`, such as `--memory-limit 2G`, go before it. |
 | `tern run --headless --frames 60 --snapshot out game.tern` | Runs a game without a terminal and writes the last frame as `out/frame.png`, `.txt` and `.ans`. `--keys`, `--size`, `--mode`, `--colors` and `--seed` also go before the script; `tern run --help` lists them. `--keys` takes modifiers too, as `ctrl+s`, or held with `+ctrl` and `-ctrl`. With no script, or a folder, it runs `main.tern`. |
 | `tern new NAME` | Makes the project `NAME/` to start from: `tern.toml`, `main.tern` and `assets/`. `--template` is `2d` (the usual one), `3d` or `app`. It writes nothing over. |
@@ -261,6 +262,7 @@ the new one brings it back.
 | `Ghost maze.bat` | A 3D maze with a ghost, in Tern | up and down or W S, left and right or mouse, A D (sideways), M map, N new maze, 1-7, Q or Esc |
 | `Tern cube.bat` | A spinning cube, in Tern | drag or arrows, W S or wheel, Space, F wires, 1-7, Q or Esc |
 | `Tern picture viewer.bat` | The sample pictures, or the files and folders dragged onto it | arrows, + and -, W A S D, 0, 1-8, C colors, X dithering, Q or Esc |
+| `Music player.bat` | A music player, in Tern: the sample songs, or the files and folders dragged onto it; the next song starts by itself | Enter or Space (play or pause), N, B, R, + and -, Tab, Q or Esc |
 | `Tern platformer.bat` | A 2D platformer, in Tern | A D or side arrows, Space, W or up (jump), R, Q or Esc |
 | `Tern shooter.bat` | A small first-person shooter, in Tern | W S or up and down arrows, A D (sideways), side arrows or mouse (turn), Space, F, Enter or click (shoot), M map, R, Q or Esc |
 | `Tern options menu.bat` | A small game with an options menu, in Tern | arrows, W A S D or mouse, Space, Esc (menu), Q. In the menu: up and down (choose), left and right (change), Tab, Enter |

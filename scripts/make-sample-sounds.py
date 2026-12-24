@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Makes the sounds and pictures of the jukebox example, and the tones the decoder tests read.
+"""Makes the sounds and pictures of the jukebox example, the songs of the music player, and the tones the
+decoder tests read.
 
 Everything is computed here: no one else's material. The files are committed, so this only needs to
 run after a change. It needs Python and, for the OGG, MP3 and FLAC files, ffmpeg on the PATH.
@@ -20,6 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 JUKEBOX = ROOT / "examples" / "assets" / "jukebox"
+SONGS = ROOT / "examples" / "tern" / "music" / "songs"
 TEST_DATA = ROOT / "engine" / "crates" / "te-audio" / "tests" / "data"
 RATE = 22050
 
@@ -85,6 +87,28 @@ def music():
             loud = 0.18 if eighth % 4 == 2 else 0.05
             drum += [s * loud * math.exp(-i / (0.02 * RATE)) for i, s in enumerate(hit)]
     return [a + b + c for a, b, c in zip(melody, bass, drum)]
+
+
+def song(beat, chords, steps, lead):
+    """A short tune over `chords`, one per bar: the notes of `steps` on top and a bass under them."""
+    melody, bass = [], []
+    for bar, chord in enumerate(chords):
+        for i, step in enumerate(steps[bar % len(steps)]):
+            if step is None:
+                melody += [0.0] * int(beat * RATE)
+            else:
+                melody += tone(beat, note_frequency(chord[step % 3] + 12 * (step // 3)), lead, 0.22)
+            bass += tone(beat, note_frequency(chord[0] - 12), "triangle", 0.30 if i % 4 == 0 else 0.18)
+    return [a + b for a, b in zip(melody, bass)]
+
+
+def songs():
+    c, g, am, f = (-9, -5, -2), (-14, -10, -7), (-12, -9, -5), (-16, -12, -9)
+    return {
+        "1 morning": song(0.2, [c, g, am, f] * 3, [[3, 4, 5, 4, 3, None, 5, None], [5, 4, 3, 4, 5, 6, 5, None]], "pulse"),
+        "2 lullaby": song(0.4, [f, c, g, c] * 2, [[5, None, 4, 3], [4, None, 3, None]], "triangle"),
+        "3 chase": song(0.12, [am, am, f, g] * 4, [[3, 5, 4, 5, 6, 5, 4, 5], [7, 6, 5, 4, 3, 4, 5, 6]], "square"),
+    }
 
 
 def write_png(path, width, height, pixel):
@@ -154,6 +178,7 @@ def main():
         sys.exit("ffmpeg is needed for the OGG, MP3 and FLAC files")
     JUKEBOX.mkdir(parents=True, exist_ok=True)
     TEST_DATA.mkdir(parents=True, exist_ok=True)
+    SONGS.mkdir(parents=True, exist_ok=True)
     write_wav(JUKEBOX / "coin.wav", coin())
     write_wav(JUKEBOX / "jump.wav", jump())
     write_wav(JUKEBOX / "laser.wav", laser())
@@ -163,13 +188,17 @@ def main():
         source = Path(work) / "music.wav"
         write_wav(source, music())
         convert(source, JUKEBOX / "music.ogg", "-c:a", "libvorbis", "-q:a", "2")
+        for name, samples in songs().items():
+            source = Path(work) / "song.wav"
+            write_wav(source, samples)
+            convert(source, SONGS / f"{name}.ogg", "-c:a", "libvorbis", "-q:a", "2")
         # A quarter of a second of a 441 Hz square wave: 50 samples per period.
         source = Path(work) / "tone.wav"
         write_wav(source, [0.5 if i % 50 < 25 else -0.5 for i in range(RATE // 4)])
         convert(source, TEST_DATA / "tone.ogg", "-c:a", "libvorbis", "-q:a", "4")
         convert(source, TEST_DATA / "tone.mp3", "-c:a", "libmp3lame", "-b:a", "64k")
         convert(source, TEST_DATA / "tone.flac", "-c:a", "flac")
-    for folder in (JUKEBOX, TEST_DATA):
+    for folder in (JUKEBOX, SONGS, TEST_DATA):
         for path in sorted(folder.iterdir()):
             print(f"{path.relative_to(ROOT)}: {path.stat().st_size} bytes")
 

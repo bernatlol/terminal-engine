@@ -19,5 +19,6 @@ and its consequences. Number 012 is not used.
 - [015 · The light browser](015-light-browser.md)
 - [016 · Modules, the standard library, the prompt and the limits of a script](016-modules-standard-library-and-interruption.md)
 - [017 · The engine's public API, in Rust](017-engine-api.md)
+- [020 · Video and sound files through ffmpeg](020-multimedia.md)
 - [021 · What `tern fmt` may write, and where the help of `te` comes from](021-developer-tools.md)
 - [023 · The full browser](023-full-browser.md)

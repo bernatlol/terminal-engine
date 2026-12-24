@@ -8,7 +8,7 @@ Where Terminal Engine stands and where it is going. There is no release yet. The
 - **The terminal**: detection of what it can show, `tern doctor`, fast redrawing of only what changed, and the
   terminal given back as it was.
 - **2D graphics**: seven character modes, dithering and reduced palettes, `tern view` for pictures and
-  animated GIFs.
+  animated GIFs and PNGs.
 - **Input and game loop**: held keys, mouse, a fixed-step loop and a performance overlay.
 - **Tern, the language core**: functions, classes, exceptions, generators, `async`/`await`, `with` and the
   basic types, run with `tern run` and compared against CPython 3.14, with fast attribute and method lookups.
@@ -44,6 +44,9 @@ These work and pass the automated tests, but are not complete or have not been t
   videos, clicking, typing, tabs, back and forward, from a new empty profile each time
   ([ADR 023](docs/decisions/023-full-browser.md)). Run on Linux with Chromium only. Missing: find, bookmarks,
   uploads, and opening it from a script.
+- **Video and sound files**: `tern view` plays them with pause, seek, speed and volume, `te.media.Video`
+  in Tern, and a music player in `examples/tern/music/`. Videos need `ffmpeg`
+  ([ADR 020](docs/decisions/020-multimedia.md)).
 - **Tools for Tern**: `tern check`, `tern fmt`, `tern doc`, the language server, the VS Code extension and,
   on Windows, running `.tern` files with a double click.
 
@@ -53,7 +56,6 @@ These work and pass the automated tests, but are not complete or have not been t
 
 ## Later
 
-- Video and a music player.
 - The same API from real Python, as a package (not published yet).
 - Networking and multiplayer.
 - Standalone builds, packages and native plugins, with permissions for scripts.
@@ -66,11 +68,17 @@ projects.
 ## Known limits
 
 - Made for Windows, with automated tests on Windows and Linux. The newer parts (3D and the model viewer,
-  sound, widgets, the platformer and the shooter, real pictures, the web browser, `tern check`, the VS Code
+  sound, video, widgets, the platformer and the shooter, real pictures, the web browser, `tern check`, the VS Code
   extension, the double click on `.tern` files and the examples written in Tern) have not been tried by hand on Windows yet: reports are welcome.
 - Most terminals on Linux do not say when a key is let go: there a tapped key counts as held for about half a
   second (and a second tap in that time is not noticed), which makes the paddles of pong and breakout move in
   long steps.
+- Videos, and sounds other than WAV, OGG Vorbis, MP3 and FLAC, need `ffmpeg` installed and on the `PATH`.
+  Without it a faster speed also raises the tone.
+- Seeking in MPEG and OGG videos takes a moment, and shows a wrong picture for a while in the rare file whose
+  complete pictures are more than 20 s apart.
+- Windows cuts a name with `& = , ;` and no spaces into pieces when it is dropped on `Music player.bat` (and
+  other launchers): rename the file, or drag the folder it is in.
 - The light web browser shows pages that need JavaScript only as far as they go without it, and its layout is
   approximate: it is made to read pages, not to look like them.
 - In the full browser drawn with characters, the words are written over the picture of the page where they are:

@@ -1,11 +1,12 @@
 //! Reading and writing image files: PNG, JPEG, GIF (also animated), BMP and WebP.
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Cursor, Seek};
+use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::Path;
 use std::time::Duration;
 
 use image::codecs::gif::GifDecoder;
+use image::codecs::png::PngDecoder;
 use image::metadata::Orientation;
 use image::{
     AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbaImage,
@@ -122,25 +123,68 @@ fn decode<R: BufRead + Seek>(
     to_framebuffer(path, &img.to_rgba8())
 }
 
-/// Loads all the frames of an animated GIF. Other files give a single frame.
+/// Whether the file holds a picture of a kind this crate reads, by its first bytes.
+pub fn is_picture(path: impl AsRef<Path>) -> bool {
+    let path = path.as_ref();
+    // Not a pipe or a device: reading one could wait for ever.
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    let mut start = Vec::new();
+    File::open(path).is_ok_and(|file| file.take(64).read_to_end(&mut start).is_ok())
+        && image::guess_format(&start).is_ok_and(|format| format.reading_enabled())
+}
+
+/// Loads all the frames of an animated GIF or PNG (APNG). Other files give a single frame.
 pub fn load_frames(path: impl AsRef<Path>) -> Result<Vec<Frame>, ImageError> {
     let path = path.as_ref();
-    if open(path)?.format() != Some(ImageFormat::Gif) {
-        return Ok(vec![Frame {
-            image: load(path)?,
-            delay: Duration::ZERO,
-        }]);
+    let format = open(path)?.format();
+    let file = || {
+        File::open(path)
+            .map(BufReader::new)
+            .map_err(|e| fail(path, e))
+    };
+    match format {
+        Some(ImageFormat::Gif) => {
+            let mut decoder = GifDecoder::new(file()?).map_err(|e| fail(path, e))?;
+            decoder.set_limits(limits()).map_err(|e| fail(path, e))?;
+            return animation(path, decoder);
+        }
+        Some(ImageFormat::Png) => {
+            let decoder = PngDecoder::with_limits(file()?, limits()).map_err(|e| fail(path, e))?;
+            if decoder.is_apng().map_err(|e| fail(path, e))? {
+                // Its canvas is made before the first frame: refused here if it is too large.
+                limits()
+                    .reserve(decoder.total_bytes())
+                    .map_err(|e| fail(path, e))?;
+                return animation(path, decoder.apng().map_err(|e| fail(path, e))?);
+            }
+        }
+        _ => {}
     }
-    let file = File::open(path).map_err(|e| fail(path, e))?;
-    let mut decoder = GifDecoder::new(BufReader::new(file)).map_err(|e| fail(path, e))?;
-    decoder.set_limits(limits()).map_err(|e| fail(path, e))?;
+    Ok(vec![Frame {
+        image: load(path)?,
+        delay: Duration::ZERO,
+    }])
+}
+
+/// The frames of an animation, as many as fit in the limits.
+fn animation<'a>(
+    path: &Path,
+    decoder: impl AnimationDecoder<'a>,
+) -> Result<Vec<Frame>, ImageError> {
     let mut frames = Vec::new();
     let mut total = 0u64;
     for frame in decoder.into_frames().take(MAX_FRAMES) {
-        let frame = frame.map_err(|e| fail(path, e))?;
+        let frame = match frame {
+            Ok(frame) => frame,
+            // A file cut short still shows what came whole.
+            Err(_) if !frames.is_empty() => break,
+            Err(e) => return Err(fail(path, e)),
+        };
         let (ms, per) = frame.delay().numer_denom_ms();
         let mut delay = Duration::from_millis(u64::from(ms / per.max(1)));
-        // Browsers show very small delays as 100 ms; many GIFs rely on it.
+        // Browsers show very small delays as 100 ms; many animations rely on it.
         if delay < Duration::from_millis(20) {
             delay = Duration::from_millis(100);
         }
@@ -223,6 +267,92 @@ mod tests {
         // A zero delay means "as fast as browsers do": 100 ms.
         assert_eq!(frames[1].delay, Duration::from_millis(100));
         assert_eq!(load(&path).unwrap(), frames[0].image);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// A 2 x 1 APNG of two frames, red for 250 ms and then blue, written byte by byte: the `image`
+    /// crate reads them and does not write them.
+    fn apng(width: u32) -> Vec<u8> {
+        fn crc(bytes: &[u8]) -> u32 {
+            !bytes.iter().fold(!0u32, |mut crc, &b| {
+                crc ^= u32::from(b);
+                for _ in 0..8 {
+                    crc = (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg());
+                }
+                crc
+            })
+        }
+        fn chunk(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
+            out.extend((data.len() as u32).to_be_bytes());
+            let start = out.len();
+            out.extend(kind);
+            out.extend(data);
+            let sum = crc(&out[start..]);
+            out.extend(sum.to_be_bytes());
+        }
+        /// One line of a 2 x 1 RGB picture, as a zlib stream of one stored block.
+        fn pixels(color: [u8; 3]) -> Vec<u8> {
+            let mut line = vec![0];
+            line.extend(color);
+            line.extend(color);
+            let (mut a, mut b) = (1u32, 0u32);
+            for &byte in &line {
+                a = (a + u32::from(byte)) % 65521;
+                b = (b + a) % 65521;
+            }
+            let mut out = vec![0x78, 0x01, 1, 7, 0, 0xf8, 0xff];
+            out.extend(&line);
+            out.extend(((b << 16) | a).to_be_bytes());
+            out
+        }
+        let control = |number: u32, delay: u16| {
+            let mut data = number.to_be_bytes().to_vec();
+            for value in [2u32, 1, 0, 0] {
+                data.extend(value.to_be_bytes());
+            }
+            data.extend(delay.to_be_bytes());
+            data.extend(1000u16.to_be_bytes());
+            data.extend([0, 0]);
+            data
+        };
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut header = width.to_be_bytes().to_vec();
+        header.extend(1u32.to_be_bytes());
+        header.extend([8, 2, 0, 0, 0]);
+        chunk(&mut out, b"IHDR", &header);
+        chunk(&mut out, b"acTL", &[0, 0, 0, 2, 0, 0, 0, 0]);
+        chunk(&mut out, b"fcTL", &control(0, 250));
+        chunk(&mut out, b"IDAT", &pixels([255, 0, 0]));
+        chunk(&mut out, b"fcTL", &control(1, 400));
+        let mut second = 2u32.to_be_bytes().to_vec();
+        second.extend(pixels([0, 0, 255]));
+        chunk(&mut out, b"fdAT", &second);
+        chunk(&mut out, b"IEND", &[]);
+        out
+    }
+
+    #[test]
+    fn animated_pngs_give_every_frame_and_its_delay() {
+        let path = temp("anim.png");
+        std::fs::write(&path, apng(2)).unwrap();
+        assert!(is_picture(&path));
+        let frames = load_frames(&path).unwrap();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].image.get(1, 0), Some(Rgba::rgb(255, 0, 0)));
+        assert_eq!(frames[1].image.get(0, 0), Some(Rgba::rgb(0, 0, 255)));
+        assert_eq!(frames[0].delay, Duration::from_millis(250));
+        assert_eq!(frames[1].delay, Duration::from_millis(400));
+        // Loaded as one picture, it is the first.
+        assert_eq!(load(&path).unwrap(), frames[0].image);
+        // Cut after the first frame: that one still shows.
+        let whole = apng(2);
+        std::fs::write(&path, &whole[..whole.len() - 30]).unwrap();
+        assert_eq!(load_frames(&path).unwrap().len(), 1);
+        // One that declares an enormous canvas is refused.
+        std::fs::write(&path, apng(1_000_000)).unwrap();
+        assert!(load_frames(&path).is_err());
+        std::fs::write(&path, b"not a picture at all").unwrap();
+        assert!(!is_picture(&path));
         std::fs::remove_file(path).unwrap();
     }
 
