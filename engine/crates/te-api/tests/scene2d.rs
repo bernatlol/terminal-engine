@@ -531,10 +531,13 @@ fn hostile_places_and_maps_draw_nothing_wrong() {
         ErrorKind::Index
     );
 
-    for (at, x) in [f64::NAN, f64::INFINITY, -1.0e300, 1.0e300]
-        .into_iter()
-        .enumerate()
-    {
+    let (_, plain) = world.add(Kind2D::Node2D, "plain", None);
+    for x in [f64::NAN, f64::INFINITY] {
+        let at = Vector::V2(DVec2::splat(x));
+        let refused = node::set_vector(&shared, plain.id(), Field::Position, at);
+        assert_eq!(kind_of(refused), ErrorKind::Value);
+    }
+    for (at, x) in [-1.0e300, 1.0e300].into_iter().enumerate() {
         for kind in [
             Kind2D::Sprite,
             Kind2D::Label,
@@ -565,7 +568,7 @@ fn hostile_places_and_maps_draw_nothing_wrong() {
         }
     }
     let (_, camera) = world.add(Kind2D::Camera2D, "camera", None);
-    world.place(&camera, 1.0e300, f64::NAN);
+    world.place(&camera, 1.0e300, -1.0e300);
     world.run();
 }
 
