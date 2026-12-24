@@ -14,6 +14,7 @@ mod string;
 use super::Vm;
 use super::error::{VmResult, type_error};
 use super::object::{Object, TypeId};
+use super::stdlib;
 use super::value::{Args, Native, Value};
 
 /// A table of methods, searched by name.
@@ -28,7 +29,14 @@ pub(super) use methods;
 
 /// The method `name` of a type.
 pub(super) fn find_method(id: TypeId, name: &str) -> Option<&'static Native> {
-    method_table(id).iter().find(|native| native.name == name)
+    let own = method_table(id).iter().find(|native| native.name == name);
+    match id {
+        // The kinds of `dict` have the methods of `dict` too.
+        TypeId::DefaultDict | TypeId::OrderedDict | TypeId::Counter => {
+            own.or_else(|| find_method(TypeId::Dict, name))
+        }
+        _ => own,
+    }
 }
 
 /// The methods of a type.
@@ -39,6 +47,10 @@ pub(super) fn method_table(id: TypeId) -> &'static [Native] {
         TypeId::Tuple => sequence::TUPLE,
         TypeId::Range => sequence::RANGE,
         TypeId::Dict => mapping::DICT,
+        TypeId::Deque => stdlib::DEQUE,
+        TypeId::DefaultDict => stdlib::DEFAULTDICT,
+        TypeId::OrderedDict => stdlib::ORDEREDDICT,
+        TypeId::Counter => stdlib::COUNTER,
         TypeId::Set => mapping::SET,
         TypeId::FrozenSet => mapping::FROZENSET,
         TypeId::DictKeys | TypeId::DictItems => mapping::VIEW,
@@ -54,10 +66,15 @@ pub(super) fn method_table(id: TypeId) -> &'static [Native] {
 
 /// Methods that belong to the class, not to its instances: they do not receive an object.
 pub(super) fn is_class_method(id: TypeId, name: &str) -> bool {
-    matches!(
-        (id, name),
-        (TypeId::Dict, "fromkeys") | (TypeId::Str, "maketrans")
-    )
+    match id {
+        TypeId::DefaultDict | TypeId::OrderedDict | TypeId::Counter => {
+            stdlib::is_dict_class_method(name)
+        }
+        _ => matches!(
+            (id, name),
+            (TypeId::Dict, "fromkeys") | (TypeId::Str, "maketrans")
+        ),
+    }
 }
 
 impl Vm {

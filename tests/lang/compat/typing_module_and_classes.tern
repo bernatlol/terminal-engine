@@ -1,0 +1,31 @@
+import typing
+from typing import List
+from dataclasses import dataclass
+
+Grid = List[List[int]]
+
+
+@dataclass
+class Board:
+    cells: typing.List[int]
+    title: typing.Optional[str] = None
+
+
+class Stack:
+    items: List[str]
+
+    def __init__(self) -> None:
+        self.items = []
+
+    def push(self, item: str) -> "Stack":
+        self.items.append(item)
+        return self
+
+
+def blank(w: int, h: int) -> Grid:
+    return [[0] * w for _ in range(h)]
+
+
+print(blank(3, 2))
+print(Board([1, 2]), Board([], "t"))
+print(Stack().push("a").push("b").items)

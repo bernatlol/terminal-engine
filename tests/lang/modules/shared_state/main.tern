@@ -1,0 +1,11 @@
+import counter
+from counter import value, history
+import worker
+
+value_at_import = value
+counter.bump()
+worker.work()
+print(value_at_import, value, counter.value)
+print(history, counter.history is history)
+counter.value = 100
+print(worker.work(), counter.history)

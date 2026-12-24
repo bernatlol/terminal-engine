@@ -1,0 +1,9 @@
+import json
+
+for text in ["null", "true", "false", "7", "-7", "2.5", "-0.0", "1e3", "1E-2", '"s"', "[]", "{}"]:
+    value = json.loads(text)
+    print(repr(text), "->", repr(value), type(value).__name__)
+print(json.loads("  [1, 2.0, \"3\", [null], {\"a\": false}]  "))
+print(json.loads('{"a": 1, "b": 2, "a": 3}'))
+print(json.loads("[Infinity, -Infinity, NaN]"))
+print(json.loads("\n\t {\r\n \"k\" : [ 1 , 2 ] } \n"))

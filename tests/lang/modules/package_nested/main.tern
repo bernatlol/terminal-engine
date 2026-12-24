@@ -1,0 +1,9 @@
+import game.actors.hero
+
+print(game.actors.hero.Hero().describe())
+print(game.TITLE, game.config.SPEED, game.actors.base.Actor().describe())
+from game.actors import hero as h
+import game.actors.base as base
+
+print(h is game.actors.hero, issubclass(h.Hero, base.Actor))
+print(h.__name__, base.__name__)

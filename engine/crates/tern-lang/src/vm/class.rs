@@ -168,6 +168,8 @@ pub enum Layout {
     Exception(ExcKind),
     /// A native class of the host, or a class derived from one.
     Native(u32),
+    /// A class made by `collections.namedtuple`, or derived from one: its objects are tuples.
+    NamedTuple,
 }
 
 #[derive(Debug)]
@@ -186,6 +188,9 @@ pub struct Class {
     /// The class itself and then its ancestors, down to `object`.
     pub mro: Box<[ObjRef]>,
     pub attrs: Attrs,
+    /// The class of this class, when it is not `type`: its special methods answer for the class
+    /// itself. Only `enum` uses it.
+    pub meta: Option<ObjRef>,
 }
 
 impl Class {
@@ -225,6 +230,7 @@ fn builtin_class(heap: &mut Heap, name: &str, layout: Layout, base: Option<ObjRe
         layout,
         mro: Box::default(),
         attrs: Attrs::default(),
+        meta: None,
     })));
     let mro: Vec<ObjRef> = std::iter::once(class).chain(ancestors).collect();
     if let Object::Class(data) = heap.get_mut(class) {
@@ -245,6 +251,20 @@ pub(super) fn builtin_classes(heap: &mut Heap) -> (Vec<ObjRef>, Vec<ObjRef>) {
             builtin_class(heap, id.name(), Layout::Builtin(id), Some(object))
         };
         types.push(class);
+    }
+    for id in TypeId::ALL {
+        let class = types[id as usize];
+        if let Object::Class(data) = heap.get_mut(class) {
+            data.module = id.module().into();
+        }
+    }
+    // The kinds of `dict` inherit from it.
+    let dict = types[TypeId::Dict as usize];
+    for id in [TypeId::DefaultDict, TypeId::OrderedDict, TypeId::Counter] {
+        let class = types[id as usize];
+        if let Object::Class(data) = heap.get_mut(class) {
+            data.mro = Box::new([class, dict, object]);
+        }
     }
     // `bool` inherits from `int`.
     let int = types[TypeId::Int as usize];
@@ -283,9 +303,9 @@ impl Vm {
 
     /// The class of any value: what `type(value)` returns.
     pub(super) fn class_of(&self, value: Value) -> ObjRef {
-        match self.heap.object(value) {
-            Some(Object::Instance(instance)) => instance.class,
-            _ => self.types[self.type_of(value) as usize],
+        match self.instance_class(value) {
+            Some(class) => class,
+            None => self.types[self.type_of(value) as usize],
         }
     }
 

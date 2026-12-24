@@ -53,6 +53,8 @@ impl Vm {
                 size: set.len(),
             },
             Object::Instance(_) => return self.instance_iterator(value),
+            Object::Deque(_) => return self.deque_iterator(value, false),
+            Object::Class(class) if class.meta.is_some() => return self.instance_iterator(value),
             _ => return Err(not_iterable(self)),
         };
         Ok(self.heap.value(Object::Iter(iter)))
@@ -221,6 +223,34 @@ impl Vm {
             unreachable!("checked by next_item");
         };
         match iter {
+            &Iter::Deque {
+                deque,
+                index,
+                version,
+                reverse,
+            } => {
+                let Object::Deque(data) = self.heap.get(deque) else {
+                    unreachable!("the iterator of a deque holds one");
+                };
+                if data.version != version {
+                    return Err(error(
+                        ExcKind::RuntimeError,
+                        "deque mutated during iteration",
+                    ));
+                }
+                let at = if reverse {
+                    data.items.len().checked_sub(index + 1)
+                } else {
+                    Some(index)
+                };
+                let item = at.and_then(|at| data.items.get(at).copied());
+                if item.is_some()
+                    && let Object::Iter(Iter::Deque { index, .. }) = self.heap.get_mut(r)
+                {
+                    *index += 1;
+                }
+                Ok(item)
+            }
             &Iter::Seq { object, index } => {
                 let item = match self.heap.get(object) {
                     Object::List(items) => items.get(index).copied(),

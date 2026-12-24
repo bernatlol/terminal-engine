@@ -813,11 +813,11 @@
           "name": "support.type.tern"
         },
         {
-          "match": "\\b(?:BaseException|Exception|ArithmeticError|ZeroDivisionError|OverflowError|LookupError|IndexError|KeyError|ValueError|TypeError|NameError|UnboundLocalError|AttributeError|ImportError|ModuleNotFoundError|RuntimeError|RecursionError|NotImplementedError|StopIteration|StopAsyncIteration|AssertionError|OSError|FileNotFoundError|PermissionError|KeyboardInterrupt|SystemExit|TimeoutError|EOFError|MemoryError|GeneratorExit)\\b",
+          "match": "\\b(?:BaseException|Exception|ArithmeticError|ZeroDivisionError|OverflowError|LookupError|IndexError|KeyError|ValueError|TypeError|NameError|UnboundLocalError|AttributeError|ImportError|ModuleNotFoundError|RuntimeError|RecursionError|NotImplementedError|StopIteration|StopAsyncIteration|AssertionError|OSError|FileNotFoundError|PermissionError|KeyboardInterrupt|SystemExit|TimeoutError|EOFError|MemoryError|GeneratorExit|SyntaxError|IndentationError|TabError|FileExistsError|IsADirectoryError|NotADirectoryError)\\b",
           "name": "support.type.exception.tern"
         },
         {
-          "match": "\\b(?:abs|all|any|ascii|bin|callable|chr|dir|divmod|enumerate|filter|format|getattr|hasattr|hash|hex|id|input|isinstance|issubclass|iter|len|map|max|min|next|oct|open|ord|pow|print|repr|reversed|round|setattr|sorted|sum|super|zip)\\b(?=\\s*\\()",
+          "match": "\\b(?:abs|all|any|ascii|bin|callable|chr|delattr|dir|divmod|enumerate|filter|format|getattr|hasattr|hash|hex|id|input|isinstance|issubclass|iter|len|map|max|min|next|oct|open|ord|pow|print|repr|reversed|round|setattr|sorted|sum|super|zip)\\b(?=\\s*\\()",
           "name": "support.function.builtin.tern"
         },
         {

@@ -1,0 +1,26 @@
+from collections import deque
+
+grid = [
+    "S..#....",
+    ".#.#.##.",
+    ".#...#..",
+    ".####.#.",
+    "......#E",
+]
+
+def shortest_path(rows):
+    queue = deque([(0, 0, 0)])
+    seen = {(0, 0)}
+    while queue:
+        x, y, steps = queue.popleft()
+        if rows[y][x] == "E":
+            return steps
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = x + dx, y + dy
+            if 0 <= ny < len(rows) and 0 <= nx < len(rows[0]):
+                if rows[ny][nx] != "#" and (nx, ny) not in seen:
+                    seen.add((nx, ny))
+                    queue.append((nx, ny, steps + 1))
+    return None
+
+print(shortest_path(grid))

@@ -317,6 +317,28 @@ impl Vm {
         result
     }
 
+    /// Sorts the items by the keys that go with them, as `sorted` does.
+    pub(in crate::vm) fn sort_by_keys(
+        &mut self,
+        items: Vec<Value>,
+        keys: Vec<Value>,
+        reverse: bool,
+    ) -> VmResult<Vec<Value>> {
+        let roots = self.roots.len();
+        self.roots.extend_from_slice(&items);
+        self.roots.extend_from_slice(&keys);
+        let mut pairs: Vec<(Value, Value)> = keys.into_iter().zip(items).collect();
+        if reverse {
+            pairs.reverse();
+        }
+        let result = self.sort_pairs(&mut pairs);
+        if reverse {
+            pairs.reverse();
+        }
+        self.roots.truncate(roots);
+        result.map(|()| pairs.into_iter().map(|(_, item)| item).collect())
+    }
+
     fn sort_rooted(
         &mut self,
         items: Vec<Value>,

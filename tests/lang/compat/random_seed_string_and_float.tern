@@ -1,0 +1,5 @@
+import random
+
+for seed in ["tern", "", "another seed", 1.5, 0.0]:
+    random.seed(seed)
+    print(repr(seed), random.random(), random.randrange(1000))

@@ -1,0 +1,89 @@
+import os, json, copy, sys
+
+base = "work_dir_zz"
+os.makedirs(os.path.join(base, "a", "b"), exist_ok=True)
+file = os.path.join(base, "a", "data.txt")
+with open(file, "w") as f:
+    print(f.closed, f.name == file, f.mode)
+    f.write("line one\n")
+    f.write("line two\n")
+    print("printed", 3, file=f)
+    f.writelines(["x\n", "y\n"])
+print(f.closed)
+with open(file) as f:
+    print(repr(f.readline()))
+    print(repr(f.read(6)))
+    print(f.readlines())
+    print(repr(f.read()), repr(f.readline()))
+with open(file, encoding="utf-8") as f:
+    for number, line in enumerate(f):
+        print(number, line.rstrip())
+with open(file, "a") as f:
+    f.write("añadido ☃\n")
+with open(file) as f:
+    text = f.read()
+print(len(text), text.splitlines()[-1])
+with open(file) as f:
+    print(repr(f.read(3)), repr(f.read(0)), f.seek(0), repr(f.read(2)))
+with open(file, "r+") as f:
+    first = f.readline()
+    f.seek(0)
+    f.write("LINE")
+    f.seek(0)
+    print(repr(first), repr(f.readline()))
+try:
+    open(file, "x")
+except FileExistsError as e:
+    print("exists", e.errno, e.filename == file)
+try:
+    open(os.path.join(base, "nope", "x"))
+except FileNotFoundError as e:
+    print(e.errno, e.strerror, e.filename == os.path.join(base, "nope", "x"))
+try:
+    open("missing_zz.txt")
+except OSError as e:
+    print(e)
+f = open(file)
+f.close()
+f.close()
+try:
+    f.read()
+except ValueError as e:
+    print(e)
+for mode in ["rz", "rw", "", "rr"]:
+    try:
+        open(file, mode)
+    except ValueError as e:
+        print(e)
+try:
+    with open(file) as f:
+        f.write("no")
+except OSError as e:
+    print("cannot write")
+save = os.path.join(base, "save.json")
+with open(save, "w") as out:
+    json.dump({"score": 10, "names": ["a"]}, out, indent=1)
+with open(save) as source:
+    print(json.load(source))
+print(sorted(os.listdir(base)), os.path.isfile(save), os.path.getsize(save) > 10, os.path.isdir(base))
+os.rename(save, save + ".bak")
+print(os.path.exists(save), os.path.exists(save + ".bak"))
+os.replace(save + ".bak", save)
+try:
+    os.mkdir(base)
+except FileExistsError:
+    print("mkdir exists")
+try:
+    os.listdir(save)
+except NotADirectoryError:
+    print("not a directory")
+try:
+    os.rmdir(os.path.join(base, "a"))
+except OSError:
+    print("not empty")
+os.remove(save)
+os.remove(file)
+os.rmdir(os.path.join(base, "a", "b"))
+os.rmdir(os.path.join(base, "a"))
+os.rmdir(base)
+print(os.path.exists(base), os.path.relpath("a/b/c", "a/d"), os.path.commonprefix(["abc", "abd"]), os.path.splitdrive("a/b")[0] == "")

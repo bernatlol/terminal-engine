@@ -1,0 +1,11 @@
+import functools
+
+def join(a, b, c="c", d="d"):
+    return "-".join([a, b, c, d])
+
+p = functools.partial(join, "x", c="C")
+print(p.func is join, p.args, p.keywords)
+print(p("y"))
+print(p("y", d="D"))
+q = functools.partial(p, "z", d="Q")
+print(q(), q.func is join, q.args, sorted(q.keywords.items()))

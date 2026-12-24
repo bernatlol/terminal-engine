@@ -1,0 +1,22 @@
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Cell:
+    col: int
+    row: int
+
+
+c = Cell(2, 3)
+for name in ["col", "other"]:
+    try:
+        setattr(c, name, 1)
+    except AttributeError as e:
+        print(e)
+try:
+    del c.row
+except AttributeError as e:
+    print(e)
+grid = {c: "wall", Cell(0, 0): "floor"}
+print(grid[Cell(2, 3)], Cell(0, 0) in grid, hash(c) == hash(Cell(2, 3)))
+print(c, len({Cell(1, 1), Cell(1, 1), Cell(1, 2)}))

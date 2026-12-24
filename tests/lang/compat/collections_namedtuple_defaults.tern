@@ -1,0 +1,19 @@
+from collections import namedtuple
+
+Enemy = namedtuple("Enemy", "kind, hp, speed", defaults=[10, 1.5])
+print(Enemy("bat"))
+print(Enemy("orc", 50))
+print(Enemy("imp", speed=3.0))
+try:
+    Enemy()
+except TypeError:
+    print("missing field: TypeError")
+try:
+    Enemy("a", 1, 2, 3)
+except TypeError:
+    print("too many fields: TypeError")
+e = Enemy("rat")
+try:
+    e.hp = 0
+except AttributeError:
+    print("read only: AttributeError")

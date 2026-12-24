@@ -1,0 +1,27 @@
+from enum import Enum, IntEnum
+
+
+class Flag(Enum):
+    OFF = 0
+    EMPTY = ""
+
+
+class Num(IntEnum):
+    ZERO = 0
+    ONE = 1
+
+
+class Other(IntEnum):
+    UNIT = 1
+
+
+class Plain(Enum):
+    ONE = 1
+
+
+print(bool(Flag.OFF), bool(Flag.EMPTY), bool(Num.ZERO), bool(Num.ONE))
+print(Num.ONE == Other.UNIT, Num.ONE == Plain.ONE, Plain.ONE == 1, Num.ONE == True)
+print(len({Plain.ONE, 1}), len({Num.ONE, 1, Other.UNIT}))
+print(Plain.ONE in [1], Num.ONE in [1], Plain(Plain.ONE) is Plain.ONE)
+for value in [1.0, True]:
+    print(repr(Plain(value)), repr(Num(value)))

@@ -61,6 +61,12 @@ exceptions! {
     TimeoutError: Some(OSError),
     EOFError: Some(Exception),
     MemoryError: Some(Exception),
+    SyntaxError: Some(Exception),
+    IndentationError: Some(SyntaxError),
+    TabError: Some(IndentationError),
+    FileExistsError: Some(OSError),
+    IsADirectoryError: Some(OSError),
+    NotADirectoryError: Some(OSError),
 }
 
 /// One line of a traceback.

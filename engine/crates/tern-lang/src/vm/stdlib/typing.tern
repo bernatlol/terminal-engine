@@ -1,0 +1,141 @@
+"""The names that annotations use. Annotations are never checked while the script runs."""
+
+TYPE_CHECKING = False
+
+
+def _show(value):
+    if isinstance(value, type):
+        if value is type(None):
+            return "None"
+        if value.__module__ == "builtins":
+            return value.__qualname__
+        return f"{value.__module__}.{value.__qualname__}"
+    if value is Ellipsis:
+        return "..."
+    if isinstance(value, list):
+        return "[" + ", ".join([_show(v) for v in value]) + "]"
+    return repr(value)
+
+
+class _Alias:
+    def __init__(self, origin, args):
+        self.__origin__ = origin
+        self.__args__ = args
+
+    def __getitem__(self, item):
+        return _Alias(self, item if isinstance(item, tuple) else (item,))
+
+    def __eq__(self, other):
+        if not isinstance(other, _Alias):
+            return NotImplemented
+        return self.__origin__ is other.__origin__ and self.__args__ == other.__args__
+
+    def __hash__(self):
+        return hash((id(self.__origin__), self.__args__))
+
+    def __repr__(self):
+        name = self.__origin__._name
+        if name in ("Union", "Optional"):
+            args = self.__args__ + (type(None),) if name == "Optional" else self.__args__
+            return " | ".join([_show(a) for a in args])
+        return f"typing.{name}[{', '.join([_show(a) for a in self.__args__])}]"
+
+
+class _Form:
+    def __init__(self, name):
+        self._name = name
+
+    def __getitem__(self, item):
+        return _Alias(self, item if isinstance(item, tuple) else (item,))
+
+    def __repr__(self):
+        return f"typing.{self._name}"
+
+
+class TypeVar:
+    def __init__(self, name, *constraints, bound=None, covariant=False, contravariant=False):
+        self.__name__ = name
+        self.__constraints__ = constraints
+        self.__bound__ = bound
+
+    def __repr__(self):
+        return f"~{self.__name__}"
+
+
+class _GenericMeta:
+    def __getitem__(cls, item):
+        return cls
+
+
+class Generic:
+    pass
+
+
+class Protocol:
+    pass
+
+
+_set_meta(Generic, _GenericMeta)
+_set_meta(Protocol, _GenericMeta)
+
+Any = _Form("Any")
+Annotated = _Form("Annotated")
+Awaitable = _Form("Awaitable")
+Callable = _Form("Callable")
+ClassVar = _Form("ClassVar")
+Coroutine = _Form("Coroutine")
+Counter = _Form("Counter")
+DefaultDict = _Form("DefaultDict")
+Deque = _Form("Deque")
+Dict = _Form("Dict")
+Final = _Form("Final")
+FrozenSet = _Form("FrozenSet")
+Generator = _Form("Generator")
+Hashable = _Form("Hashable")
+Iterable = _Form("Iterable")
+Iterator = _Form("Iterator")
+List = _Form("List")
+Literal = _Form("Literal")
+Mapping = _Form("Mapping")
+MutableMapping = _Form("MutableMapping")
+MutableSequence = _Form("MutableSequence")
+MutableSet = _Form("MutableSet")
+Never = _Form("Never")
+NoReturn = _Form("NoReturn")
+Optional = _Form("Optional")
+OrderedDict = _Form("OrderedDict")
+Self = _Form("Self")
+Sequence = _Form("Sequence")
+Set = _Form("Set")
+Sized = _Form("Sized")
+Tuple = _Form("Tuple")
+Type = _Form("Type")
+Union = _Form("Union")
+
+
+def cast(typ, value):
+    return value
+
+
+def overload(func):
+    return func
+
+
+def final(func):
+    return func
+
+
+def no_type_check(func):
+    return func
+
+
+def runtime_checkable(cls):
+    return cls
+
+
+def NewType(name, tp):
+    def new_type(value):
+        return value
+    new_type.__name__ = name
+    new_type.__supertype__ = tp
+    return new_type

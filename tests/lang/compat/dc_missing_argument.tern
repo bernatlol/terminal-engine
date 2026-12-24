@@ -1,0 +1,11 @@
+import dataclasses
+
+
+@dataclasses.dataclass
+class Pair:
+    left: int
+    right: int
+
+
+print(Pair(1, 2))
+Pair(1)

@@ -1,0 +1,8 @@
+import math
+
+print(math.pi, math.e, math.tau)
+print(math.inf, -math.inf, math.nan)
+print(math.tau == 2 * math.pi)
+print(math.inf > 10 ** 18, -math.inf < -(10 ** 18))
+print(math.nan == math.nan, math.nan != math.nan)
+print(f"{math.pi:.4f} {math.e:10.3f}|")

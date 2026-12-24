@@ -1,0 +1,7 @@
+try:
+    import first
+except ImportError as e:
+    print("ImportError:", type(e).__name__)
+import sys
+
+print("first" in sys.modules, "second" in sys.modules)

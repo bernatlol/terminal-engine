@@ -1,0 +1,14 @@
+from functools import lru_cache
+
+@lru_cache(maxsize=4)
+def parse(text):
+    print("parsing", text)
+    return int(text)
+
+for text in ["12", "x", "12", "x"]:
+    try:
+        print(parse(text))
+    except ValueError:
+        print("bad input", text)
+info = parse.cache_info()
+print(info.hits, info.misses, info.currsize)

@@ -1,0 +1,17 @@
+from functools import cache
+
+class Grid:
+    def __init__(self, name):
+        self.name = name
+
+    @cache
+    def cost(self, x):
+        print("cost", self.name, x)
+        return x * len(self.name)
+
+a = Grid("a")
+b = Grid("bbb")
+print(a.cost(2), a.cost(2))
+print(b.cost(2), b.cost(2))
+info = Grid.cost.cache_info()
+print(info.hits, info.misses)

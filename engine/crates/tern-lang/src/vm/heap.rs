@@ -14,6 +14,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use super::dict::DictKind;
 use super::object::{Iter, Object, PyStr, Text};
 use super::value::{ObjRef, Value};
 
@@ -47,6 +48,11 @@ pub struct Heap {
     collections: u64,
     /// How deep the equality of keys is in nested containers.
     pub(crate) eq_depth: Cell<u32>,
+    /// The most bytes the objects may take, or 0 for no limit.
+    limit: usize,
+    /// A script that went over the limit was told: it is not told again until it is well under,
+    /// or far over.
+    told: bool,
 }
 
 fn object_size(object: &Object) -> usize {
@@ -54,6 +60,7 @@ fn object_size(object: &Object) -> usize {
         Object::Str(s) => s.held_bytes(),
         Object::List(items) => items.capacity() * size_of::<Value>(),
         Object::Tuple(items) => items.len() * size_of::<Value>(),
+        Object::Deque(deque) => deque.items.capacity() * size_of::<Value>(),
         Object::Dict(dict) => dict.size_in_bytes(),
         Object::Set(set) => set.size_in_bytes(),
         Object::Class(class) => size_of_val(&**class) + class.attrs.size_in_bytes(),
@@ -82,6 +89,52 @@ impl Heap {
             threshold: MIN_THRESHOLD,
             ..Heap::default()
         }
+    }
+
+    /// Bounds the memory of the objects; `None` removes the bound.
+    pub fn set_limit(&mut self, limit: Option<usize>) {
+        self.limit = limit.map_or(0, |limit| limit.max(1));
+        self.told = false;
+        self.threshold = self.next_threshold(self.live_bytes);
+        self.pending.set(true);
+    }
+
+    /// How many bytes may be allocated before the next collection: with a limit, no more than
+    /// what is left of it, but never so little that collecting is all the program does.
+    fn next_threshold(&self, live: usize) -> usize {
+        let threshold = live.max(MIN_THRESHOLD);
+        match self.limit {
+            0 => threshold,
+            limit => threshold.min(limit.saturating_sub(live).max(limit / 16).max(1)),
+        }
+    }
+
+    /// Whether the objects that survived a collection are more than the limit allows, and the
+    /// script has to hear of it.
+    pub fn over_limit(&mut self) -> bool {
+        let limit = self.limit;
+        if limit == 0 {
+            return false;
+        }
+        if self.live_bytes <= limit {
+            if self.live_bytes <= limit - limit / 8 {
+                self.told = false;
+            }
+            return false;
+        }
+        // Handling the error takes some memory too: a quarter more is allowed for it.
+        let again = self.live_bytes > limit.saturating_add(limit / 4);
+        let tell = !self.told || again;
+        self.told = true;
+        tell
+    }
+
+    /// Whether one allocation of `bytes` more would go over the limit. Small ones are left to the
+    /// collector to count.
+    pub fn too_big(&self, bytes: usize) -> bool {
+        self.limit != 0
+            && bytes > self.limit / 16
+            && bytes.saturating_add(self.live_bytes) > self.limit
     }
 
     pub fn set_stress(&mut self, stress: bool) {
@@ -266,6 +319,9 @@ impl Heap {
                 Object::Class(class) => {
                     class.mro.iter().for_each(|&c| visit(Value::Obj(c)));
                     class.attrs.values().for_each(&mut visit);
+                    if let Some(meta) = class.meta {
+                        visit(Value::Obj(meta));
+                    }
                 }
                 Object::Instance(instance) => {
                     visit(Value::Obj(instance.class));
@@ -280,11 +336,23 @@ impl Heap {
                     }
                 }
                 Object::List(items) => items.iter().for_each(|&v| visit(v)),
-                Object::Tuple(items) => items.iter().for_each(|&v| visit(v)),
-                Object::Dict(dict) => dict.iter().for_each(|(k, v)| {
-                    visit(k);
-                    visit(v);
-                }),
+                Object::Tuple(items) => {
+                    items.iter().for_each(|&v| visit(v));
+                    if let Some(class) = items.class {
+                        visit(Value::Obj(class));
+                    }
+                }
+                Object::Dict(dict) => {
+                    dict.iter().for_each(|(k, v)| {
+                        visit(k);
+                        visit(v);
+                    });
+                    if let DictKind::Default(factory) = dict.kind {
+                        visit(factory);
+                    }
+                }
+                Object::Deque(deque) => deque.items.iter().for_each(|&v| visit(v)),
+                Object::TupleGetter(_) => {}
                 Object::Set(set) => set.iter().for_each(visit),
                 Object::Slice(parts) => parts.iter().for_each(|&v| visit(v)),
                 Object::Cell(value) => visit(*value),
@@ -339,6 +407,7 @@ impl Heap {
                         visit(Value::Obj(*dict));
                     }
                     Iter::Set { set, .. } => visit(Value::Obj(*set)),
+                    Iter::Deque { deque, .. } => visit(Value::Obj(*deque)),
                     Iter::Enumerate { inner, .. } => visit(*inner),
                     Iter::Zip { inners, .. } => inners.iter().for_each(|&v| visit(v)),
                     Iter::Map {
@@ -383,7 +452,7 @@ impl Heap {
         self.live = live;
         self.live_bytes = bytes;
         self.allocated = 0;
-        self.threshold = bytes.max(MIN_THRESHOLD);
+        self.threshold = self.next_threshold(bytes);
         self.pending.set(false);
         self.collections += 1;
     }

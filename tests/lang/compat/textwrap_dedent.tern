@@ -1,0 +1,14 @@
+import textwrap
+
+block = """
+    def f():
+        return 1
+
+    end
+    """
+print(repr(textwrap.dedent(block)))
+print(repr(textwrap.dedent("  a\n b\n   c")))
+print(repr(textwrap.dedent("a\n  b")))
+print(repr(textwrap.dedent("\ta\n\tb\n")))
+print(repr(textwrap.dedent("  a\n\tb")))
+print(repr(textwrap.dedent("")))

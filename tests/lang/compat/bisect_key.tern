@@ -1,0 +1,15 @@
+import bisect
+
+table = [("bo", 10), ("al", 25), ("cy", 40)]
+
+
+def score(entry):
+    return entry[1]
+
+
+print(bisect.bisect_left(table, 25, key=score), bisect.bisect_right(table, 25, key=score))
+bisect.insort(table, ("di", 30), key=score)
+bisect.insort_left(table, ("ed", 10), key=score)
+print(table)
+grades = "FDCBA"
+print([grades[bisect.bisect([60, 70, 80, 90], s)] for s in [33, 99, 77, 70, 89, 90, 100]])

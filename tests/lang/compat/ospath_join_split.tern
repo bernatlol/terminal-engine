@@ -1,0 +1,11 @@
+import os
+from os import path
+
+p = os.path.join("assets", "img", "hero.png")
+print(p)
+print(path.basename(p), path.dirname(p))
+print(path.split(p))
+print(path.splitext(p))
+print(path.splitext("archive.tar.gz"), path.splitext(".hidden"), path.splitext("noext"))
+print(path.join("a", ""), path.join("", "b"), path.join("a/", "b"))
+print(path.basename("dir/"), repr(path.dirname("file")))

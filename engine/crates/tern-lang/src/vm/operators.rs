@@ -50,6 +50,19 @@ impl Vm {
         matches!(self.heap.object(value), Some(Object::Instance(_)))
     }
 
+    /// Whether a named tuple has a class that defines this comparison: plain ones compare as
+    /// tuples.
+    pub(super) fn compares_by_its_class(&self, op: CmpOp, value: Value) -> bool {
+        let Some(Object::Tuple(tuple)) = self.heap.object(value) else {
+            return false;
+        };
+        let (Some(class), Some((special, _))) = (tuple.class, comparison_specials(op)) else {
+            return false;
+        };
+        self.class_special(class, special).is_some()
+            || op == CmpOp::NotEq && self.class_special(class, Special::Eq).is_some()
+    }
+
     fn is_not_implemented(&self, value: Value) -> bool {
         value.identical(self.not_implemented)
     }
@@ -169,6 +182,11 @@ impl Vm {
         if let Some(result) = answer? {
             return Ok(result);
         }
+        // The members of an `IntEnum` compare as the integers they are.
+        let (x, y) = (self.unwrap_int(a), self.unwrap_int(b));
+        if !x.identical(a) || !y.identical(b) {
+            return self.compare_value(op, x, y);
+        }
         match op {
             CmpOp::Eq => Ok(Value::Bool(a.identical(b))),
             CmpOp::NotEq => Ok(Value::Bool(!a.identical(b))),
@@ -208,7 +226,7 @@ impl Vm {
         }
         match self.special(value, Special::Len) {
             Some(_) => Ok(self.length_of(value)? != 0),
-            None => Ok(true),
+            None => Ok(self.int_value(value) != Some(0)),
         }
     }
 

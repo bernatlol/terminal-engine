@@ -6,6 +6,7 @@ use crate::ast::{BinOp, CmpOp, UnaryOp};
 
 use super::Vm;
 use super::containers::{joined, reserve};
+use super::dict::DictKind;
 use super::error::{ExcKind, VmResult, error, overflow, type_error, value_error};
 use super::hash::int_equals_float;
 use super::object::{Object, PyStr, ViewKind};
@@ -264,6 +265,7 @@ impl Vm {
                 Object::Range(range) => range.len() != 0,
                 &Object::View { dict, .. } => self.dict_len(Value::Obj(dict)) != 0,
                 Object::Instance(_) => return self.instance_truth(value),
+                Object::Deque(deque) => !deque.items.is_empty(),
                 Object::NotImplemented => {
                     return Err(type_error(
                         "NotImplemented should not be used in a boolean context",
@@ -288,7 +290,13 @@ impl Vm {
         {
             return Ok(result);
         }
-        Ok(match (op, number(value)) {
+        if op != UnaryOp::Not
+            && matches!(self.dict_kind(value), Some(DictKind::Counter))
+            && op != UnaryOp::Invert
+        {
+            return self.counter_unary(op, value);
+        }
+        Ok(match (op, number(self.unwrap_int(value))) {
             (UnaryOp::Not, _) => Value::Bool(!self.truthy(value)?),
             (UnaryOp::Neg, Some(Num::Int(i))) => Value::Int(i.checked_neg().ok_or_else(overflow)?),
             (UnaryOp::Neg, Some(Num::Float(f))) => Value::Float(-f),
@@ -348,15 +356,86 @@ impl Vm {
             _ => false,
         };
         if !takes_anything
-            && (self.is_instance(a) || self.is_instance(b))
+            && (self.instance_class(a).is_some() || self.instance_class(b).is_some())
             && let Some(result) = self.special_binary(op, a, b, inplace)?
         {
+            return Ok(result);
+        }
+        // The members of an `IntEnum` are integers in all that their class does not say.
+        let (x, y) = (self.unwrap_int(a), self.unwrap_int(b));
+        if !x.identical(a) || !y.identical(b) {
+            return self.binary_op(op, x, y, false);
+        }
+        if let Some(result) = self.collection_op(op, a, b, inplace)? {
             return Ok(result);
         }
         if let Some(result) = self.object_op(op, a, b, inplace)? {
             return Ok(result);
         }
         Err(self.unsupported(op, a, b, inplace))
+    }
+
+    /// The operators of the containers of `collections`; `None` when they do not apply.
+    fn collection_op(
+        &mut self,
+        op: BinOp,
+        a: Value,
+        b: Value,
+        inplace: bool,
+    ) -> VmResult<Option<Value>> {
+        let (deque_a, deque_b) = (self.deque(a).is_some(), self.deque(b).is_some());
+        if deque_a && op == BinOp::Add {
+            if inplace {
+                self.deque_extend_inplace(a, b)?;
+                return Ok(Some(a));
+            }
+            if !deque_b {
+                return Err(self.cannot_concatenate("deque", b));
+            }
+            return self.deque_concatenate(a, b).map(Some);
+        }
+        if op == BinOp::Mul && (deque_a || deque_b) {
+            let (deque, times) = if deque_a { (a, b) } else { (b, a) };
+            let Some(Num::Int(times)) = number(times) else {
+                return Err(type_error(format!(
+                    "can't multiply sequence by non-int of type '{}'",
+                    self.type_name(times)
+                )));
+            };
+            return self
+                .deque_repeat(deque, times, inplace && deque_a)
+                .map(Some);
+        }
+        let (kind_a, kind_b) = (self.dict_kind(a), self.dict_kind(b));
+        let counter = matches!(kind_a, Some(DictKind::Counter));
+        if counter && matches!(op, BinOp::Add | BinOp::Sub | BinOp::BitOr | BinOp::BitAnd) {
+            if inplace {
+                self.counter_inplace(op, a, b)?;
+                return Ok(Some(a));
+            }
+            if matches!(kind_b, Some(DictKind::Counter)) {
+                return self.counter_operator(op, a, b).map(Some);
+            }
+        }
+        // `|` of dictionaries gives one of the kind of the operand that has a kind.
+        if op == BinOp::BitOr
+            && !inplace
+            && let (Some(left), Some(right)) = (kind_a, kind_b)
+        {
+            let kind = match (left, right) {
+                (DictKind::Plain, kind) => kind,
+                (kind, _) => kind,
+            };
+            if !matches!(kind, DictKind::Plain) {
+                let result = self.new_dict_kind(kind);
+                let roots = self.root_all(&[result]);
+                self.dict_update(result, a)?;
+                self.dict_update(result, b)?;
+                self.roots.truncate(roots);
+                return Ok(Some(result));
+            }
+        }
+        Ok(None)
     }
 
     /// The operators of strings, sequences, sets and dictionaries; `None` when they do not apply.
@@ -402,7 +481,9 @@ impl Vm {
         Ok(match (op, self.heap.get(left)) {
             (BinOp::Add, Object::Str(x)) => match self.heap.object(b) {
                 Some(Object::Str(y)) => {
-                    check_length(x.byte_len() + y.byte_len())?;
+                    let length = x.byte_len() + y.byte_len();
+                    check_length(length)?;
+                    self.check_memory(length)?;
                     Some(self.heap.concat(a, b))
                 }
                 _ => return Err(self.cannot_concatenate("str", b)),
@@ -419,7 +500,15 @@ impl Vm {
                 } else {
                     match self.heap.object(b) {
                         Some(Object::List(y)) => {
-                            check_length(x.len() + y.len())?;
+                            let length = x.len() + y.len();
+                            check_length(length)?;
+                            self.check_memory(length * size_of::<Value>())?;
+                            let Some(Object::List(x)) = self.heap.object(a) else {
+                                unreachable!("a list");
+                            };
+                            let Some(Object::List(y)) = self.heap.object(b) else {
+                                unreachable!("a list");
+                            };
                             let items = joined(x, y)?;
                             Some(self.list(items))
                         }
@@ -429,7 +518,15 @@ impl Vm {
             }
             (BinOp::Add, Object::Tuple(x)) => match self.heap.object(b) {
                 Some(Object::Tuple(y)) => {
-                    check_length(x.len() + y.len())?;
+                    let length = x.len() + y.len();
+                    check_length(length)?;
+                    self.check_memory(length * size_of::<Value>())?;
+                    let Some(Object::Tuple(x)) = self.heap.object(a) else {
+                        unreachable!("a tuple");
+                    };
+                    let Some(Object::Tuple(y)) = self.heap.object(b) else {
+                        unreachable!("a tuple");
+                    };
                     let items = joined(x, y)?;
                     Some(self.tuple(items))
                 }
@@ -470,6 +567,11 @@ impl Vm {
 
     fn repeat(&mut self, sequence: Value, times: i64, inplace: bool) -> VmResult<Value> {
         let times = usize::try_from(times).unwrap_or(0);
+        let item = match self.heap.object(sequence) {
+            Some(Object::Str(s)) => s.byte_len(),
+            _ => self.sequence_len(sequence) * size_of::<Value>(),
+        };
+        self.check_memory(item.saturating_mul(times))?;
         let fits = |length: usize| {
             length
                 .checked_mul(times)
@@ -571,8 +673,28 @@ impl Vm {
                         }
                         return Ok(true);
                     }
+                    (Object::Dict(x), Object::Dict(y))
+                        if matches!(x.kind, DictKind::Counter)
+                            && matches!(y.kind, DictKind::Counter) =>
+                    {
+                        return self.counter_within(a, b, CmpOp::Eq);
+                    }
+                    (Object::Deque(_), Object::Deque(_)) => {
+                        let result = self.deque_compare(CmpOp::Eq, a, b)?;
+                        return self.truthy(result);
+                    }
                     (Object::Dict(x), Object::Dict(y)) => {
                         if x.len() != y.len() {
+                            return Ok(false);
+                        }
+                        // Two ordered dictionaries also have to agree on the order.
+                        if matches!(x.kind, DictKind::Ordered)
+                            && matches!(y.kind, DictKind::Ordered)
+                            && !x
+                                .iter()
+                                .zip(y.iter())
+                                .all(|((k, _), (l, _))| self.heap.key_eq(k, l))
+                        {
                             return Ok(false);
                         }
                         let entries = x.hashed_entries();
@@ -721,6 +843,12 @@ impl Vm {
 
     /// What a comparison gives: a boolean, or what a special method of an object returns.
     pub(super) fn compare_value(&mut self, op: CmpOp, a: Value, b: Value) -> VmResult<Value> {
+        if let Some(result) = self.compare_collections(op, a, b)? {
+            return Ok(result);
+        }
+        if self.compares_by_its_class(op, a) || self.compares_by_its_class(op, b) {
+            return self.rich_compare(op, a, b);
+        }
         Ok(Value::Bool(match op {
             CmpOp::Is => a.identical(b),
             CmpOp::IsNot => !a.identical(b),
@@ -748,6 +876,34 @@ impl Vm {
                 }
             }
         }))
+    }
+
+    /// The comparisons of deques and counters; `None` for other operands.
+    fn compare_collections(&mut self, op: CmpOp, a: Value, b: Value) -> VmResult<Option<Value>> {
+        if !matches!(
+            op,
+            CmpOp::Eq | CmpOp::NotEq | CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE
+        ) {
+            return Ok(None);
+        }
+        if self.deque(a).is_some() && self.deque(b).is_some() {
+            return self.deque_compare(op, a, b).map(Some);
+        }
+        let counter = |vm: &Vm, v| matches!(vm.dict_kind(v), Some(DictKind::Counter));
+        if !counter(self, a) || !counter(self, b) {
+            return Ok(None);
+        }
+        let holds = match op {
+            CmpOp::Eq => self.counter_within(a, b, CmpOp::Eq)?,
+            CmpOp::NotEq => !self.counter_within(a, b, CmpOp::Eq)?,
+            CmpOp::LtE => self.counter_within(a, b, CmpOp::LtE)?,
+            CmpOp::GtE => self.counter_within(a, b, CmpOp::GtE)?,
+            CmpOp::Lt => {
+                self.counter_within(a, b, CmpOp::LtE)? && !self.counter_within(a, b, CmpOp::Eq)?
+            }
+            _ => self.counter_within(a, b, CmpOp::GtE)? && !self.counter_within(a, b, CmpOp::Eq)?,
+        };
+        Ok(Some(Value::Bool(holds)))
     }
 
     /// Whether the value is a view of the keys or of the items of a dictionary.
@@ -811,8 +967,13 @@ impl Vm {
         let Value::Obj(r) = container else {
             return Err(self.not_container(container));
         };
-        if self.is_instance(container) {
+        if self.instance_class(container).is_some() && !matches!(self.heap.get(r), Object::Tuple(_))
+        {
             return self.instance_contains(container, item);
+        }
+        if matches!(self.heap.get(r), Object::Deque(_)) {
+            let length = self.sequence_len_of_deque(container);
+            return Ok(self.deque_find(container, item, 0, length)?.is_some());
         }
         match self.heap.get(r) {
             Object::Str(haystack) => match self.heap.object(item) {

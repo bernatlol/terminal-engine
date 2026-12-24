@@ -1,0 +1,30 @@
+import json
+from dataclasses import dataclass
+from enum import Enum, IntEnum
+
+
+class Level(IntEnum):
+    HIGH = 3
+
+
+class Color(Enum):
+    RED = 1
+
+
+@dataclass
+class Point:
+    x: int
+
+
+print(json.dumps([Level.HIGH, True, 1]), json.dumps({Level.HIGH: Level.HIGH}))
+for value in [Color.RED, Point(1)]:
+    try:
+        json.dumps(value)
+    except TypeError as e:
+        print("TypeError:", e)
+text = json.dumps({1: "int", "1": "str"})
+print(text, json.loads(text))
+try:
+    json.dumps({"b": 1, 2: 3}, sort_keys=True)
+except TypeError:
+    print("mixed keys cannot be sorted")

@@ -29,6 +29,7 @@ impl Vm {
         };
         let data = self.class(base);
         let layout = data.layout;
+        let meta = data.meta;
         let ancestors = data.mro.clone();
         let entries: Vec<(Value, Value)> = self.dict(namespace).iter().collect();
 
@@ -93,6 +94,7 @@ impl Vm {
             layout,
             mro: Box::default(),
             attrs,
+            meta,
         })));
         let mro: Vec<ObjRef> = std::iter::once(class)
             .chain(ancestors.iter().copied())
@@ -113,7 +115,7 @@ impl Vm {
             )));
         };
         match class.layout {
-            Layout::Object | Layout::Exception(_) => Ok(r),
+            Layout::Object | Layout::Exception(_) | Layout::NamedTuple => Ok(r),
             Layout::Native(_) if self.native_spec(r).is_some_and(|s| s.subclassable) => Ok(r),
             Layout::Native(_) => Err(type_error(format!(
                 "type '{}' is not an acceptable base type",
@@ -171,6 +173,12 @@ impl Vm {
                 }
                 // Making the object runs no code of the program.
                 self.construct_exception(class, kind, args)?
+            }
+            Layout::NamedTuple => {
+                let args = self.arguments(callee_at, names);
+                let instance = self.new_named_tuple(class, &args)?;
+                // The arguments went to the fields; an `__init__` of a subclass gets them too.
+                instance
             }
             layout => {
                 self.check_takes_arguments(class, init, callee_at)?;

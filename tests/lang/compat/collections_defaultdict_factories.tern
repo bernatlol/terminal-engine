@@ -1,0 +1,21 @@
+import collections
+
+sets = collections.defaultdict(set)
+sets[1].add(2)
+sets[1].add(2)
+print(sets[1], len(sets[3]), sorted(sets))
+
+def missing():
+    print("factory called")
+    return "?"
+
+d = collections.defaultdict(missing, {"a": "A"})
+print(d["a"])
+print(d["b"])
+print(d["b"])
+print(d.default_factory is missing, sorted(d.items()))
+
+nested = collections.defaultdict(lambda: collections.defaultdict(int))
+nested["p1"]["coins"] += 5
+nested["p2"]["keys"] += 1
+print({k: dict(v) for k, v in nested.items()})

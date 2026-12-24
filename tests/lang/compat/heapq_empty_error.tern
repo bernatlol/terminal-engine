@@ -1,0 +1,9 @@
+import heapq
+
+h = [1]
+print(heapq.heappop(h))
+try:
+    heapq.heapreplace(h, 2)
+except IndexError as e:
+    print("IndexError:", e)
+heapq.heappop(h)

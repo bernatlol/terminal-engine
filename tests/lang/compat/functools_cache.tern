@@ -1,0 +1,21 @@
+from functools import cache
+
+calls = []
+
+@cache
+def fib(n):
+    calls.append(n)
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+print(fib(80))
+print(len(calls))
+print(fib(80), fib(40), len(calls))
+
+@cache
+def area(w, h=1):
+    print("computing", w, h)
+    return w * h
+
+print(area(3, 4), area(3, 4))
+print(area(3), area(3))
+print(area(w=3), area(w=3))

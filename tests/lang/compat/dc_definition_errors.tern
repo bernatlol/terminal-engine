@@ -1,0 +1,35 @@
+from dataclasses import dataclass, field
+
+try:
+
+    @dataclass
+    class Wrong:
+        a: int = 0
+        b: int
+
+except TypeError:
+    print("a field without default follows one with default")
+
+try:
+
+    @dataclass(order=True, eq=False)
+    class Odd:
+        a: int
+
+except ValueError as e:
+    print("ValueError:", e)
+
+try:
+    field(default=1, default_factory=list)
+except ValueError as e:
+    print("ValueError:", e)
+
+for bad in [dict, set]:
+    try:
+
+        @dataclass
+        class Mutable:
+            items: object = bad()
+
+    except ValueError as e:
+        print("ValueError:", e)

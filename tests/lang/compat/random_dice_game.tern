@@ -1,0 +1,15 @@
+import random
+
+random.seed(2718)
+wins = {"ann": 0, "bob": 0, "draw": 0}
+for _ in range(500):
+    ann = random.randint(1, 6) + random.randint(1, 6)
+    bob = random.randrange(2, 13)
+    if ann > bob:
+        wins["ann"] += 1
+    elif bob > ann:
+        wins["bob"] += 1
+    else:
+        wins["draw"] += 1
+print(wins)
+print(random.random())

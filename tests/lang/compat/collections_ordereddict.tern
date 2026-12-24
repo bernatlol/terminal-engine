@@ -1,0 +1,15 @@
+from collections import OrderedDict
+
+d = OrderedDict()
+d["b"] = 2
+d["a"] = 1
+d["c"] = 3
+print(d)
+d.move_to_end("b")
+print(list(d))
+d.move_to_end("c", last=False)
+print(list(d.items()))
+print(d.popitem())
+print(d.popitem(last=False))
+print(d, OrderedDict())
+print(d["a"], "a" in d, len(d), d.get("zz", -1))

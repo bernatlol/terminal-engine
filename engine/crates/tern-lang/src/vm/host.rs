@@ -18,13 +18,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::bytecode::{Program, Suspends};
 
-use super::code::SourceFile;
 use super::error::{ExcKind, PyError, TraceEntry, VmResult, error, type_error};
 use super::generator::{Input, Step};
 use super::native::{ClassSpec, ModuleSpec};
 use super::object::Object;
 use super::value::{ObjRef, Value};
-use super::{Frame, ModuleData, Ret, Vm};
+use super::{Frame, Ret, Vm};
 
 /// The place of a handle in a table of the machine. Dropping it gives the place back.
 #[derive(Debug)]
@@ -679,27 +678,21 @@ impl Vm {
         filename: &str,
         source: &str,
     ) -> ModuleId {
-        let source = Rc::new(SourceFile::new(filename, source));
-        let code = self.load(&program.code, &source);
-        let names: Vec<Rc<str>> = program.globals.iter().map(|n| n.as_str().into()).collect();
-        let fallback = names
-            .iter()
-            .map(|n| self.builtins.get(&**n).copied().unwrap_or_default())
-            .collect();
-        let mut values = vec![Value::Undefined; names.len()];
-        if let Some(slot) = names.iter().position(|n| &**n == "__name__") {
-            values[slot] = self.intern(name);
-        }
-        let module = self.modules.len() as u32;
-        self.modules.push(ModuleData {
-            names,
-            values,
-            fallback,
-            code,
-        });
+        let module = self.load_module_data(program, name, filename, source, false);
+        let index = self.module_index(module);
+        let object = self.modules[index as usize].object;
+        self.register_loaded(name, object);
+        let file = self.string(filename);
+        self.set_module_global(index, "__file__", file);
+        let package = self.string("");
+        self.set_module_global(index, "__package__", package);
+        module
+    }
+
+    pub(super) fn module_id(&self, index: u32) -> ModuleId {
         ModuleId {
             machine: self.number,
-            index: module,
+            index,
         }
     }
 
@@ -749,26 +742,16 @@ impl Vm {
 
     /// The value of a global of a module, if it is set.
     pub fn global(&mut self, module: ModuleId, name: &str) -> Option<HostValue> {
-        let data = &self.modules[self.module_index(module) as usize];
-        let at = data.names.iter().position(|n| &**n == name)?;
-        let value = data.values[at];
-        (!value.is_undefined()).then(|| self.to_host(value))
+        let index = self.module_index(module);
+        let value = self.module_global(index, name)?;
+        Some(self.to_host(value))
     }
 
     /// Sets a global of a module, a new one too.
     pub fn set_global(&mut self, module: ModuleId, name: &str, value: &HostValue) {
         let value = self.to_value(value);
-        let fallback = self.builtins.get(name).copied().unwrap_or_default();
-        let index = self.module_index(module) as usize;
-        let data = &mut self.modules[index];
-        match data.names.iter().position(|n| &**n == name) {
-            Some(at) => data.values[at] = value,
-            None => {
-                data.names.push(name.into());
-                data.values.push(value);
-                data.fallback.push(fallback);
-            }
-        }
+        let index = self.module_index(module);
+        self.set_module_global(index, name, value);
     }
 
     // ----- What the host adds -----
@@ -776,14 +759,7 @@ impl Vm {
     /// Adds a built-in name, which every module sees.
     pub fn define_builtin(&mut self, name: &'static str, value: &HostValue) {
         let value = self.to_value(value);
-        self.builtins.insert(name, value);
-        for data in &mut self.modules {
-            for (at, global) in data.names.iter().enumerate() {
-                if &**global == name {
-                    data.fallback[at] = value;
-                }
-            }
-        }
+        self.set_builtin(name, value);
     }
 
     /// Makes a native module, found by its name with [`Vm::module`].
@@ -888,6 +864,25 @@ impl Vm {
     pub fn clear_interrupt_hook(&mut self) {
         self.interrupter = None;
         self.ticks = u32::MAX;
+    }
+
+    /// Asks the hook now: for what waits, such as `time.sleep` and `input`.
+    pub(super) fn check_interrupt(&mut self) -> VmResult<()> {
+        if self.interrupter.is_some() {
+            self.ticks = 1;
+            self.tick()?;
+        }
+        Ok(())
+    }
+
+    /// Sets a built-in name, which every module sees.
+    pub(super) fn set_builtin(&mut self, name: &'static str, value: Value) {
+        self.builtins.insert(name, value);
+        for data in &mut self.modules {
+            if let Some(&at) = data.index.get(name) {
+                data.fallback[at as usize] = value;
+            }
+        }
     }
 
     /// Counts one step of a loop or one call.

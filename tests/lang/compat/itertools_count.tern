@@ -1,0 +1,13 @@
+import itertools
+
+c = itertools.count()
+print(next(c), next(c), next(c))
+c = itertools.count(10, -3)
+print([next(c) for _ in range(6)])
+c = itertools.count(0.5, 0.25)
+print([next(c) for _ in range(4)])
+for i in itertools.count(1):
+    if i * i > 50:
+        break
+print(i)
+print(list(zip(itertools.count(start=5, step=5), "abc")))

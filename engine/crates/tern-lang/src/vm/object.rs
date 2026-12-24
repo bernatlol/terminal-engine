@@ -1,5 +1,7 @@
 //! What lives in the heap.
 
+use std::collections::VecDeque;
+use std::ops::Deref;
 use std::rc::Rc;
 
 pub use super::class::{Attrs, Class, Instance};
@@ -87,6 +89,48 @@ impl Range {
     }
 }
 
+/// The items of a tuple. A named tuple (`collections.namedtuple`) is one with a class of its own.
+#[derive(Debug, Default)]
+pub struct Tuple {
+    pub items: Box<[Value]>,
+    pub class: Option<ObjRef>,
+}
+
+impl From<Vec<Value>> for Tuple {
+    fn from(items: Vec<Value>) -> Tuple {
+        Tuple {
+            items: items.into_boxed_slice(),
+            class: None,
+        }
+    }
+}
+
+impl Deref for Tuple {
+    type Target = [Value];
+
+    fn deref(&self) -> &[Value] {
+        &self.items
+    }
+}
+
+impl<'a> IntoIterator for &'a Tuple {
+    type Item = &'a Value;
+    type IntoIter = std::slice::Iter<'a, Value>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.iter()
+    }
+}
+
+/// `collections.deque`.
+#[derive(Debug, Default)]
+pub struct Deque {
+    pub items: VecDeque<Value>,
+    pub maxlen: Option<usize>,
+    /// Counts the changes of its length or order, to notice the ones made during a walk.
+    pub version: u64,
+}
+
 /// The built-in types. Each has one type object, created with the VM.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TypeId {
@@ -140,10 +184,16 @@ pub enum TypeId {
     CoroutineWrapper,
     Module,
     MethodDescriptor,
+    Deque,
+    DequeIterator,
+    DefaultDict,
+    OrderedDict,
+    Counter,
+    TupleGetter,
 }
 
 impl TypeId {
-    pub const ALL: [TypeId; 50] = [
+    pub const ALL: [TypeId; 56] = [
         TypeId::Object,
         TypeId::Type,
         TypeId::NoneType,
@@ -194,7 +244,24 @@ impl TypeId {
         TypeId::CoroutineWrapper,
         TypeId::Module,
         TypeId::MethodDescriptor,
+        TypeId::Deque,
+        TypeId::DequeIterator,
+        TypeId::DefaultDict,
+        TypeId::OrderedDict,
+        TypeId::Counter,
+        TypeId::TupleGetter,
     ];
+
+    /// The module that the type is shown as being in.
+    pub fn module(self) -> &'static str {
+        match self {
+            TypeId::Deque | TypeId::DefaultDict | TypeId::OrderedDict | TypeId::Counter => {
+                "collections"
+            }
+            TypeId::DequeIterator => "_collections",
+            _ => "builtins",
+        }
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -248,6 +315,12 @@ impl TypeId {
             TypeId::CoroutineWrapper => "coroutine_wrapper",
             TypeId::Module => "module",
             TypeId::MethodDescriptor => "method_descriptor",
+            TypeId::Deque => "deque",
+            TypeId::DequeIterator => "_deque_iterator",
+            TypeId::DefaultDict => "defaultdict",
+            TypeId::OrderedDict => "OrderedDict",
+            TypeId::Counter => "Counter",
+            TypeId::TupleGetter => "_tuplegetter",
         }
     }
 }
@@ -330,6 +403,12 @@ pub enum Iter {
         object: Value,
         left: i64,
     },
+    Deque {
+        deque: ObjRef,
+        index: usize,
+        version: u64,
+        reverse: bool,
+    },
     Done(TypeId),
 }
 
@@ -339,7 +418,7 @@ pub enum Object {
     Free,
     Str(PyStr),
     List(Vec<Value>),
-    Tuple(Box<[Value]>),
+    Tuple(Tuple),
     Dict(Box<Dict>),
     Set(Box<Set>),
     Range(Range),
@@ -373,8 +452,11 @@ pub enum Object {
         dict: ObjRef,
         kind: ViewKind,
     },
-    /// A native module.
+    /// A module: a native one, or that of a script.
     Module(Box<Module>),
+    Deque(Box<Deque>),
+    /// A field of a named tuple, as it is in the class.
+    TupleGetter(u32),
     /// A method of a native class, which binds to the object it is read through, or one of the
     /// functions of a property of it. It is only called on objects of the class or of one derived
     /// from it.
@@ -393,4 +475,6 @@ pub struct Module {
     pub attrs: Attrs,
     /// Attributes computed when they are read.
     pub computed: &'static [Native],
+    /// The globals of a module of a script are its attributes: the index of its data.
+    pub script: Option<u32>,
 }

@@ -1,0 +1,9 @@
+import re
+
+text = "x=1, y=22, z=333"
+print(re.findall(r"\d+", text))
+print(re.findall(r"(\w)=", text))
+print(re.findall(r"(\w)=(\d+)", text))
+print(re.findall(r"nothing", text))
+print(re.findall(r"(a)|b", "abab"))
+print(re.findall(r"aa", "aaaaa"))

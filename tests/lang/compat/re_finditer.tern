@@ -1,0 +1,8 @@
+import re
+
+for m in re.finditer(r"[A-Z][a-z]+", "Ann met Bob and Carl."):
+    print(m.group(), m.span())
+it = re.finditer(r"\d", "a1b2")
+print(next(it).group(), next(it).group(), next(it, "done"))
+print([m.start() for m in re.finditer("o", "foo boo")])
+print(list(re.finditer("q", "abc")))

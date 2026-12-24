@@ -1,0 +1,17 @@
+from functools import lru_cache
+
+@lru_cache(maxsize=None)
+def loose(a, b):
+    print("loose", a, b)
+    return a + b
+
+@lru_cache(maxsize=None, typed=True)
+def strict(a, b):
+    print("strict", a, b)
+    return a + b
+
+print(loose(1, 2), loose(1.0, 2.0))
+print(strict(1, 2), strict(1.0, 2.0), strict(1, 2))
+print(loose(a=1, b=2), loose(a=1, b=2), loose(1, b=2))
+print(loose.cache_info())
+print(strict.cache_info())

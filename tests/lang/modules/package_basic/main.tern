@@ -1,0 +1,12 @@
+import tools
+
+print(tools.VERSION, hasattr(tools, "strings"))
+import tools.strings
+
+print(tools.strings.shout("hi"), hasattr(tools, "strings"))
+from tools import numbers_util, VERSION
+
+print(numbers_util.clamp(15, 0, 10), VERSION)
+from tools.strings import shout as yell
+
+print(yell("yo"))

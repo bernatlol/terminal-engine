@@ -1,0 +1,9 @@
+import random
+
+random.seed(43)
+print(random.sample(range(100000), 5))
+print(random.sample(range(1000), 30))
+print(random.sample(range(22), 5))
+print(random.sample(range(21), 5))
+print(random.sample(range(100), 6))
+print(random.random())

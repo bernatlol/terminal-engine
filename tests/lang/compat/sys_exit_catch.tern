@@ -1,0 +1,16 @@
+import sys
+from sys import exit as leave
+
+for arg in [None, 0, 2, "why"]:
+    try:
+        if arg is None:
+            sys.exit()
+        leave(arg)
+    except SystemExit as e:
+        print(repr(e.code))
+try:
+    raise SystemExit(7)
+except BaseException as e:
+    print(type(e).__name__, e)
+sys.exit(0)
+print("not reached")

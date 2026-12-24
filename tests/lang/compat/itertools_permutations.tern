@@ -1,0 +1,9 @@
+from itertools import permutations
+
+print(list(permutations("abc")))
+print(list(permutations([1, 2, 3], 2)))
+print(list(permutations([1, 2], 0)))
+print(list(permutations([1, 2], 3)))
+print(list(permutations([1, 1])))
+print(len(list(permutations(range(6)))))
+print(["".join(p) for p in permutations("ABCD", 3)][:10])

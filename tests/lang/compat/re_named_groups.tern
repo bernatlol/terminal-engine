@@ -1,0 +1,10 @@
+import re
+
+pattern = r"(?P<key>\w+)\s*=\s*(?P<value>\w+)(?P<semi>;)?"
+m = re.search(pattern, "  speed = 12 ")
+print(m.group("key"), m.group("value"), m["key"], m.group("semi"))
+print(m.groupdict())
+print(m.groups())
+print(m.span("value"), m.start("key"))
+for found in re.finditer(pattern, "a=1; b = 2; c=3"):
+    print(found.groupdict())

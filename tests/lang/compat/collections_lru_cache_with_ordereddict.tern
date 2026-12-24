@@ -1,0 +1,28 @@
+from collections import OrderedDict
+
+class LRU:
+    def __init__(self, size):
+        self.size = size
+        self.data = OrderedDict()
+
+    def get(self, key):
+        if key not in self.data:
+            return -1
+        self.data.move_to_end(key)
+        return self.data[key]
+
+    def put(self, key, value):
+        self.data[key] = value
+        self.data.move_to_end(key)
+        if len(self.data) > self.size:
+            old, _ = self.data.popitem(last=False)
+            print("evict", old)
+
+cache = LRU(2)
+cache.put("a", 1)
+cache.put("b", 2)
+print(cache.get("a"))
+cache.put("c", 3)
+print(cache.get("b"), cache.get("c"))
+cache.put("d", 4)
+print(list(cache.data))

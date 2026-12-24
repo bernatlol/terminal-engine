@@ -1,0 +1,5 @@
+import math
+
+print("before")
+print(math.factorial(-1))
+print("not reached")

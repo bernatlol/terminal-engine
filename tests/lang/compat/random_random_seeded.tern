@@ -1,0 +1,10 @@
+import random
+
+random.seed(12345)
+first = [random.random() for _ in range(5)]
+for value in first:
+    print(value)
+random.seed(12345)
+print(first == [random.random() for _ in range(5)])
+random.seed(0)
+print(random.random(), random.random())

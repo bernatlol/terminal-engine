@@ -1,0 +1,12 @@
+import os
+
+try:
+    os.listdir("no_such_folder_zz")
+except FileNotFoundError as e:
+    print(type(e).__name__, isinstance(e, OSError))
+try:
+    os.makedirs(".")
+except OSError:
+    print("already there")
+os.makedirs(".", exist_ok=True)
+print("ok")

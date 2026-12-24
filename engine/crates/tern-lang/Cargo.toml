@@ -15,3 +15,5 @@ unicode-ident = "1"
 unicode-normalization = "0.1"
 # The ordered hash table behind `dict`.
 hashbrown = "0.17"
+# The engine behind the `re` module: it takes time in proportion to the text, whatever the pattern.
+regex-automata = "0.4"

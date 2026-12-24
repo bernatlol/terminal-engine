@@ -1,0 +1,19 @@
+from functools import lru_cache
+
+@lru_cache(maxsize=None)
+def paths(x, y):
+    if x == 0 or y == 0:
+        return 1
+    return paths(x - 1, y) + paths(x, y - 1)
+
+print(paths(2, 2), paths(10, 10), paths(30, 30))
+
+@lru_cache(maxsize=None)
+def change(amount, coins):
+    if amount == 0:
+        return 1
+    if amount < 0 or not coins:
+        return 0
+    return change(amount - coins[0], coins) + change(amount, coins[1:])
+
+print(change(100, (50, 25, 10, 5, 1)))

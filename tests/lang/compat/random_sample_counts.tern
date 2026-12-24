@@ -1,0 +1,5 @@
+import random
+
+random.seed(44)
+print(random.sample(["red", "blue"], counts=[4, 2], k=5))
+print(random.sample(["a", "b", "c"], counts=[1, 2, 3], k=6))

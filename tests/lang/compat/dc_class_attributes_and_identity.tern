@@ -1,0 +1,39 @@
+from dataclasses import dataclass
+
+
+@dataclass
+class Counter:
+    name: str
+    total = 0
+
+    def add(self):
+        Counter.total += 1
+
+
+a = Counter("a")
+b = Counter("b")
+a.add()
+b.add()
+print(a, b, a.total, Counter.total)
+try:
+    Counter("c", 1)
+except TypeError:
+    print("total is not a field")
+
+
+@dataclass(eq=False)
+class Handle:
+    n: int
+
+
+x = Handle(1)
+y = Handle(1)
+print(x == y, x == x, len({x, y}), x in [y])
+
+
+@dataclass(unsafe_hash=True)
+class Key:
+    n: int
+
+
+print(len({Key(1), Key(1), Key(2)}), {Key(1): "one"}[Key(1)])

@@ -1,0 +1,7 @@
+import helper
+
+try:
+    from . import helper
+except ImportError as e:
+    print(e)
+from .helper import VALUE

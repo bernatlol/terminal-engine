@@ -1,0 +1,13 @@
+import random
+
+random.seed(31)
+deck = list(range(20))
+print(random.shuffle(deck))
+print(deck)
+random.shuffle(deck)
+print(deck, sorted(deck) == list(range(20)))
+empty = []
+one = [1]
+random.shuffle(empty)
+random.shuffle(one)
+print(empty, one, random.random())

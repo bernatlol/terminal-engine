@@ -1,0 +1,8 @@
+import math
+
+print(math.prod([1, 2, 3, 4]), math.prod([]), math.prod([2.5, 2]))
+print(math.prod([3, 4], start=10), math.prod(range(1, 11)))
+tenths = [0.1] * 10
+print(sum(tenths) == 1.0, math.fsum(tenths))
+print(math.fsum([1e100, 1.0, -1e100]), math.fsum([]))
+print(math.sumprod([1, 2, 3], [4, 5, 6]), math.sumprod([0.5, 1.5], [2, 4]))

@@ -1,0 +1,12 @@
+import random
+import random as rng
+from random import random as draw, seed
+
+seed(77)
+a = [draw(), draw()]
+rng.seed(77)
+b = [random.random(), rng.random()]
+print(a == b, a)
+random.seed(77)
+draw()
+print(rng.random() == a[1])
