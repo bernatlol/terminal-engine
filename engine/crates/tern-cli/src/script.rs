@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use tern_lang::Vm;
 
 /// The memory that the objects of a script may take, unless the command says otherwise.
-pub const DEFAULT_MEMORY_LIMIT: &str = "2G";
+pub const DEFAULT_MEMORY_LIMIT: &str = "1G";
 
 /// The code the script is stopped with after Ctrl+C.
 const CTRL_C: u32 = 130;
