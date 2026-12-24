@@ -362,11 +362,13 @@ fn find_connection(
             .flatten()
             .map(move |&id| (id, key))
     };
-    let candidates: Vec<(u64, Option<i64>)> = match hash {
+    let mut candidates: Vec<(u64, Option<i64>)> = match hash {
         Some(_) => filed(hash).chain(filed(None)).collect(),
         // One without a hash may be equal to any.
         None => by_hash.keys().flat_map(|&key| filed(key)).collect(),
     };
+    // The first connected first, as a list would be searched.
+    candidates.sort_unstable_by_key(|&(id, _)| id);
     for (id, key) in candidates {
         let connected = of_dict(vm, &functions, "get", &[HostValue::Int(id as i64)])?;
         if matches!(connected, HostValue::None) {

@@ -76,7 +76,8 @@ tables of `docs/API.md` also leave many details open.
 - "Once" lasts until the program ends; "always" is remembered for that project in
   `~/.tern/permissions.toml` (`files` for reading and writing, `read` for reading), which no program may
   write. If that file cannot be read it is left as it is. A refusal is not asked again in the same run.
-  Headless runs ask nothing. The time the user takes to answer does not count for the watchdog.
+  Headless runs ask nothing. The time the user takes to answer does not count for the watchdog. Ctrl+C at
+  the question is a no, and stops the program with `KeyboardInterrupt`.
 - `te.save` writes JSON to `~/.tern/saves/<name>-<hash of the project's path>/<key>.json`, whole or not at
   all. A key has 1 to 64 letters, digits, `_` or `-`, and is not a device name of Windows. `TERN_DATA_DIR`
   replaces `~/.tern`.
@@ -176,6 +177,8 @@ tables of `docs/API.md` also leave many details open.
 | `color.rgb` | A `vec3` of 0 to 255. |
 | `is_inside_tree` | A property, not a method. |
 | `te.tween` | Also has `.cancel()` and `.done`. |
+| Memory limit | The pixels of images, the arrays of meshes, the samples of sounds and the cells of grid maps count, a shared file once. What a node, a material or a sprite sheet uses stays, and counts, while it uses it. |
+| Reading back a picture, mesh or material | `material`, `texture`, `mesh` and the pictures of `sky` give the object that was assigned, not a copy. |
 
 ## Not built yet
 

@@ -84,6 +84,8 @@ app.run()
 | `te.caps` | Detected capabilities (read only): `sixel`, `kitty`, `truecolor`, `key_release`, `glyphs`… |
 | `te.on_resize(fn)` | Called on resize. |
 
+Ctrl+C closes the window, and `te.run` or `app.run` raises `KeyboardInterrupt`.
+
 Modes: `"auto" "ascii" "half" "quadrant" "sextant" "braille" "octant" "mosaic" "pixel"`.
 
 - `"pixel"` shows the pixels themselves (Sixel, Kitty or iTerm2). `.width` and `.height` are then the
