@@ -13,6 +13,9 @@ use tern_lang::{ErrorClass, Program, Vm};
 
 use crate::print::{Failure, Real, Stream};
 
+/// Makes a machine that imports from a folder, the script's, and writes to the given stream.
+pub type Machine = Box<dyn Fn(Box<dyn Write>, &Path) -> Vm>;
+
 /// What the program that runs a script gives.
 pub struct RunRequest {
     /// The script, or a folder: then its `[project] main`, else its `main.tern`.
@@ -22,7 +25,7 @@ pub struct RunRequest {
     /// The options of the command line.
     pub options: CliOptions,
     /// Makes a machine that imports from the folder of the script.
-    pub machine: Box<dyn Fn(Box<dyn Write>, &Path) -> Vm>,
+    pub machine: Machine,
     /// Whether Ctrl+C arrived as a signal since the last time it was asked.
     pub ctrl_c: Rc<dyn Fn() -> bool>,
     /// The real standard output.

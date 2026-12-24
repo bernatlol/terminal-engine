@@ -64,7 +64,7 @@ class Player(Node3D):
 app = te.App(title="World", mode="mosaic")
 world = app.root
 world.add(DirectionalLight(direction=vec3(-1, -2, -1)))
-world.add(MeshInstance(Mesh.plane(50), Material(color=color("#3a5"))))
+world.add(MeshInstance(Mesh.plane(50), Material(color=color("#33aa55"))))
 world.add(MeshInstance(Mesh.load("assets/house.obj"), position=vec3(0, 0, -8)))
 world.add(Player(name="Player"))
 app.run()

@@ -31,7 +31,7 @@ mod time;
 use te_api::Shared;
 use tern_lang::{ModuleSpec, Vm};
 
-pub use run::{RunRequest, run_script};
+pub use run::{Machine, RunRequest, run_script};
 
 static TE: ModuleSpec = ModuleSpec {
     name: "te",
