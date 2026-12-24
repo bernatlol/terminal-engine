@@ -28,6 +28,10 @@ fn script(name: &'static str, frames: u64, keys: Option<&'static str>, size: Opt
             allow_files: vec![folder.join("../../examples/assets")],
             ..CliOptions::default()
         };
+        // What a script saves stays out of the user's folder, and every run starts without it.
+        let data = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("collector-{name}"));
+        let _ = std::fs::remove_dir_all(&data);
+        launch.data_dir = Some(data);
         let shared = Shared::new(launch);
         let out = SharedBuffer::default();
         let mut vm = Vm::new(Box::new(out.clone()));
@@ -94,4 +98,29 @@ fn grid_maps() {
 #[test]
 fn screen() {
     script("screen", 20_000, None, None);
+}
+
+#[test]
+fn nodes_2d_and_physics() {
+    script("nodes2d", 40, None, Some((60, 20)));
+}
+
+#[test]
+fn platformer() {
+    let keys = "1:+right,25:space,130:space,178:space,258:-right,259:+left,299:-left";
+    script("platformer", 316, Some(keys), Some((80, 32)));
+}
+
+#[test]
+fn options_menu() {
+    let keys = "2:tab,3:right,4:right,5:tab,6:space,7:tab,8:h,9:i,10:enter,11:tab,12:enter,\
+                14:esc,16:enter,18:enter,22:f1,25:down,26:enter,30:f1,33:esc,36:f4,37:f4,40:f1";
+    script("menu", 60, Some(keys), Some((60, 22)));
+}
+
+#[test]
+fn notes_list() {
+    let keys = "2:m,3:i,4:l,5:k,6:enter,8:e,9:g,10:g,11:s,12:enter,14:t,15:e,16:a,17:tab,\
+                18:enter,20:tab,21:up,22:enter,26:tab,27:enter,30:enter";
+    script("notes", 60, Some(keys), Some((60, 16)));
 }

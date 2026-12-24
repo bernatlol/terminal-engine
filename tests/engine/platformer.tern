@@ -1,0 +1,175 @@
+# tern run: --size 80x32 --mode half --frames 316 --keys "1:+right,25:space,130:space,178:space,258:-right,259:+left,299:-left" --snapshot {out}
+# A small platformer of nodes: a tile map, a body that walks and jumps, coins and an enemy as
+# areas, an animated sprite, particles, a timer and a camera that follows.
+import te
+from te import (AnimatedSprite, Area, Body, Camera2D, Image, Label, Node2D, Particles,
+                SpriteSheet, Sprite, TileMap, Timer, color, shapes, vec2)
+
+TILE = 8
+LEVEL = [
+    "..............................",
+    "..............................",
+    "..............................",
+    "..........oo..................",
+    "........====..................",
+    "..............................",
+    "......o........##.......o...F.",
+    "##############################",
+]
+SOLID = {"#": 0, "=": 1}
+
+
+def picture(width, height, paint):
+    image = Image.new(width, height, te.TRANSPARENT)
+    for y in range(height):
+        for x in range(width):
+            shade = paint(x, y)
+            if shade is not None:
+                image.set(x, y, color(shade))
+    return image
+
+
+tiles = picture(16, 8, lambda x, y:
+    ("#3c9d4b" if y < 2 else "#7a5230") if x < 8 else ("#b5563c" if x % 4 and y % 4 else "#7d3a29"))
+# Standing, two steps and in the air: a body with eyes, its legs where each frame has them.
+LEGS = [(2, 5), (1, 6), (3, 4), (1, 5)]
+
+
+def pose(x, y):
+    frame, x = x // 8, x % 8
+    if y < 6:
+        return "#14141c" if y == 2 and x in (3, 5) else ("#f2c14e" if 1 <= x <= 6 else None)
+    return "#2d5da8" if x in LEGS[frame] else None
+
+
+hero = SpriteSheet(picture(32, 8, pose), 8, 8)
+coin_image = picture(5, 5, lambda x, y: "#ffd93b" if (x - 2) ** 2 + (y - 2) ** 2 <= 5 else None)
+slime_image = picture(8, 6, lambda x, y: "#9b4dca" if y > 1 or 1 < x < 6 else None)
+flag_image = picture(6, 8, lambda x, y: "#eeeeee" if x == 0 else ("#e0463c" if y < 4 else None))
+
+coins = 0
+events = []
+
+
+class Player(Body):
+    def __init__(self, start):
+        super().__init__(shapes.Rect(6, 8), position=start)
+        self.start = start.copy()
+        self.anim = self.add(AnimatedSprite({
+            "stand": (hero, [0], 0), "walk": (hero, [1, 2], 8), "jump": (hero, [3], 0)}))
+        self.anim.play("stand")
+
+    def fixed_update(self, dt):
+        move = te.axis("left", "right")
+        self.velocity.x = move * 60
+        self.velocity.y += 400 * dt
+        if self.on_floor and te.key_pressed("space"):
+            self.velocity.y = -150
+            events.append(("jump", te.frame, round(self.position.x)))
+        self.move_and_slide()
+        if move:
+            self.anim.flip_x = move < 0
+        self.anim.play("jump" if not self.on_floor else "walk" if move else "stand")
+
+
+class Coin(Area):
+    def __init__(self, at):
+        super().__init__(shapes.Circle(3), position=at)
+        self.add(Sprite(coin_image))
+        self.body_entered.connect(self.taken)
+
+    def taken(self, body):
+        global coins
+        if body is player:
+            coins += 1
+            sparks.position = self.position
+            sparks.burst(12)
+            events.append(("coin", te.frame, round(self.position.x), round(self.position.y)))
+            self.queue_free()
+
+
+class Slime(Area):
+    def __init__(self, at, reach):
+        super().__init__(shapes.Rect(8, 6), position=at)
+        self.add(Sprite(slime_image))
+        self.home, self.reach, self.speed = at.x, reach, 16
+        self.body_entered.connect(self.bite)
+
+    def update(self, dt):
+        self.position.x += self.speed * dt
+        if abs(self.position.x - self.home) > self.reach:
+            self.speed = -self.speed
+
+    def bite(self, body):
+        if body is player:
+            events.append(("bitten", te.frame))
+            body.position = body.start
+            body.velocity = vec2(0, 0)
+
+
+class Flag(Area):
+    def __init__(self, at):
+        super().__init__(shapes.Rect(4, 8), position=at)
+        self.add(Sprite(flag_image))
+        self.body_entered.connect(lambda body: events.append(("flag", te.frame)))
+
+
+class Hud(Node2D):
+    def draw(self):
+        te.text(1, 0, f"coins {coins}/{total}", te.YELLOW)
+
+
+app = te.App(title="Platformer")
+world = app.root
+level = world.add(TileMap(SpriteSheet(tiles, TILE, TILE), solid_ids=list(SOLID.values())))
+total = 0
+for row, line in enumerate(LEVEL):
+    for column, what in enumerate(line):
+        middle = vec2(column * TILE + TILE / 2, row * TILE + TILE / 2)
+        if what in SOLID:
+            level.set(column, row, SOLID[what])
+        elif what == "o":
+            world.add(Coin(middle))
+            total += 1
+        elif what == "F":
+            world.add(Flag(middle))
+
+sparks = world.add(Particles(amount=40, lifetime=0.4, velocity=vec2(0, -20), spread=3.14,
+                             gravity=vec2(0, 60), color_ramp=[te.WHITE, te.ORANGE],
+                             emitting=False, z=2))
+world.add(Label("go!", position=vec2(20, 30), fg=te.CYAN))
+world.add(Slime(vec2(190, 53), 10))
+player = world.add(Player(vec2(12, 52)))
+camera = world.add(Camera2D())
+camera.follow(player)
+world.add(Hud(z=10))
+
+seconds = 0
+
+
+def tick():
+    global seconds
+    seconds += 1
+    at = player.position
+    events.append(("second", seconds, round(at.x), round(at.y), player.on_floor, player.on_wall))
+
+
+clock = world.add(Timer(1.0))
+clock.timeout.connect(tick)
+clock.start()
+
+found = []
+
+
+def look():
+    down = te.physics.raycast(player.position, vec2(0, 1), exclude=player)
+    found.append(down and (down.node is level, round(down.point.y), down.normal))
+    found.append(len(te.physics.overlap(shapes.Rect(300, 100), vec2(120, 32), exclude=player)))
+
+
+te.after(5.1, look)
+app.run()
+for event in events:
+    print(*event)
+print("coins", coins, "of", total)
+print(found)

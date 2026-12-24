@@ -164,6 +164,10 @@ scripts! {
     not_built_yet: "later",
     three_dimensions: "scene3d",
     grid_maps_and_billboards: "grid",
+    nodes_2d_and_physics: "nodes2d",
+    platformer_with_a_tile_map: "platformer",
+    options_menu: "menu",
+    notes_list: "notes",
 }
 
 /// The code block that follows a heading of a document.

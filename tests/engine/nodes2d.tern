@@ -1,0 +1,184 @@
+# tern run: --allow files=../../examples/assets --size 60x20 --mode half --frames 40 --snapshot {out}
+# The 2D nodes, game nodes and physics as scripts use them: properties, objects read back as they
+# were given, subclasses, signals, queries and errors.
+import te
+from te import (AnimatedSprite, Area, Area3D, AudioSource, Body, Body3D, Camera2D, Image, Label,
+                Node2D, Particles, Sound, SpriteSheet, Sprite, TileMap, Timer, color, shapes, vec2,
+                vec3)
+
+
+def fails(action):
+    try:
+        action()
+    except (TypeError, ValueError, IndexError) as error:
+        print(type(error).__name__ + ":", error)
+    else:
+        print("no error")
+
+
+app = te.App()
+world = app.root
+image = Image.new(16, 4, color("#3060c0"))
+for x in range(4, 8):
+    for y in range(4):
+        image.set(x, y, color("#c03030"))
+sheet = SpriteSheet(image, 4, 4)
+
+sprite = world.add(Sprite(sheet, position=vec2(10, 10), frame=1, z=3, scale=vec2(2, 2)))
+print(sprite.image is sheet, sprite.frame, sprite.z, sprite.rotation, sprite.name, sprite.centered)
+sprite.image = image
+print(sprite.image is image, sprite.flip_x, sprite.tint)
+sprite.image = None
+print(sprite.image)
+sprite.image = sheet
+sprite.position.x += 4
+sprite.position += vec2(1, 1)
+sprite.rotation = te.rad(90)
+print(sprite.position, sprite.global_position, round(sprite.rotation, 3))
+child = sprite.add(Node2D(position=vec2(1, 0)))
+print(round(child.global_position.x), round(child.global_position.y))
+fails(lambda: Sprite(sheet, frame=9, image=sheet).frame)
+fails(lambda: setattr(sprite, "frame", 4))
+fails(lambda: setattr(sprite, "z", float("nan")))
+fails(lambda: setattr(sprite, "image", 3))
+fails(lambda: Sprite(bogus=1))
+fails(lambda: Sprite(sheet, image=sheet))
+fails(lambda: setattr(sprite, "position", (1, 2)))
+
+animated = world.add(AnimatedSprite({"spin": (sheet, [0, 1], 30)}, position=vec2(30, 10)))
+animated.play("spin")
+ended = []
+animated.finished.connect(lambda: ended.append(te.frame))
+given = animated.animations
+print(list(given), given["spin"][0] is sheet, given["spin"][1], given["spin"][2])
+given["spin"][1].append(3)
+print(animated.animations["spin"][1] is given["spin"][1], len(animated.animations))
+fails(lambda: animated.play("walk"))
+fails(lambda: setattr(animated, "animations", {"a": (sheet, [7], 1)}))
+
+label = world.add(Label("score", position=vec2(2, 20), fg=te.YELLOW, align="left"))
+big = world.add(Label("BIG", position=vec2(30, 24), pixel_font=True, fg=te.CYAN))
+print(label.text, label.fg, label.bg, label.align, label.pixel_font, big.pixel_font)
+fails(lambda: setattr(label, "align", "top"))
+
+tiles = world.add(TileMap(sheet, position=vec2(0, 32), solid_ids={0}))
+for column in range(30):
+    tiles.set(column, 0, 0)
+tiles.set(3, -1, 1)
+print(tiles.get(3, -1), tiles.get(3, -2), tiles.solid_ids, tiles.layer, tiles.tileset is sheet)
+fails(lambda: tiles.set(0, 0, 99))
+
+camera = Camera2D(zoom=1)
+camera.follow(sprite, smooth=2)
+camera.follow(None)
+camera.shake(0, 0.1)
+print(camera.zoom)
+fails(lambda: setattr(camera, "zoom", 0))
+
+sparks = world.add(Particles(position=vec2(48, 12), amount=8, lifetime=1, velocity=vec2(0, -10),
+                             gravity=vec2(0, 5), color_ramp=[te.WHITE, te.RED]))
+sparks.velocity.x = 3
+sparks.burst(4)
+print(sparks.amount, sparks.velocity, sparks.gravity, sparks.color_ramp, sparks.emitting)
+
+source = AudioSource(volume=0.5, loop=True)
+print(source.sound, source.volume, source.pitch, source.loop, source.spatial)
+source.play()
+source.stop()
+
+once = world.add(Timer(0.1, one_shot=True))
+again = world.add(Timer(wait_time=0.2))
+once.timeout.connect(lambda: print("once", te.frame))
+again.timeout.connect(lambda: print("again", te.frame))
+once.start()
+again.start()
+again.paused = False
+print(once.wait_time, once.one_shot, again.one_shot, isinstance(once, te.Node))
+late = te.after(0.3, again.stop)
+print(type(late).__name__, type(once).__name__)
+
+
+class Crate(Body):
+    def ready(self):
+        print("ready", self.name, self.kind)
+
+    def fixed_update(self, dt):
+        if self.on_floor and not getattr(self, "landed", False):
+            self.landed = True
+            print("landed", te.frame, self.position)
+
+
+class Zone(Area):
+    def __init__(self, **settings):
+        super().__init__(shapes.Rect(8, 24), **settings)
+        self.inside = []
+        self.body_entered.connect(self.came)
+        self.body_exited.connect(self.went)
+
+    def came(self, body):
+        self.inside.append(body.name)
+        print("entered", body.name)
+
+    def went(self, body):
+        self.inside.remove(body.name)
+        print("exited", body.name)
+
+
+zone = world.add(Zone(position=vec2(52, 20)))
+crate = world.add(Crate(shape=shapes.Rect(4, 4), kind="dynamic", position=vec2(52, 6)))
+ball = world.add(Body(shapes.Circle(2), kind="static", position=vec2(100, 6), layer=2, mask=3))
+print(crate.shape, ball.shape, ball.layer, ball.mask, zone.shape)
+print(shapes.Capsule(2, 8), shapes.Box(vec3(1, 2, 3)), shapes.Sphere(1))
+fails(lambda: setattr(crate, "shape", shapes.Sphere(1)))
+fails(lambda: setattr(crate, "kind", "rigid"))
+fails(lambda: setattr(crate, "velocity", vec3(1, 2, 3)))
+fails(lambda: shapes.Rect(-1, 1))
+fails(lambda: te.physics.raycast(vec2(0, 0), vec3(0, 1, 0)))
+fails(lambda: te.physics.overlap(3, vec2(0, 0)))
+
+block = world.add(Body3D(shapes.Box(vec3(2, 2, 2)), position=vec3(0, 0, -5), name="block"))
+sensor = world.add(Area3D(shapes.Sphere(3), position=vec3(0, 0, -5)))
+sensor.body_entered.connect(lambda body: print("3d entered", body.name))
+block.velocity.x = 0
+print(block.velocity, block.on_floor, block.on_wall, block.on_ceiling, sensor.position)
+
+# What only the node holds is still there, and is the same object each time.
+lone = world.add(Sprite(SpriteSheet(Image.new(8, 4, te.GREEN), 4, 4), position=vec2(-20, -20),
+                        frame=1))
+moving = world.add(AnimatedSprite({"go": (SpriteSheet(Image.new(8, 4, te.BLUE), 4, 4), [1, 0], 5)},
+                                  position=vec2(-20, -20)))
+moving.play("go")
+ground = TileMap(SpriteSheet(Image.new(4, 4, te.GRAY), 4, 4))
+heard = AudioSource(Sound.load("../../examples/assets/jukebox/coin.wav"))
+wall = Body(shapes.Rect(3, 5))
+view = te.ui.ImageView(Image.new(4, 4, te.RED), visible=False)
+for i in range(300):
+    garbage = [str(i), {i: (i,)}, Image.new(2, 2, te.RED), Node2D()]
+print(type(lone.image).__name__, lone.image is lone.image, lone.image is not sheet)
+print(moving.animations["go"][0] is moving.animations["go"][0], moving.animations["go"][1])
+print(type(ground.tileset).__name__, ground.tileset is ground.tileset, type(heard.sound).__name__)
+print(wall.shape, type(view.image).__name__, view.image.get(0, 0))
+
+n = 0
+
+
+def step():
+    global n
+    n += 1
+    if n == 20:
+        hit = te.physics.raycast(vec2(52, 0), vec2(0, 1), 100)
+        print(hit.node is crate, hit.point, hit.normal, hit.distance)
+        print(te.physics.raycast(vec2(52, 0), vec2(0, 1), 1))
+        print(te.physics.raycast(vec2(52, 0), vec2(0, 1), exclude=crate).node is tiles)
+        print(te.physics.raycast(vec2(100, 0), vec2(0, 1), mask=1).node is tiles)
+        three = te.physics.raycast(vec3(0, 0, 0), vec3(0, 0, -1))
+        print(three.node is block, three.point, three.distance)
+        print([node.name for node in te.physics.overlap(shapes.Circle(4), vec2(100, 6))])
+        print(zone.inside, len(world.find_all(Body)), len(world.find_all(Area)))
+        crate.queue_free()
+    if n == 24:
+        print(zone.inside, len(world.find_all(Body)), len(ended) > 3)
+
+
+te.every(0.001, step)
+app.run()

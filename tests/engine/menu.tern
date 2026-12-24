@@ -1,0 +1,104 @@
+# tern run: --size 60x22 --frames 60 --keys "2:tab,3:right,4:right,5:tab,6:space,7:tab,8:h,9:i,10:enter,11:tab,12:enter,14:esc,16:enter,18:enter,22:f1,25:down,26:enter,30:f1,33:esc,36:f4,37:f4,40:f1" --snapshot {out}
+# An options menu: widgets in tabs, their callbacks, a subclass of a button, a dialog, a popup
+# menu, shortcuts, themes and saving what was chosen.
+import te
+from te import ui, color
+
+app = te.App(title="Options", mode="half")
+options = {"volume": 50, "full": False, "name": ""}
+
+
+def show(*words):
+    print(te.frame, *words)
+
+
+def volume(value):
+    options["volume"] = value
+    loudness.value = value / 100
+    show("volume", value)
+
+
+def full(value):
+    options["full"] = value
+    show("fullscreen", value)
+
+
+def renamed(text):
+    options["name"] = text
+    show("name", repr(text))
+
+
+class Save(ui.Button):
+    def on_click(self):
+        te.save("options", options)
+        show("saved by", self.text, self.name)
+        confirm.visible = True
+        yes.focus()
+
+
+class Confirm(ui.Dialog):
+    def on_close(self):
+        show("closed", self.title, self.visible)
+
+
+def done():
+    show("ok")
+    confirm.visible = False
+
+
+def chosen(index):
+    ui.theme = popup.items[index][0].lower()
+    show("menu", index, popup.items[index], ui.theme)
+    popup.visible = False
+
+
+def themes():
+    popup.visible = True
+    popup.focus()
+
+
+def cycle():
+    ui.theme = {"dark": "light", "light": "mono", "mono": "dark"}[ui.theme]
+    show("theme", ui.theme)
+
+
+def closed():
+    popup.visible = False
+    show("menu closed")
+
+
+loudness = ui.ProgressBar(0.5)
+page = ui.VBox(gap=1, padding=(1, 2), children=[
+    ui.Label("Volume", color=color("gold")),
+    ui.Slider(0, 100, value=50, step=5, name="volume", on_change=volume),
+    loudness,
+    ui.Checkbox("Fullscreen", on_change=full),
+    ui.TextInput(placeholder="player name", on_change=renamed,
+                 on_submit=lambda text: show("submitted", text)),
+    ui.HBox(gap=2, children=[Save("Save"), ui.Button("Quit", on_click=te.quit)]),
+])
+about = ui.Table(["part", "state"], [["sound", "on"], ["video", "half"]])
+tabs = ui.Tabs(children=[])
+tabs.add_tab("Game", page)
+tabs.add_tab("About", about)
+yes = ui.Button("Yes", on_click=done)
+confirm = Confirm("Saved", visible=False, width=30,
+                  children=[ui.Label("Options saved."), yes])
+popup = ui.Menu([("Dark", "d"), ("Light", "l"), "Mono"], visible=False, width=20,
+                on_activate=chosen, on_close=closed)
+panel = ui.Panel(title="Options", border="round", children=[tabs])
+for widget in (panel, popup, confirm):
+    app.root.add(widget)
+ui.shortcut("f1", themes)
+ui.shortcut("f4", cycle)
+
+
+def report():
+    print(te.load("options"))
+    print(tabs.selected, about.columns, about.rows, popup.items)
+    print([type(w).__name__ for w in app.root.find_all(ui.Button)], len(app.root.find_all(te.Node)))
+    print(ui.theme, confirm.visible, popup.visible, app.root.find("volume").value)
+
+
+te.after(0.9, report)
+app.run()

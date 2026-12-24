@@ -1,0 +1,15 @@
+jump 25 36
+second 1 71 28 True False
+coin 67 84 28
+coin 75 92 28
+second 2 117 52 True True
+jump 130 117
+jump 178 161
+second 3 163 47 False False
+second 4 223 52 True False
+flag 240
+flag 266
+coin 297 196 52
+second 5 201 52 True False
+coins 3 of 4
+[(True, 56, vec2(0.0, -1.0)), 1]

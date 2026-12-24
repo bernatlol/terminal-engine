@@ -1,0 +1,18 @@
+3 volume 55.0
+4 volume 60.0
+6 fullscreen True
+8 name 'h'
+9 name 'hi'
+10 submitted hi
+12 saved by Save Save
+14 closed Saved False
+16 saved by Save Save
+18 ok
+26 menu 1 ('Light', 'l') light
+33 menu closed
+36 theme mono
+37 theme dark
+{'volume': 60.0, 'full': True, 'name': 'hi'}
+0 ['part', 'state'] [['sound', 'on'], ['video', 'half']] [('Dark', 'd'), ('Light', 'l'), ('Mono', '')]
+['Save', 'Button', 'Button'] 16
+dark False True 60.0

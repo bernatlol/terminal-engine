@@ -1,0 +1,54 @@
+True 1 3.0 0.0 Sprite True
+True False color(255, 255, 255, 255)
+None
+vec2(15.0, 11.0) vec2(15.0, 11.0) 1.571
+15 13
+TypeError: Sprite() got multiple values for argument 'image'
+IndexError: frame 4 is out of range
+ValueError: z must be a finite number
+TypeError: Sprite.image must be an Image, a SpriteSheet or None
+TypeError: Sprite() got an unexpected keyword argument 'bogus'
+TypeError: Sprite() got multiple values for argument 'image'
+TypeError: position must be a vector
+['spin'] True [0, 1] 30
+True 1
+ValueError: AnimatedSprite.play: there is no animation "walk"
+IndexError: animations: "a" has frame 7, and its sheet has 4
+score color(255, 255, 0, 255) None left False True
+ValueError: align must be "left", "center" or "right", not "top"
+1 None [0] 1 True
+IndexError: TileMap.set: tile 99 is out of range
+1.0
+ValueError: zoom must be greater than 0
+8 vec2(3.0, -10.0) vec2(0.0, 5.0) [color(255, 255, 255, 255), color(255, 0, 0, 255)] True
+None 0.5 1.0 True False
+0.1 True False True
+Timer Timer
+Rect(4.0, 4.0) Circle(2.0) 2 3 Rect(8.0, 24.0)
+Capsule(2.0, 8.0) Box(vec3(1.0, 2.0, 3.0)) Sphere(1.0)
+TypeError: a Body cannot have a Sphere shape
+ValueError: kind must be "static", "kinematic" or "dynamic", not "rigid"
+TypeError: velocity must be a vec2, not a vec3
+ValueError: te.shapes.Rect: a size is from 0 to 1000000, not -1
+TypeError: te.physics.raycast: origin and dir must both be vec2 or both be vec3
+TypeError: te.physics.overlap: shape must be a shape of te.shapes
+vec3(0.0, 0.0, 0.0) False False False vec3(0.0, 0.0, -5.0)
+SpriteSheet True True
+True [1, 0]
+SpriteSheet True Sound
+Rect(3.0, 5.0) Image color(255, 0, 0, 255)
+ready Crate dynamic
+entered Crate
+3d entered block
+once 5
+again 11
+landed 14 vec2(52.0, 29.99)
+True vec2(52.0, 27.99) vec2(0.0, -1.0) 27.99
+None
+True
+True
+True vec3(0.0, 0.0, -4.0) 4.0
+['Body']
+['Crate'] 2 1
+exited Crate
+[] 1 True
