@@ -428,7 +428,8 @@ impl Player {
                     let rate = f64::from(file.rate());
                     // Without ffmpeg a faster sound is also a higher one.
                     let heard = (rate * self.speed).round() as u32;
-                    let (stream, writer) = self.audio.stream(heard, (AHEAD * rate) as usize);
+                    let capacity = (AHEAD * f64::from(heard)) as usize;
+                    let (stream, writer) = self.audio.stream(heard, capacity);
                     decode::built_in(file, start, writer)
                         .map_err(|e| e.to_string())
                         .map(|()| (stream, None, 1.0 / rate))
