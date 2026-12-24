@@ -68,6 +68,17 @@ pub fn new_app(shared: &Shared, root: NodeId, args: RunArgs) -> AppId {
     })
 }
 
+/// Forgets an app that a reload made again and does not need: the one that there was goes on.
+pub fn forget(shared: &Shared, app: AppId) {
+    let gone = shared.with(|e| {
+        if e.app.running == Some(app) {
+            return None;
+        }
+        e.app.apps.remove(&app)
+    });
+    drop(gone);
+}
+
 /// The root node of an app.
 pub fn root(shared: &Shared, app: AppId) -> Option<NodeId> {
     shared.with(|e| e.app.apps.get(&app).map(|a| a.root))
@@ -100,7 +111,8 @@ pub fn quit_app(shared: &Shared, app: AppId) {
 /// nothing.
 pub fn quit(shared: &Shared) {
     shared.with(|e| {
-        if e.app.running.is_some() {
+        // Not from a module body that a reload runs again.
+        if e.app.running.is_some() && !e.ledger.reloading() {
             e.app.quit = true;
         }
     });
@@ -123,6 +135,15 @@ pub fn on_resize(shared: &Shared, function: Option<Obj>) {
         let copy = function.clone();
         crate::ledger::note(shared, || Entry::OnResize(copy));
     }
+    if crate::ledger::reloading(shared) {
+        drop(function);
+        return;
+    }
+    set_on_resize(shared, function);
+}
+
+/// Sets what `on_resize` calls without recording it, as a reload does.
+pub fn set_on_resize(shared: &Shared, function: Option<Obj>) {
     let old = shared.with(|e| std::mem::replace(&mut e.app.on_resize, function));
     drop(old);
 }

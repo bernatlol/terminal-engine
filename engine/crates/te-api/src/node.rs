@@ -225,6 +225,54 @@ pub fn remove(
     Ok(exited?)
 }
 
+/// Moves a node of the tree under another parent. One that stays in the running tree gets no
+/// `exit` and no `ready`.
+pub fn reparent(
+    shared: &Shared,
+    host: &mut dyn ScriptHost,
+    child: NodeId,
+    parent: NodeId,
+) -> Result<()> {
+    let before = shared.with(|e| e.node.tree.parent(child));
+    if before == Some(parent) {
+        return Ok(());
+    }
+    let above = object(shared, host, parent);
+    let below = object(shared, host, child);
+    shared
+        .with(|e| e.node.tree.reparent(child, parent))
+        .map_err(|e| tree_error("Node.add", e))?;
+    if let Some(before) = before {
+        unkeep(shared, host, before, child);
+    }
+    if let (Some(above), Some(below)) = (above, below) {
+        host.keep(&above, &below);
+        host.keep(&below, &above);
+    }
+    flush(shared, host)?;
+    Ok(())
+}
+
+/// The parent of a node in the tree, the root of an app included.
+pub fn parent_id(shared: &Shared, node: NodeId) -> Option<NodeId> {
+    shared.with(|e| e.node.tree.parent(node))
+}
+
+/// The children of a node, in order.
+pub fn child_ids(shared: &Shared, node: NodeId) -> Vec<NodeId> {
+    shared.with(|e| e.node.tree.children(node).to_vec())
+}
+
+/// The groups of a node.
+pub fn groups(shared: &Shared, node: NodeId) -> Vec<String> {
+    shared.with(|e| e.node.tree.groups_of(node))
+}
+
+/// Takes a node out of a group.
+pub fn remove_from_group(shared: &Shared, node: NodeId, group: &str) {
+    shared.with(|e| e.node.tree.remove_from_group(node, group));
+}
+
 /// Calls the `ready` and `exit` that the tree has queued.
 pub fn flush(shared: &Shared, host: &mut dyn ScriptHost) -> std::result::Result<(), ScriptError> {
     let too_deep = shared.with(|e| {

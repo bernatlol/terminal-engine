@@ -196,6 +196,16 @@ impl State {
         changed.then_some((w, h))
     }
 
+    /// What the terminal supports, as the window was opened with.
+    pub(crate) fn caps(&self) -> Caps {
+        self.caps.clone()
+    }
+
+    /// The real pictures that the terminal can show.
+    pub(crate) fn graphics(&self) -> Option<Graphics> {
+        self.graphics
+    }
+
     /// Where the screen starts in the terminal.
     pub(crate) fn offset(&self) -> (u16, u16) {
         self.offset

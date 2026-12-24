@@ -1020,3 +1020,51 @@ fn a_decorator_that_is_taken_away_takes_its_methods() {
         );
     });
 }
+
+#[test]
+fn code_with_a_new_variable_shares_the_old_ones() {
+    for stress in [false, true] {
+        on_a_big_stack(move || {
+            let mut game = Program::start(
+                "def main():\n    count = 0\n    def step():\n        nonlocal count\n        \
+                 count += 1\n        return count\n    return step\nstep = main()\n",
+                stress,
+            );
+            game.run("step()\nstep()\n");
+            let old = game.global("step");
+            let before = game.vm.object_ids();
+            let edited = "def main():\n    count = 0\n    by = 10\n    def read():\n        \
+                          return count\n    def step():\n        nonlocal count\n        \
+                          count += by\n        return (count, read())\n    return step\n\
+                          step = main()\n";
+            let parsed = tern_lang::parse(edited, "game.tern").expect("it parses");
+            let program = game
+                .vm
+                .compile_body(game.main, &parsed)
+                .expect("it compiles");
+            game.vm
+                .run_body(game.main, &program, "game.tern", edited)
+                .unwrap_or_else(|e| panic!("{e}"));
+            let new = game.global("step");
+            let id = game.vm.object_id(&new).expect("an object");
+            assert!(
+                !before.contains(&id),
+                "a new function is not one of those there were"
+            );
+            let was = game.vm.closure_cells(&old);
+            let is = game.vm.closure_cells(&new);
+            // The new code uses `by` and `read`, which the old did not.
+            assert!(!game.vm.replace_code(&old, &new));
+            assert!(game.vm.adopt_code(&old, &new));
+            let mut pairs = vec![(new, old.clone())];
+            for (name, cell, _) in is {
+                if let Some((_, kept, _)) = was.iter().find(|(n, ..)| *n == name) {
+                    pairs.push((cell, kept.clone()));
+                }
+            }
+            game.vm.substitute(&pairs).unwrap_or_else(|e| panic!("{e}"));
+            // `read`, a new function that was not merged with any, sees the variable that went on.
+            assert_eq!(game.run("print(step())\n"), "(12, 12)\n");
+        });
+    }
+}

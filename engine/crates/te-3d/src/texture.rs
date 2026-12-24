@@ -44,6 +44,17 @@ pub struct Texture {
 }
 
 impl Texture {
+    /// Adds the size and the pixels of the picture to a hash.
+    pub(crate) fn hash_pixels(&self, hasher: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        if let Some(level) = self.levels.first() {
+            level.pixels.len().hash(hasher);
+            for pixel in &level.pixels {
+                format!("{pixel:?}").hash(hasher);
+            }
+        }
+    }
+
     /// The bytes that the pixels of the texture take, smaller copies included.
     pub fn bytes(&self) -> usize {
         self.levels

@@ -139,9 +139,30 @@ impl<C: Clone, T, V: Clone> Scheduler<C, T, V> {
         (steps as u64).max(1)
     }
 
+    /// An identifier for a timer that is made later, with [`Scheduler::after_as`].
+    pub fn reserve_timer(&mut self) -> TimerId {
+        TimerId(self.id())
+    }
+
+    /// An identifier for a task that is started later, with [`Scheduler::spawn_as`].
+    pub fn reserve_task(&mut self) -> TaskId {
+        TaskId(self.id())
+    }
+
+    /// Whether a timer is still to be called.
+    pub fn has_timer(&self, id: TimerId) -> bool {
+        self.timers.contains_key(&id.0) || self.fired.contains(&id.0)
+    }
+
     /// Calls `callee` once after `seconds`.
     pub fn after(&mut self, seconds: f64, callee: C) -> TimerId {
-        let id = self.id();
+        let id = self.reserve_timer();
+        self.after_as(id, seconds, callee);
+        id
+    }
+
+    /// As [`Scheduler::after`], for a reserved timer.
+    pub fn after_as(&mut self, TimerId(id): TimerId, seconds: f64, callee: C) {
         let due = self.step.saturating_add(self.steps(seconds));
         let timer = Timer {
             callee,
@@ -151,7 +172,6 @@ impl<C: Clone, T, V: Clone> Scheduler<C, T, V> {
             count: 0,
         };
         self.timers.insert(id, timer);
-        TimerId(id)
     }
 
     /// Calls `callee` every `seconds`, at most once per step. `None` if `seconds` is not above
@@ -160,11 +180,17 @@ impl<C: Clone, T, V: Clone> Scheduler<C, T, V> {
         if seconds.is_nan() || seconds <= 0.0 {
             return None;
         }
-        let id = self.after(seconds, callee);
+        let id = self.reserve_timer();
+        self.every_as(id, seconds, callee);
+        Some(id)
+    }
+
+    /// As [`Scheduler::every`], for a reserved timer; `seconds` must be above zero.
+    pub fn every_as(&mut self, id: TimerId, seconds: f64, callee: C) {
+        self.after_as(id, seconds, callee);
         if let Some(timer) = self.timers.get_mut(&id.0) {
             timer.every = Some(seconds * f64::from(self.hz));
         }
-        Some(id)
     }
 
     /// Stops a timer and gives back what it was to call, if it was still waiting. An owner whose
@@ -182,7 +208,13 @@ impl<C: Clone, T, V: Clone> Scheduler<C, T, V> {
 
     /// Starts a task. It first runs at the next step.
     pub fn spawn(&mut self, task: T) -> TaskId {
-        let id = self.id();
+        let id = self.reserve_task();
+        self.spawn_as(id, task);
+        id
+    }
+
+    /// As [`Scheduler::spawn`], for a reserved task.
+    pub fn spawn_as(&mut self, TaskId(id): TaskId, task: T) {
         let state = State::Sleep(self.step + 1);
         self.tasks.insert(
             id,
@@ -191,7 +223,6 @@ impl<C: Clone, T, V: Clone> Scheduler<C, T, V> {
                 state,
             },
         );
-        TaskId(id)
     }
 
     /// Takes a due task out, to run it. Give it back with [`Scheduler::suspend`], or call

@@ -60,6 +60,17 @@ pub struct ClassInfo {
     pub base: Option<HostValue>,
 }
 
+/// Which variables of the functions around it a function has after it gets new code.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cells {
+    /// Its own: the new code may not use one that it lacks.
+    Kept,
+    /// Its own for those it has, those of the new function for the others.
+    Shared,
+    /// Those of the new function.
+    New,
+}
+
 /// How deep the functions that close over functions are followed.
 const WRAPPERS: u32 = 8;
 
@@ -281,13 +292,81 @@ impl Vm {
     pub fn replace_code(&mut self, old: &HostValue, new: &HostValue) -> bool {
         let (old, new) = (self.to_value(old), self.to_value(new));
         match (old, new) {
-            (Value::Obj(old), Value::Obj(new)) => self.move_code(old, new, true),
+            (Value::Obj(old), Value::Obj(new)) => self.move_code(old, new, Cells::Kept),
             _ => false,
         }
     }
 
-    /// [`Vm::replace_code`]; with `keep_cells` false the variables of `new` come with its code.
-    fn move_code(&mut self, old: ObjRef, new: ObjRef, keep_cells: bool) -> bool {
+    /// As [`Vm::replace_code`], and also when the new code uses variables of the functions around
+    /// it that the old one did not: those come with the new function, and the ones that both use
+    /// stay those of `old`. False, changing nothing, when either is not a function.
+    ///
+    /// Other new functions made by the same run still use the new variables: give the pairs of
+    /// cells of [`Vm::closure_cells`] to [`Vm::substitute`] so that they share the old ones.
+    pub fn adopt_code(&mut self, old: &HostValue, new: &HostValue) -> bool {
+        let (old, new) = (self.to_value(old), self.to_value(new));
+        match (old, new) {
+            (Value::Obj(old), Value::Obj(new)) => self.move_code(old, new, Cells::Shared),
+            _ => false,
+        }
+    }
+
+    /// The variables of the functions around it that the function behind a value uses: the name
+    /// of each, the cell that holds it, and what it holds if it is set.
+    pub fn closure_cells(
+        &mut self,
+        value: &HostValue,
+    ) -> Vec<(String, HostValue, Option<HostValue>)> {
+        let value = self.to_value(value);
+        let Some(function) = self.underlying_function(value) else {
+            return Vec::new();
+        };
+        let Object::Function(function) = self.heap.get(function) else {
+            return Vec::new();
+        };
+        let code = &function.code;
+        let names = &code.slot_names[code.slot_names.len() - code.free as usize..];
+        let cells: Vec<(String, ObjRef, Value)> = names
+            .iter()
+            .zip(function.closure.iter())
+            .filter_map(|(name, &cell)| match self.heap.get(cell) {
+                &Object::Cell(content) => Some((name.to_string(), cell, content)),
+                _ => None,
+            })
+            .collect();
+        cells
+            .into_iter()
+            .map(|(name, cell, content)| {
+                let cell = self.to_host(Value::Obj(cell));
+                let content = (!content.is_undefined()).then(|| self.to_host(content));
+                (name, cell, content)
+            })
+            .collect()
+    }
+
+    /// The [`Vm::object_id`] of every object that is alive now, after collecting the garbage: what
+    /// tells, later, an object that there was from one that was made since. (The place of one that
+    /// is freed afterwards can be taken by a new one, which then passes for old.)
+    pub fn object_ids(&mut self) -> HashSet<u64> {
+        self.collect_garbage();
+        self.heap
+            .objects()
+            .map(|(r, _)| Vm::address(Value::Obj(r)) as u64)
+            .collect()
+    }
+
+    /// The module whose body is running, the innermost one if a body imports another; `None` when
+    /// none is. A function of a module that is called by a body counts for that body.
+    pub fn running_body(&self) -> Option<ModuleId> {
+        self.frames
+            .iter()
+            .rev()
+            .find(|frame| frame.function.identical(Value::None))
+            .map(|frame| self.module_id(frame.module))
+    }
+
+    /// [`Vm::replace_code`] and its kin.
+    fn move_code(&mut self, old: ObjRef, new: ObjRef, cells: Cells) -> bool {
         let (Object::Function(before), Object::Function(after)) =
             (self.heap.get(old), self.heap.get(new))
         else {
@@ -296,7 +375,7 @@ impl Vm {
         if old == new {
             return true;
         }
-        let closure = if keep_cells {
+        let closure = if cells != Cells::New {
             let free = |function: &super::object::Function| {
                 let code = &function.code;
                 code.slot_names[code.slot_names.len() - code.free as usize..].to_vec()
@@ -306,7 +385,9 @@ impl Vm {
             for (at, name) in free(after).iter().enumerate() {
                 match had.iter().position(|n| n == name) {
                     Some(kept) => closure.push(before.closure[kept]),
-                    None if **name == *"__class__" => closure.push(after.closure[at]),
+                    None if cells == Cells::Shared || **name == *"__class__" => {
+                        closure.push(after.closure[at]);
+                    }
                     None => return false,
                 }
             }
@@ -659,7 +740,7 @@ impl Vm {
         }
         // The state of a method is in its object, so what its new code closes over comes with
         // it: the fields that `dataclass` found, for one.
-        self.move_code(a, b, false);
+        self.move_code(a, b, Cells::New);
         self.repoint_to(Value::Obj(a), class, 0);
         if a != b {
             pairs.push((Value::Obj(b), Value::Obj(a)));

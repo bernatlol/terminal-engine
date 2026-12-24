@@ -336,18 +336,31 @@ pub fn axis(shared: &Shared, negative: &str, positive: &str) -> ApiResult<f64> {
 /// what the action had; no keys unbinds it.
 pub fn bind(shared: &Shared, action: &str, keys: &[String]) -> ApiResult<()> {
     let names: Vec<&str> = keys.iter().map(String::as_str).collect();
-    crate::ledger::note(shared, || crate::ledger::Entry::Binding(action.to_string()));
+    let wrong = |error| ApiError::value(format!("te.bind: {error}"));
+    // A module body that a reload runs again only says what it wants bound, once it is checked.
+    if crate::ledger::reloading(shared) {
+        te_input::ActionMap::default()
+            .bind_in("", action, &names)
+            .map_err(wrong)?;
+        note_binding(shared, action, keys);
+        return Ok(());
+    }
+    note_binding(shared, action, keys);
     if names_a_pad(names.iter().copied()) {
         listen(shared);
     }
     shared.with(|e| {
-        e.input
-            .input
-            .bind(action, &names)
-            .map_err(|error| ApiError::value(format!("te.bind: {error}")))?;
+        e.input.input.bind(action, &names).map_err(wrong)?;
         e.input.actions.insert(action.to_string());
         Ok(())
     })
+}
+
+fn note_binding(shared: &Shared, action: &str, keys: &[String]) {
+    crate::ledger::note(shared, || crate::ledger::Entry::Binding {
+        action: action.to_string(),
+        keys: keys.to_vec(),
+    });
 }
 
 /// `te.action_down(a)`; an action that was never bound is not down.

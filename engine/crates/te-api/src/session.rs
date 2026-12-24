@@ -35,8 +35,8 @@ use crate::host::{Arg, Change, ErrorClass, Interrupt, Obj, ScriptError, ScriptHo
 use crate::node::NodeHandle;
 use crate::watchdog::Watchdog;
 use crate::{
-    assets, audio, console, debug, error_overlay, headless, input, node, physics, render3d, screen,
-    time, ui,
+    assets, audio, console, debug, error_overlay, headless, input, mesh, node, physics, render3d,
+    screen, time, ui,
 };
 
 /// Longest stretch of time that logic catches up with in a frame, at the usual rates (see
@@ -54,6 +54,17 @@ pub struct Callbacks {
     pub update: Option<Obj>,
     /// `draw()`, once per frame.
     pub draw: Option<Obj>,
+}
+
+/// What a reload gives the engine to take over.
+#[derive(Debug, Default)]
+pub struct Reloaded {
+    /// The `update` and `draw` of the running window, if the program gave them again.
+    pub callbacks: Option<Callbacks>,
+    /// The settings of the window, if the program changed them.
+    pub args: Option<RunArgs>,
+    /// There is nothing to go on with: the program has to start again, as with F5.
+    pub restart: bool,
 }
 
 /// What a test or a tool does after a frame.
@@ -225,6 +236,15 @@ pub fn close(shared: &Shared) {
     }
 }
 
+/// What of a title can be sent to a terminal.
+fn printable_title(title: &str) -> String {
+    title
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect()
+}
+
 /// Opens the terminal (if it is not open) and sets its title.
 fn open(shared: &Shared, config: &RunConfig) -> Result<SharedBackend> {
     if let Some(backend) = shared.with(|e| e.session.backend.clone()) {
@@ -237,12 +257,7 @@ fn open(shared: &Shared, config: &RunConfig) -> Result<SharedBackend> {
         .unwrap_or_else(|| Err(io::Error::other("there is no terminal")))
         .map_err(|e| ApiError::os(format!("te.run: cannot use the terminal: {e}")))?;
     let mut backend = SharedBackend(Rc::new(RefCell::new(backend)));
-    let title: String = config
-        .title
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(200)
-        .collect();
+    let title = printable_title(&config.title);
     if !title.is_empty() {
         // Saved on the terminal's own stack, and set.
         let sequence = format!("\x1b[22;2t\x1b]2;{title}\x07");
@@ -298,7 +313,14 @@ pub(crate) struct Session<'a> {
     steps_last: u32,
     /// The mouse buttons that went down on the screen and have not come up, one bit each.
     held: u8,
+    /// The files of the program are watched, to reload them.
+    watching: bool,
+    /// Frames since the files to watch were last asked for.
+    unwatched: u32,
 }
+
+/// Frames between two looks for files of the program that are not watched yet.
+const WATCH_EVERY: u32 = 30;
 
 impl<'a> Session<'a> {
     fn new(
@@ -322,6 +344,26 @@ impl<'a> Session<'a> {
             interrupted: false,
             steps_last: 0,
             held: 0,
+            watching: false,
+            unwatched: 0,
+        }
+    }
+
+    /// Asks to be told of changes to the modules of the program and to the models it loaded.
+    fn watch_sources(&mut self) {
+        let root = self.shared.with(|e| e.permissions.root.clone());
+        let root = std::fs::canonicalize(&root).unwrap_or(root);
+        let mut files = self.host.sources();
+        files.extend(mesh::files(&self.shared));
+        for file in files {
+            let file = std::fs::canonicalize(&file).unwrap_or(file);
+            // Only what is in the project can be watched.
+            let name = file.strip_prefix(&root).ok().and_then(|name| name.to_str());
+            if let Some(name) = name
+                && let Err(error) = assets::watch_file(&self.shared, &name.replace('\\', "/"))
+            {
+                tracing::warn!("cannot watch {name}: {error}");
+            }
         }
     }
 
@@ -578,20 +620,84 @@ impl<'a> Session<'a> {
         debug::overlay(&self.shared, grid, self.steps_last, self.host.memory());
     }
 
-    /// Applies the files that changed.
-    fn reload(&mut self, mut changes: Vec<Change>) {
+    /// Applies the files that changed. `grid` is what is on screen now.
+    fn reload(&mut self, mut changes: Vec<Change>, grid: &CellGrid) {
         changes.extend(assets::poll(&self.shared));
         if changes.is_empty() {
             return;
         }
-        match self.host.poll_reload(&changes) {
-            Some(Ok(())) => {
+        mesh::reload(&self.shared, &changes);
+        match self.host.poll_reload(&changes, self.errored.is_some()) {
+            Some(Ok(reloaded)) if reloaded.restart => {
+                self.outcome = Some(Box::new(ScriptError::interrupted(Interrupt::Restart)));
+                self.quit();
+            }
+            Some(Ok(reloaded)) => {
+                self.take_over(reloaded);
                 self.errored = None;
                 self.pending = 0.0;
                 node::refresh_virtuals(&self.shared, self.host);
             }
-            Some(Err(error)) => self.fail(error),
+            Some(Err(error)) => {
+                if self.errored.is_none() {
+                    self.frozen.copy_from(grid);
+                }
+                self.fail(error);
+            }
             None => {}
+        }
+    }
+
+    /// Takes what a reload gave.
+    fn take_over(&mut self, reloaded: Reloaded) {
+        if let Some(callbacks) = reloaded.callbacks {
+            let old = std::mem::replace(&mut self.callbacks, callbacks);
+            drop(old);
+        }
+        let Some(args) = reloaded.args else {
+            return;
+        };
+        let app = self.shared.with(|e| {
+            let running = e.app.running?;
+            e.app.apps.get(&running).map(|app| app.args.clone())
+        });
+        let args = args.or(&app.unwrap_or_default());
+        let config = self
+            .shared
+            .with(|e| RunConfig::resolve(&args, &e.options, &e.project.manifest));
+        if let Err(error) = config.check() {
+            tracing::warn!("keeping the settings of the window: {error}");
+            return;
+        }
+        if (config.mode, config.colors, config.size)
+            != (self.config.mode, self.config.colors, self.config.size)
+        {
+            self.shared.with(|e| {
+                let (caps, graphics) = (e.screen.caps(), e.screen.graphics());
+                e.screen.open(&config, caps, graphics);
+            });
+            (self.config.mode, self.config.colors, self.config.size) =
+                (config.mode, config.colors, config.size);
+        }
+        if config.fixed_hz != self.config.fixed_hz {
+            self.config.fixed_hz = config.fixed_hz;
+            self.step = 1.0 / f64::from(config.fixed_hz.max(1));
+            time::set_rate(&self.shared, config.fixed_hz);
+        }
+        if config.title != self.config.title {
+            self.config.title = config.title.clone();
+            if let Some(mut backend) = backend(&self.shared) {
+                let title = printable_title(&config.title);
+                if !title.is_empty() {
+                    let sequence = format!("\x1b]2;{title}\x07");
+                    if let Err(error) = backend.present(sequence.into_bytes()) {
+                        tracing::warn!("cannot set the title: {error}");
+                    }
+                }
+            }
+        }
+        if config.fps != self.config.fps {
+            tracing::warn!("a new fps takes effect when the program is started again");
         }
     }
 
@@ -644,8 +750,14 @@ impl<'a> Session<'a> {
             console::overlay(&self.shared, grid);
         }
         time::end_frame(&self.shared);
+        if self.watching {
+            if self.unwatched == 0 {
+                self.watch_sources();
+            }
+            self.unwatched = (self.unwatched + 1) % WATCH_EVERY;
+        }
         if !self.over() {
-            self.reload(Vec::new());
+            self.reload(Vec::new(), grid);
         }
         if self.over() {
             Control::Quit
@@ -680,7 +792,8 @@ impl<'a> Session<'a> {
         self.shared.with(|e| e.session.hooks = Some(hooks));
         if !actions.changed.is_empty() {
             let changes = actions.changed.into_iter();
-            self.reload(changes.map(|path| Change { path, error: None }).collect());
+            let changes = changes.map(|path| Change { path, error: None }).collect();
+            self.reload(changes, grid);
         }
         if actions.quit {
             self.quit();
@@ -817,7 +930,9 @@ fn window(
         })
         .map_err(|e| ApiError::runtime(format!("te.run: the root cannot run: {e}")))?;
     let started = node::flush(shared, host);
+    let watching = reload && !config.headless;
     let mut session = Session::new(shared.clone(), host, callbacks, config);
+    session.watching = watching;
     if let Err(error) = started {
         session.fail(error);
     }
@@ -897,7 +1012,12 @@ pub fn show_error(
         e.session.redraw = true;
         RunConfig::resolve(&RunArgs::default(), &e.options, &e.project.manifest)
     });
+    let reload = shared.with(|e| e.options.reload) && host.reloads();
+    if reload {
+        assets::watch(shared);
+    }
     let mut session = Session::new(shared.clone(), host, Callbacks::default(), config);
+    session.watching = reload;
     session.errored = Some(Box::new(error));
     live(&mut session, backend)?;
     let restart = session
