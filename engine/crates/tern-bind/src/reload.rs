@@ -1136,7 +1136,10 @@ fn sync(vm: &mut Vm, changed: &[PathBuf]) {
         for (_, shape) in &mut globals {
             shape.weaken(vm);
         }
+        let mut prints = prints.unwrap_or_default();
         let source = if changed.contains(&file) {
+            // What it runs may not be this: it is not known to be the same.
+            prints.whole = 0;
             String::new()
         } else {
             source
@@ -1146,7 +1149,7 @@ fn sync(vm: &mut Vm, changed: &[PathBuf]) {
             file,
             shown,
             source,
-            prints: prints.unwrap_or_default(),
+            prints,
             globals,
             broken: None,
         });
@@ -1550,7 +1553,7 @@ struct Merge {
     /// What the new body put in globals whose statements were edited.
     edited: HashSet<u64>,
     /// The shape with its parts of each old object.
-    full: HashMap<u64, Shape>,
+    full: HashMap<u64, Rc<Shape>>,
     /// What the old body and the new one hold in globals and nodes.
     reach_old: HashSet<u64>,
     reach_new: HashSet<u64>,
@@ -1637,16 +1640,14 @@ impl Merge {
         paired.is_some() && counterpart.is_some() && paired != counterpart
     }
 
-    /// The shape with its parts of what `shape` stands for.
-    fn whole(&self, vm: &mut Vm, shape: &Shape) -> Shape {
-        let id = shape.object.get(vm).and_then(|o| vm.object_id(&o));
-        match id
-            .filter(|_| shape.repeat)
-            .and_then(|id| self.full.get(&id))
-        {
-            Some(full) => full.clone(),
-            None => shape.clone(),
+    /// The shape with its parts of what `shape` stands for, when this one has none because the
+    /// object was looked into elsewhere.
+    fn whole(&self, vm: &mut Vm, shape: &Shape) -> Option<Rc<Shape>> {
+        if !shape.repeat {
+            return None;
         }
+        let id = shape.object.get(vm).and_then(|o| vm.object_id(&o))?;
+        self.full.get(&id).cloned()
     }
 
     /// Whether `new` was made from something else than what `old` stands for.
@@ -1700,8 +1701,12 @@ impl Merge {
         let Some(id) = vm.object_id(new) else {
             return false;
         };
+        // Seen already, and not something that an edit made, which every reference follows.
+        if self.visited.contains(&id) && !self.edited.contains(&id) {
+            return false;
+        }
         let full = self.whole(vm, old);
-        let old = &full;
+        let old = full.as_deref().unwrap_or(old);
         if self.edited.contains(&id) && self.made_differently(vm, new, old) {
             return true;
         }
@@ -1987,7 +1992,9 @@ impl Merge {
             && let Some(value) = shape.object.get(vm)
             && let Some(id) = vm.object_id(&value)
         {
-            self.full.entry(id).or_insert_with(|| shape.clone());
+            self.full
+                .entry(id)
+                .or_insert_with(|| Rc::new(shape.clone()));
         }
         for (_, part) in &shape.parts {
             self.index(vm, part);
@@ -2044,7 +2051,7 @@ impl Merge {
                     .is_some_and(|id| self.edited.contains(&id))
                 && shape.is_some_and(|shape| {
                     let full = self.whole(vm, shape);
-                    self.made_differently(vm, &new, &full)
+                    self.made_differently(vm, &new, full.as_deref().unwrap_or(shape))
                 });
             if was == Kind::Class && is == Kind::Class && fresh {
                 let made = made.clone().unwrap_or_else(|| old.clone());
@@ -2061,7 +2068,10 @@ impl Merge {
                         .then(|| old.clone()),
                 };
                 if let Some(target) = target {
-                    let shape = shape.map(|shape| self.whole(vm, shape));
+                    let shape = shape.map(|shape| {
+                        let full = self.whole(vm, shape);
+                        full.as_deref().unwrap_or(shape).clone()
+                    });
                     let mut shape = shape.unwrap_or_default();
                     shape.object = Ref::Strong(target.clone());
                     self.visited.extend(vm.object_id(&new));
