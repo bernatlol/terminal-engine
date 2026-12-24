@@ -451,6 +451,22 @@ fn sound_files_play_without_ffmpeg() {
         "{}",
         run.player.position()
     );
+    // The fastest: more of the file goes by than a buffer of its own rate would hold.
+    run.player.seek(0.0);
+    run.player.set_speed(4.0);
+    let since = std::time::Instant::now();
+    run.player.update(run.now);
+    run.seconds(1.0);
+    assert!(
+        (run.player.position() - 4.0).abs() < 0.2,
+        "{}",
+        run.player.position()
+    );
+    assert!(
+        since.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        since.elapsed()
+    );
 }
 
 /// Needs no `ffmpeg`: what is said when it is missing.
