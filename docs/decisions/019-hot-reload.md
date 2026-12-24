@@ -100,6 +100,8 @@ What a reload does **not** keep or apply:
   call of it that an edit adds or removes: a node placed with them goes back to where the body puts it.
 - A timer, task or connection whose objects no global or node holds is told apart by what they are made of.
   If that was edited, it starts again with a new object.
+- Lambdas that hold nothing and are registered alike are told apart by the order they are written in: adding
+  one before another can leave the handle of the old timer with the new one.
 - A module that is no longer imported stays watched, and a mistake saved in it still shows.
 - Settings that a body gives the engine itself (screen, theme, physics) are applied again.
 - Among nodes of the same class and name that no variable holds, inserting or deleting one can give the state
