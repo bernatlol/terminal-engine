@@ -90,6 +90,12 @@ fn text(grid: &CellGrid) -> String {
     te_gfx::raster::to_text(grid)
 }
 
+/// The words on the screen with one space between them, so that where a long line wraps, which
+/// depends on how long the path of the folder is, makes no difference.
+fn words(grid: &CellGrid) -> String {
+    text(grid).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Runs `main.tern` of `files` and gives what it printed. `make_hook` is called for each run.
 fn play(
     name: &'static str,
@@ -1102,7 +1108,7 @@ fn break_and_mend(broken: &'static str, expected: &'static str) -> Hook {
     let mut at_error = 0;
     Box::new(move |frame, grid, folder| {
         assert!(frame < 4000, "stage {stage}:\n{}", text(grid));
-        let screen = text(grid);
+        let screen = words(grid);
         match stage {
             0 => {
                 if let Some(now) = count(grid).filter(|&n| n >= 5) {
@@ -1216,7 +1222,7 @@ te.run(update, draw, fps=200, fixed_hz=200)
         let mut stage = 0;
         Box::new(move |frame, grid, folder| {
             assert!(frame < 4000, "stage {stage}:\n{}", text(grid));
-            let screen = text(grid);
+            let screen = words(grid);
             if stage == 0 && count(grid).is_some_and(|n| n >= 5) {
                 stage = 1;
                 folder.write("extra.tern", "def step(:\n");
@@ -1261,7 +1267,7 @@ te.run(update, draw, fps=200, fixed_hz=200)
         let mut reached = 0;
         Box::new(move |frame, grid, folder| {
             assert!(frame < 8000, "stage {stage}:\n{}", text(grid));
-            let screen = text(grid);
+            let screen = words(grid);
             let f5 = || HookActions {
                 events: vec![Event::Key(KeyEvent::press(Key::F(5)))],
                 ..HookActions::default()
@@ -1321,7 +1327,7 @@ te.run(update, fps=200, fixed_hz=200)
         let mut stage = 0;
         Box::new(move |frame, grid, folder| {
             assert!(frame < 4000, "stage {stage}:\n{}", text(grid));
-            let screen = text(grid);
+            let screen = words(grid);
             match stage {
                 0 if count(grid).is_some_and(|n| n >= 3) => {
                     stage = 1;
@@ -2128,7 +2134,7 @@ missing_thing()
         Box::new(move |frame, grid, folder| {
             assert!(frame < 4000, "stage {stage}:\n{}", text(grid));
             since += 1;
-            let screen = text(grid);
+            let screen = words(grid);
             let broken = screen.contains("Script error");
             if broken {
                 if stage == 2 {
@@ -2391,7 +2397,7 @@ te.run(update, draw, fps=200, fixed_hz=200)
         let mut reached = 0;
         Box::new(move |frame, grid, folder| {
             assert!(frame < 8000, "stage {stage}:\n{}", text(grid));
-            let screen = text(grid);
+            let screen = words(grid);
             let refused = screen.contains("was not applied");
             match stage {
                 0 => {
@@ -2482,7 +2488,7 @@ app.run()
         let mut stage = 0;
         Box::new(move |frame, grid, folder| {
             assert!(frame < 8000, "stage {stage}:\n{}", text(grid));
-            let screen = text(grid);
+            let screen = words(grid);
             if stage == 0 && screen.contains("missing_thing") {
                 assert!(screen.contains("Save the file to reload"), "{screen}");
                 stage = 1;
@@ -2520,7 +2526,7 @@ te.run(update, draw, fps=200, fixed_hz=200)
         let mut stage = 0;
         Box::new(move |frame, grid, folder| {
             assert!(frame < 4000, "stage {stage}:\n{}", text(grid));
-            let screen = text(grid);
+            let screen = words(grid);
             if stage == 0 && count(grid).is_some_and(|n| n >= 5) {
                 stage = 1;
                 return folder.save("main.tern", USES);
