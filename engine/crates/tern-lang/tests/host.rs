@@ -426,6 +426,53 @@ fn makedirs_asks_about_every_folder_it_makes() {
     });
 }
 
+#[test]
+fn a_file_named_as_a_module_of_the_library_does_not_break_the_library() {
+    on_a_big_stack(|| {
+        let project = folder(
+            "host_shadow",
+            &[
+                ("collections.tern", "name = 'mine'\n"),
+                ("copy.tern", "name = 'mine too'\n"),
+            ],
+        );
+        let (mut vm, output) = machine();
+        vm.set_import_roots(Some(&project), None);
+        vm.set_gc_stress(true);
+        run(
+            &mut vm,
+            "import functools, dataclasses, sys\n\
+             import collections, copy\n\
+             print(collections.name, copy.name, sys.modules['copy'] is copy)\n\
+             @functools.lru_cache\ndef f(x):\n    return x\n\
+             @dataclasses.dataclass\nclass P:\n    a: int = 1\n\
+             print(f(1), dataclasses.asdict(P()))\n",
+        )
+        .expect("it runs");
+        assert_eq!(output.text(), "mine mine too True\n1 {'a': 1}\n");
+    });
+}
+
+#[test]
+fn the_helpers_of_the_library_cannot_change_built_in_objects() {
+    on_a_big_stack(|| {
+        let (mut vm, output) = machine();
+        run(
+            &mut vm,
+            "import dataclasses, re\n\
+             class K:\n    pass\n\
+             match = re.match('a', 'a')\n\
+             for change in [lambda: dataclasses._set_meta(int, K), lambda: dataclasses._add_base(int, K),\n\
+             \x20              lambda: dataclasses._set_int(match, 1), lambda: dataclasses._bind(len, 1)]:\n\
+             \x20   try:\n        change()\n        print('changed')\n\
+             \x20   except TypeError:\n        print('refused')\n\
+             print(match.group())\n",
+        )
+        .expect("it runs");
+        assert_eq!(output.text(), "refused\nrefused\nrefused\nrefused\na\n");
+    });
+}
+
 // ----- Memory -----
 
 #[test]

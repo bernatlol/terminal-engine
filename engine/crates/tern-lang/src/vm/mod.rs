@@ -225,6 +225,9 @@ pub struct Vm {
     input_reader: Option<io::InputReader>,
     /// `sys.modules`.
     sys_modules: Value,
+    /// The modules of the standard library that the program's own take the name of, as the
+    /// library itself sees them.
+    apart: Vec<(&'static str, Value)>,
     /// Where the files of the program that scripts import are.
     import_roots: Vec<std::path::PathBuf>,
     /// `sys.stdin`, `stdout` and `stderr` as they were made.
@@ -299,6 +302,7 @@ impl Vm {
             err: Box::new(std::io::stderr()),
             input_reader: None,
             sys_modules: Value::None,
+            apart: Vec::new(),
             import_roots: Vec::new(),
             standard_streams: [Value::None; 3],
             argv: None,
@@ -436,7 +440,12 @@ impl Vm {
             .chain(&self.standard_streams)
             .chain(&self.outer_handled)
             .chain(self.builtins.values())
-            .chain(self.native_modules.iter().map(|(_, module)| module))
+            .chain(
+                self.native_modules
+                    .iter()
+                    .chain(&self.apart)
+                    .map(|(_, module)| module),
+            )
         {
             self.heap.mark(value, &mut work);
         }

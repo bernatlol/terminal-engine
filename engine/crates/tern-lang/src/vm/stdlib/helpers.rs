@@ -28,6 +28,16 @@ impl Vm {
         self.payload::<IntValue>(value).map(|number| number.0)
     }
 
+    fn takes_int_value(&self, value: Value) -> bool {
+        match self.instance(value) {
+            Some(instance) => instance
+                .payload
+                .as_deref()
+                .is_none_or(|payload| payload.is::<IntValue>()),
+            None => false,
+        }
+    }
+
     /// `cls.__annotations__`: the annotations of the class body are evaluated when first asked
     /// for, as in CPython 3.14.
     pub(crate) fn class_annotations(&mut self, class: ObjRef) -> R {
@@ -236,10 +246,14 @@ impl Vm {
                 self.roots.push(*value);
             }
             if let Some((object, value)) = held {
-                if let Value::Obj(copy) = self.call_value(duplicate, &[value])? {
-                    *object = copy;
-                    self.roots.push(Value::Obj(copy));
+                // The iterator reads it as what it was.
+                let kind = self.type_of(value);
+                let copy = self.call_value(duplicate, &[value])?;
+                match copy {
+                    Value::Obj(r) if self.type_of(copy) == kind => *object = r,
+                    _ => return Err(type_error("the copy of a container is of another type")),
                 }
+                self.roots.push(copy);
             }
         }
         // The copy of a deque has its own count of changes.
@@ -273,6 +287,19 @@ fn class_argument(vm: &Vm, value: Value) -> VmResult<ObjRef> {
             vm.type_name(value)
         ))),
     }
+}
+
+/// The class that a helper is about to change: one of the program, since a script can call these
+/// functions too and the built-in classes are shared by all the code.
+fn own_class_argument(vm: &Vm, value: Value) -> VmResult<ObjRef> {
+    let class = class_argument(vm, value)?;
+    if vm.class(class).builtin {
+        return Err(type_error(format!(
+            "cannot set attributes of immutable type '{}'",
+            vm.class(class).name
+        )));
+    }
+    Ok(class)
 }
 
 /// `_namespace(cls)`: what its body left, in order, as pairs.
@@ -388,8 +415,8 @@ fn execute(vm: &mut Vm, args: Args) -> R {
 
 /// `_set_meta(cls, meta)`: the special methods of `meta` answer for the class itself.
 fn set_meta(vm: &mut Vm, args: Args) -> R {
-    let class = class_argument(vm, args.get(0))?;
-    let meta = class_argument(vm, args.get(1))?;
+    let class = own_class_argument(vm, args.get(0))?;
+    let meta = own_class_argument(vm, args.get(1))?;
     if let Object::Class(data) = vm.heap.get_mut(class) {
         data.meta = Some(meta);
     }
@@ -398,7 +425,7 @@ fn set_meta(vm: &mut Vm, args: Args) -> R {
 
 /// `_add_base(cls, base)`: makes `isinstance` and `issubclass` see the built-in `base` too.
 fn add_base(vm: &mut Vm, args: Args) -> R {
-    let class = class_argument(vm, args.get(0))?;
+    let class = own_class_argument(vm, args.get(0))?;
     let base = class_argument(vm, args.get(1))?;
     let object = vm.types[TypeId::Object as usize];
     if let Object::Class(data) = vm.heap.get_mut(class)
@@ -414,6 +441,10 @@ fn add_base(vm: &mut Vm, args: Args) -> R {
 /// `_set_int(obj, value)`: the number an `IntEnum` member stands for.
 fn set_int(vm: &mut Vm, args: Args) -> R {
     let value = vm.index_arg(args.get(1))?;
+    // Never in the place of what the interpreter keeps in an object.
+    if !vm.takes_int_value(args.get(0)) {
+        return Err(type_error("_set_int() takes a new object"));
+    }
     let payload: Box<dyn Any> = Box::new(IntValue(value));
     vm.set_payload(args.get(0), payload);
     Ok(Value::None)
@@ -447,6 +478,10 @@ fn method_parts(vm: &mut Vm, args: Args) -> R {
 /// `_bind(function, object)`: the method of the object that runs the function.
 fn bind(vm: &mut Vm, args: Args) -> R {
     let (function, receiver) = (args.get(0), args.get(1));
+    // The functions of the interpreter take their receiver for granted.
+    if !matches!(vm.heap.object(function), Some(Object::Function(_))) {
+        return Err(type_error("expected a function"));
+    }
     Ok(vm.heap.value(Object::BoundMethod { receiver, function }))
 }
 

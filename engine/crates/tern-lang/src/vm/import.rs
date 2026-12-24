@@ -133,6 +133,16 @@ impl Vm {
         level: u16,
         top: bool,
     ) -> VmResult<Value> {
+        // What the standard library imports is the standard library, whatever the program calls
+        // its own files.
+        let data = &self.modules[from as usize];
+        if data.code.hidden
+            && level == 0
+            && let Some(standard) = stdlib::find(name)
+            && self.is_shadowed(name)
+        {
+            return self.standard_apart(standard);
+        }
         if level == 0 {
             let module = self.import_module(name)?;
             return match name.split_once('.') {
@@ -169,6 +179,34 @@ impl Vm {
             full.push_str(name);
         }
         self.import_module(&full)
+    }
+
+    /// Whether a file of the program has the name of this module of the standard library.
+    fn is_shadowed(&self, name: &str) -> bool {
+        !COMPILED_IN.contains(&name)
+            && self
+                .import_roots
+                .iter()
+                .any(|folder| module_file(folder, name).is_some())
+    }
+
+    /// The module of the standard library for the library itself, when the program has a module
+    /// of the same name: it is kept apart from `sys.modules`, which is the program's.
+    fn standard_apart(&mut self, standard: &'static StdModule) -> VmResult<Value> {
+        if let Some(&(_, module)) = self.apart.iter().find(|(name, _)| *name == standard.name) {
+            return Ok(module);
+        }
+        let theirs = self.loaded_module(standard.name);
+        self.unregister(standard.name);
+        let made = self.load_standard(standard);
+        if let Ok(module) = made {
+            self.apart.push((standard.name, module));
+        }
+        match theirs {
+            Some(theirs) => self.register_loaded(standard.name, theirs),
+            None => self.unregister(standard.name),
+        }
+        made
     }
 
     /// Imports a module by its full name, and the packages it is in.
