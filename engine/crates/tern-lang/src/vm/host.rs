@@ -284,18 +284,28 @@ impl Vm {
     /// Undoes one [`Vm::keep`].
     pub fn unkeep(&mut self, owner: &HostValue, value: &HostValue) {
         let owner = self.to_value(owner);
-        let Some(count) = self.instance(owner).map(|instance| instance.kept.len()) else {
+        let wanted = match value {
+            HostValue::Str(_) => Value::Undefined,
+            _ => self.to_value(value),
+        };
+        let Some(instance) = self.instance(owner) else {
             return;
         };
-        for at in 0..count {
-            let kept = self.instance(owner).expect("the owner").kept[at];
-            if self.is_value(kept, value) {
-                self.instance_mut(owner)
-                    .expect("the owner")
-                    .kept
-                    .swap_remove(at);
-                return;
-            }
+        let matches = |kept: Value| match value {
+            HostValue::Str(text) => self.heap.as_str(kept).is_some_and(|s| *s == **text),
+            _ => kept.identical(wanted),
+        };
+        // From both ends at once: things are mostly given up in the order they were kept, or in the
+        // reverse one, and an owner can keep very many, as a node does its children.
+        let kept = &instance.kept;
+        let length = kept.len();
+        let found = (0..length.div_ceil(2)).find_map(|from| {
+            [from, length - 1 - from]
+                .into_iter()
+                .find(|&at| matches(kept[at]))
+        });
+        if let Some(at) = found {
+            self.instance_mut(owner).expect("the owner").kept.remove(at);
         }
     }
 

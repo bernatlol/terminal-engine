@@ -1357,6 +1357,49 @@ fn a_module_of_another_machine_is_refused() {
 }
 
 #[test]
+fn what_is_kept_several_times_is_given_up_one_at_a_time() {
+    on_script_thread(|| {
+        let mut m = Machine::new();
+        m.vm.set_gc_stress(true);
+        let module = m.run(
+            "node = toy.Node('n')\n\
+             def make():\n    return [toy.Node(str(i)) for i in range(5)]\n",
+        );
+        let node = m.global(module, "node");
+        let make = m.global(module, "make");
+        let list = m.vm.invoke(&make, &[], &[]).unwrap();
+        let items = m.vm.items(&list).unwrap();
+        m.vm.keep(&node, &list).unwrap();
+        for item in &items {
+            m.vm.keep(&node, item).unwrap();
+            m.vm.keep(&node, item).unwrap();
+        }
+        m.vm.unkeep(&node, &list);
+        let weak: Vec<_> = items
+            .iter()
+            .map(|item| match item {
+                HostValue::Object(handle) => m.vm.downgrade(handle),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        // Given up in order, in reverse and from the middle: every one is still kept once.
+        for at in [0, 1, 4, 3, 2] {
+            m.vm.unkeep(&node, &items[at]);
+        }
+        drop((list, items));
+        m.vm.collect_garbage();
+        assert!(weak.iter().all(|weak| m.vm.upgrade(weak).is_some()));
+        for (at, weak) in weak.iter().enumerate().rev() {
+            let item = HostValue::Object(m.vm.upgrade(weak).expect("kept"));
+            m.vm.unkeep(&node, &item);
+            drop(item);
+            m.vm.collect_garbage();
+            assert!(m.vm.upgrade(weak).is_none(), "{at}");
+        }
+    });
+}
+
+#[test]
 fn strings_of_the_host_have_no_identity() {
     on_script_thread(|| {
         let mut m = Machine::new();
