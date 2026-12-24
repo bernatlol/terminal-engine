@@ -12,7 +12,8 @@ CRYSTALS = 3
 TIME_LIMIT = 180.0
 WALK, TURN = 2.2, 2.4
 RADIUS = 0.22
-GHOST_SPEED = 0.75
+GHOST_SPEED = 0.65
+GHOST_WAKES = 6.0           # seconds it sleeps at the start
 MODES = ["ascii", "half", "quadrant", "sextant", "braille", "octant", "mosaic"]
 
 STONE, MOSS, DOOR, PORTAL = 1, 2, 3, 4
@@ -128,7 +129,7 @@ def carve():
         path.append((nx, ny))
     # Some walls go, so that there is a way around the ghost.
     opened = 0
-    while opened < CELLS:
+    while opened < 2 * CELLS:
         x, y = random.randrange(1, SIDE - 1), random.randrange(1, SIDE - 1)
         if (x + y) % 2 == 1 and squares[y][x] == STONE:
             squares[y][x] = 0
@@ -288,9 +289,12 @@ class Game(Node):
 
     def haunt(self, dt):
         here = self.ghost.position
+        here.y = 0.45 + 0.04 * math.sin(self.clock * 4)
+        if TIME_LIMIT - self.left < GHOST_WAKES:
+            return
         goal = vec2(self.target[0] + 0.5, self.target[1] + 0.5)
         way = goal - vec2(here.x, here.z)
-        pace = (GHOST_SPEED + 0.12 * self.found) * dt
+        pace = (GHOST_SPEED + 0.1 * self.found) * dt
         if way.length() <= pace:
             # At the middle of a square: on to the next one towards the player.
             far = steps_from(square_of(camera.position))
@@ -298,12 +302,15 @@ class Game(Node):
             around = [(x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)]
             around = [square for square in around if square in far]
             if around:
-                self.target = min(around, key=lambda square: far[square])
+                # Now and then it loses the scent and wanders.
+                if random.random() < 0.3:
+                    self.target = random.choice(around)
+                else:
+                    self.target = min(around, key=lambda square: far[square])
         else:
             way = way.normalized() * pace
             here.x += way.x
             here.z += way.y
-        here.y = 0.45 + 0.04 * math.sin(self.clock * 4)
         near = vec2(here.x - camera.position.x, here.z - camera.position.z).length()
         if near < 0.4:
             self.lose("caught")
