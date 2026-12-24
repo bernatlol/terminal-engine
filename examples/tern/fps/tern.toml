@@ -1,0 +1,9 @@
+[project]
+name = "fps"
+version = "0.1.0"
+main = "main.tern"
+
+[window]
+title = "Vault Run"
+mode = "half"
+fps = 30

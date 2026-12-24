@@ -86,10 +86,14 @@ And these are written in Tern:
 - **`Tern cube.bat`**: a spinning cube to turn and zoom.
 - **`Tern picture viewer.bat`**: sample pictures, or the files and folders you drag onto it.
 - **`Music player.bat`**: sample songs, or your own music dragged onto it.
+- **`Tern platformer.bat`**: coins, slimes and spikes on the way to the flag.
+- **`Tern shooter.bat`**: a small first-person shooter: beat three guards and get out.
+- **`Tern options menu.bat`**: catch stars and dodge rocks, with volume, difficulty and drawing modes in a menu.
+- **`Tern notes.bat`**: a list of notes and an editor that saves by itself.
 
 On Windows 10, a double click usually opens the old, slower console. Open Windows Terminal in the project folder instead and type the path of the file, such as `.\play\Maze.bat`.
 
-Q quits each of them, and Esc too in the ones written in Tern. There are more in `play`, and [all their keys](docs/DEVELOPMENT.md#windows-launchers) are written down.
+Q quits each of them, and Esc too in the ones written in Tern, with two exceptions: in the options game Esc opens the menu, and the notes, where Q is just a letter, are left with Ctrl+Q, or with Esc from the list. There are more in `play`, and [all their keys](docs/DEVELOPMENT.md#windows-launchers) are written down.
 
 To run a Tern script, or make a project of your own, type this in a terminal opened in the project folder:
 
@@ -103,11 +107,11 @@ cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- run my-game
 
 ## What works today, and what does not
 
-You can walk through the hall and the maze, play a platformer and a small shooter, play pong, snake, breakout and a ghost maze written in Tern, open pictures and 3D models, play a little keyboard with music behind it, read and use simple web pages with `tern web`, and run Tern scripts with functions, classes, exceptions, numbers, text, lists and dictionaries, split into modules and using parts of Python's standard library such as `math`, `random`, `json` and `re`. There are menus and buttons too: try a notes editor (`Notes.bat`) and a small game with an options menu (`Options menu.bat`).
+You can walk through the hall and the maze, play platformers and first-person shooters, pong, snake, breakout and a ghost maze, open pictures and 3D models, play a little keyboard with music behind it, read and use simple web pages with `tern web`, and run Tern scripts with functions, classes, exceptions, numbers, text, lists and dictionaries, split into modules and using parts of Python's standard library such as `math`, `random`, `json` and `re`. There are menus and buttons too: try a notes editor (`Notes.bat`) and a small game with an options menu (`Options menu.bat`).
 
 This is an early version, made for Windows. The newer parts have not been tried by hand there yet: see the [known limits](ROADMAP.md#known-limits).
 
-From Tern, 2D nodes, physics, widgets and the web are not there yet, and editing a game does not change it while it runs. The Python package is not there yet, and pages that need JavaScript do not work in the web browser. The [roadmap](ROADMAP.md) says what comes next.
+From Tern, `te.web.open` and networking are not there yet, and editing a game does not change it while it runs. The Python package is not there yet, and pages that need JavaScript do not work in the web browser. The [roadmap](ROADMAP.md) says what comes next.
 
 <br>
 
