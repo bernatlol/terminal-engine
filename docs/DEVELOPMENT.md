@@ -83,6 +83,7 @@ hand on Linux, with PowerShell 7.
 | `tern doctor` | Terminal diagnostic: type, size, color, images and a glyph test. |
 | `tern doctor --glyphs` | Repeats the glyph test even if the answers are already saved. |
 | `tern view FILE` | Shows a picture (PNG, JPEG, GIF, BMP, WebP) or an OBJ model, or plays a video or a sound file. |
+| `tern view clip.mp4` | Plays a video or a sound file. Space pauses, left and right seek 5 s (Page Up and Down 60 s), up and down set the volume, `[` and `]` the speed, M mutes, 1-8 the drawing mode, D dithering, C colors, Q quits. |
 | `tern view FILE --mode half --size 160x40 --snapshot out/shot.png` | Saves what would be shown as a PNG, without a terminal. `--text` and `--ansi` save the characters. `--at SECONDS` picks the moment of a video. |
 | `tern run SCRIPT.tern [ARGS]` | Runs a Tern script. What follows the script is its `sys.argv`; options of `tern`, such as `--memory-limit 2G`, go before it. |
 | `tern run --headless --frames 60 --snapshot out game.tern` | Runs a game without a terminal and writes the last frame as `out/frame.png`, `.txt` and `.ans`. `--keys`, `--size`, `--mode`, `--colors` and `--seed` also go before the script; `tern run --help` lists them. `--keys` takes modifiers too, as `ctrl+s`, or held with `+ctrl` and `-ctrl`. With no script, or a folder, it runs `main.tern`. |

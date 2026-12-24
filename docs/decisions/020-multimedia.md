@@ -23,6 +23,8 @@ should be done. The files may come from anywhere: a name must not be able to act
    time has come; earlier ones are dropped. A sound card takes samples in pieces ahead of time, so the clock
    stays one piece behind the count and moves evenly through it. A stream that runs dry stops the count, and
    the picture waits with it. Without a sound, or after it ends, the clock is the program's.
+   How far ahead a card takes its samples beyond one piece is not measured: it shifts the picture by a fixed
+   few hundredths of a second, without drift.
 4. Seeking, changing the speed and changing the size start the decoders again at the new place (the size only
    once it has stayed for a moment). The speed changes keep the tone (`atempo`). Pictures more than two
    seconds late have their decoder started again, further on.

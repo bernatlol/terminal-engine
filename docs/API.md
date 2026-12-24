@@ -333,7 +333,8 @@ or from the start once it has ended, and `.seek(s)` goes to `s` seconds from the
 `.width` and `.height` are its size in square pixels, 0 for a file with only sound. `te.image(video, x, y)`
 draws the picture of the moment and takes the keywords of an image; give `w` or `h` to fit it to the screen
 (one of the two keeps the proportions). `te.music.volume` and the `"music"` bus apply to its sound. A video
-that is playing goes on if the script lets go of it, so pause it first; 8 can play at once.
+that is playing goes on if the script lets go of it, so pause it first; 8 can play at once. A video moves on
+while a window is open.
 
 Videos need `ffmpeg` installed; without it, WAV, OGG Vorbis, MP3 and FLAC files still play, and other files
 raise `OSError` saying what to install. A file that is not there raises `FileNotFoundError`, and one that
