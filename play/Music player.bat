@@ -4,11 +4,15 @@ rem A music player written in Tern. Double-click it to hear the sample songs, or
 rem songs or a folder of them onto this file. Enter plays or pauses, N and B change the song,
 rem R starts it again, + and - set the volume, Q quits. WAV, OGG, MP3 and FLAC play as they are;
 rem other kinds need ffmpeg (winget install ffmpeg). The script is examples\tern\music\main.tern.
+rem Windows cuts a dropped name that has ^& = , or ; and no spaces into pieces before this file sees
+rem it: rename such a song or folder, or drag the folder it is in.
 set "ALLOW="
 set "SONGS="
 set "OVER="
+set "CUT="
 :next
 if "%~1"=="" goto build
+if not exist "%~f1" set "CUT=1"
 set "ITEM=%~f1"
 rem A backslash before a closing quote counts as part of the name, so a drive such as D:\ takes two.
 if "%ITEM:~-1%"=="\" set "ITEM=%ITEM%\"
@@ -26,6 +30,11 @@ echo Too many files at once: only the first ones are shown.
 echo To see all of them, drag the folder they are in instead.
 pause
 :build
+if not defined CUT goto ready
+echo Some of what was dragged here was not found. Windows cuts a name with ^& = , or ; and no spaces
+echo into pieces: rename it, or drag the folder it is in.
+pause
+:ready
 cd /d "%~dp0.."
 echo Preparing the music player...
 set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"

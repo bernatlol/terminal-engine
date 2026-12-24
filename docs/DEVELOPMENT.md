@@ -210,7 +210,7 @@ programs in Tern keep with `te.save`, such as a best score, goes to the user's f
 | `Ghost maze.bat` | A 3D maze with a ghost, in Tern | up and down or W S, left and right or mouse, A D (sideways), M map, N new maze, 1-7, Q or Esc |
 | `Tern cube.bat` | A spinning cube, in Tern | drag or arrows, W S or wheel, Space, F wires, 1-7, Q or Esc |
 | `Tern picture viewer.bat` | The sample pictures, or the files and folders dragged onto it | arrows, + and -, W A S D, 0, 1-8, C colors, X dithering, Q or Esc |
-| `Music player.bat` | A music player, in Tern: the sample songs, or the files and folders dragged onto it | Enter or Space (play or pause), N, B, R, + and -, Tab, Q or Esc |
+| `Music player.bat` | A music player, in Tern: the sample songs, or the files and folders dragged onto it; the next song starts by itself | Enter or Space (play or pause), N, B, R, + and -, Tab, Q or Esc |
 | `Terminal Engine.bat` | What your terminal can show | |
 | `Check it all.bat` | A guided check of what only eyes can judge. It saves the answers to `out\screen-check.txt` | |
 | `Noise demo.bat` | 20 seconds of full-screen color at 60 frames per second. It saves the numbers to `out\` | |

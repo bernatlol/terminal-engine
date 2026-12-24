@@ -26,40 +26,57 @@ should be done. The files may come from anywhere: a name must not be able to act
    How far ahead a card takes its samples beyond one piece is not measured: it shifts the picture by a fixed
    few hundredths of a second, without drift.
 4. Seeking, changing the speed and changing the size start the decoders again at the new place (the size only
-   once it has stayed for a moment). The speed changes keep the tone (`atempo`). Pictures more than two
-   seconds late have their decoder started again, further on.
+   once it has stayed for a moment). `ffmpeg` cannot go straight to a place everywhere: in MPEG transport and
+   program streams and in OGG it lands on pictures that cannot be decoded on their own. There it goes 20 s
+   before the place, keeps the times of the file (`-copyts`) and leaves out what comes before the place; where
+   the pictures that stand on their own are further apart than that, the picture is wrong until the next one.
+   Bare streams (`.h264`, `.m4v`, `.m2v`, `.hevc`) say no times and are decoded from their start. Past the last
+   picture of a file with more sound, the last picture stays, where the file says how long its pictures are.
+   The speed changes keep the tone (`atempo`). Pictures more than two seconds late have their decoder started
+   again, further on.
 5. Headless runs have no clock: the player is "stepped" there, waits for its decoders, and the mixer is moved
    on by the frames, so a run shows the same thing every time.
 6. Without `ffmpeg`, WAV, OGG Vorbis, MP3 and FLAC files play through the engine's own decoders (where a
    faster speed is also a higher tone). Other files say what to install. Animated GIF and PNG never need it.
+7. A decoder that ends with an error, or is ended, half way through the file stops picture and sound where
+   they are, with a message; playing again starts them again. A file whose streams end well before its length
+   (more than 5 % and a second) is said to be cut short or damaged. A length that is only an estimate, as in
+   some MP3 files, can give that message wrongly.
 
 ### Files that cannot be trusted
 
-7. `ffmpeg` gets no input (`-nostdin`), no shell is involved, and the file is named as an absolute path after
+8. `ffmpeg` gets no input (`-nostdin`), no shell is involved, and the file is named as an absolute path after
    `file:`. It may only use the `file` and `pipe` protocols, and only the demuxers of formats that hold their
    own sound and pictures: playlists and the like (`concat`, HLS, DASH, SDP, numbered pictures) are refused.
-8. Sizes are bounded: pictures of more than 40 million pixels are refused, single allocations are limited,
-   the queues between the programs are small, and only the end of what `ffmpeg` complains is kept, without
+9. Sizes are bounded: files with pictures of more than 40 million pixels are refused, single allocations are
+   limited, the queues between the programs are small, and only the end of what `ffmpeg` complains is kept, without
    control characters.
-9. A decoder ends when its player is dropped, also while a panic unwinds. For a signal or a closed window,
+10. A decoder ends when its player is dropped, also while a panic unwinds. For a signal or a closed window,
    where nothing is run, Linux sends it a death signal and Windows ends it with the job object of the program.
-10. `ffmpeg` still reads the file, so a flaw of its decoders is a flaw here: it should be kept up to date.
+11. `ffmpeg` still reads the file, so a flaw of its decoders is a flaw here: it should be kept up to date.
 
 ### In scripts
 
-11. `te.media.Video` has the names of the API, and `.width` and `.height` (0 for a sound), without which a
-    script cannot draw it in proportion. `te.image` takes it with the keywords it takes for an image. A sound
-    file is a video with no picture. Its sound is music: `te.music.volume` and the `"music"` bus apply.
-12. A video that is playing goes on when the script lets go of it, like a sound. At most 8 play at once (one
-    more pauses the oldest) and at most 8 have decoders running; a paused one that is not drawn lets them go.
-13. A file outside the project needs permission to read it, as any other. The `process` permission is not
+12. `te.media.Video` has `.play()`, `.pause()` and `.seek(s)`, `.width` and `.height` (0 for a sound),
+    without which a script cannot draw it in proportion, and the read-only `.playing`, `.position`,
+    `.duration` (`None` if unknown) and `.ended`, without which it cannot show a time or go on to the next.
+    `te.image` takes it with the keywords it takes for an image. A sound file is a video with no picture. Its
+    sound is music: `te.music.volume` and the `"music"` bus apply.
+13. A video that is playing goes on when the script lets go of it, like a sound. At most 8 play at once (one
+    more pauses the oldest), at most 8 have decoders running and at most 8 have pictures; a paused one that is
+    not drawn lets its decoders go. Drawn at several sizes, a video is decoded at the largest of them.
+14. The memory that the pictures of a video take (the one shown and the ones decoded ahead) counts against the
+    memory limit of the script, as that of images does, and stays counted until the script lets go of the
+    video. The memory of the `ffmpeg` programs themselves is not counted.
+15. A file outside the project needs permission to read it, as any other. The `process` permission is not
     asked: the script cannot choose what is run or with which options.
 
 ## Consequences
 
-- The API names no way to ask where a video is, how long it lasts or whether it has ended. A script cannot
-  show a time or move on by itself; the music player of the examples changes song only when asked. Adding
-  these is a decision for later.
+- The music player of the examples shows the time and goes on to the next song by itself. Scripts are not
+  told why a decoder stopped or that a file was cut short; the reason goes to the log.
+- Seeking in MPEG and OGG files takes as long as decoding 20 s of them, and in a bare stream as long as
+  decoding up to the place.
 - `tern view` shows all of it (position, length, speed), since it uses `te-media` directly, and takes
   `--at SECONDS`.
 - Playing on a terminal with real pictures is drawn with characters unless `--mode pixel` is asked for: a new

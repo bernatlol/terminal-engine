@@ -41,8 +41,7 @@ These work and pass the automated tests, but are not complete or have not been t
   file uploads, and real pictures only one at a time on the whole screen.
 - **Video and sound files**: `tern view` plays them with pause, seek, speed and volume, `te.media.Video`
   in Tern, and a music player in `examples/tern/music/`. Videos need `ffmpeg`
-  ([ADR 020](docs/decisions/020-multimedia.md)). Missing: a script cannot ask where a video is, how long it
-  lasts or whether it ended.
+  ([ADR 020](docs/decisions/020-multimedia.md)).
 - **Tools for Tern**: `tern check`, the language server and the VS Code extension. Missing: `tern fmt` and
   `tern doc` as commands, and opening `.tern` files with a double click.
 
@@ -72,6 +71,10 @@ projects.
   long steps.
 - Videos, and sounds other than WAV, OGG Vorbis, MP3 and FLAC, need `ffmpeg` installed and on the `PATH`.
   Without it a faster speed also raises the tone.
+- Seeking in MPEG and OGG videos takes a moment, and shows a wrong picture for a while in the rare file whose
+  complete pictures are more than 20 s apart.
+- Windows cuts a name with `& = , ;` and no spaces into pieces when it is dropped on `Music player.bat` (and
+  other launchers): rename the file, or drag the folder it is in.
 - The web browser shows pages that need JavaScript only as far as they go without it, and its layout is
   approximate: it is made to read pages, not to look like them.
 - macOS has not been tried at all.

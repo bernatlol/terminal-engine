@@ -325,8 +325,8 @@ Esc closes a dialog (its `visible` becomes `false`), which takes all input while
   `replicated = ["position", "health"]`.
 - `te.web.open(url, full=False)` opens the browser full screen; `ui.WebView(url)` embeds it
   in an interface. How the light browser behaves, alone and embedded, is in ADR 015.
-- `te.media.Video(path)` → `.play()`, `.pause()`, `.seek(s)`, `.width`, `.height`, drawable with
-  `te.image(video, ...)` (ADR 020).
+- `te.media.Video(path)` → `.play()`, `.pause()`, `.seek(s)`, `.width`, `.height`, `.playing`,
+  `.position`, `.duration`, `.ended`, drawable with `te.image(video, ...)` (ADR 020).
 
 `Video` plays a video or a sound file. It starts paused at its beginning; `.play()` goes on from where it is,
 or from the start once it has ended, and `.seek(s)` goes to `s` seconds from the start, held within the file.
@@ -335,6 +335,18 @@ draws the picture of the moment and takes the keywords of an image; give `w` or 
 (one of the two keeps the proportions). `te.music.volume` and the `"music"` bus apply to its sound. A video
 that is playing goes on if the script lets go of it, so pause it first; 8 can play at once. A video moves on
 while a window is open.
+
+Four attributes, which cannot be assigned, say how it goes: `.playing` is `True` while it plays (not paused,
+not at its end); `.position` is where it is, in seconds from the start; `.duration` is its length in seconds,
+or `None` if the file does not say; `.ended` is `True` once it got to its end, until `.play()` or `.seek(s)`.
+If a decoder stops half way, `.playing` becomes `False` while `.ended` stays `False`, and `.play()` tries again
+from there. A sound file, or a video that is being drawn, that is cut short or damaged ends with `.position`
+before `.duration`.
+
+At most 8 videos have pictures at once. A ninth takes the place of one that was not drawn in the last frame
+(or of a paused one, if it is playing), and otherwise draws nothing. The memory of the pictures counts against
+the memory limit of the script, so drawing many large videos raises `MemoryError`. A video with pictures of
+more than 40 million pixels raises `ValueError`.
 
 Videos need `ffmpeg` installed; without it, WAV, OGG Vorbis, MP3 and FLAC files still play, and other files
 raise `OSError` saying what to install. A file that is not there raises `FileNotFoundError`, and one that

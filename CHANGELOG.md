@@ -14,8 +14,8 @@ one day to the next.
   3D, a spinning cube, a picture viewer and a music player.
 - **Video and music.** `tern view` plays videos and sound files, with pause, seek, speed and volume, and
   keeps sound and picture together. Videos need `ffmpeg`; WAV, OGG, MP3 and FLAC do not. Tern has
-  `te.media.Video`, and there is a music player written in Tern (`play\Music player.bat`). `tern view` also
-  moves animated PNGs.
+  `te.media.Video`, which says where it is and when it ends, and there is a music player written in Tern
+  (`play\Music player.bat`). `tern view` also moves animated PNGs.
 - **A light web browser.** `tern web` (or `play\Web browser.bat`) reads web pages in the terminal: links
   you choose by number, forms, pictures, tabs, history, bookmarks, find and a reader mode, with no
   JavaScript. Programs written in Rust can put it inside their menus.
