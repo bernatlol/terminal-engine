@@ -513,3 +513,45 @@ fn a_key_tapped_twice_is_pressed_twice() {
     assert!(status.success(), "{status}");
     assert!(terminal.after_the_window().contains("twice"));
 }
+
+/// Ctrl+C at the question about a permission is a no, and the program stops: typed, or sent from
+/// outside, asked by `te.fs` or by `open`.
+#[test]
+fn ctrl_c_at_the_permission_question_stops_the_program() {
+    let by_te = "import te\n\
+        try:\n\
+        \x20   te.fs.read_text('../secret.txt')\n\
+        except PermissionError:\n\
+        \x20   pass\n\
+        print('went on')\n";
+    let by_open = "try:\n\
+        \x20   open('../secret.txt')\n\
+        except PermissionError:\n\
+        \x20   pass\n\
+        for i in range(100000):\n\
+        \x20   pass\n\
+        print('went on')\n";
+    let dir = scripts("run-ask", &[("secret.txt", "hidden\n")]);
+    std::fs::create_dir_all(dir.join("game")).expect("a folder");
+    for (name, source) in [
+        ("tern.toml", ""),
+        ("te.tern", by_te),
+        ("open.tern", by_open),
+    ] {
+        std::fs::write(dir.join("game").join(name), source).expect("a file");
+    }
+    for (file, typed) in [("te.tern", true), ("te.tern", false), ("open.tern", true)] {
+        let mut terminal = Terminal::start(&dir.join("game"), &["run", file]);
+        terminal.expect(b"Allow?");
+        terminal.read(Duration::from_millis(200), None);
+        if typed {
+            terminal.send(b"\x03");
+        } else {
+            terminal.signal(libc::SIGINT);
+        }
+        let status = terminal.wait().expect("Ctrl+C ends the program");
+        assert_eq!(status.code(), Some(130), "{file} {typed}: {status}");
+        assert!(terminal.wrote(b"KeyboardInterrupt"), "{file} {typed}");
+        assert!(!terminal.wrote(b"went on"), "{file} {typed}");
+    }
+}

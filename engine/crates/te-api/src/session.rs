@@ -154,7 +154,11 @@ pub fn window_open(shared: &Shared) -> bool {
 /// terminal of a game it is a key). `taken` says whether it did since it was last asked. A window
 /// asks once per frame, so that one with no script code to interrupt closes too.
 pub fn on_ctrl_c_signal(shared: &Shared, taken: impl Fn() -> bool + 'static) {
-    let old = shared.with(|e| e.session.signal.replace(Rc::new(taken)));
+    let taken: Signal = Rc::new(taken);
+    let old = shared.with(|e| {
+        e.permissions.watch_interrupts(taken.clone());
+        e.session.signal.replace(taken)
+    });
     drop(old);
 }
 
