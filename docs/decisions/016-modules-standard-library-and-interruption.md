@@ -60,6 +60,8 @@ Known differences from CPython:
 - Files are UTF-8 text. There is no `bytes`, so no binary files.
 - `json` reads and writes only 64-bit integers (`OverflowError` beyond) and has no `cls=`.
 - Most of what `itertools` gives are generators, so their type and `repr` are not CPython's.
+- `|` makes a union of the forms of `typing` (`Optional[str] | None`), but not of two classes: `int | None`
+  and `list[int]` raise `TypeError` when an annotation that has them is evaluated.
 - `deque`, `Counter`, `defaultdict` and `OrderedDict` cannot be subclassed.
 - There is no `typing.NamedTuple`, no `Flag` or `StrEnum`, no `slots` or `InitVar` in `dataclass`, and no
   `functools.cached_property` or `cmp_to_key`.
