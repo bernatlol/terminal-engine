@@ -61,8 +61,11 @@ def show(number):
     index = number % len(files)
     try:
         picture = te.Image.load(files[index])
+    except PermissionError:
+        problem = "not allowed to read this file (see --allow at the top of main.tern)"
     except Exception as error:
-        problem = str(error)
+        # The message names the whole path first: what went wrong is at its end.
+        problem = "cannot open this picture: " + str(error).split(": ")[-1]
 
 
 def update(dt):
