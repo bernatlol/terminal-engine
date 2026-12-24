@@ -1,0 +1,119 @@
+import itertools as it
+from functools import reduce, partial, lru_cache, wraps, total_ordering, cache
+import functools
+
+print(list(it.product("ab", "xy")), list(it.product([0, 1], repeat=3))[:4], list(it.product()))
+print(list(it.permutations(range(3))), list(it.permutations("abc", 2)), list(it.permutations("ab", 3)))
+print(list(it.combinations("abcd", 3)), list(it.combinations(range(4), 0)))
+print(list(it.zip_longest("abc", [1], fillvalue="-")), list(it.zip_longest()))
+print(list(it.accumulate([3, 1, 4, 1, 5], max)), list(it.accumulate([1, 2], initial=100)), list(it.accumulate([])))
+print(list(it.chain("ab", [], (1,))), list(it.chain.from_iterable(["xy", "z"])))
+c = it.count(10, 2.5)
+print(next(c), next(c), c)
+r = it.repeat([1], 3)
+print(r, next(r), r, list(r))
+print(list(zip("ab", it.cycle([1, 2, 3]))), list(it.islice(it.cycle("ab"), 5)))
+print(list(it.islice(range(10), 2, None)), list(it.islice(range(10), 1, 8, 3)), list(it.islice("abc", None)))
+for key, group in it.groupby("aaabccd"):
+    print(key, len(list(group)), end=";")
+print()
+gen = (x for x in range(10))
+print(list(it.islice(gen, 3)), next(gen))
+
+
+def add(a, b, c=0):
+    return a * 100 + b * 10 + c
+
+
+p = partial(add, 1)
+print(p(2), p(2, c=3), partial(p, 2, c=5)(), p.args, p.keywords, callable(p))
+print(reduce(lambda a, b: a + b, ["x", "y", "z"]), reduce(add, [1, 2, 3], 0), reduce(add, [], 7), reduce(add, [5]))
+
+
+@lru_cache(maxsize=2)
+def square(n):
+    print("computing", n)
+    return n * n
+
+
+for n in [1, 2, 1, 3, 2, 1]:
+    square(n)
+print(square.cache_info(), square.cache_parameters(), square.__name__, square.__wrapped__(9))
+square.cache_clear()
+print(square.cache_info())
+
+
+@cache
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+
+print(fib(80), fib.cache_info())
+
+
+@lru_cache(maxsize=None, typed=True)
+def kind(x):
+    return type(x).__name__
+
+
+print(kind(1), kind(1.0), kind(True), kind.cache_info())
+
+
+@functools.lru_cache(maxsize=10000)
+def depth(n):
+    return 0 if n == 0 else 1 + depth(n - 1)
+
+
+print(depth(900))
+
+
+def deco(f):
+    @wraps(f)
+    def inner(*a, **k):
+        return f(*a, **k)
+    return inner
+
+
+@deco
+def documented(a):
+    "Doc here."
+    return a
+
+
+documented.extra = 1
+print(documented.__name__, documented.__doc__, documented.__qualname__, documented(5), documented.__wrapped__.__name__, documented.__module__)
+
+
+class Box:
+    @deco
+    def method(self, x):
+        return (type(self).__name__, x)
+
+
+print(Box().method(1), Box.method.__qualname__)
+
+
+@total_ordering
+class V:
+    def __init__(self, n):
+        self.n = n
+
+    def __eq__(self, o):
+        return self.n == o.n
+
+    def __le__(self, o):
+        return self.n <= o.n
+
+
+print(V(1) < V(2), V(2) > V(1), V(2) >= V(2), max([V(3), V(9), V(2)]).n, sorted([V(3), V(1)])[0].n)
+try:
+    total_ordering(type(V(1)).__mro__ if False else Box)
+except ValueError as e:
+    print(e)
+for bad in [lambda: reduce(add, []), lambda: partial(1), lambda: lru_cache("x"), lambda: square([1]),
+            lambda: it.product("a", repeat=-1), lambda: it.islice("a", -1), lambda: it.permutations("a", -1),
+            lambda: it.combinations("a", -1), lambda: it.zip_longest(1)]:
+    try:
+        bad()
+    except Exception as e:
+        print(type(e).__name__, e)

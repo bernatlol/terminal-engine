@@ -356,7 +356,7 @@ impl Vm {
             _ => false,
         };
         if !takes_anything
-            && (self.is_instance(a) || self.is_instance(b))
+            && (self.instance_class(a).is_some() || self.instance_class(b).is_some())
             && let Some(result) = self.special_binary(op, a, b, inplace)?
         {
             return Ok(result);
@@ -845,6 +845,9 @@ impl Vm {
     pub(super) fn compare_value(&mut self, op: CmpOp, a: Value, b: Value) -> VmResult<Value> {
         if let Some(result) = self.compare_collections(op, a, b)? {
             return Ok(result);
+        }
+        if self.compares_by_its_class(op, a) || self.compares_by_its_class(op, b) {
+            return self.rich_compare(op, a, b);
         }
         Ok(Value::Bool(match op {
             CmpOp::Is => a.identical(b),

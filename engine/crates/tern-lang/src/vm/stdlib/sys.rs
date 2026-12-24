@@ -262,11 +262,14 @@ fn exit(vm: &mut Vm, args: Args) -> R {
     args.no_keywords("sys.exit")?;
     expected("exit", args.positional.len(), 0, 1)?;
     let class = vm.exc_types[ExcKind::SystemExit as usize];
+    // `sys.exit(None)` is `sys.exit()`.
+    let mut positional = args.positional;
+    positional.retain(|value| !matches!(value, Value::None));
     let value = vm.construct_exception(
         class,
         ExcKind::SystemExit,
         Args {
-            positional: args.positional,
+            positional,
             keywords: Vec::new(),
         },
     )?;

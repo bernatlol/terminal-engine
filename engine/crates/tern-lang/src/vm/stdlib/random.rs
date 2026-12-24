@@ -328,7 +328,7 @@ fn getrandbits(vm: &mut Vm, args: Args) -> R {
     takes("Random.getrandbits", args.positional.len() - 1, 1, 1)?;
     let k = vm.index_arg(args.positional[1])?;
     if k < 0 {
-        return Err(value_error("number of bits must be non-negative"));
+        return Err(value_error("Cannot convert negative int"));
     }
     if k > 63 {
         return Err(overflow());

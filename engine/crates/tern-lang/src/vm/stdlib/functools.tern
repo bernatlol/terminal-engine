@@ -86,7 +86,16 @@ def _cached(user_function, maxsize, typed):
             key += tuple([type(v) for v in args])
             if kwargs:
                 key += tuple([type(v) for v in kwargs.values()])
-        result = cache.get(key, _missing)
+        try:
+            result = cache.get(key, _missing)
+        except TypeError:
+            result = None
+            unhashable = True
+        else:
+            unhashable = False
+        if unhashable:
+            # The error of an argument that cannot be hashed, as CPython words it.
+            hash(key)
         if result is not _missing:
             hits += 1
             if maxsize is not None:

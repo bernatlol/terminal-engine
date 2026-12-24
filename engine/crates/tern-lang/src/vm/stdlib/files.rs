@@ -635,10 +635,18 @@ pub(in crate::vm) fn open(vm: &mut Vm, mut args: Args) -> R {
     if mode.contains('b') && mode.contains('t') {
         return Err(value_error("can't have text and binary mode at once"));
     }
-    if mode.chars().filter(|c| "rwxa".contains(*c)).count() != 1 {
-        return Err(value_error(
-            "must have exactly one of create/read/write/append mode",
-        ));
+    match mode.chars().filter(|c| "rwxa".contains(*c)).count() {
+        1 => {}
+        0 => {
+            return Err(value_error(
+                "Must have exactly one of create/read/write/append mode and at most one plus",
+            ));
+        }
+        _ => {
+            return Err(value_error(
+                "must have exactly one of create/read/write/append mode",
+            ));
+        }
     }
     if mode.contains('b') {
         return Err(error(

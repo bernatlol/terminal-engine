@@ -50,6 +50,19 @@ impl Vm {
         matches!(self.heap.object(value), Some(Object::Instance(_)))
     }
 
+    /// Whether a named tuple has a class that defines this comparison: plain ones compare as
+    /// tuples.
+    pub(super) fn compares_by_its_class(&self, op: CmpOp, value: Value) -> bool {
+        let Some(Object::Tuple(tuple)) = self.heap.object(value) else {
+            return false;
+        };
+        let (Some(class), Some((special, _))) = (tuple.class, comparison_specials(op)) else {
+            return false;
+        };
+        self.class_special(class, special).is_some()
+            || op == CmpOp::NotEq && self.class_special(class, Special::Eq).is_some()
+    }
+
     fn is_not_implemented(&self, value: Value) -> bool {
         value.identical(self.not_implemented)
     }
