@@ -37,7 +37,6 @@ fn classify_v4(ip: Ipv4Addr) -> Space {
         || ip.is_broadcast()
         || (a == 100 && (64..128).contains(&b))
         || (a == 192 && b == 0 && c == 0)
-        || (a == 198 && (b == 18 || b == 19))
         || a >= 240
     {
         Space::Private
@@ -48,16 +47,30 @@ fn classify_v4(ip: Ipv4Addr) -> Space {
 
 /// Where an address is: by the ranges set aside for special uses, and for the others by whether it is an
 /// address of this computer or on its link, which a public one may be.
+///
+/// The ranges that VPN and DNS tools make up addresses in (`198.18.0.0/15` and `fc00::/18`) count as
+/// public: under such a tool every site of the internet seems to be there.
 pub fn classify(address: SocketAddr) -> Space {
+    let ip = address.ip().to_canonical();
     match by_range(address.ip()) {
-        Space::Public => near(address),
+        _ if made_up(ip) => near(ip, address.port()),
+        Space::Public => near(ip, address.port()),
         space => space,
     }
 }
 
-/// What `address`, of no special range, is to this computer.
-fn near(address: SocketAddr) -> Space {
-    let to = address.ip().to_canonical();
+/// Whether the address is in a range where tools make addresses up, to stand for names they look up
+/// themselves. No network gives these out: the first was set aside for measuring equipment, and the
+/// second is the half of the private range of IPv6 that was never put to use.
+fn made_up(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => matches!(ip.octets(), [198, 18 | 19, ..]),
+        IpAddr::V6(ip) => ip.segments()[0] == 0xfc00 && ip.segments()[1] < 0x4000,
+    }
+}
+
+/// What `to`, of no special range or of a made up one, is to this computer.
+fn near(to: IpAddr, port: u16) -> Space {
     let any: IpAddr = if to.is_ipv4() {
         Ipv4Addr::UNSPECIFIED.into()
     } else {
@@ -65,19 +78,44 @@ fn near(address: SocketAddr) -> Space {
     };
     // Connecting a UDP socket sends nothing: the system only chooses the address it would send from.
     let from = UdpSocket::bind((any, 0)).and_then(|socket| {
-        socket.connect((to, address.port().max(1)))?;
+        socket.connect((to, port.max(1)))?;
         socket.local_addr()
     });
-    // With no way to the address there is nothing to reach.
-    from.map_or(Space::Public, |from| beside(to, from.ip()))
+    // A system lets a socket listen only on its own addresses, unless told otherwise.
+    let holds = |address: IpAddr| UdpSocket::bind((address, 0)).is_ok();
+    standing(to, from.ok().map(|from| from.ip()), holds)
 }
 
-/// What `to` is, when this computer sends to it from `from`.
-fn beside(to: IpAddr, from: IpAddr) -> Space {
+/// What `to` is, when this computer would send to it from `from`, if it has a way to it at all, and can
+/// listen on the addresses `holds` says.
+fn standing(to: IpAddr, from: Option<IpAddr>, holds: impl Fn(IpAddr) -> bool) -> Space {
+    if made_up(to) {
+        // Only an address given to this computer by itself. A tool that takes in a whole range makes
+        // the system hold, and send from, every address of it.
+        let next = match to {
+            IpAddr::V4(ip) => {
+                let [a, b, c, d] = ip.octets();
+                IpAddr::from([a, b, c, if d == 254 { 253 } else { 254 }])
+            }
+            IpAddr::V6(ip) => IpAddr::from(Ipv6Addr::from(u128::from(ip) ^ 0xfffe)),
+        };
+        return if holds(to) && !holds(next) {
+            Space::Loopback
+        } else {
+            Space::Public
+        };
+    }
+    // An address nobody is to be given. A system that can listen on it can listen on anything, and
+    // then listening says nothing.
+    let nobody: IpAddr = if to.is_ipv4() {
+        Ipv4Addr::new(192, 0, 2, 1).into()
+    } else {
+        Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1).into()
+    };
     match (to, from) {
-        _ if to == from => Space::Loopback,
+        _ if from == Some(to) || holds(to) && !holds(nobody) => Space::Loopback,
         // The first half of an IPv6 address names the link: who shares it is on the local network.
-        (IpAddr::V6(to), IpAddr::V6(from)) if to.segments()[..4] == from.segments()[..4] => {
+        (IpAddr::V6(to), Some(IpAddr::V6(from))) if to.segments()[..4] == from.segments()[..4] => {
             Space::Private
         }
         _ => Space::Public,
@@ -258,11 +296,55 @@ mod tests {
 
     #[test]
     fn what_shares_an_address_or_a_link_with_this_computer() {
-        let of = |to: &str, from: &str| beside(to.parse().unwrap(), from.parse().unwrap());
-        assert_eq!(of("203.0.114.7", "203.0.114.7"), Space::Loopback);
-        assert_eq!(of("203.0.114.8", "203.0.114.7"), Space::Public);
-        assert_eq!(of("2a00:1:2:3::7", "2a00:1:2:3::7"), Space::Loopback);
-        assert_eq!(of("2a00:1:2:3::1", "2a00:1:2:3:aaaa::7"), Space::Private);
-        assert_eq!(of("2a00:1:2:4::1", "2a00:1:2:3::7"), Space::Public);
+        let ip = |a: &str| a.parse::<IpAddr>().unwrap();
+        // A computer with these addresses, that sends from the first.
+        let of = |to: &str, own: &[&str]| {
+            standing(ip(to), Some(ip(own[0])), |a| own.iter().any(|o| ip(o) == a))
+        };
+        let two = ["203.0.114.7", "203.0.114.9"];
+        assert_eq!(of("203.0.114.7", &two), Space::Loopback);
+        assert_eq!(of("203.0.114.9", &two), Space::Loopback);
+        assert_eq!(of("203.0.114.8", &two), Space::Public);
+        let two = ["2a00:1:2:3::7", "2a00:9::1"];
+        assert_eq!(of("2a00:1:2:3::7", &two), Space::Loopback);
+        assert_eq!(of("2a00:9::1", &two), Space::Loopback);
+        assert_eq!(of("2a00:1:2:3:aaaa::1", &two), Space::Private);
+        assert_eq!(of("2a00:1:2:4::1", &two), Space::Public);
+        // A system told to let sockets listen on any address.
+        let any = |to: &str, from: &str| standing(ip(to), Some(ip(from)), |_| true);
+        assert_eq!(any("203.0.114.8", "203.0.114.7"), Space::Public);
+        assert_eq!(any("203.0.114.7", "203.0.114.7"), Space::Loopback);
+        // No way to it at all, but listening works: still its own.
+        assert_eq!(
+            standing(ip("203.0.114.9"), None, |a| a == ip("203.0.114.9")),
+            Space::Loopback
+        );
+    }
+
+    #[test]
+    fn made_up_addresses_are_public_unless_given_to_this_computer() {
+        let ip = |a: &str| a.parse::<IpAddr>().unwrap();
+        for to in ["198.18.0.34", "198.19.255.1", "fc00::22"] {
+            // A tunnel: the computer has one address in the range.
+            let tunnel = |a: IpAddr| a == ip("198.18.0.1") || a == ip("fc00::1");
+            assert_eq!(standing(ip(to), None, tunnel), Space::Public, "{to}");
+            // A tool that takes in the whole range: sent from itself, and every one can be listened on.
+            let got = standing(ip(to), Some(ip(to)), |_| true);
+            assert_eq!(got, Space::Public, "{to}");
+        }
+        let tunnel = |a: IpAddr| a == ip("198.18.0.1");
+        assert_eq!(standing(ip("198.18.0.1"), None, tunnel), Space::Loopback);
+        // The same when the address is what the classifier is given.
+        let of = |a: &str| classify(SocketAddr::new(ip(a), 80));
+        for a in [
+            "198.18.0.34",
+            "198.19.1.2",
+            "::ffff:198.18.0.34",
+            "fc00::22",
+        ] {
+            assert_eq!(of(a), Space::Public, "{a}");
+        }
+        assert_eq!(of("fc00:4000::1"), Space::Private);
+        assert_eq!(of("fd00::1"), Space::Private);
     }
 }
