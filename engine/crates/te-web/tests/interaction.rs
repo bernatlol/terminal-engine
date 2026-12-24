@@ -581,6 +581,36 @@ fn a_password_is_not_kept_wherever_an_address_carries_it() {
 }
 
 #[test]
+fn the_answer_to_a_form_stays_out_of_the_history_when_its_tab_is_reopened() {
+    let server = Server::start(|request| match (&*request.method, &*request.path) {
+        ("POST", _) => Reply::new(303, "text/plain", "").with("Location", "/account"),
+        (_, "/account") => Reply::html("<title>Account of Bob</title><p>answer of the form"),
+        _ => Reply::html("<form method=post action=/in><input type=submit value=Go></form>"),
+    });
+    let dir = folder("answer");
+    let mut screen = Screen::new(Config {
+        data_dir: Some(dir.clone()),
+        ..Config::default()
+    });
+    screen.open(&server.url("/"));
+    screen.press(Key::Tab);
+    assert!(screen.press(Key::Enter).contains("answer of the form"));
+    for _ in 0..2 {
+        screen.press(Key::Char('x'));
+        assert!(screen.press(Key::Char('u')).contains("answer of the form"));
+    }
+    assert_eq!(
+        server.paths(),
+        ["/", "/in", "/account", "/account", "/account"]
+    );
+    let history = std::fs::read_to_string(dir.join("history.tsv")).unwrap();
+    assert!(history.contains(&server.url("/")), "{history}");
+    assert!(!history.contains("/account"), "{history}");
+    drop(screen);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn details_open_and_close() {
     let server = Server::start(|_| {
         Reply::html(

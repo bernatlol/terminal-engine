@@ -124,6 +124,8 @@ struct Entry {
     url: Url,
     /// The request that brought it: who asked, how, and what a form sent.
     request: Request,
+    /// The page is what a form answered. The request may not show it: a redirect leaves no form to send.
+    answer: bool,
     scroll: u32,
     /// What the user put in the forms.
     state: State,
@@ -141,6 +143,7 @@ impl Entry {
         Entry {
             url: request.url.clone(),
             request,
+            answer: false,
             scroll: 0,
             state: State::new(),
             page: None,
@@ -594,8 +597,8 @@ impl Browser {
         } = loading;
         let cols = self.size.0;
         // What a form answers is not kept between runs, nor is an address with a password in it,
-        // wherever it leads.
-        let answer = entry.request.post.is_some();
+        // wherever it leads and however often it is asked for again.
+        entry.answer |= entry.request.post.is_some();
         let secret = self.secrets.holds(&entry.url) || self.secrets.holds(&page.url);
         if secret {
             self.secrets.address(&page.url);
@@ -611,7 +614,7 @@ impl Browser {
         // What is kept between runs: pages of the web and files.
         if step == Step::New
             && page.failed.is_none()
-            && !answer
+            && !entry.answer
             && !secret
             && matches!(page.url.scheme(), "http" | "https" | "file")
         {
