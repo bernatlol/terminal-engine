@@ -1,0 +1,625 @@
+//! [`ScriptHost`] over CPython: how the engine calls scripts.
+//!
+//! The loop runs with the interpreter released (see [`crate::engine::detached`]), so that other
+//! threads of the program go on between callbacks; each method here takes it again. What is simpler
+//! to say in Python is in `te._runtime`.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
+use std::sync::Once;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use pyo3::exceptions::{PyRuntimeError, PyStopIteration, PyTypeError};
+use pyo3::ffi;
+use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyBool, PyBytes, PyFloat, PyInt, PyString, PyTuple};
+use te_api::{
+    ApiError, Arg, ErrorClass, ErrorFrame, Interrupt, MemoryStats, Obj, Resumed, ScriptError,
+    ScriptHost, TargetKey, Virtual, VirtualSet, WeakObj,
+};
+
+use crate::convert;
+use crate::engine::Blocked;
+use crate::values::{PyColor, PyVec};
+
+/// A reference to a Python object that the engine holds. It is released at once when the engine
+/// drops it, with the interpreter taken if need be, so that finalizers run where Python would run
+/// them.
+pub(crate) struct Held(Option<Py<PyAny>>);
+
+impl Held {
+    pub fn bind<'py>(&self, py: Python<'py>) -> Bound<'py, PyAny> {
+        match &self.0 {
+            Some(object) => object.bind(py).clone(),
+            None => py.None().into_bound(py),
+        }
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let Some(object) = self.0.take() else {
+            return;
+        };
+        // SAFETY: a plain question, allowed at any time.
+        if unsafe { ffi::Py_IsInitialized() } == 0 {
+            std::mem::forget(object);
+        } else {
+            Python::attach(|_| drop(object));
+        }
+    }
+}
+
+/// An object of Python as the engine keeps it.
+pub(crate) fn obj(value: &Bound<'_, PyAny>) -> Obj {
+    Obj::new(Held(Some(value.clone().unbind())))
+}
+
+/// The object that a reference of the engine holds.
+pub(crate) fn held<'py>(py: Python<'py>, object: &Obj) -> Bound<'py, PyAny> {
+    object
+        .downcast_ref::<Held>()
+        .map_or_else(|| py.None().into_bound(py), |held| held.bind(py))
+}
+
+static RUNTIME: PyOnceLock<Py<PyModule>> = PyOnceLock::new();
+
+/// The module `te._runtime`.
+pub(crate) fn runtime(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
+    let module = RUNTIME.get_or_try_init(py, || py.import("te._runtime").map(Bound::unbind))?;
+    Ok(module.bind(py).clone())
+}
+
+// ----- The watchdog -----
+
+/// When the running callback has had its time, in milliseconds since [`START`]; 0 for none.
+static DEADLINE: AtomicU64 = AtomicU64::new(0);
+/// How long a callback may run, in milliseconds; 0 turns it off.
+static BUDGET: AtomicU64 = AtomicU64::new(0);
+/// The interrupt has been sent to the thread of the engine.
+static FIRED: AtomicBool = AtomicBool::new(false);
+/// The thread of the engine, as `threading.get_ident()` names it.
+static SCRIPT_THREAD: AtomicU64 = AtomicU64::new(0);
+
+fn now_ms() -> u64 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let start = *START.get_or_init(Instant::now);
+    u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX - 1) + 1
+}
+
+fn set_async_exc(py: Python<'_>, class: Option<Bound<'_, PyAny>>) {
+    let thread = SCRIPT_THREAD.load(Ordering::SeqCst);
+    let class = class.as_ref().map_or(std::ptr::null_mut(), Bound::as_ptr);
+    let _ = py;
+    // SAFETY: the interpreter is held, and `class` is an exception class or null.
+    unsafe { ffi::PyThreadState_SetAsyncExc(thread as std::ffi::c_long, class) };
+}
+
+/// Sets how long a callback may run and starts the thread that interrupts one that goes on.
+pub(crate) fn watch(py: Python<'_>, budget: Option<Duration>) -> PyResult<()> {
+    let budget = budget.map_or(0, |b| u64::try_from(b.as_millis()).unwrap_or(0));
+    BUDGET.store(budget, Ordering::SeqCst);
+    let ident: u64 = py
+        .import("threading")?
+        .call_method0("get_ident")?
+        .extract()?;
+    SCRIPT_THREAD.store(ident, Ordering::SeqCst);
+    if budget == 0 {
+        return Ok(());
+    }
+    static THREAD: Once = Once::new();
+    THREAD.call_once(|| {
+        let spawned = thread::Builder::new().name("te-watchdog".into()).spawn(|| {
+            loop {
+                thread::sleep(Duration::from_millis(50));
+                let deadline = DEADLINE.load(Ordering::SeqCst);
+                if deadline == 0 || now_ms() < deadline || FIRED.load(Ordering::SeqCst) {
+                    continue;
+                }
+                Python::attach(|py| {
+                    // It may have come back while the interpreter was waited for.
+                    if DEADLINE.load(Ordering::SeqCst) != deadline {
+                        return;
+                    }
+                    let class = py.get_type::<Blocked>().into_any();
+                    FIRED.store(true, Ordering::SeqCst);
+                    set_async_exc(py, Some(class));
+                });
+            }
+        });
+        if let Err(error) = spawned {
+            tracing::warn!("no watchdog: {error}");
+        }
+    });
+    Ok(())
+}
+
+/// The deadline of one call into a script. Only the outermost call has one.
+pub(crate) struct Deadline {
+    outer: bool,
+}
+
+impl Deadline {
+    pub fn start() -> Self {
+        let budget = BUDGET.load(Ordering::SeqCst);
+        if budget == 0 || DEADLINE.load(Ordering::SeqCst) != 0 {
+            return Deadline { outer: false };
+        }
+        DEADLINE.store(now_ms().saturating_add(budget), Ordering::SeqCst);
+        Deadline { outer: true }
+    }
+}
+
+impl Drop for Deadline {
+    fn drop(&mut self) {
+        if !self.outer {
+            return;
+        }
+        DEADLINE.store(0, Ordering::SeqCst);
+        if FIRED.swap(false, Ordering::SeqCst) {
+            // One that has not been delivered must not fall on something else.
+            Python::attach(|py| set_async_exc(py, None));
+        }
+    }
+}
+
+/// Takes the deadline away while the engine waits for an answer of the user.
+pub(crate) fn without_deadline<R>(f: impl FnOnce() -> R) -> R {
+    let was = DEADLINE.swap(0, Ordering::SeqCst);
+    let result = f();
+    if was != 0 {
+        DEADLINE.store(
+            now_ms().saturating_add(BUDGET.load(Ordering::SeqCst)),
+            Ordering::SeqCst,
+        );
+    }
+    result
+}
+
+// ----- Errors -----
+
+/// An exception of a script as the engine keeps it, with the exception itself to raise it again.
+pub(crate) fn script_error(py: Python<'_>, error: PyErr) -> ScriptError {
+    let value = error.into_value(py).into_bound(py).into_any();
+    let described = runtime(py)
+        .and_then(|runtime| runtime.call_method1("describe_error", (&value,)))
+        .and_then(|d| d.extract::<(String, String, Vec<(String, u32, String)>, String, i32)>());
+    let (message, traceback, frames, class, status) = described.unwrap_or_else(|e| {
+        tracing::error!("cannot describe an error: {e}");
+        let text = value.to_string();
+        (text.clone(), text, Vec::new(), "error".to_string(), 0)
+    });
+    let class = match class.as_str() {
+        "exit" => ErrorClass::Exit(status),
+        "interrupt" => ErrorClass::Interrupted(Interrupt::CtrlC),
+        "blocked" => ErrorClass::Interrupted(Interrupt::Blocked),
+        "restart" => ErrorClass::Interrupted(Interrupt::Restart),
+        _ => ErrorClass::Error,
+    };
+    ScriptError {
+        message,
+        traceback,
+        frames: frames
+            .into_iter()
+            .map(|(file, line, function)| ErrorFrame {
+                file,
+                line,
+                function,
+            })
+            .collect(),
+        class,
+        raised: Some(obj(&value)),
+        kind: None,
+    }
+}
+
+/// An error that came out of the engine or of a callback, to be raised.
+pub(crate) fn raise_script(py: Python<'_>, error: &ScriptError) -> PyErr {
+    if let Some(raised) = &error.raised {
+        return PyErr::from_value(held(py, raised));
+    }
+    match error.class {
+        ErrorClass::Interrupted(Interrupt::Restart) => restart_error(py),
+        ErrorClass::Interrupted(Interrupt::Blocked) => Blocked::new_err(error.message.clone()),
+        ErrorClass::Interrupted(_) => {
+            convert::exception(te_api::ErrorKind::KeyboardInterrupt, error.message.clone())
+        }
+        ErrorClass::Error | ErrorClass::Exit(_) => convert::exception(
+            error.kind.unwrap_or(te_api::ErrorKind::Runtime),
+            error.message.clone(),
+        ),
+    }
+}
+
+/// The exception that says F5 was pressed: the runner starts the program again.
+fn restart_error(py: Python<'_>) -> PyErr {
+    match runtime(py)
+        .and_then(|runtime| runtime.getattr("Restart"))
+        .and_then(|class| class.call0())
+    {
+        Ok(value) => PyErr::from_value(value),
+        Err(e) => e,
+    }
+}
+
+/// What a call of the engine that runs script code failed with: the script's own error goes on as
+/// it was.
+pub(crate) fn engine_error(py: Python<'_>, error: te_api::Error) -> PyErr {
+    match error {
+        te_api::Error::Api(error) => convert::raise(error),
+        te_api::Error::Script(error) => raise_script(py, &error),
+    }
+}
+
+// ----- Values -----
+
+/// A value that the engine passes to a script, as an object of the script.
+pub(crate) fn from_arg<'py>(py: Python<'py>, arg: &Arg) -> PyResult<Bound<'py, PyAny>> {
+    Ok(match arg {
+        Arg::None => py.None().into_bound(py),
+        Arg::Bool(b) => PyBool::new(py, *b).to_owned().into_any(),
+        Arg::Int(i) => PyInt::new(py, *i).into_any(),
+        Arg::Float(f) => PyFloat::new(py, *f).into_any(),
+        Arg::Str(text) => PyString::new(py, text).into_any(),
+        Arg::Vec2(v) => PyVec::owned(py, te_api::math::Vector::V2(*v))?.into_any(),
+        Arg::Vec3(v) => PyVec::owned(py, te_api::math::Vector::V3(*v))?.into_any(),
+        Arg::Vec4(v) => PyVec::owned(py, te_api::math::Vector::V4(*v))?.into_any(),
+        Arg::Color(color) => Bound::new(py, PyColor(*color))?.into_any(),
+        Arg::Obj(object) => held(py, object),
+        Arg::Event(event) => crate::input::event_object(py, event.clone())?,
+        Arg::Bytes(bytes) => PyBytes::new(py, bytes).into_any(),
+        // Nothing of the engine gives these to a script yet.
+        Arg::Native(_) => py.None().into_bound(py),
+    })
+}
+
+/// A value of a script as the engine takes it: numbers, text, vectors and colors by value,
+/// anything else by reference.
+pub(crate) fn to_arg(value: &Bound<'_, PyAny>) -> Arg {
+    if value.is_none() {
+        return Arg::None;
+    }
+    if let Ok(b) = value.cast::<PyBool>() {
+        return Arg::Bool(b.is_true());
+    }
+    if value.cast_exact::<PyInt>().is_ok()
+        && let Ok(i) = value.extract::<i64>()
+    {
+        return Arg::Int(i);
+    }
+    if let Ok(f) = value.cast_exact::<PyFloat>() {
+        return Arg::Float(f.value());
+    }
+    if let Ok(text) = value.cast_exact::<PyString>() {
+        return Arg::Str(text.to_string_lossy().into_owned());
+    }
+    if let Ok(vector) = value.cast::<PyVec>() {
+        if let Ok(vector) = vector.get().value() {
+            return vector.to_arg();
+        }
+    } else if let Ok(color) = value.cast::<PyColor>() {
+        return Arg::Color(color.get().0);
+    }
+    Arg::Obj(obj(value))
+}
+
+/// The engine's view of Python. It has no state: a function called from a callback makes another.
+pub(crate) struct PyHost;
+
+impl PyHost {
+    /// Runs `f` with the interpreter and a deadline, and keeps its error as the engine does.
+    fn script<R>(f: impl for<'py> FnOnce(Python<'py>) -> PyResult<R>) -> Result<R, ScriptError> {
+        Python::attach(|py| {
+            let result = {
+                let _deadline = Deadline::start();
+                f(py)
+            };
+            result.map_err(|e| script_error(py, e))
+        })
+    }
+
+    fn arguments<'py>(py: Python<'py>, args: &[Arg]) -> PyResult<Bound<'py, PyTuple>> {
+        let args: PyResult<Vec<_>> = args.iter().map(|arg| from_arg(py, arg)).collect();
+        PyTuple::new(py, args?)
+    }
+
+    fn coroutine_step(
+        &mut self,
+        py: Python<'_>,
+        coroutine: &Bound<'_, PyAny>,
+        step: PyResult<Bound<'_, PyAny>>,
+    ) -> PyResult<Resumed> {
+        match step {
+            Err(e) if e.is_instance_of::<PyStopIteration>(py) => Ok(Resumed::Done),
+            Err(e) => Err(e),
+            Ok(yielded) => {
+                if let Some(wait) = crate::time::wait_of(&yielded)? {
+                    return Ok(Resumed::Await(wait));
+                }
+                coroutine.call_method0("close")?;
+                Err(PyRuntimeError::new_err(
+                    "a task can only await what the engine gives: te.wait, te.next_frame, \
+                     te.until, a signal or a tween",
+                ))
+            }
+        }
+    }
+}
+
+/// A function that returned a coroutine where a plain one is expected.
+fn not_a_coroutine(result: &Bound<'_, PyAny>, what: impl FnOnce() -> String) -> PyResult<()> {
+    let py = result.py();
+    let is: bool = runtime(py)?
+        .call_method1("is_coroutine", (result,))?
+        .extract()?;
+    if !is {
+        return Ok(());
+    }
+    result.call_method0("close")?;
+    Err(PyTypeError::new_err(format!(
+        "{} must be a plain function, not an async one: start a coroutine with te.spawn()",
+        what()
+    )))
+}
+
+fn name_of(function: &Bound<'_, PyAny>) -> String {
+    function
+        .getattr("__name__")
+        .and_then(|name| name.extract::<String>())
+        .map_or_else(|_| "the callback".to_string(), |name| format!("{name}()"))
+}
+
+impl ScriptHost for PyHost {
+    fn call(&mut self, function: &Obj, args: &[Arg]) -> Result<(), ScriptError> {
+        Self::script(|py| {
+            let function = held(py, function);
+            let result = function.call1(Self::arguments(py, args)?)?;
+            if result.is_none() {
+                return Ok(());
+            }
+            not_a_coroutine(&result, || name_of(&function))
+        })
+    }
+
+    fn call_truthy(&mut self, function: &Obj) -> Result<bool, ScriptError> {
+        Self::script(|py| {
+            let function = held(py, function);
+            let result = function.call0()?;
+            not_a_coroutine(&result, || name_of(&function))?;
+            result.is_truthy()
+        })
+    }
+
+    fn call_method(
+        &mut self,
+        object: &Obj,
+        method: Virtual,
+        args: &[Arg],
+    ) -> Result<(), ScriptError> {
+        Self::script(|py| {
+            let object = held(py, object);
+            let args = Self::arguments(py, args)?;
+            let result = object.call_method1(method.name(), args)?;
+            if result.is_none() {
+                return Ok(());
+            }
+            not_a_coroutine(&result, || format!("{}()", method.name()))
+        })
+    }
+
+    fn overrides(&mut self, object: &Obj) -> VirtualSet {
+        Python::attach(|py| {
+            let object = held(py, object);
+            Virtual::ALL
+                .into_iter()
+                .filter(|v| {
+                    runtime(py)
+                        .and_then(|r| r.call_method1("overrides", (&object, v.name())))
+                        .and_then(|b| b.is_truthy())
+                        .unwrap_or_else(|e| {
+                            tracing::error!("overrides: {e}");
+                            false
+                        })
+                })
+                .collect()
+        })
+    }
+
+    fn is_coroutine(&mut self, value: &Obj) -> bool {
+        Python::attach(|py| {
+            runtime(py)
+                .and_then(|r| r.call_method1("is_coroutine", (held(py, value),)))
+                .and_then(|b| b.is_truthy())
+                .unwrap_or(false)
+        })
+    }
+
+    fn resume(&mut self, coroutine: &Obj, values: &[Arg]) -> Result<Resumed, ScriptError> {
+        Self::script(|py| {
+            let coroutine = held(py, coroutine);
+            let sent = match values {
+                [] => py.None().into_bound(py),
+                [one] => from_arg(py, one)?,
+                many => Self::arguments(py, many)?.into_any(),
+            };
+            let step = coroutine.call_method1("send", (sent,));
+            self.coroutine_step(py, &coroutine, step)
+        })
+    }
+
+    fn throw(&mut self, coroutine: &Obj, error: &ApiError) -> Result<Resumed, ScriptError> {
+        Self::script(|py| {
+            let coroutine = held(py, coroutine);
+            let raised = convert::exception(error.kind, error.message.clone()).into_value(py);
+            let step = coroutine.call_method1("throw", (raised,));
+            self.coroutine_step(py, &coroutine, step)
+        })
+    }
+
+    fn close(&mut self, coroutine: &Obj) -> Result<(), ScriptError> {
+        Self::script(|py| {
+            held(py, coroutine).call_method0("close")?;
+            Ok(())
+        })
+    }
+
+    fn emit(&mut self, owner: &Obj, signal: &str, args: &[Arg]) -> Result<(), ScriptError> {
+        Self::script(|py| {
+            let signal = held(py, owner).getattr(signal)?;
+            signal.call_method1("emit", Self::arguments(py, args)?)?;
+            Ok(())
+        })
+    }
+
+    fn keep(&mut self, owner: &Obj, value: &Obj) {
+        Python::attach(|py| {
+            let kept = runtime(py)
+                .and_then(|r| r.call_method1("keep", (held(py, owner), held(py, value))));
+            if let Err(error) = kept {
+                tracing::error!("keep: {error}");
+            }
+        });
+    }
+
+    fn unkeep(&mut self, owner: &Obj, value: &Obj) {
+        Python::attach(|py| {
+            let gone = runtime(py)
+                .and_then(|r| r.call_method1("unkeep", (held(py, owner), held(py, value))));
+            if let Err(error) = gone {
+                tracing::error!("unkeep: {error}");
+            }
+        });
+    }
+
+    fn downgrade(&mut self, object: &Obj) -> WeakObj {
+        Python::attach(|py| {
+            let object = held(py, object);
+            // A weak reference, or the object itself for what has none.
+            let weak = runtime(py).and_then(|r| r.call_method1("downgrade", (&object,)));
+            WeakObj(Rc::new(match weak {
+                Ok(weak) => Held(Some(weak.unbind())),
+                Err(error) => {
+                    tracing::error!("downgrade: {error}");
+                    Held(None)
+                }
+            }))
+        })
+    }
+
+    fn upgrade(&mut self, weak: &WeakObj) -> Option<Obj> {
+        let weak = weak.0.downcast_ref::<Held>()?;
+        Python::attach(|py| {
+            let object = weak.bind(py).call0().ok()?;
+            (!object.is_none()).then(|| obj(&object))
+        })
+    }
+
+    fn target_key(&mut self, object: &Obj) -> TargetKey {
+        Python::attach(|py| {
+            let object = held(py, object);
+            if let Ok(vector) = object.cast::<PyVec>()
+                && let Some(key) = vector.get().target_key()
+            {
+                return key;
+            }
+            let node = runtime(py).and_then(|r| r.call_method1("node_of", (&object,)));
+            if let Ok(node) = node
+                && let Ok(node) = node.cast::<crate::nodes::NodeRef>()
+                && let Ok(id) = node.get().id()
+            {
+                return TargetKey(id.to_bits(), 0);
+            }
+            // Objects do not move, so where one is stands for which it is.
+            TargetKey(object.as_ptr() as usize as u64, u32::MAX)
+        })
+    }
+
+    fn get_attr(&mut self, object: &Obj, name: &str) -> Result<Arg, ScriptError> {
+        Self::script(|py| Ok(to_arg(&held(py, object).getattr(name)?)))
+    }
+
+    fn set_attr(&mut self, object: &Obj, name: &str, value: Arg) -> Result<(), ScriptError> {
+        Self::script(|py| held(py, object).setattr(name, from_arg(py, &value)?))
+    }
+
+    fn is_type_error(&mut self, error: &ScriptError) -> bool {
+        Python::attach(|py| {
+            error
+                .raised
+                .as_ref()
+                .is_some_and(|raised| held(py, raised).cast::<PyTypeError>().is_ok())
+        })
+    }
+
+    fn call_site(&mut self) -> Option<Obj> {
+        Python::attach(|py| {
+            let site = runtime(py).and_then(|r| r.call_method0("call_site")).ok()?;
+            (!site.is_none()).then(|| obj(&site))
+        })
+    }
+
+    fn add_call_site(&mut self, site: &Obj, error: ScriptError) -> ScriptError {
+        Python::attach(|py| {
+            // What stops the program is left as it is.
+            if error.class != ErrorClass::Error {
+                return error;
+            }
+            let value = match &error.raised {
+                Some(raised) => held(py, raised),
+                // An error that the engine made: its exception object is made here.
+                None => match error.kind {
+                    Some(kind) => convert::exception(kind, error.message.clone())
+                        .into_value(py)
+                        .into_bound(py)
+                        .into_any(),
+                    None => return error,
+                },
+            };
+            let noted =
+                runtime(py).and_then(|r| r.call_method1("add_call_site", (&value, held(py, site))));
+            match noted {
+                Ok(_) => script_error(py, PyErr::from_value(value)),
+                Err(e) => {
+                    tracing::error!("add_call_site: {e}");
+                    error
+                }
+            }
+        })
+    }
+
+    fn value_key(&mut self, value: &Arg) -> u64 {
+        let text = Python::attach(|py| match value {
+            Arg::Obj(object) => format!("{:p}", held(py, object).as_ptr()),
+            other => format!("{other:?}"),
+        });
+        let mut hasher = DefaultHasher::new();
+        text.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    fn terminal_owned(&mut self, owned: bool) {
+        Python::attach(|py| {
+            let told = runtime(py).and_then(|r| r.call_method1("terminal_owned", (owned,)));
+            if let Err(error) = told {
+                tracing::error!("terminal_owned: {error}");
+            }
+        });
+    }
+
+    fn memory(&self) -> MemoryStats {
+        Python::attach(|py| {
+            runtime(py)
+                .and_then(|r| r.call_method0("memory"))
+                .and_then(|m| m.extract::<(usize, u64)>())
+                .map(|(live_objects, collections)| MemoryStats {
+                    live_objects,
+                    live_bytes: 0,
+                    collections,
+                })
+                .unwrap_or_default()
+        })
+    }
+}
