@@ -394,12 +394,18 @@ struct Sheets<'a> {
 }
 
 impl Sheets<'_> {
-    fn fetch(&self, url: &Url) -> Option<String> {
+    /// The text of a sheet and where it came from. `asked` is where what names it was: the page, or a
+    /// sheet that imports it.
+    fn fetch(&self, url: &Url, asked: Space) -> Option<(String, Space)> {
         let request = Request {
             url: url.clone(),
             how: How::Resource,
             kind: Kind::Style,
-            from: Some(self.origin.clone()),
+            // A sheet from the internet brings in nothing local, whatever page uses it.
+            from: Some(Origin {
+                space: asked,
+                ..self.origin.clone()
+            }),
             reload: self.reload,
             post: None,
             restricted: false,
@@ -410,7 +416,9 @@ impl Sheets<'_> {
                 if response.mime.as_deref().is_some_and(is_markup) {
                     return None;
                 }
-                Some(net::decode(&response.body, response.charset.as_deref(), false).0)
+                let text = net::decode(&response.body, response.charset.as_deref(), false).0;
+                // What it imports is held back if it, or who asked for it, is on the internet.
+                Some((text, asked.min(response.space)))
             }
             Ok(_) => None,
             Err(error) => {
@@ -421,7 +429,13 @@ impl Sheets<'_> {
     }
 
     /// Adds the rules of a sheet, those it imports first.
-    fn add(&mut self, css: &str, base: &Url, media: &[std::sync::Arc<Media>], depth: usize) {
+    fn add(
+        &mut self,
+        (css, space): (&str, Space),
+        base: &Url,
+        media: &[std::sync::Arc<Media>],
+        depth: usize,
+    ) {
         if css.len() > self.bytes || self.cancel.load(Ordering::Relaxed) {
             return;
         }
@@ -439,10 +453,10 @@ impl Sheets<'_> {
                 continue;
             };
             self.sheets -= 1;
-            if let Some(css) = self.fetch(&url) {
+            if let Some((css, space)) = self.fetch(&url, space) {
                 let mut media = media.to_vec();
                 media.push(import.media);
-                self.add(&css, &url, &media, depth + 1);
+                self.add((&css, space), &url, &media, depth + 1);
             }
         }
         let room = self.rules.limit.saturating_sub(self.rules.rules.len());
@@ -532,7 +546,8 @@ fn style_sheets(
                     else {
                         break;
                     };
-                    let css = te_core::panic::contain(|| sheets.fetch(url)).flatten();
+                    let css =
+                        te_core::panic::contain(|| sheets.fetch(url, document.space)).flatten();
                     fetched.lock().unwrap_or_else(PoisonError::into_inner)[i] = css;
                 }
             });
@@ -543,10 +558,10 @@ fn style_sheets(
     for (i, (sheet, media)) in list.iter().enumerate() {
         let media = [std::sync::Arc::new(parse_media(media))];
         match sheet {
-            Sheet::Inline(css) => sheets.add(css, base, &media, 0),
+            Sheet::Inline(css) => sheets.add((css, document.space), base, &media, 0),
             Sheet::External(url) => {
-                if let Some(css) = fetched[i].take() {
-                    sheets.add(&css, url, &media, 0);
+                if let Some((css, space)) = fetched[i].take() {
+                    sheets.add((&css, space), url, &media, 0);
                 }
             }
         }

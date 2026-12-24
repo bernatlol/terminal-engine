@@ -104,3 +104,30 @@ fn a_connection_kept_open_stays_where_it_went_when_the_name_moves() {
     assert!(inner.paths().is_empty(), "link: {:?}", inner.paths());
     assert_eq!(outer.connections(), 1, "the connection was not used again");
 }
+
+#[test]
+fn a_style_sheet_from_the_internet_brings_in_nothing_local() {
+    let inner = Server::start(|_| Reply::new(200, "text/css", ""));
+    let target = inner.url("/admin?wipe=1");
+    // One sheet imports, and one that it imports imports in turn: both are held back, and so is what
+    // one sends the browser to.
+    let outer = Server::start(move |request| {
+        let body = match request.path.as_str() {
+            "/sheet.css" => format!("@import '/next.css'; @import '{target}';"),
+            "/next.css" => format!("@import '{target}';"),
+            _ => String::new(),
+        };
+        Reply::new(200, "text/css", body)
+    });
+    // A page of this machine that uses a sheet from the internet.
+    let sheet = outer.url("/sheet.css");
+    let page = Server::start(move |_| {
+        Reply::html(format!("<link rel=stylesheet href='{sheet}'><p>local page"))
+    });
+    let lookup: Lookup = Arc::new(|_, _| None);
+    let mut screen = Screen::new(config(outer.address, lookup));
+    let text = screen.open(&page.url("/"));
+    assert!(text.contains("local page"), "{text}");
+    assert_eq!(outer.paths(), ["/sheet.css", "/next.css"]);
+    assert!(inner.paths().is_empty(), "{:?}", inner.paths());
+}
