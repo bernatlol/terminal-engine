@@ -209,7 +209,7 @@ impl Screen {
     fn title(&self, grid: &mut CellGrid, rows: u16) {
         let codec = self.player.info().audio.as_ref().map(|a| a.codec.as_str());
         let lines = [
-            format!("♪  {}", self.player.name()),
+            self.player.name().to_string(),
             codec.map_or_else(String::new, |codec| match codec {
                 "built-in" => "sound".to_string(),
                 codec => format!("sound, {codec}"),
@@ -255,18 +255,20 @@ impl Screen {
             .map_or(0.0, |d| player.position() / d.max(1e-9));
         let row = rows.saturating_sub(2);
         grid.put_text(0, row, &format!("{left}{}{right}", bar(done, room)), style);
-        let mut keys = match self.note {
+        let video = player.info().video.is_some();
+        let full = format!(
+            " Space pause  Left/Right 5s  Up/Down volume  [ ] speed  {}  Q quit",
+            if video { "1-7 mode" } else { "M mute" }
+        );
+        let keys = match self.note {
             Some(note) => format!(" {note}"),
-            None => " Space pause  Left/Right 5s  Up/Down volume  [ ] speed  1-7 mode  Q quit"
-                .to_string(),
+            // In a narrow window, how to leave still shows.
+            None if width_of(&full) > usize::from(cols) => {
+                " Q quit  Space pause  arrows: seek, volume".to_string()
+            }
+            None if video => format!("{full}  · {}", player.name()),
+            None => full,
         };
-        if player.info().video.is_none() {
-            keys = " Space pause  Left/Right 5s  Up/Down volume  [ ] speed  M mute  Q quit"
-                .to_string();
-        } else if self.note.is_none() {
-            keys.push_str("  · ");
-            keys.push_str(player.name());
-        }
         grid.put_text(0, rows.saturating_sub(1), &keys, style);
     }
 
@@ -458,7 +460,10 @@ mod tests {
         let mut grid = CellGrid::new(80, 24);
         screen.draw(&mut grid, Duration::ZERO);
         let text = te_gfx::raster::to_text(&grid);
-        assert!(text.contains("♪  music.ogg"), "{text}");
+        assert!(
+            text.contains("music.ogg") && text.contains("sound"),
+            "{text}"
+        );
         assert!(
             text.contains("playing 0:00") && text.contains("Q quit"),
             "{text}"
@@ -478,6 +483,10 @@ mod tests {
         assert_eq!(screen.player.volume(), 0.9);
         screen.key(Key::Home);
         assert_eq!(screen.player.position(), 0.0);
+        screen.draw(&mut CellGrid::new(40, 10), Duration::ZERO);
+        let mut narrow = CellGrid::new(40, 10);
+        screen.draw(&mut narrow, Duration::ZERO);
+        assert!(te_gfx::raster::to_text(&narrow).contains("Q quit"));
         // A window of hardly any size.
         for (cols, rows) in [(0, 0), (1, 1), (5, 2), (3, 30), (200, 1)] {
             screen.draw(&mut CellGrid::new(cols, rows), Duration::ZERO);
