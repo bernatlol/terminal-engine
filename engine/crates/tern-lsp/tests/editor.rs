@@ -244,6 +244,7 @@ const FILES: &[(&str, &str)] = &[
     ("game/__init__.tern", "LEVEL = 1\n"),
     ("game/hero.tern", "from util import twice\n"),
     ("packages/extra.tern", "value = 1\n"),
+    ("math.tern", "mine = 1\n"),
 ];
 
 #[test]
@@ -259,6 +260,8 @@ fn the_modules_of_a_project_are_known() {
     };
     assert_eq!(found("import util\nutil.|"), ["SIZE", "twice"]);
     assert_eq!(found("from util import |"), ["SIZE", "twice"]);
+    // A built-in module keeps its name whatever the files are called.
+    assert!(found("import math\nmath.|").contains(&"sqrt".to_string()));
     let modules = found("import |");
     for name in ["util", "game", "te", "math"] {
         assert!(modules.iter().any(|m| m == name), "{modules:?}");

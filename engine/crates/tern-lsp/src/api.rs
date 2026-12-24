@@ -340,7 +340,8 @@ pub mod doc {
     pub fn overview() -> String {
         let mut out = String::from(
             "The module te (import te). `tern doc NAME` explains a name, such as `tern doc ui.Button`;\n\
-             `tern doc --markdown FILE` writes the whole reference.\n",
+             `tern doc --markdown FILE` writes the whole reference.\n\
+             `name=...` in a declaration: it may be left out, and there is no value to write for that.\n",
         );
         let mut section = "";
         let mut line = String::new();

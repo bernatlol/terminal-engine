@@ -14,7 +14,7 @@ use crate::types::{bound_names, walk};
 const MAX_PROBLEMS: usize = 50;
 
 /// The modules that are built in, whose names no file of a project takes.
-const BUILT_IN: &[&str] = &["sys", "math", "time", "itertools", "__future__"];
+pub(crate) const BUILT_IN: &[&str] = &["sys", "math", "time", "itertools", "__future__"];
 
 /// The parts of `te` that are modules to `import`; `te.screen` and the like are objects.
 const SUBMODULES: &[&str] = &[

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use crate::api::{Entry, EntryKind, api};
+use crate::imports::BUILT_IN;
 use crate::project::{self, Found};
 use crate::scan::{Logical, Segment, blank, logical_lines, top_level, whole_chain};
 
@@ -623,10 +624,13 @@ impl Symbols {
         if name == "te" || name.starts_with("te.") {
             return api().owner(name).map(|_| Type::Module(name.to_string()));
         }
-        if let Some(found) = self.find_module(name) {
+        let first = name.split('.').next().unwrap_or(name);
+        // A file of the project takes the name of a module of the library, but not of a built-in one.
+        if !BUILT_IN.contains(&first)
+            && let Some(found) = self.find_module(name)
+        {
             return Some(Type::File(found.file));
         }
-        let first = name.split('.').next().unwrap_or(name);
         tern_lang::stdlib_modules()
             .any(|m| m == first)
             .then(|| Type::Std(name.to_string()))
