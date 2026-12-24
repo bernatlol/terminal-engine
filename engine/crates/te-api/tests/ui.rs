@@ -1054,8 +1054,7 @@ fn an_address_from_a_program_reaches_this_computer_only_if_the_project_says_so()
             Vec::new()
         });
         world.run();
-        let came = *came.borrow();
-        came
+        came.take()
     };
     assert_eq!(knocks(30, "[permissions]\nnetwork = true\n"), 0);
     let allowed = "[permissions]\nnetwork = true\nlocal_network = true\n";
