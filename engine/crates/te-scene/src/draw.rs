@@ -64,7 +64,6 @@ impl Painter<'_> {
             flip_y: flip.1 != (self.transform.matrix2.determinant() < 0.0),
             alpha,
             src: Some(source),
-            ..BlitOptions::default()
         };
         self.screen.canvas.image(
             image,
