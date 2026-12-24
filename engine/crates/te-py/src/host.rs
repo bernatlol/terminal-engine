@@ -88,16 +88,22 @@ pub(crate) fn lost(py: Python<'_>, what: &str, error: PyErr) {
     }
 }
 
-// ----- The watchdog -----
+// ----- The watchdog, and Ctrl+C in a callback that goes on -----
 
-/// When the running callback has had its time, in milliseconds since [`START`]; 0 for none.
-static DEADLINE: AtomicU64 = AtomicU64::new(0);
-/// How long a callback may run, in milliseconds; 0 turns it off.
+/// When the running callback was called, in milliseconds since [`now_ms`] was first asked; 0 while
+/// none runs.
+static SINCE: AtomicU64 = AtomicU64::new(0);
+/// How long a callback may run, in milliseconds; 0 turns the watchdog off.
 static BUDGET: AtomicU64 = AtomicU64::new(0);
-/// The interrupt has been sent to the thread of the engine.
+/// The interrupt of the watchdog has been sent to the thread of the engine.
 static FIRED: AtomicBool = AtomicBool::new(false);
+/// A look at the keyboard has been asked of the thread of the engine and not made yet.
+static LOOKING: AtomicBool = AtomicBool::new(false);
 /// The thread of the engine, as `threading.get_ident()` names it.
 static SCRIPT_THREAD: AtomicU64 = AtomicU64::new(0);
+
+/// How long a callback runs before the keyboard is looked at for Ctrl+C.
+const LOOK_AFTER: u64 = 100;
 
 fn now_ms() -> u64 {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
@@ -108,12 +114,63 @@ fn now_ms() -> u64 {
 fn set_async_exc(py: Python<'_>, class: Option<Bound<'_, PyAny>>) {
     let thread = SCRIPT_THREAD.load(Ordering::SeqCst);
     let class = class.as_ref().map_or(std::ptr::null_mut(), Bound::as_ptr);
-    let _ = py;
-    // SAFETY: the interpreter is held, and `class` is an exception class or null.
+    let _attached = py;
+    // SAFETY: the interpreter is held, and `class` is an exception class or null. The thread is
+    // named by the number that `threading` gives it, which is what the call takes.
     unsafe { ffi::PyThreadState_SetAsyncExc(thread as std::ffi::c_long, class) };
 }
 
-/// Sets how long a callback may run and starts the thread that interrupts one that goes on.
+/// Run by the interpreter on the main thread, between two instructions of the program: with the
+/// terminal in raw mode Ctrl+C is a key, and the loop is not reading while a callback runs.
+extern "C" fn look_for_ctrl_c(_: *mut std::ffi::c_void) -> std::ffi::c_int {
+    LOOKING.store(false, Ordering::SeqCst);
+    // Only while a callback runs: then the engine is not borrowed.
+    if SINCE.load(Ordering::SeqCst) != 0 && crate::engine::ctrl_c_typed() {
+        // SAFETY: the interpreter calls this with itself held, and takes -1 for an exception set.
+        unsafe { ffi::PyErr_SetNone(ffi::PyExc_KeyboardInterrupt) };
+        return -1;
+    }
+    0
+}
+
+/// The thread that watches the callback that runs.
+fn watcher() {
+    loop {
+        thread::sleep(Duration::from_millis(50));
+        let since = SINCE.load(Ordering::SeqCst);
+        if since == 0 {
+            continue;
+        }
+        let ran = now_ms().saturating_sub(since);
+        if ran >= LOOK_AFTER && !LOOKING.swap(true, Ordering::SeqCst) {
+            // SAFETY: allowed from any thread; the function takes no argument.
+            let asked =
+                unsafe { ffi::Py_AddPendingCall(Some(look_for_ctrl_c), std::ptr::null_mut()) };
+            if asked != 0 {
+                LOOKING.store(false, Ordering::SeqCst);
+            }
+        }
+        let budget = BUDGET.load(Ordering::SeqCst);
+        if budget == 0 || ran < budget || FIRED.load(Ordering::SeqCst) {
+            continue;
+        }
+        Python::attach(|py| {
+            // It may have come back while the interpreter was waited for.
+            if SINCE.load(Ordering::SeqCst) != since {
+                return;
+            }
+            match blocked(py) {
+                Ok(class) => {
+                    FIRED.store(true, Ordering::SeqCst);
+                    set_async_exc(py, Some(class));
+                }
+                Err(error) => tracing::warn!("no watchdog: {error}"),
+            }
+        });
+    }
+}
+
+/// Sets how long a callback may run and starts the thread that watches it.
 pub(crate) fn watch(py: Python<'_>, budget: Option<Duration>) -> PyResult<()> {
     let budget = budget.map_or(0, |b| u64::try_from(b.as_millis()).unwrap_or(0));
     BUDGET.store(budget, Ordering::SeqCst);
@@ -122,33 +179,11 @@ pub(crate) fn watch(py: Python<'_>, budget: Option<Duration>) -> PyResult<()> {
         .call_method0("get_ident")?
         .extract()?;
     SCRIPT_THREAD.store(ident, Ordering::SeqCst);
-    if budget == 0 {
-        return Ok(());
-    }
     static THREAD: Once = Once::new();
     THREAD.call_once(|| {
-        let spawned = thread::Builder::new().name("te-watchdog".into()).spawn(|| {
-            loop {
-                thread::sleep(Duration::from_millis(50));
-                let deadline = DEADLINE.load(Ordering::SeqCst);
-                if deadline == 0 || now_ms() < deadline || FIRED.load(Ordering::SeqCst) {
-                    continue;
-                }
-                Python::attach(|py| {
-                    // It may have come back while the interpreter was waited for.
-                    if DEADLINE.load(Ordering::SeqCst) != deadline {
-                        return;
-                    }
-                    match blocked(py) {
-                        Ok(class) => {
-                            FIRED.store(true, Ordering::SeqCst);
-                            set_async_exc(py, Some(class));
-                        }
-                        Err(error) => tracing::warn!("no watchdog: {error}"),
-                    }
-                });
-            }
-        });
+        let spawned = thread::Builder::new()
+            .name("te-watchdog".into())
+            .spawn(watcher);
         if let Err(error) = spawned {
             tracing::warn!("no watchdog: {error}");
         }
@@ -161,18 +196,17 @@ fn blocked(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
     runtime(py)?.getattr("ScriptBlocked")
 }
 
-/// The deadline of one call into a script. Only the outermost call has one.
+/// One call into a script, for the watcher. Only the outermost one counts.
 pub(crate) struct Deadline {
     outer: bool,
 }
 
 impl Deadline {
     pub fn start() -> Self {
-        let budget = BUDGET.load(Ordering::SeqCst);
-        if budget == 0 || DEADLINE.load(Ordering::SeqCst) != 0 {
+        if SINCE.load(Ordering::SeqCst) != 0 {
             return Deadline { outer: false };
         }
-        DEADLINE.store(now_ms().saturating_add(budget), Ordering::SeqCst);
+        SINCE.store(now_ms(), Ordering::SeqCst);
         Deadline { outer: true }
     }
 }
@@ -182,7 +216,7 @@ impl Drop for Deadline {
         if !self.outer {
             return;
         }
-        DEADLINE.store(0, Ordering::SeqCst);
+        SINCE.store(0, Ordering::SeqCst);
         if FIRED.swap(false, Ordering::SeqCst) {
             // One that has not been delivered must not fall on something else.
             Python::attach(|py| set_async_exc(py, None));
@@ -190,15 +224,12 @@ impl Drop for Deadline {
     }
 }
 
-/// Takes the deadline away while the engine waits for an answer of the user.
+/// Stops the clock while the engine waits for an answer of the user.
 pub(crate) fn without_deadline<R>(f: impl FnOnce() -> R) -> R {
-    let was = DEADLINE.swap(0, Ordering::SeqCst);
+    let was = SINCE.swap(0, Ordering::SeqCst);
     let result = f();
     if was != 0 {
-        DEADLINE.store(
-            now_ms().saturating_add(BUDGET.load(Ordering::SeqCst)),
-            Ordering::SeqCst,
-        );
+        SINCE.store(now_ms(), Ordering::SeqCst);
     }
     result
 }

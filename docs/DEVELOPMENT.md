@@ -56,6 +56,39 @@ standard error. A script that depends on one of them can pass on one machine and
 part to `tests/lang/tern_only/`, which compares with expected output. `diff_python.ps1` can also be run by
 hand on Linux, with PowerShell 7.
 
+## The Python package
+
+`te-py` is the same API for real Python: CPython 3.10 or later (not the free-threaded builds). It is not on
+PyPI; it is built from the source, with the Rust toolchain and the system libraries above.
+
+```bash
+pip install maturin
+cd engine/crates/te-py
+maturin build --release                          # writes engine/target/wheels/
+pip install ../../target/wheels/terminal_engine-*.whl
+```
+
+In PowerShell the last line is `pip install (Get-ChildItem ..\..\target\wheels\terminal_engine-*.whl)`.
+`pip install ./engine/crates/te-py`, from the root of the repository, does both at once. Then:
+
+```bash
+python examples/tern/pong/main.py                # a game, as any Python program
+python -m te run examples/tern/pong --headless --frames 120 --snapshot out
+```
+
+The extension is only compiled by `maturin` (the feature `python` of the crate), so the check scripts need no
+Python headers and do not test it. With the wheel installed, check it with:
+
+```bash
+cargo clippy --manifest-path engine/Cargo.toml -p te-py --features python -- -D warnings
+python -m unittest discover -s engine/crates/te-py/tests
+cargo build --manifest-path engine/Cargo.toml --release -p tern-cli
+python tests/conformance/run.py                  # the same programs in Tern and in Python
+```
+
+The tests of a real terminal (`test_terminal.py`) use pseudo terminals and run on Linux. After a change of
+the API, `python engine/crates/te-py/stubgen.py` writes the type stubs again.
+
 ## Rules that the code relies on
 
 - The terminal is always given back, also after a panic, Ctrl+C or an error, and nothing is written to

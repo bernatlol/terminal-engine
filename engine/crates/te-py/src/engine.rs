@@ -159,6 +159,14 @@ fn create(py: Python<'_>, script: Option<&Path>, options: CliOptions) -> PyResul
     Ok(shared)
 }
 
+/// Whether Ctrl+C was typed, asked while a callback of the program runs.
+pub(crate) fn ctrl_c_typed() -> bool {
+    owner().is_ok()
+        && ENGINE
+            .with_borrow(Clone::clone)
+            .is_some_and(|shared| session::poll_ctrl_c(&shared))
+}
+
 /// Runs a part of the loop with the interpreter released, so that the other threads of the program
 /// go on while the engine waits or draws.
 pub(crate) fn detached<R>(py: Python<'_>, f: impl FnOnce() -> R) -> R {

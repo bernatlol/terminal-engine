@@ -104,7 +104,7 @@ You can walk through the hall and the maze, play a platformer and a small shoote
 
 This is an early version, made for Windows. The newer parts have not been tried by hand there yet: see the [known limits](ROADMAP.md#known-limits).
 
-From Tern, 2D nodes, physics, widgets and the web are not there yet, and editing a game does not change it while it runs. Video and the Python package are not there yet, and pages that need JavaScript do not work in the web browser. The [roadmap](ROADMAP.md) says what comes next.
+From Tern, 2D nodes, physics, widgets and the web are not there yet, and editing a game does not change it while it runs. Video is not there yet, and pages that need JavaScript do not work in the web browser. The same `import te` works from real Python with a package that you build yourself ([how](docs/DEVELOPMENT.md#the-python-package)). The [roadmap](ROADMAP.md) says what comes next.
 
 <br>
 

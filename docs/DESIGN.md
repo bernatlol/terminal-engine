@@ -18,8 +18,8 @@ An engine that turns any terminal into a full platform:
 
 Today the engine draws pictures, 2D and 3D, plays sound and has widgets, all usable from Rust, and has the
 light browser (`tern web`); Tern runs as a language on its own. The API that joins the engine and Tern is being
-built in Rust (`te-api`, ADR 017), and Tern scripts use most of it as `import te`; the full browser mode, video,
-networking and Python are not built.
+built in Rust (`te-api`, ADR 017), and Tern scripts use most of it as `import te`, and so does Python with a package
+built from the source; the full browser mode, video and networking are not built.
 
 ### Beyond ASCII
 
@@ -47,8 +47,8 @@ The engine is **Terminal Engine**. The language is **Tern** and its extension is
 from TERminal ENgine: short, easy to say, and also a bird.
 
 - Command line: `tern`.
-- Engine module inside the language and in Python (planned): `te` (`import te`).
-- Python package (planned): `terminal-engine`, imported as `te`.
+- Engine module inside the language and in Python: `te` (`import te`).
+- Python package (not published yet): `terminal-engine`, imported as `te`.
 - Project manifest (planned): `tern.toml`. Distributable package: `.ternpak` (a zip).
 
 ## 2. Architecture decisions
@@ -61,7 +61,7 @@ from TERminal ENgine: short, easy to say, and also a bird.
 | Parallelism | `rayon` | Tiled rasterization and encoding. |
 | Layout | `taffy` | Flexbox and grid of the widgets. The browser lays pages out in cells with its own code (ADR 015). |
 | Scripting language | **Tern, our own**, with a bytecode VM in Rust | Python syntax and no dependency on CPython. Meant to be integrated into the engine, with coroutines for games and permissions (planned). |
-| Python compatibility | The same `te` API exposed to Python with PyO3 (planned) | A script that only uses the common syntax works in Tern **and** in CPython. |
+| Python compatibility | The same `te` API exposed to Python with PyO3 | A script that only uses the common syntax works in Tern **and** in CPython. |
 | Scene model | A **node tree** like Godot's (`Node`, `Node2D`, `Node3D`…) plus an immediate API like PICO-8's (planned) | The tree is good for large projects and immediate mode for 20-line scripts. |
 | Vectors in scripts | **Mutable objects with reference semantics** (like `pygame.Vector2`) | `self.position.x += 1` works the same in Tern and in Python. |
 | Identifiers | API, configuration and exception names **in English** | What you know from Python applies directly. |
@@ -90,13 +90,14 @@ engine/           Cargo workspace
     te-api        facade: the public API in neutral Rust types
     tern-lang     the Tern language: lexer, parser, compiler, VM, GC (no engine dependencies)
     tern-bind     exposes te-api to Tern, as the module te
-    te-py         exposes te-api to Python (empty)
+    te-py         exposes te-api to Python: the package `te`
     tern-cli      the `tern` command
     tern-lsp      language server
     te-examples   builds the examples
 examples/         Tern and Rust examples, and the sample models and sounds
 tests/lang/       Tern scripts with expected output, most of them compared with CPython
 tests/golden/     reference pictures and text grids
+tests/conformance/  the same programs in Tern and in Python
 tools/            the VS Code extension
 scripts/          project checks, sample generators and the README pictures
 assets/           the original artwork of the logo
@@ -295,12 +296,13 @@ Planned: asynchronous HTTP for scripts, WebSocket, TCP and UDP, and multiplayer 
 ### 5.13 te-api, tern-bind and te-py: one API, two languages
 
 [API.md](API.md) is the contract they follow. `te-api` exists in part
-([ADR 017](decisions/017-engine-api.md)), and `tern-bind` over it; `te-py` is planned.
+([ADR 017](decisions/017-engine-api.md)), and `tern-bind` over it, and `te-py`
+([ADR 022](decisions/022-python-package.md)).
 
 - `te-api` defines the whole public API with neutral Rust types (handles, vectors, enums).
 - `tern-bind` exposes it as the `te` module of Tern.
 - `te-py` exposes it as the Python module `te` (PyO3, built with `maturin`).
-- A single `te.pyi` type file is generated for completion in Python and in the language server.
+- Type stubs of the package are generated for completion and type checks in Python.
 - A **conformance suite** runs each script in Tern and in CPython with `te-py`, without a terminal, and both
   must produce the same text and the same screens.
 
@@ -375,7 +377,7 @@ games written in Tern.
   exactly, so drawing code must be deterministic.
 - **Language**: scripts in `tests/lang/`. Those in `compat/` must print exactly the same in `tern` and in
   CPython 3.14 (`scripts/diff_python.ps1`); those in `tern_only/` and `traceback/` have expected output.
-- **Conformance** of Tern and Python through `te` (planned, §5.13).
+- **Conformance** of Tern and Python through `te` (`tests/conformance/run.py`, §5.13).
 - **Without a terminal**: every example runs 120 frames headless in `scripts/check.ps1` and `scripts/check.sh`.
 - Both check scripts also run formatting and Clippy with warnings as errors.
 

@@ -1,12 +1,13 @@
 # Engine API — `te` module
 
-> The same API in **Tern** (`import te`) and in **Python** (`import te`, from a package that is not published yet).
+> The same API in **Tern** (`import te`) and in **Python** (`import te`, from a package that is built from this
+> repository and is not published: see [DEVELOPMENT.md](DEVELOPMENT.md#the-python-package)).
 > Single source (planned): the `te-api` crate. This document is the contract; names may be added, but
 > **not changed** without an ADR.
 >
-> **Status:** Tern scripts can use `te` with `tern run`. What is not built raises `NotImplementedError`:
-> networking, web and video (§11). There is no Python package yet. Parts of those exist in the Rust crates (see
-> the [roadmap](../ROADMAP.md)).
+> **Status:** Tern scripts can use `te` with `tern run`, and Python programs with the package. What is not
+> built raises `NotImplementedError`: networking, web and video (§11). Parts of those exist in the Rust crates
+> (see the [roadmap](../ROADMAP.md)).
 
 Conventions:
 
@@ -347,3 +348,17 @@ what was printed (PageUp and PageDown move through it).
 None in the `te` API. The language differences are in `LANGUAGE.md`. If a function can only
 exist in one of the two runtimes, **it does not go into `te`**: it goes in a separate module
 (`te_python`, `te_tern`) and is documented here.
+
+What surrounds `te` is not the same, because CPython is not the engine's to change
+([ADR 022](decisions/022-python-package.md)):
+
+- **Permissions** (`tern.toml`) cover what goes through `te`. In Tern they also cover the script's own `open`
+  and `os`; in Python those are not limited.
+- **Threads.** A Python program may start its own, and `te` belongs to the thread that used it first: from
+  another one it raises `RuntimeError`.
+- **The watchdog** (`watchdog_ms`) and Ctrl+C typed while a callback goes on act between two instructions of
+  Python: a long call inside a C extension finishes first. The exception of the watchdog is a `BaseException`,
+  so `except Exception` does not catch it, but `finally` and a bare `except:` run.
+- **Starting it.** `python game.py` opens the window. `python -m te run game.py` takes the options of
+  `tern run`, such as `--headless --frames 120 --snapshot out`; without it, `random` is not seeded in a
+  headless run.

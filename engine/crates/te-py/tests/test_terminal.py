@@ -55,6 +55,7 @@ class Terminal(unittest.TestCase):
             environment["PYTHON_COLORS"] = "0"
             os.execve(argv[0], argv, environment)
         fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+        self.terminal = terminal
         written = bytearray()
         seen = 0
         deadline = time.monotonic() + 60
@@ -217,6 +218,34 @@ class Terminal(unittest.TestCase):
         for action in (b"\x03", lambda pid: os.kill(pid, signal.SIGINT)):
             code, out = self.run_program([("WAITING", action)])
             self.assertEqual(code, 5, out)
+
+    def test_ctrl_c_typed_while_a_callback_goes_on(self):
+        self.write(
+            """
+            import te
+
+            def update(dt):
+                open("looping", "w").close()
+                while True:
+                    pass
+
+            try:
+                te.run(update)
+            except KeyboardInterrupt:
+                raise SystemExit(5)
+            """
+        )
+        (self.folder / "tern.toml").write_text("[debug]\nwatchdog_ms = 0\n")
+
+        def press(pid):
+            deadline = time.monotonic() + 20
+            while not (self.folder / "looping").exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            time.sleep(0.3)
+            os.write(self.terminal, b"\x03")
+
+        code, out = self.run_program([("", press)])
+        self.assertEqual(code, 5, out)
 
     def test_a_loop_that_never_ends_is_stopped(self):
         self.write(
