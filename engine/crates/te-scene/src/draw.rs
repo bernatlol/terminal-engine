@@ -1,11 +1,20 @@
 //! Drawing the 2D nodes, through the camera, in the order of their `z`.
 
 use glam::{DAffine2, DVec2};
-use te_gfx::{Rgba, blit::BlitOptions};
+use te_gfx::{Rgba, blit::BlitOptions, resample::Filter};
 
 use crate::game::Screen;
 use crate::nodes2d::Camera2D;
 use crate::tree::{NodeId, Tree};
+
+/// Sharp when enlarged, as pixel art wants, and averaged when shrunk.
+pub(crate) fn filter(source: te_gfx::Rect, width: u32, height: u32) -> Filter {
+    if width < source.w || height < source.h {
+        Filter::Smooth
+    } else {
+        Filter::Nearest
+    }
+}
 
 /// What a node draws with.
 pub struct Painter<'a> {
@@ -48,6 +57,7 @@ impl Painter<'_> {
         }
         let options = BlitOptions {
             size: Some((pixels(size.x), pixels(size.y))),
+            filter: filter(source, pixels(size.x), pixels(size.y)),
             rot: libm::atan2(x.y, x.x) as f32,
             flip_x: flip.0,
             // A mirrored node, from a negative scale.
@@ -92,13 +102,24 @@ pub fn view_of(tree: &Tree, width: u32, height: u32) -> DAffine2 {
     DAffine2::from_translation(shift) * DAffine2::from_scale(DVec2::splat(zoom))
 }
 
-/// Draws every visible node of the running tree: by `z` (added up along the branch), and then in
-/// tree order.
-pub fn draw_2d(tree: &Tree, screen: &mut Screen) {
-    let view = view_of(tree, screen.width(), screen.height());
+/// One node in the order it is drawn in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawItem {
+    /// The node.
+    pub node: NodeId,
+    /// Its `z`, added up along the branch.
+    pub z: f64,
+    /// From coordinates of the node to those of the 2D world.
+    pub global: DAffine2,
+}
+
+/// The visible nodes of the running tree in drawing order: by `z` (added up along the branch), and
+/// then in tree order. For a caller that draws more than the nodes' own pictures and wants each
+/// thing at its node's place in the order; [`draw_2d`] is the whole job for one that does not.
+pub fn draw_order(tree: &Tree) -> Vec<DrawItem> {
     // The `z` and the transform of each node are carried down: asking the tree for them node by
     // node would walk up to the root every time.
-    let mut order: Vec<(f64, DAffine2, NodeId)> = Vec::new();
+    let mut order: Vec<DrawItem> = Vec::new();
     let mut pending = vec![(tree.root(), 0.0, DAffine2::IDENTITY)];
     while let Some((id, mut z, mut global)) = pending.pop() {
         if !tree.visible(id) {
@@ -108,18 +129,34 @@ pub fn draw_2d(tree: &Tree, screen: &mut Screen) {
             z += t.z;
             global *= t.affine();
         }
-        order.push((z, global, id));
+        order.push(DrawItem {
+            node: id,
+            z,
+            global,
+        });
         pending.extend(tree.children(id).iter().rev().map(|&c| (c, z, global)));
     }
-    order.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (_, global, id) in order {
-        let Some(kind) = tree.kind(id) else { continue };
-        let transform = view * global;
-        kind.draw(&mut Painter {
-            screen,
-            tree,
-            view,
-            transform,
-        });
+    order.sort_by(|a, b| a.z.total_cmp(&b.z));
+    order
+}
+
+/// Draws one node of a [`draw_order`] through the camera's `view` (see [`view_of`]).
+pub fn draw_node(tree: &Tree, screen: &mut Screen, view: DAffine2, item: &DrawItem) {
+    let Some(kind) = tree.kind(item.node) else {
+        return;
+    };
+    kind.draw(&mut Painter {
+        screen,
+        tree,
+        view,
+        transform: view * item.global,
+    });
+}
+
+/// Draws every visible node of the running tree, in the order of [`draw_order`].
+pub fn draw_2d(tree: &Tree, screen: &mut Screen) {
+    let view = view_of(tree, screen.width(), screen.height());
+    for item in draw_order(tree) {
+        draw_node(tree, screen, view, &item);
     }
 }

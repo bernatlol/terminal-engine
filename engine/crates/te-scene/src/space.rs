@@ -75,6 +75,10 @@ fn collider_of(tree: &Tree, id: NodeId) -> Option<(bool, Collider)> {
         let area = tree.get::<Area>(id)?;
         (area.is_2d(), area.shape, area.layer, area.mask, true)
     };
+    // A shape of no size is nothing: it stops nothing and notices nothing.
+    if shape.is_empty() {
+        return None;
+    }
     let position = if planar {
         tree.global_position2(id).extend(0.0)
     } else {
@@ -160,7 +164,16 @@ impl Space {
             // Loose nodes are not in the worlds, and entering or leaving redoes everything.
             if tree.is_inside_tree(changed) {
                 for id in tree.subtree(changed) {
-                    self.place(tree, id);
+                    if !self.place(tree, id)
+                        && let Some((planar, collider)) = self.colliders.remove(&id)
+                    {
+                        let world = if planar {
+                            &mut self.world2
+                        } else {
+                            &mut self.world3
+                        };
+                        world.remove(collider);
+                    }
                 }
             }
         }
@@ -190,6 +203,13 @@ impl Space {
         let Some(map) = tree.get::<TileMap>(id) else {
             return false;
         };
+        if map.tileset.is_none() {
+            // No tiles yet: an old grid of this map goes.
+            if let Some(old) = self.maps.remove(&id) {
+                self.world2.remove_tiles(old.grid);
+            }
+            return false;
+        }
         let global = tree.global2(id);
         let scale = DVec2::new(
             global.matrix2.x_axis.length(),
@@ -238,16 +258,26 @@ impl Space {
         } else {
             tree.global_position3(node)
         };
-        let result = move_and_slide(
-            world,
-            &body.shape,
-            position,
-            body.velocity,
-            dt,
-            body.on_floor,
-            &body.config,
-            &self.filter(body.mask, Some(node)),
-        );
+        let result = if body.shape.is_empty() {
+            // With no shape there is nothing to meet.
+            let moved = position + body.velocity * dt.max(0.0);
+            MoveResult {
+                position: if moved.is_finite() { moved } else { position },
+                velocity: body.velocity,
+                ..MoveResult::default()
+            }
+        } else {
+            move_and_slide(
+                world,
+                &body.shape,
+                position,
+                body.velocity,
+                dt,
+                body.on_floor,
+                &body.config,
+                &self.filter(body.mask, Some(node)),
+            )
+        };
         if planar {
             tree.set_global_position2(node, result.position.truncate());
         } else {

@@ -354,41 +354,53 @@ pub(crate) fn run(
     Ok(())
 }
 
-/// Calls `draw` of the visible running nodes (paused ones too), by `z` and then tree order.
+/// Draws the 2D layer of the running nodes (paused ones too) by `z` and then tree order: each
+/// node's own picture, then its `draw` method, so that a node with a higher `z` covers both.
 pub(crate) fn draw(
     shared: &Shared,
     host: &mut dyn ScriptHost,
 ) -> std::result::Result<(), ScriptError> {
-    let nodes: Vec<NodeId> = shared.with(|e| {
+    let (order, view) = shared.with(|e| {
+        crate::node2d::refresh(e);
         let tree = &e.node.tree;
-        let z = |id: NodeId| {
-            std::iter::successors(Some(id), |&id| tree.parent(id))
-                .filter_map(|id| tree.transform2(id))
-                .map(|t| t.z)
-                .sum::<f64>()
-        };
-        let mut nodes: Vec<(f64, NodeId)> = tree
-            .subtree(tree.root())
-            .into_iter()
-            .filter(|id| {
-                e.node
-                    .scripts
-                    .get(id)
-                    .is_some_and(|s| s.virtuals.contains(Virtual::Draw))
-                    && tree.is_visible(*id)
-            })
-            .map(|id| (z(id), id))
-            .collect();
-        nodes.sort_by(|a, b| a.0.total_cmp(&b.0));
-        nodes.into_iter().map(|(_, id)| id).collect()
+        let screen = &e.screen.screen;
+        let view = te_scene::view_of(tree, screen.width(), screen.height());
+        (te_scene::draw_order(tree), view)
     });
-    for node in nodes {
+    let mut next = 0;
+    // Whether a script ran, which can have hidden or removed what comes after it.
+    let mut scripted = false;
+    while next < order.len() {
+        // Everything up to and including the next node that has a `draw` of its own.
+        let method = shared.with(|e| {
+            while let Some(item) = order.get(next) {
+                next += 1;
+                let node = item.node;
+                if scripted
+                    && !(e.node.tree.is_inside_tree(node) && e.node.tree.is_visible(node))
+                {
+                    continue;
+                }
+                crate::node2d::paint(e, view, item);
+                let defines = e
+                    .node
+                    .scripts
+                    .get(&node)
+                    .is_some_and(|s| s.virtuals.contains(Virtual::Draw));
+                if defines {
+                    return Some(node);
+                }
+            }
+            None
+        });
+        let Some(node) = method else {
+            break;
+        };
         if crate::app::quitting(shared) {
             break;
         }
-        if shared.with(|e| e.node.tree.is_inside_tree(node) && e.node.tree.is_visible(node)) {
-            call(shared, host, node, Virtual::Draw, &[])?;
-        }
+        call(shared, host, node, Virtual::Draw, &[])?;
+        scripted = true;
     }
     Ok(())
 }
@@ -448,9 +460,24 @@ pub(crate) fn deliver(
         let Some(owner) = object(shared, host, signal.node) else {
             continue;
         };
-        let other = signal.other.and_then(|other| object(shared, host, other));
-        let args: Vec<Arg> = other.into_iter().map(Arg::Obj).collect();
-        host.emit(&owner, signal.signal, &args)?;
+        let other = signal.other.map(|other| object(shared, host, other));
+        // An area keeps the bodies in it, so that `body_exited` still has the one that was freed.
+        if let Some(Some(body)) = &other
+            && signal.signal == "body_entered"
+        {
+            host.keep(&owner, body);
+        }
+        let args: Vec<Arg> = other
+            .iter()
+            .map(|other| other.clone().map_or(Arg::None, Arg::Obj))
+            .collect();
+        let emitted = host.emit(&owner, signal.signal, &args);
+        if let Some(Some(body)) = &other
+            && signal.signal == "body_exited"
+        {
+            host.unkeep(&owner, body);
+        }
+        emitted?;
     }
     Ok(())
 }
@@ -624,6 +651,14 @@ fn no_field(tree: &Tree, node: NodeId, field: Field) -> ApiError {
 pub fn vector(shared: &Shared, node: NodeId, field: Field) -> ApiResult<Vector> {
     shared.with(|e| {
         let tree = &e.node.tree;
+        if matches!(field, Field::Velocity | Field::Gravity) {
+            return crate::physics::velocity(tree, node)
+                .filter(|_| field == Field::Velocity)
+                .or_else(|| {
+                    crate::node2d::particle_vector(tree, node, field).map(Vector::V2)
+                })
+                .ok_or_else(|| no_field(tree, node, field));
+        }
         let value = match (tree.place(node), field) {
             (Place::D2(t), Field::Position) => Some(Vector::V2(t.position)),
             (Place::D2(t), Field::Scale) => Some(Vector::V2(t.scale)),
@@ -638,9 +673,9 @@ pub fn vector(shared: &Shared, node: NodeId, field: Field) -> ApiResult<Vector> 
             (Place::D3(_), Field::Size) => {
                 crate::node3d::billboard_size(tree, node).map(Vector::V2)
             }
-            (Place::None, _) | (Place::D2(_), Field::Rotation | Field::Direction | Field::Size) => {
-                None
-            }
+            (Place::None, _)
+            | (Place::D2(_), Field::Rotation | Field::Direction | Field::Size)
+            | (_, Field::Velocity | Field::Gravity) => None,
         };
         value.ok_or_else(|| no_field(tree, node, field))
     })
@@ -650,6 +685,12 @@ pub fn vector(shared: &Shared, node: NodeId, field: Field) -> ApiResult<Vector> 
 pub fn set_vector(shared: &Shared, node: NodeId, field: Field, value: Vector) -> ApiResult<()> {
     shared.with(|e| {
         let tree = &mut e.node.tree;
+        if field == Field::Velocity && tree.get::<te_scene::Body>(node).is_some() {
+            return crate::physics::set_velocity(tree, node, value);
+        }
+        if matches!(field, Field::Velocity | Field::Gravity) {
+            return crate::node2d::set_particle_vector(tree, node, field, value);
+        }
         let place = tree.place(node);
         let mismatch = |wanted: &str| {
             Err(ApiError::type_error(format!(
@@ -706,7 +747,11 @@ fn set_spatial(tree: &mut Tree, node: NodeId, field: Field, v: DVec3) {
             Field::Position => t.position = v,
             Field::Scale => t.scale = v,
             Field::Rotation => t.set_rotation(v),
-            Field::GlobalPosition | Field::Direction | Field::Size => {}
+            Field::GlobalPosition
+            | Field::Direction
+            | Field::Size
+            | Field::Velocity
+            | Field::Gravity => {}
         }
     }
 }

@@ -49,6 +49,14 @@ impl Shape {
         Self::rounded(DVec3::ZERO, 0.0)
     }
 
+    /// Whether the shape has no size at all (in 2D, its endless depth does not count).
+    pub fn is_empty(&self) -> bool {
+        self.radius == 0.0
+            && self.half.x == 0.0
+            && self.half.y == 0.0
+            && (self.half.z == 0.0 || self.half.z == PLANE_DEPTH)
+    }
+
     /// A 2D rectangle of `width` × `height`.
     pub fn rect(width: f64, height: f64) -> Self {
         let half = DVec3::new(size(width) * 0.5, size(height) * 0.5, PLANE_DEPTH);

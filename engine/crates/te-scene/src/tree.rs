@@ -280,6 +280,7 @@ pub struct Tree {
     events: Vec<TreeEvent>,
     emitted: Vec<Emitted>,
     changes: RefCell<Changes>,
+    revision: u64,
 }
 
 impl Default for Tree {
@@ -303,6 +304,7 @@ impl Tree {
             events: Vec::new(),
             emitted: Vec::new(),
             changes: RefCell::new(Changes::everything()),
+            revision: 0,
         };
         tree.root = tree.create("root", Plain);
         if let Some(root) = tree.node_mut(tree.root) {
@@ -339,6 +341,13 @@ impl Tree {
 
     fn restructured(&mut self) {
         *self.changes.get_mut() = Changes::everything();
+        self.revision += 1;
+    }
+
+    /// Changes whenever nodes are added, removed or freed, or are shown, hidden, paused or resumed:
+    /// for something that mirrors part of the tree and wants to know when to look again.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// A new node with no parent.
@@ -642,6 +651,7 @@ impl Tree {
         slot.node = None;
         slot.generation = slot.generation.wrapping_add(1);
         self.free.push(id.index);
+        self.revision += 1;
     }
 
     /// The name of a node ("" if it was freed).
@@ -795,8 +805,11 @@ impl Tree {
 
     /// Shows or hides a node and, with it, its subtree.
     pub fn set_visible(&mut self, id: NodeId, visible: bool) {
-        if let Some(node) = self.node_mut(id) {
+        if let Some(node) = self.node_mut(id)
+            && node.visible != visible
+        {
             node.visible = visible;
+            self.revision += 1;
         }
     }
 
@@ -807,8 +820,11 @@ impl Tree {
 
     /// Stops or resumes a node and its subtree.
     pub fn set_paused(&mut self, id: NodeId, paused: bool) {
-        if let Some(node) = self.node_mut(id) {
+        if let Some(node) = self.node_mut(id)
+            && node.paused != paused
+        {
             node.paused = paused;
+            self.revision += 1;
         }
     }
 

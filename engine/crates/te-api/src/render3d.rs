@@ -1,4 +1,5 @@
-//! Drawing the 3D world of the running tree into the canvas, before the 2D layer.
+//! Drawing the 3D world of the running tree into the canvas, before the 2D layer (which
+//! [`crate::node`] draws).
 //!
 //! With a camera the canvas starts black (or with the sky of the `Environment`) each frame. A camera
 //! whose `renderer` is `"raycaster"` draws the `GridMap` of the tree, with the billboards, the lights
@@ -13,7 +14,7 @@ use te_3d::{
 };
 use te_gfx::{Framebuffer, Rgba};
 use te_scene::{
-    AmbientLight, DirectionalLight, NodeId, PointLight, SpotLight, Tree, current_camera, draw_2d,
+    AmbientLight, DirectionalLight, NodeId, PointLight, SpotLight, Tree, current_camera,
     view_camera,
 };
 
@@ -110,10 +111,8 @@ pub(crate) fn draw(shared: &Shared) {
         }
         if has_nodes {
             node3d::choose_camera(e);
+            // The 2D layer goes over it, in `node::draw`.
             world(e);
-            // The 2D nodes that draw themselves.
-            draw_2d(&e.node.tree, &mut e.screen.screen);
-            e.screen.screen.canvas.set_clip(None);
         }
         e.render3d.textures.forget_unused();
     });

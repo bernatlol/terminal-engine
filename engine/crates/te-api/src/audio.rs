@@ -10,7 +10,6 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use te_assets::Asset;
 use te_audio::synth::Voice as Instrument;
 use te_audio::{Adsr, Audio, BusName, PlayOptions, Wave};
 use te_scene::{AudioSource, Speakers};
@@ -55,7 +54,7 @@ pub(crate) struct State {
     /// What sounds for the `AudioSource` nodes, placed around the current camera.
     speakers: Speakers,
     /// The sounds those nodes name.
-    named: HashMap<String, Asset<te_audio::Sound>>,
+    named: HashMap<String, Loaded<te_audio::Sound>>,
     /// Some node sounded at the last frame.
     nodes_sounding: bool,
 }
@@ -71,6 +70,12 @@ impl State {
             named: HashMap::new(),
             nodes_sounding: false,
         }
+    }
+
+    /// Lets the `AudioSource` nodes that name `sound` by its path play it.
+    pub(crate) fn name_sound(&mut self, sound: &Sound) {
+        self.named
+            .insert(sound.path.to_string(), sound.source.clone());
     }
 
     /// The mixer, opened now if it was not. Headless windows get one that plays into memory.
@@ -160,7 +165,7 @@ fn nodes(e: &mut Engine) {
                 .sound(name)
                 .inspect_err(|error| tracing::warn!("AudioSource: {error}"))
                 .ok()?;
-            named.insert(name.to_string(), sound);
+            named.insert(name.to_string(), Loaded::Asset(sound));
         }
         named.get(name).map(|sound| (*sound.get()).clone())
     });

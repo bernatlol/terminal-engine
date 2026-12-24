@@ -356,6 +356,10 @@ pub enum Field {
     Direction,
     /// `size` of a billboard, a `vec2`.
     Size,
+    /// `velocity` of a body or of particles.
+    Velocity,
+    /// `gravity` of particles.
+    Gravity,
 }
 
 impl Field {
@@ -368,6 +372,8 @@ impl Field {
             Field::Rotation => "rotation",
             Field::Direction => "direction",
             Field::Size => "size",
+            Field::Velocity => "velocity",
+            Field::Gravity => "gravity",
         }
     }
 }

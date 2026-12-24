@@ -40,12 +40,17 @@ pub fn single_frame(image: Framebuffer) -> Option<Sheet> {
     SpriteSheet::new(image, w, h).map(Arc::new)
 }
 
-/// The picture with every channel multiplied by `tint`.
-fn tinted(image: &Framebuffer, tint: Rgba) -> Framebuffer {
-    let mut out = image.clone();
+/// A part of the picture with every channel multiplied by `tint`.
+fn tinted(image: &Framebuffer, source: te_gfx::Rect, tint: Rgba) -> Framebuffer {
+    let mut out = Framebuffer::new(source.w, source.h);
     let mix = |a: u8, b: u8| ((u16::from(a) * u16::from(b) + 127) / 255) as u8;
-    for p in out.pixels_mut() {
-        *p = Rgba {
+    let width = out.width().max(1) as usize;
+    for (at, pixel) in out.pixels_mut().iter_mut().enumerate() {
+        let p = image.pget(
+            source.x + (at % width) as i32,
+            source.y + (at / width) as i32,
+        );
+        *pixel = Rgba {
             r: mix(p.r, tint.r),
             g: mix(p.g, tint.g),
             b: mix(p.b, tint.b),
@@ -75,7 +80,10 @@ fn draw_frame(
     if tint == Rgba::WHITE {
         painter.picture(sheet.image(), source, center, flip, 1.0);
     } else {
-        painter.picture(&tinted(sheet.image(), tint), source, center, flip, 1.0);
+        // Only the frame that shows is tinted, not the whole sheet.
+        let part = tinted(sheet.image(), source, tint);
+        let whole = te_gfx::Rect::new(0, 0, part.width(), part.height());
+        painter.picture(&part, whole, center, flip, 1.0);
     }
 }
 
@@ -350,8 +358,9 @@ impl NodeKind for Label {
 /// A grid of tiles taken from a sheet. Tiles whose number is in `solid_ids` are walls.
 #[derive(Debug, Clone)]
 pub struct TileMap {
-    /// The pictures: tile number `n` is frame `n` of the sheet.
-    pub tileset: Sheet,
+    /// The pictures: tile number `n` is frame `n` of the sheet. Without one the map is not drawn
+    /// and collides with nothing.
+    pub tileset: Option<Sheet>,
     /// Numbers of the tiles that collide.
     pub solid_ids: BTreeSet<u32>,
     /// Numbers of the tiles that are slopes (not part of the script API).
@@ -366,13 +375,36 @@ impl TileMap {
     /// An empty map drawn with `tileset`.
     pub fn new(tileset: Sheet) -> Self {
         Self {
-            tileset,
+            tileset: Some(tileset),
+            ..Self::default()
+        }
+    }
+}
+
+impl Default for TileMap {
+    /// An empty map with no tileset yet.
+    fn default() -> Self {
+        Self {
+            tileset: None,
             solid_ids: BTreeSet::new(),
             slopes: BTreeMap::new(),
             layer: 1,
             cells: BTreeMap::new(),
             revision: 0,
         }
+    }
+
+}
+
+impl TileMap {
+    /// Number of filled cells.
+    pub fn len(&self) -> usize {
+        self.cells.len()
+    }
+
+    /// Whether no cell is filled.
+    pub fn is_empty(&self) -> bool {
+        self.cells.is_empty()
     }
 
     /// Puts tile `id` in a cell, or empties it with `None`.
@@ -398,10 +430,12 @@ impl TileMap {
 
     /// Width and height of one tile.
     pub fn tile_size(&self) -> DVec2 {
-        DVec2::new(
-            f64::from(self.tileset.frame_width()),
-            f64::from(self.tileset.frame_height()),
-        )
+        self.tileset.as_ref().map_or(DVec2::ZERO, |sheet| {
+            DVec2::new(
+                f64::from(sheet.frame_width()),
+                f64::from(sheet.frame_height()),
+            )
+        })
     }
 
     /// What a cell is to collisions.
@@ -437,6 +471,9 @@ impl NodeKind for TileMap {
         let x = painter.transform.matrix2.x_axis.length();
         let y = painter.transform.matrix2.y_axis.length();
         let tile = self.tile_size() * DVec2::new(x, y);
+        let Some(tileset) = &self.tileset else {
+            return;
+        };
         if !(origin.is_finite() && tile.x >= 0.5 && tile.y >= 0.5) {
             return;
         }
@@ -453,7 +490,7 @@ impl NodeKind for TileMap {
             if f64::from(cy) < first.y || f64::from(cy) > last.y {
                 continue;
             }
-            let Some(source) = self.tileset.frame(id) else {
+            let Some(source) = tileset.frame(id) else {
                 continue;
             };
             // Both edges are rounded, so that no gap opens between tiles.
@@ -464,10 +501,11 @@ impl NodeKind for TileMap {
             let options = te_gfx::blit::BlitOptions {
                 size: Some((size.x as u32, size.y as u32)),
                 src: Some(source),
+                filter: crate::draw::filter(source, size.x as u32, size.y as u32),
                 ..Default::default()
             };
             painter.screen.canvas.image(
-                self.tileset.image(),
+                tileset.image(),
                 from.x as i32,
                 from.y as i32,
                 &options,

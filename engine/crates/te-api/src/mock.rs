@@ -37,6 +37,8 @@ pub struct MockObj {
     attrs: RefCell<BTreeMap<String, Arg>>,
     methods: RefCell<HashMap<Virtual, Body>>,
     kept: RefCell<Vec<Obj>>,
+    /// What is connected to its signals.
+    signals: RefCell<HashMap<String, Body>>,
     /// What a binding would keep in the object, such as a node's handle.
     payload: RefCell<Option<Box<dyn Any>>>,
 }
@@ -52,6 +54,7 @@ impl MockObj {
             attrs: RefCell::default(),
             methods: RefCell::default(),
             kept: RefCell::default(),
+            signals: RefCell::default(),
             payload: RefCell::new(None),
         }
     }
@@ -162,6 +165,24 @@ impl MockHost {
         node::bind(shared, self, handle.id(), object);
         *mock(object).payload.borrow_mut() = Some(Box::new(handle.clone()));
         handle
+    }
+
+    /// Ties a node made by one of the `create` functions of the API to `object`, which holds it.
+    pub fn adopt(&mut self, shared: &Shared, object: &Obj, handle: Rc<NodeHandle>) {
+        node::bind(shared, self, handle.id(), object);
+        *mock(object).payload.borrow_mut() = Some(Box::new(handle));
+    }
+
+    /// Runs `body` when the engine emits `signal` of `object`, such as `body_entered`.
+    pub fn connect(
+        object: &Obj,
+        signal: &str,
+        body: impl Fn(&mut MockHost, &[Arg]) -> Result<Arg, ScriptError> + 'static,
+    ) {
+        mock(object)
+            .signals
+            .borrow_mut()
+            .insert(signal.to_string(), Rc::new(body));
     }
 
     /// [`node::add`] with the script objects the engine has for both nodes, which [`MockHost::node`]
@@ -282,7 +303,11 @@ impl ScriptHost for MockHost {
     fn emit(&mut self, owner: &Obj, signal: &str, args: &[Arg]) -> Result<(), ScriptError> {
         let line = format!("{}.{signal} emitted ({})", mock(owner).name, args.len());
         self.log.push(line);
-        Ok(())
+        let body = mock(owner).signals.borrow().get(signal).cloned();
+        match body {
+            Some(body) => body(self, args).map(|_| ()),
+            None => Ok(()),
+        }
     }
 
     fn keep(&mut self, owner: &Obj, value: &Obj) {
