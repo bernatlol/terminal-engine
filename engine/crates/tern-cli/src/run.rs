@@ -1,43 +1,135 @@
-//! `tern run`: runs a Tern script with the virtual machine and prints what it prints.
+//! `tern run`: runs a Tern script, with the engine's module `te`.
 
 use std::ffi::OsString;
 use std::fmt::Display;
 use std::io::{self, BufWriter, IsTerminal, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::rc::Rc;
 
-use tern_lang::{Diagnostic, SCRIPT_STACK_SIZE};
+use te_api::config::{CliOptions, ColorChoice, ModeChoice, check_size};
+use tern_bind::RunRequest;
+use tern_lang::SCRIPT_STACK_SIZE;
 
 use crate::script;
 
 /// Arguments of `tern run`.
 #[derive(clap::Args)]
 pub struct RunArgs {
-    /// The script to run, then its own arguments, which it finds in `sys.argv`
+    /// The script to run (or a folder: then its main.tern), then its own arguments, which it finds
+    /// in `sys.argv`. The options of `tern run` go before the script.
     // One list, so that everything after the script is its own, what looks like an option too.
-    #[arg(required = true, trailing_var_arg = true, value_name = "FILE [ARGS]")]
+    #[arg(trailing_var_arg = true, value_name = "FILE [ARGS]")]
     command: Vec<OsString>,
     /// The most memory the script may take, such as 512M or 4G; 0 sets no limit
     #[arg(long, default_value = script::DEFAULT_MEMORY_LIMIT, value_parser = script::parse_size)]
     memory_limit: usize,
+    /// Run without a terminal: virtual time, no window
+    #[arg(long)]
+    headless: bool,
+    /// Stop after this many frames
+    #[arg(long, value_name = "N")]
+    frames: Option<u64>,
+    /// The screen in cells, such as 80x24
+    #[arg(long, value_name = "COLSxROWS", value_parser = parse_cells)]
+    size: Option<(u16, u16)>,
+    /// The drawing mode: auto, ascii, half, quadrant, sextant, braille, octant, mosaic or pixel
+    #[arg(long, value_parser = |name: &str| ModeChoice::parse(name).map_err(|e| e.message))]
+    mode: Option<ModeChoice>,
+    /// The colors: auto, truecolor, 256, 16 or mono
+    #[arg(long, value_parser = |name: &str| ColorChoice::parse(name).map_err(|e| e.message))]
+    colors: Option<ColorChoice>,
+    /// Write the last frame to this folder as frame.png, .txt and .ans; runs headless
+    #[arg(long, value_name = "DIR")]
+    snapshot: Option<PathBuf>,
+    /// With --snapshot, also write every Nth frame
+    #[arg(long, value_name = "N", requires = "snapshot")]
+    every: Option<u64>,
+    /// Keys of a headless run, as "10:space,20:+right,60:-right,70:click@12,8"
+    #[arg(long, value_name = "SPEC")]
+    keys: Option<String>,
+    /// The seed of `random` (0 in headless runs)
+    #[arg(long, value_name = "N")]
+    seed: Option<u64>,
+    /// Do not reload files that change
+    #[arg(long)]
+    no_reload: bool,
+    /// Run without sound
+    #[arg(long)]
+    no_audio: bool,
+    /// Allow a file or folder without asking: files=PATH
+    #[arg(long, value_name = "files=PATH", value_parser = parse_allow)]
+    allow: Vec<PathBuf>,
+    /// With --snapshot, draw the error screen into the picture of a script that fails
+    #[arg(long, requires = "snapshot")]
+    overlay_on_error: bool,
 }
 
-/// Runs the script and returns the exit code: 0 when it finishes, 1 when it fails, or what an
-/// uncaught `SystemExit` asks for.
+fn parse_cells(text: &str) -> Result<(u16, u16), String> {
+    let wrong = || format!("'{text}' is not a size in cells: write something like 80x24");
+    let (cols, rows) = text.split_once(['x', 'X']).ok_or_else(wrong)?;
+    let cols = cols.parse().map_err(|_| wrong())?;
+    let rows = rows.parse().map_err(|_| wrong())?;
+    check_size(cols, rows).map_err(|e| e.message)
+}
+
+fn parse_allow(text: &str) -> Result<PathBuf, String> {
+    match text.strip_prefix("files=") {
+        Some(path) if !path.is_empty() => Ok(PathBuf::from(path)),
+        _ => Err("write files=PATH".to_string()),
+    }
+}
+
+impl RunArgs {
+    fn options(&self) -> CliOptions {
+        CliOptions {
+            mode: self.mode,
+            colors: self.colors,
+            size: self.size,
+            headless: self.headless || self.snapshot.is_some(),
+            frames: self.frames,
+            snapshot: self.snapshot.clone(),
+            every: self.every,
+            keys: self.keys.clone(),
+            seed: self.seed,
+            reload: !self.no_reload,
+            audio: !self.no_audio,
+            allow_files: self.allow.clone(),
+            overlay_on_error: self.overlay_on_error,
+            dev_keys: true,
+            args: self
+                .command
+                .iter()
+                .skip(1)
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect(),
+        }
+    }
+}
+
+/// Runs the script and returns the exit code: 0 when it finishes, 1 when it fails, 2 for a wrong
+/// call, or what an uncaught `SystemExit` asks for.
 pub fn run_script(args: &RunArgs) -> ExitCode {
-    // clap asks for one value at least.
     let path = PathBuf::from(args.command.first().cloned().unwrap_or_default());
-    let argv: Vec<String> = args
+    let mut argv: Vec<String> = args
         .command
         .iter()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
+    if argv.is_empty() {
+        argv.push("main.tern".to_string());
+    }
+    let options = args.options();
+    if let Some(Err(e)) = options.keys.as_deref().map(te_api::headless::parse_keys) {
+        say(format_args!("error: {}", e.message));
+        return ExitCode::from(2);
+    }
     let memory_limit = args.memory_limit;
     script::catch_ctrl_c();
     let worker = std::thread::Builder::new()
         .name("tern-script".into())
         .stack_size(SCRIPT_STACK_SIZE)
-        .spawn(move || execute(&path, argv, memory_limit));
+        .spawn(move || execute(path, argv, options, memory_limit));
     match worker.map(|handle| handle.join()) {
         Ok(Ok(code)) => ExitCode::from(code),
         Ok(Err(_)) => {
@@ -57,83 +149,21 @@ fn say(message: impl Display) {
     let _ = writeln!(io::stderr(), "{message}");
 }
 
-fn execute(path: &PathBuf, argv: Vec<String>, memory_limit: usize) -> u8 {
-    let name = path.display().to_string();
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(e) => {
-            say(format_args!("error: cannot read {name}: {e}"));
-            return 2;
-        }
-    };
-    let source = match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(e) => {
-            say(format_args!(
-                "error: {name} is not valid UTF-8 (byte {})",
-                e.utf8_error().valid_up_to()
-            ));
-            return 1;
-        }
-    };
-
-    let module = match tern_lang::parse(&source, &name) {
-        Ok(module) => module,
-        Err(errors) => {
-            report(&errors, &source);
-            return 1;
-        }
-    };
-    let program = match tern_lang::compile(&module) {
-        Ok(program) => program,
-        Err(error) => {
-            report(std::slice::from_ref(&*error), &source);
-            return 1;
-        }
-    };
-
+fn execute(path: PathBuf, argv: Vec<String>, options: CliOptions, memory_limit: usize) -> u8 {
     // On a terminal every line must show at once; in a pipe, big blocks are faster.
     let stdout = io::stdout();
-    let out: Box<dyn Write> = if stdout.is_terminal() {
+    let stdout: Box<dyn Write> = if stdout.is_terminal() {
         Box::new(stdout)
     } else {
         Box::new(BufWriter::with_capacity(64 * 1024, stdout))
     };
-    let folder = path.parent().unwrap_or(Path::new(""));
-    let mut vm = script::machine(out, folder, memory_limit);
-    vm.set_argv(argv);
-    match vm.run(&program, &name, &source) {
-        Ok(()) => 0,
-        Err(e) => {
-            // What the script printed before failing comes first.
-            let _ = vm.flush();
-            match e.exit_status() {
-                // An uncaught `SystemExit` says nothing unless it was given a message.
-                Some(status) => {
-                    let text = e.to_string();
-                    if !text.is_empty() {
-                        say(text);
-                    }
-                    // The system keeps the low bits of the status.
-                    status as u8
-                }
-                // Stopped with Ctrl+C.
-                None if e.interrupt_code().is_some() => {
-                    say(e);
-                    130
-                }
-                None => {
-                    say(e);
-                    1
-                }
-            }
-        }
-    }
-}
-
-fn report(errors: &[Diagnostic], source: &str) {
-    let mut stderr = io::stderr().lock();
-    for error in errors {
-        let _ = write!(stderr, "{}", error.render(source));
-    }
+    tern_bind::run_script(RunRequest {
+        script: path,
+        argv,
+        options,
+        machine: Box::new(move |out, folder| script::machine(out, folder, memory_limit)),
+        ctrl_c: Rc::new(script::take_ctrl_c),
+        stdout,
+        on_window: Box::new(crate::init_log),
+    })
 }

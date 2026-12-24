@@ -2653,6 +2653,14 @@ dependencies = [
 [[package]]
 name = "tern-bind"
 version = "0.0.1"
+dependencies = [
+ "te-api",
+ "te-gfx",
+ "te-scene",
+ "te-term",
+ "tern-lang",
+ "tracing",
+]
 
 [[package]]
 name = "tern-cli"
@@ -2663,10 +2671,12 @@ dependencies = [
  "libc",
  "rustyline",
  "te-3d",
+ "te-api",
  "te-core",
  "te-gfx",
  "te-term",
  "te-web",
+ "tern-bind",
  "tern-lang",
  "tern-lsp",
  "tracing",

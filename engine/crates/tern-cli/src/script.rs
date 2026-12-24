@@ -50,6 +50,15 @@ pub fn catch_ctrl_c() {
     }
 }
 
+/// Whether Ctrl+C arrived since the last time this was asked.
+pub fn take_ctrl_c() -> bool {
+    let pressed = PRESSED.load(Ordering::Relaxed);
+    if pressed {
+        forget_ctrl_c();
+    }
+    pressed
+}
+
 /// Forgets a Ctrl+C that arrived while no script was running.
 pub fn forget_ctrl_c() {
     PRESSED.store(false, Ordering::SeqCst);
