@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 /// How much of the end of what a program complains about is kept.
 const KEPT: usize = 2048;
+/// How long a program whose output is over is given to end by itself.
+const LEAVING: Duration = Duration::from_secs(2);
 /// How long the last of what it wrote is waited for once it has been ended.
 const LAST_WORDS: Duration = Duration::from_millis(200);
 
@@ -98,6 +100,21 @@ impl Process {
     /// The number the system gives it.
     pub(crate) fn id(&self) -> u32 {
         self.child.id()
+    }
+
+    /// For a program whose output is over: waits for it to leave, and says whether it failed (it
+    /// ended with an error, or was ended by something else) and what it complained of last.
+    pub(crate) fn finish(&mut self) -> (bool, Option<String>) {
+        let since = Instant::now();
+        let failed = loop {
+            match self.child.try_wait() {
+                Ok(Some(status)) => break !status.success(),
+                Ok(None) if since.elapsed() < LEAVING => thread::sleep(Duration::from_millis(1)),
+                // Still there, or not to be asked: nothing is known against it.
+                _ => break false,
+            }
+        };
+        (failed, self.stop())
     }
 
     /// Ends the program and gives the last line it complained with, if any.

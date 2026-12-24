@@ -117,6 +117,33 @@ impl Run {
         }
     }
 
+    /// Lets time go by without saying anything about errors, until it no longer plays.
+    fn until_stopped(&mut self, most: f64) {
+        for _ in 0..(most * f64::from(STEPS)) as u32 {
+            if !self.player.playing() {
+                return;
+            }
+            self.audio.render(&mut self.out);
+            self.now += Duration::from_secs(1) / STEPS;
+            self.player.update(self.now);
+        }
+        panic!("still plays at {}", self.player.position());
+    }
+
+    /// The pitch of what is heard over the next `seconds`.
+    fn pitch(&mut self, seconds: f64) -> f64 {
+        let mut samples = Vec::new();
+        for _ in 0..(seconds * f64::from(STEPS)).round() as u32 {
+            self.step();
+            samples.extend(self.out.chunks_exact(2).map(|pair| pair[0]));
+        }
+        let crossings = samples
+            .windows(2)
+            .filter(|w| w[0] <= 0.0 && w[1] > 0.0)
+            .count();
+        crossings as f64 / (samples.len() as f64 / f64::from(RATE))
+    }
+
     /// The lightness of the middle of the picture.
     fn light(&self) -> u8 {
         let frame = self.player.frame().expect("a picture");
@@ -394,6 +421,293 @@ fn seeking_past_the_end_of_the_pictures_is_not_a_failure() {
     assert!(run.player.ended());
 }
 
+/// Whether this `ffmpeg` can write with an encoder; if not, a note.
+fn encodes(tools: &Tools, encoder: &str) -> bool {
+    let list = Command::new(&tools.ffmpeg)
+        .args(["-hide_banner", "-encoders"])
+        .output()
+        .expect("ffmpeg runs");
+    let found = String::from_utf8_lossy(&list.stdout)
+        .split_whitespace()
+        .any(|word| word == encoder);
+    if !found {
+        let _ = writeln!(std::io::stderr(), "SKIPPED a part: ffmpeg has no {encoder}");
+    }
+    found
+}
+
+/// Pictures that tell their second by their lightness (a strip on top keeps each one different).
+fn seconds_in_light(seconds: u32) -> String {
+    format!(
+        "color=black:size=64x36:rate=25:duration={seconds},\
+         geq=lum='if(lt(Y\\,4)\\,mod(N*9+X*3\\,255)\\,20+20*mod(floor(T)\\,11))':cb=128:cr=128"
+    )
+}
+
+/// The containers in which `ffmpeg` cannot go straight to a place: after every way of starting the
+/// decoders again the picture and the sound are those of the place.
+#[test]
+fn seeking_shows_the_right_picture_and_sound_in_transport_program_and_ogg_files() {
+    let Some(tools) = tools("seeking_in_transport_program_and_ogg_files") else {
+        return;
+    };
+    let folder = Folder::new("containers");
+    let video = seconds_in_light(36);
+    let sound = "aevalsrc='0.5*sin(2*PI*(300+100*mod(floor(t)\\,11))*t)':s=48000:d=36";
+    // Sixteen seconds between the pictures that stand on their own, in the transport stream.
+    let kinds: [(&str, &str, &[&str]); 3] = [
+        (
+            "long.ts",
+            "mpeg2video",
+            &["-g", "400", "-sc_threshold", "1000000000", "-c:a", "aac"],
+        ),
+        (
+            "film.mpg",
+            "mpeg2video",
+            &["-g", "250", "-sc_threshold", "1000000000", "-c:a", "mp2"],
+        ),
+        ("film.ogv", "libtheora", &["-q:v", "7", "-c:a", "libvorbis"]),
+    ];
+    for (name, encoder, rest) in kinds {
+        if !encodes(&tools, encoder) {
+            continue;
+        }
+        let clip = folder.file(name);
+        let mut args = lavfi(&video).to_vec();
+        args.extend(lavfi(sound));
+        args.extend(["-c:v", encoder]);
+        args.extend(rest);
+        make(&tools, &args, &clip);
+
+        let mut run = Run::new(&clip, Some(tools.clone()));
+        let check = |run: &mut Run, at: f64, what: &str| {
+            let expected = (at.floor() as i32) % 11;
+            assert_eq!(second(run.light()), expected, "{name}, {what} at {at}");
+        };
+        let hear = |run: &mut Run, at: f64, what: &str| {
+            let heard = run.pitch(0.3);
+            let expected = f64::from(300 + 100 * ((at.floor() as i32) % 11));
+            assert!(
+                (heard - expected).abs() < 40.0,
+                "{name}, {what} at {at}: {heard} Hz, not {expected}"
+            );
+        };
+        for at in [3.2, 23.2, 33.2, 13.2] {
+            run.player.seek(at);
+            run.player.update(run.now);
+            run.step();
+            check(&mut run, at, "paused after seeking");
+            run.start();
+            hear(&mut run, at, "playing after seeking");
+            run.seconds(1.0);
+            let at = run.player.position();
+            check(&mut run, at, "a while after seeking");
+            run.player.pause();
+        }
+        // A new speed, a new size and a suspended player start the decoders again too.
+        run.player.seek(20.1);
+        run.start();
+        run.player.set_speed(2.0);
+        run.player.update(run.now);
+        run.seconds(0.5);
+        let at = run.player.position();
+        check(&mut run, at, "after a new speed");
+        run.player.set_speed(1.0);
+        run.player.pause();
+        run.player.seek(27.2);
+        run.start();
+        run.player.set_size(32, 18);
+        run.player.update(run.now);
+        run.step();
+        let at = run.player.position();
+        check(&mut run, at, "after a new size");
+        run.player.suspend();
+        run.player.update(run.now);
+        let at = run.player.position();
+        hear(&mut run, at, "after being suspended");
+        let at = run.player.position();
+        check(&mut run, at, "after being suspended");
+    }
+}
+
+/// A bare stream says no times: a place in it is found by decoding up to it.
+#[test]
+fn seeking_in_a_bare_stream_shows_the_picture_of_there() {
+    let Some(tools) = tools("seeking_in_a_bare_stream") else {
+        return;
+    };
+    let folder = Folder::new("bare");
+    let video = seconds_in_light(10);
+    for (name, encoder, format) in [
+        ("raw.h264", "libx264", "h264"),
+        ("raw.m4v", "mpeg4", "m4v"),
+        ("raw.m2v", "mpeg2video", "mpeg2video"),
+    ] {
+        if !encodes(&tools, encoder) {
+            continue;
+        }
+        let clip = folder.file(name);
+        let mut args = lavfi(&video).to_vec();
+        args.extend(["-c:v", encoder, "-pix_fmt", "yuv420p", "-f", format]);
+        make(&tools, &args, &clip);
+        let mut run = Run::new(&clip, Some(tools.clone()));
+        run.player.seek(7.2);
+        run.player.update(run.now);
+        run.step();
+        assert_eq!(second(run.light()), 7, "{name}");
+        run.start();
+        run.seconds(1.0);
+        assert_eq!(second(run.light()), 8, "{name}");
+    }
+}
+
+#[test]
+fn a_file_that_is_cut_short_says_so() {
+    let Some(tools) = tools("a_file_that_is_cut_short_says_so") else {
+        return;
+    };
+    let folder = Folder::new("cut");
+    let whole = folder.file("whole.mp4");
+    let video = seconds_in_light(20);
+    let mut args = lavfi(&video).to_vec();
+    args.extend(lavfi("sine=frequency=440:duration=20"));
+    args.extend(["-c:v", "mpeg4", "-q:v", "2", "-c:a", "aac"]);
+    args.extend(["-movflags", "+faststart"]);
+    make(&tools, &args, &whole);
+    let bytes = std::fs::read(&whole).unwrap();
+    let clip = folder.file("cut.mp4");
+    std::fs::write(&clip, &bytes[..bytes.len() * 2 / 5]).unwrap();
+
+    let mut run = Run::new(&clip, Some(tools));
+    run.start();
+    run.until_stopped(30.0);
+    let at = run.player.position();
+    assert!(run.player.ended());
+    assert!((3.0..12.0).contains(&at), "{at}");
+    let why = run.player.error().expect("a message").to_string();
+    assert!(why.contains("cut short"), "{why}");
+    // Past the cut there is nothing at all.
+    run.player.seek(17.0);
+    run.start();
+    run.until_stopped(10.0);
+    assert!(run.player.ended());
+    assert!(run.player.error().is_some());
+    // From the start it plays again as far as it goes.
+    run.player.play();
+    assert_eq!((run.player.position(), run.player.error()), (0.0, None));
+}
+
+/// Needs no `ffmpeg`: the same with the engine's own decoders.
+#[test]
+fn a_cut_sound_says_so_without_ffmpeg() {
+    let folder = Folder::new("cut-sound");
+    let clip = folder.file("cut.wav");
+    let samples: u32 = 8000 * 10;
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend((36 + samples * 2).to_le_bytes());
+    bytes.extend(b"WAVEfmt ");
+    for part in [16u32, 0x0001_0001, 8000, 16000, 0x0010_0002] {
+        bytes.extend(part.to_le_bytes());
+    }
+    bytes.extend(b"data");
+    bytes.extend((samples * 2).to_le_bytes());
+    bytes.resize(bytes.len() + samples as usize, 0);
+    std::fs::write(&clip, &bytes).unwrap();
+    let mut run = Run::new(&clip, None);
+    run.start();
+    run.until_stopped(20.0);
+    assert!(run.player.ended());
+    assert!(run.player.position() < 8.0, "{}", run.player.position());
+    let why = run.player.error().expect("a message");
+    assert!(why.contains("cut short"), "{why}");
+}
+
+/// A decoder that dies is not taken for the end of the file: both stop, and play starts them again.
+#[cfg(unix)]
+#[test]
+fn a_decoder_that_dies_stops_the_player_and_says_so() {
+    let Some(tools) = tools("a_decoder_that_dies_stops_the_player_and_says_so") else {
+        return;
+    };
+    let folder = Folder::new("dies");
+    let clip = folder.file("steps.mp4");
+    steps(&tools, &clip, 30);
+    // The sound decoder is the first, the picture decoder the second.
+    for which in [0, 1] {
+        let mut run = Run::new(&clip, Some(tools.clone()));
+        run.start();
+        run.seconds(1.0);
+        let id = run.player.processes()[which];
+        let killed = Command::new("kill")
+            .args(["-9", &id.to_string()])
+            .status()
+            .expect("kill runs");
+        assert!(killed.success());
+        run.until_stopped(15.0);
+        assert!(!run.player.ended(), "{which}");
+        let at = run.player.position();
+        assert!((1.0..8.0).contains(&at), "{which}: {at}");
+        let why = run.player.error().expect("a message").to_string();
+        assert!(why.contains("decoder stopped"), "{why}");
+        assert!(run.player.processes().is_empty());
+        // The picture of the place may be decoded again, but nothing moves.
+        run.now += Duration::from_secs(1);
+        run.player.update(run.now);
+        assert_eq!(run.player.position(), at);
+        run.start();
+        assert_eq!(run.player.error(), None);
+        run.seconds(1.0);
+        assert!(run.player.playing() && run.loudest() > 0.05);
+        assert_eq!(second(run.light()), (at + 1.0).floor() as i32);
+    }
+}
+
+/// Past its last picture, a file with more sound keeps showing that picture.
+#[test]
+fn seeking_past_the_pictures_shows_the_last_one() {
+    let Some(tools) = tools("seeking_past_the_pictures_shows_the_last_one") else {
+        return;
+    };
+    let folder = Folder::new("last");
+    for name in ["longer.mp4", "longer.mkv", "longer.ts"] {
+        let clip = folder.file(name);
+        let mut args = lavfi("color=white:size=64x36:rate=10:duration=2").to_vec();
+        args.extend(lavfi("sine=frequency=440:duration=8"));
+        args.extend(["-c:v", "mpeg4", "-c:a", "aac"]);
+        make(&tools, &args, &clip);
+        let mut run = Run::new(&clip, Some(tools.clone()));
+        run.player.seek(5.0);
+        run.player.update(run.now);
+        run.step();
+        assert!(run.light() > 200, "{name}: {}", run.light());
+        run.start();
+        run.seconds(1.0);
+        assert!(run.light() > 200 && run.loudest() > 0.05, "{name}");
+    }
+}
+
+/// Pictures too large to decode are said to be so, not left out in silence.
+#[test]
+fn a_video_of_over_forty_million_pixels_is_not_played_as_a_sound() {
+    let Some(tools) = tools("a_video_of_over_forty_million_pixels") else {
+        return;
+    };
+    let folder = Folder::new("large");
+    let clip = folder.file("large.mkv");
+    let mut args = lavfi("color=white:size=8000x5100:rate=1:duration=1").to_vec();
+    args.extend(lavfi("sine=frequency=440:duration=1"));
+    args.extend(["-c:v", "mjpeg", "-pix_fmt", "yuvj420p", "-c:a", "aac"]);
+    make(&tools, &args, &clip);
+    let audio = Audio::offline(RATE);
+    let error = Player::open(&clip, &audio, Some(tools), true).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .starts_with("large.mkv: its pictures are 8000 x 5100: more than 40 million"),
+        "{error}"
+    );
+}
+
 /// The same against a clock that runs by itself, as on a terminal.
 #[test]
 fn with_a_real_clock_it_takes_as_long_as_it_lasts() {
@@ -486,7 +800,13 @@ fn without_ffmpeg_a_video_says_how_to_get_it() {
             "{error}"
         );
     }
-    assert!(!open("broken.wav").to_string().contains("ffmpeg"));
+    // A damaged sound is named as the others are, without the folders it is in.
+    for name in ["broken.wav", "broken.mp3", "broken.ogg", "broken.flac"] {
+        let said = open(name).to_string();
+        assert!(said.starts_with(&format!("{name}: ")), "{said}");
+        assert!(!said.contains("ffmpeg"), "{said}");
+        assert!(!said.contains(&*folder.0.to_string_lossy()), "{said}");
+    }
     assert!(
         open("notes.txt")
             .to_string()

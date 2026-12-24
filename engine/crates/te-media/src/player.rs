@@ -11,7 +11,7 @@ use te_gfx::{Framebuffer, Rgba};
 
 use crate::clock::Clock;
 use crate::decode::{self, RawPicture, SAMPLE_RATE};
-use crate::probe::{Info, probe};
+use crate::probe::{Info, Seeking, probe};
 use crate::process::Process;
 use crate::{AudioInfo, MediaError, Tools, printable};
 
@@ -33,6 +33,9 @@ const BETWEEN_RESTARTS: Duration = Duration::from_secs(5);
 const SETTLE: Duration = Duration::from_millis(150);
 /// Lowest and highest speed.
 const SPEEDS: (f64, f64) = (0.25, 4.0);
+/// How far before its length a file may stop without being taken for cut short: this part of the
+/// length, and a second at least. Some files only say about how long they are.
+const SHORT: f64 = 0.05;
 
 /// What a player has done so far.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -140,6 +143,12 @@ pub struct Player {
     size: (u32, u32),
     resize: Option<((u32, u32), Duration)>,
 
+    /// The furthest into the file that the decoders got, and the last place gone to.
+    reached: f64,
+    sought: f64,
+    /// A decoder stopped half way: nothing is decoded until it is told to play or to move.
+    broken: bool,
+
     frame: Option<Framebuffer>,
     version: u64,
     stats: Stats,
@@ -198,6 +207,9 @@ impl Player {
             pictures_over: false,
             size: (0, 0),
             resize: None,
+            reached: 0.0,
+            sought: 0.0,
+            broken: false,
             frame: None,
             version: 0,
             stats: Stats::default(),
@@ -264,6 +276,31 @@ impl Player {
         self.stats
     }
 
+    /// Whether pictures are decoded or one is kept.
+    pub fn holds_picture(&self) -> bool {
+        self.info.video.is_some() && (self.size.0 > 0 && self.size.1 > 0 || self.frame.is_some())
+    }
+
+    /// The memory that its pictures take at the size asked for, in bytes: the one kept and the
+    /// ones decoded ahead.
+    pub fn picture_bytes(&self) -> usize {
+        if self.info.video.is_none() || self.tools.is_none() {
+            return 0;
+        }
+        let pixels = self.size.0 as usize * self.size.1 as usize;
+        pixels * (4 + 3 * (decode::AHEAD + 2))
+    }
+
+    /// Lets go of the picture and of its decoder, until a size is asked for again. The sound goes
+    /// on.
+    pub fn release_picture(&mut self) {
+        if self.holds_picture() {
+            self.apply_size((0, 0));
+            self.frame = None;
+            self.version += 1;
+        }
+    }
+
     /// The last picture decoded, at the size asked for (or the size asked for before).
     pub fn frame(&self) -> Option<&Framebuffer> {
         self.frame.as_ref()
@@ -318,6 +355,10 @@ impl Player {
         if self.ended {
             self.seek(0.0);
         }
+        if self.broken {
+            self.stop_decoders();
+            self.error = None;
+        }
         if self.playing {
             return;
         }
@@ -349,6 +390,7 @@ impl Player {
         }
         self.stop_decoders();
         self.position = to;
+        self.sought = to;
         self.ended = false;
         self.error = None;
     }
@@ -391,11 +433,35 @@ impl Player {
         self.pictures = None;
         self.pictures_over = false;
         self.wall = None;
+        self.broken = false;
     }
 
     fn fail(&mut self, why: String) {
+        // What ffmpeg says may hold the whole path of the file: its name is enough.
+        let why = without_path(&why, &self.path, &self.name);
         tracing::warn!("media: {}: {why}", self.name);
         self.error = Some(why);
+    }
+
+    /// A decoder ended with an error, or was ended, half way through the file: both stop where the
+    /// file is, and playing again starts them again.
+    fn stopped(&mut self, complaint: Option<String>) {
+        let at = self.position;
+        self.playing = false;
+        self.stop_decoders();
+        self.broken = true;
+        self.pictures_over = true;
+        let why = complaint.map_or_else(String::new, |why| format!(" ({why})"));
+        self.fail(format!(
+            "the decoder stopped at {at:.1} s{why}: play again to go on from there"
+        ));
+    }
+
+    /// Whether `seconds` is as far as the end, as nearly as the length of a file is known.
+    fn near_end(&self, seconds: f64) -> bool {
+        self.info
+            .duration
+            .is_some_and(|d| seconds >= d - (d * SHORT).max(1.0))
     }
 
     /// A decoder that started at `start` gave nothing. That is a failure if it said why, or if it
@@ -415,7 +481,8 @@ impl Player {
         let start = self.position;
         let started = match &self.tools {
             Some(tools) => {
-                let args = decode::sound_args(&self.path, audio.stream, start, self.speed);
+                let seeking = self.info.seeking;
+                let args = decode::sound_args(&self.path, audio.stream, start, seeking, self.speed);
                 let capacity = (AHEAD * f64::from(SAMPLE_RATE)) as usize;
                 let (stream, writer) = self.audio.stream(SAMPLE_RATE, capacity);
                 decode::sound(tools, &args, writer)
@@ -460,7 +527,12 @@ impl Player {
         };
         // No more than are shown: at a higher speed the file goes by faster.
         let fps = (video.fps.min(MOST_FPS) / self.speed.max(1.0)).max(1.0);
-        let args = decode::picture_args(&self.path, video.stream, start, fps, self.size);
+        // Past the last picture of a file with more sound, that picture is still the one to show.
+        let start = video.end.map_or(start, |end| {
+            start.min((end - (1.0 / fps).max(0.1)).max(0.0))
+        });
+        let seeking = self.info.seeking;
+        let args = decode::picture_args(&self.path, video.stream, start, seeking, fps, self.size);
         match decode::pictures(tools, &args, self.size) {
             Ok((process, coming)) => {
                 self.pictures = Some(Pictures {
@@ -534,15 +606,23 @@ impl Player {
             // The sound is over, or never came: from here on the clock is the caller's.
             let silent = sound.stream.taken() == 0;
             let start = sound.start;
-            self.position = self
-                .position
-                .max(sound.start + sound.stream.taken() as f64 * sound.step);
-            let why = sound.process.as_mut().and_then(Process::stop);
+            let end = sound.start + sound.stream.taken() as f64 * sound.step;
+            self.position = self.position.max(end);
+            let (failed, why) = sound
+                .process
+                .as_mut()
+                .map_or((false, None), Process::finish);
             self.sound = None;
             self.sound_over = true;
             self.wall = Some((self.position, now));
             if silent {
+                let why = why.or_else(|| failed.then(|| "the sound decoder stopped".into()));
                 self.nothing_came(start, why, "no sound could be decoded");
+            } else {
+                self.reached = self.reached.max(end);
+                if failed && !self.near_end(end) {
+                    self.stopped(why);
+                }
             }
             return;
         }
@@ -560,7 +640,6 @@ impl Player {
         let Some(pictures) = &mut self.pictures else {
             return false;
         };
-        pictures.since.get_or_insert(now);
         let mut due: Option<RawPicture> = None;
         loop {
             pictures.fetch(self.stepped);
@@ -573,6 +652,12 @@ impl Player {
                 }
                 _ => break,
             }
+        }
+        // Counted from the first picture: finding the place may take a while.
+        if pictures.received > 0 {
+            pictures.since.get_or_insert(now);
+            let got = pictures.time(pictures.received);
+            self.reached = self.reached.max(got);
         }
         let size = pictures.size;
         let mut changed = false;
@@ -590,11 +675,15 @@ impl Player {
         if pictures.over && pictures.next.is_none() {
             let none = pictures.received == 0;
             let start = pictures.start;
-            let why = pictures.process.stop();
+            let got = pictures.time(pictures.received);
+            let (failed, why) = pictures.process.finish();
             self.pictures = None;
             self.pictures_over = true;
             if none {
+                let why = why.or_else(|| failed.then(|| "the picture decoder stopped".into()));
                 self.nothing_came(start, why, "no picture could be decoded");
+            } else if failed && !self.near_end(got) {
+                self.stopped(why);
             }
         } else if self.playing
             && !self.stepped
@@ -625,7 +714,22 @@ impl Player {
         if done {
             self.playing = false;
             self.ended = true;
-            if let Some(duration) = self.info.duration {
+            // A file that was cut, or damaged, gives less than it says: known once every stream
+            // it has was decoded to where it stops.
+            let decoded = (self.info.video.is_none() || self.pictures_over) && sound_done;
+            if let Some(duration) = self.info.duration
+                && decoded
+                && !self.near_end(self.reached)
+                && !self.near_end(self.sought)
+            {
+                self.position = self.reached.max(self.sought);
+                if self.error.is_none() {
+                    self.fail(format!(
+                        "stopped at {:.1} of {duration:.1} s: the file may be cut short or damaged",
+                        self.position
+                    ));
+                }
+            } else if let Some(duration) = self.info.duration {
                 self.position = duration;
             }
             self.sound = None;
@@ -649,6 +753,16 @@ impl Player {
     }
 }
 
+/// `text` with the name of the file where it holds its path.
+fn without_path(text: &str, path: &Path, name: &str) -> String {
+    let path = path.display().to_string();
+    printable(
+        &text
+            .replace(&format!("file:{path}"), name)
+            .replace(&path, name),
+    )
+}
+
 /// What can be said about a file without `ffprobe`.
 fn without_ffmpeg(path: &Path, name: &str) -> Result<Info, MediaError> {
     match FileDecoder::open(path) {
@@ -659,6 +773,7 @@ fn without_ffmpeg(path: &Path, name: &str) -> Result<Info, MediaError> {
                 stream: 0,
                 codec: "built-in".into(),
             }),
+            seeking: Seeking::Direct,
         }),
         Err(error) => {
             let kind = path
@@ -666,7 +781,7 @@ fn without_ffmpeg(path: &Path, name: &str) -> Result<Info, MediaError> {
                 .map(|e| e.to_string_lossy().to_ascii_lowercase());
             Err(match kind.as_deref() {
                 Some("wav" | "mp3" | "ogg" | "flac") => {
-                    MediaError::Unreadable(printable(&error.to_string()))
+                    MediaError::Unreadable(without_path(&error.to_string(), path, name))
                 }
                 Some(
                     "mp4" | "m4v" | "m4a" | "mkv" | "webm" | "mov" | "avi" | "flv" | "mpg" | "mpeg"
