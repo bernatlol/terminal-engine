@@ -41,7 +41,11 @@ fn script(name: &'static str, frames: u64, keys: Option<&'static str>, size: Opt
             panic!("{name}: {error}\n{}", out.text());
         }
         let wanted = std::fs::read_to_string(folder.join(format!("{name}.out"))).expect("output");
-        assert_eq!(out.text(), wanted.replace("\r\n", "\n"), "what {name} prints");
+        assert_eq!(
+            out.text(),
+            wanted.replace("\r\n", "\n"),
+            "what {name} prints"
+        );
     };
     std::thread::Builder::new()
         .stack_size(SCRIPT_STACK_SIZE)
