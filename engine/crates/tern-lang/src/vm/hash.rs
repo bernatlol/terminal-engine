@@ -333,6 +333,14 @@ impl Heap {
         equal
     }
 
+    /// Counts the comparison of the items of a container, and says whether to take them as equal
+    /// without looking, because the host stops the script. That ends a walk of containers that
+    /// hold the same one twice, many levels deep, and the error comes before the script can see
+    /// the answer. The outermost containers are always compared in full.
+    fn give_up(&self, items: usize) -> bool {
+        self.charge(items) && self.eq_depth.get() > 1
+    }
+
     fn contents_equal(&self, a: Value, b: Value) -> bool {
         match (a, b) {
             (Value::Int(x), Value::Int(y)) => x == y,
@@ -345,11 +353,9 @@ impl Heap {
             }
             (Value::Float(x), Value::Float(y)) => x == y,
             (Value::Obj(x), Value::Obj(y)) => match (self.get(x), self.get(y)) {
-                // Where the host stops the script, any answer does: the error comes before the
-                // script can see one.
                 (Object::Str(x), Object::Str(y)) => {
-                    x.byte_len() == y.byte_len()
-                        && (self.charge(x.byte_len() / 64) || *x.text() == *y.text())
+                    self.charge(x.byte_len() / 64);
+                    *x.text() == *y.text()
                 }
                 (
                     &Object::BoundMethod { receiver, function },
@@ -360,22 +366,23 @@ impl Heap {
                 ) => receiver.identical(other_receiver) && function.identical(other_function),
                 (Object::Tuple(x), Object::Tuple(y)) => {
                     x.len() == y.len()
-                        && (self.charge(x.len() + 1)
+                        && (self.give_up(x.len() + 1)
                             || x.iter().zip(y).all(|(&x, &y)| self.key_eq(x, y)))
                 }
                 (Object::Slice(x), Object::Slice(y)) => {
-                    self.charge(x.len()) || x.iter().zip(y.iter()).all(|(&x, &y)| self.key_eq(x, y))
+                    self.give_up(x.len())
+                        || x.iter().zip(y.iter()).all(|(&x, &y)| self.key_eq(x, y))
                 }
                 (Object::Range(x), Object::Range(y)) => {
                     let n = x.len();
                     n == y.len() && (n == 0 || x.start == y.start && (n == 1 || x.step == y.step))
                 }
                 (Object::Set(x), Object::Set(y)) => {
-                    x.len() == y.len() && self.charge(x.len())
-                        || x.len() == y.len()
-                            && x.hashed_keys()
+                    x.len() == y.len()
+                        && (self.give_up(x.len())
+                            || x.hashed_keys()
                                 .into_iter()
-                                .all(|(hash, key)| y.contains(self, hash, key))
+                                .all(|(hash, key)| y.contains(self, hash, key)))
                 }
                 _ => false,
             },
