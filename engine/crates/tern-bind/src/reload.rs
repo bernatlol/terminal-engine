@@ -1283,6 +1283,11 @@ struct Merge {
     additions: Vec<Move>,
     moves: Vec<Move>,
     removals: Vec<NodeId>,
+    /// Lists that stay, with the one the body made this time and what it put in it before.
+    lists: Vec<(HostValue, HostValue, Vec<HostValue>)>,
+    /// Nodes of this run that come into the running tree, and old ones that leave it.
+    added: HashSet<u64>,
+    removed: Vec<HostValue>,
     error: Option<ScriptError>,
     /// Data and names stay as they are; only functions and classes are taken.
     code_only: bool,
@@ -1304,6 +1309,9 @@ impl Merge {
             additions: Vec::new(),
             moves: Vec::new(),
             removals: Vec::new(),
+            lists: Vec::new(),
+            added: HashSet::new(),
+            removed: Vec::new(),
             error: None,
             code_only: false,
         }
@@ -1399,6 +1407,10 @@ impl Merge {
             Kind::List | Kind::Tuple => {
                 if kind == Kind::List {
                     self.pair(vm, new, &target);
+                    let had = (0..old.parts.len())
+                        .filter_map(|at| old.parts[at].1.object.get(vm))
+                        .collect();
+                    self.lists.push((new.clone(), target.clone(), had));
                 }
                 let items = vm.items(new).unwrap_or_default();
                 for (at, item) in items.iter().enumerate() {
@@ -1824,6 +1836,20 @@ impl Merge {
                 }
             }
         }
+        // Parents come before their children: a new node comes in if its parent is an old one
+        // or comes in too.
+        let mut coming = vec![false; new.len()];
+        for (n, node) in new.iter().enumerate() {
+            coming[n] = matched[n].is_none()
+                && node
+                    .parent
+                    .is_some_and(|p| coming[p] || targets[p].is_some());
+            if coming[n]
+                && let Some(object) = node.object.get(vm)
+            {
+                self.added.extend(vm.object_id(&object));
+            }
+        }
         for (o, node) in old.iter().enumerate() {
             if node.parent.is_some()
                 && !matched.contains(&Some(o))
@@ -1831,6 +1857,7 @@ impl Merge {
                 && let Some(id) = node_id(vm, &object)
             {
                 self.removals.push(id);
+                self.removed.push(object);
             }
         }
     }
@@ -1997,6 +2024,25 @@ impl Merge {
                 node::remove_from_group(&shared, id, group);
             }
         }
+        // A list that the body filled, such as one of the enemies it made, gets those that were
+        // added and loses those that are no longer written.
+        for (new, list, had) in std::mem::take(&mut self.lists) {
+            let now = vm.items(&list).unwrap_or_default();
+            for item in vm.items(&new).unwrap_or_default() {
+                let added = vm
+                    .object_id(&item)
+                    .is_some_and(|id| self.added.contains(&id));
+                if added && !now.iter().any(|other| vm.identical(other, &item)) {
+                    self.call(vm, &list, "append", item);
+                }
+            }
+            for item in had {
+                let removed = self.removed.iter().any(|gone| vm.identical(gone, &item));
+                if removed && now.iter().any(|other| vm.identical(other, &item)) {
+                    self.call(vm, &list, "remove", item);
+                }
+            }
+        }
         node::refresh_virtuals(&shared, &mut TernHost::new(vm));
         for Move { node, parent } in std::mem::take(&mut self.additions) {
             let (Some(above), Some(below)) = (node_id(vm, &parent), node_id(vm, &node)) else {
@@ -2027,6 +2073,12 @@ impl Merge {
                 let removed = node::remove(&shared, &mut TernHost::new(vm), parent, id);
                 self.note(removed);
             }
+        }
+    }
+
+    fn call(&mut self, vm: &mut Vm, object: &HostValue, method: &str, argument: HostValue) {
+        if let Err(error) = vm.invoke_method(object, method, std::slice::from_ref(&argument)) {
+            tracing::warn!("reload: {}", error.message);
         }
     }
 

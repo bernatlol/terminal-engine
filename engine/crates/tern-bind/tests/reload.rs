@@ -1807,3 +1807,127 @@ te.run(update)
         },
     );
 }
+
+#[test]
+fn a_list_filled_by_the_body_gets_the_added_nodes_and_loses_the_removed_ones() {
+    const V1: &str = "\
+import te
+app = te.App()
+world = app.root
+coins = []
+for name in ['a', 'b', 'c']:
+    coins.append(world.add(te.Node(name)))
+class Watch(te.Node):
+    def update(self, dt):
+        print(' '.join([c.name for c in coins]))
+        if te.frame == 0:
+            coins.remove(coins[0])
+world.add(Watch())
+app.run()
+";
+    const V2: &str = "\
+import te
+app = te.App()
+world = app.root
+coins = []
+for name in ['a', 'c', 'd']:
+    coins.append(world.add(te.Node(name)))
+class Watch(te.Node):
+    def update(self, dt):
+        print(' '.join([c.name for c in coins]))
+        if te.frame == 0:
+            coins.remove(coins[0])
+world.add(Watch())
+app.run()
+";
+    play(
+        "node_list",
+        &[("main.tern", V1)],
+        headless(3),
+        edits!((0, "main.tern", V2)),
+        // `a` was taken out by the game and stays out; `b` is gone from the source, `d` is new.
+        |printed, _| assert_eq!(lines(printed), ["a b c", "c d", "c d"]),
+    );
+}
+
+#[test]
+fn decorated_functions_dataclasses_and_factories_follow() {
+    const V1: &str = "\
+import te
+from dataclasses import dataclass
+from functools import wraps
+def counted(function):
+    calls = 0
+    @wraps(function)
+    def inner():
+        nonlocal calls
+        calls += 1
+        return function(), calls
+    return inner
+@counted
+def word():
+    return 'one'
+@dataclass
+class Thing:
+    size: int = 1
+    def show(self):
+        return self.size
+def make(step):
+    total = 0
+    def add():
+        nonlocal total
+        total += step
+        return total
+    return add
+add = make(1)
+thing = Thing(5)
+def update(dt):
+    print(word(), thing.show(), add())
+te.run(update)
+";
+    const V2: &str = "\
+import te
+from dataclasses import dataclass
+from functools import wraps
+def counted(function):
+    calls = 0
+    @wraps(function)
+    def inner():
+        nonlocal calls
+        calls += 1
+        return function(), calls
+    return inner
+@counted
+def word():
+    return 'two'
+@dataclass
+class Thing:
+    size: int = 1
+    def show(self):
+        return self.size * 10
+def make(step):
+    total = 0
+    def add():
+        nonlocal total
+        total += step * 100
+        return total
+    return add
+add = make(1)
+thing = Thing(5)
+def update(dt):
+    print(word(), thing.show(), add())
+te.run(update)
+";
+    play(
+        "decorated",
+        &[("main.tern", V1)],
+        headless(3),
+        edits!((0, "main.tern", V2)),
+        |printed, _| {
+            assert_eq!(
+                lines(printed),
+                ["('one', 1) 5 1", "('two', 2) 50 101", "('two', 3) 50 201"]
+            );
+        },
+    );
+}
