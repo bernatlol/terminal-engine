@@ -1,24 +1,12 @@
 //! Report for `tern doctor`: what this terminal supports and what is missing on the machine.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 use crate::caps::{Caps, GlyphSet};
 
 /// Terminal size in cells, or `None` if there is no terminal (e.g. output redirected to a file).
 pub fn terminal_size() -> Option<(u16, u16)> {
     crossterm::terminal::size().ok()
-}
-
-/// `true` if `ffmpeg` runs from the PATH. Video will use it.
-pub fn ffmpeg_available() -> bool {
-    Command::new("ffmpeg")
-        .arg("-version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
 }
 
 /// Text of the report, in plain text with no colors so it can be copied.

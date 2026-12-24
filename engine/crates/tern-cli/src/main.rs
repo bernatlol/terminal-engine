@@ -113,7 +113,8 @@ fn doctor(repeat_glyphs: bool) -> io::Result<()> {
 
     let mut caps = caps::load_or_detect();
     let size = doctor::terminal_size();
-    let ffmpeg = doctor::ffmpeg_available();
+    // Both programs that video needs, looked for where the player looks.
+    let ffmpeg = te_media::Tools::find().is_some();
     let cache = caps::cache_path();
     let report = doctor::report(&caps, size, ffmpeg, cache.as_deref());
     println!("{report}");

@@ -296,3 +296,78 @@ pub(crate) fn window_closed(shared: &Shared) {
     }
     drop(playing);
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+    use crate::Launch;
+    use crate::project::Project;
+
+    #[test]
+    fn only_so_many_play_and_run_decoders_and_none_after_the_window() {
+        let Some(tools) = Tools::find() else {
+            // Written past the capture of the test runner, so that it is seen.
+            let _ = writeln!(
+                std::io::stderr(),
+                "SKIPPED only_so_many_play_and_run_decoders: ffmpeg is not installed"
+            );
+            return;
+        };
+        let folder = std::env::temp_dir().join(format!("te-api-video-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let made = std::process::Command::new(&tools.ffmpeg)
+            .args(["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc=size=32x18:rate=10:duration=20")
+            .args(["-c:v", "mpeg4"])
+            .arg(folder.join("clip.mp4"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let folder = std::fs::canonicalize(folder).unwrap();
+        let shared = Shared::new(Launch::headless(Project::bare(folder.clone())));
+        let videos: Vec<Video> = (0..MOST_PLAYING + 2)
+            .map(|_| Video::open(&shared, "clip.mp4").unwrap())
+            .collect();
+        for video in &videos {
+            video.play(&shared);
+        }
+        // The first two made room for the last two.
+        let playing: Vec<bool> = videos.iter().map(Video::is_playing).collect();
+        assert!(!playing[0] && !playing[1], "{playing:?}");
+        assert!(playing[2..].iter().all(|&p| p), "{playing:?}");
+
+        for video in &videos {
+            draw(&shared, video, 0.0, 0.0, &ImageOptions::default());
+        }
+        frame(&shared, 0.1);
+        let running =
+            |videos: &[Video]| videos.iter().filter(|v| !v.processes().is_empty()).count();
+        assert_eq!(running(&videos), MOST_RUNNING);
+        // Paused and not drawn for a while: the decoders go.
+        for video in &videos[2..6] {
+            video.pause(&shared);
+        }
+        for _ in 0..30 {
+            frame(&shared, 0.1);
+        }
+        assert!(videos[2..6].iter().all(|v| v.processes().is_empty()));
+
+        let numbers: Vec<u32> = videos.iter().flat_map(Video::processes).collect();
+        assert!(!numbers.is_empty());
+        window_closed(&shared);
+        assert_eq!(running(&videos), 0);
+        assert!(videos.iter().all(|v| !v.is_playing()));
+        #[cfg(target_os = "linux")]
+        for number in numbers {
+            let command = std::fs::read(format!("/proc/{number}/cmdline")).unwrap_or_default();
+            assert!(!String::from_utf8_lossy(&command).contains("clip.mp4"));
+        }
+        // A video that the script lets go of while paused goes away whole.
+        drop(videos);
+        frame(&shared, 0.1);
+        assert!(shared.with(|e| e.video.all.is_empty()));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}

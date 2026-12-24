@@ -1,0 +1,193 @@
+//! `te.media.Video` from a Tern script. The tests that need `ffmpeg` say that they are skipped where
+//! it is not installed.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+/// Whether `ffmpeg` is there; if not, a note that the test does nothing here.
+fn ffmpeg(test: &str) -> bool {
+    let found = Command::new("ffmpeg")
+        .arg("-version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !found {
+        // Written past the capture of the test runner, so that it is seen.
+        let _ = writeln!(std::io::stderr(), "SKIPPED {test}: ffmpeg is not installed");
+    }
+    found
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("video-{name}"));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).expect("a folder");
+    work
+}
+
+fn song(work: &Path) {
+    let song =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/assets/jukebox/music.ogg");
+    std::fs::copy(song, work.join("song.ogg")).expect("a sound");
+}
+
+/// Four seconds, 64 x 36, that get lighter by 40 each second.
+fn clip(work: &Path) {
+    let made = Command::new("ffmpeg")
+        .args(["-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i"])
+        .arg("color=black:size=64x36:rate=10:duration=4,geq=lum='40+40*floor(T)':cb=128:cr=128")
+        .args([
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=4",
+            "-c:v",
+            "mpeg4",
+            "-q:v",
+            "2",
+        ])
+        .arg(work.join("clip.mp4"))
+        .status()
+        .expect("ffmpeg runs");
+    assert!(made.success());
+}
+
+fn run(work: &Path, script: &str, path: Option<&str>) -> Output {
+    std::fs::write(work.join("main.tern"), script).expect("the script");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_tern"));
+    command
+        .args(["run", "--headless", "--size", "64x20", "main.tern"])
+        .current_dir(work)
+        .env("TERN_DATA_DIR", work.join("data"));
+    if let Some(path) = path {
+        command.env("PATH", path);
+    }
+    command.output().expect("tern runs")
+}
+
+fn printed(output: &Output) -> String {
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && errors.is_empty(), "{errors}");
+    String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n")
+}
+
+#[test]
+fn a_video_is_drawn_played_paused_and_moved_about_in() {
+    if !ffmpeg("a_video_is_drawn_played_paused_and_moved_about_in") {
+        return;
+    }
+    let work = scratch("play");
+    clip(&work);
+    // At 30 frames a second: play, pause after 1.5 s, seek while paused, play on.
+    let script = r#"
+import te
+video = te.media.Video("clip.mp4")
+print(video.width, video.height, isinstance(video, te.media.Video))
+
+def second():
+    # The second of the clip, from how light the picture drawn is.
+    return round((te.pget(32, 10).g * 219 / 255 + 16 - 40) / 40)
+
+def update(dt):
+    if te.frame == 1:
+        video.play()
+    if te.frame == 45:
+        video.pause()
+    if te.frame == 90:
+        video.seek(3.2)
+    if te.frame == 105:
+        video.play()
+    if te.frame == 150:
+        video.play()
+    if te.frame == 170:
+        te.quit()
+
+def draw():
+    te.cls()
+    te.image(video, 0, 0, w=64)
+    if te.frame in (10, 40, 80, 95, 120, 140, 160):
+        # With only a width the height keeps the shape: 36 rows of the 40 of the screen.
+        print(te.frame, second(), te.pget(32, 35).g > 0, te.pget(32, 37).g)
+
+te.run(update, draw, fps=30, mode="half")
+"#;
+    assert_eq!(
+        printed(&run(&work, script, None)),
+        "64 36 True\n\
+         10 0 True 0\n\
+         40 1 True 0\n\
+         80 1 True 0\n\
+         95 3 True 0\n\
+         120 3 True 0\n\
+         140 3 True 0\n\
+         160 0 True 0\n"
+    );
+}
+
+#[test]
+fn a_video_that_cannot_be_played_raises_an_error_of_its_kind() {
+    if !ffmpeg("a_video_that_cannot_be_played_raises_an_error_of_its_kind") {
+        return;
+    }
+    let work = scratch("errors");
+    std::fs::write(
+        work.join("list.ffconcat"),
+        "ffconcat version 1.0\nfile x.mp4\n",
+    )
+    .unwrap();
+    let script = r#"
+import te
+for name in ["gone.mp4", "list.ffconcat", "res://x.mp4", "main.tern"]:
+    try:
+        te.media.Video(name)
+    except FileNotFoundError:
+        print("not found", name)
+    except ValueError:
+        print("cannot play", name)
+"#;
+    assert_eq!(
+        printed(&run(&work, script, None)),
+        "not found gone.mp4\ncannot play list.ffconcat\ncannot play res://x.mp4\n\
+         cannot play main.tern\n"
+    );
+}
+
+#[test]
+fn without_ffmpeg_sounds_still_play_and_videos_say_what_to_install() {
+    let work = scratch("without");
+    song(&work);
+    std::fs::write(work.join("clip.mp4"), [0u8; 16]).unwrap();
+    let script = r#"
+import te
+try:
+    te.media.Video("clip.mp4")
+except OSError as error:
+    print(error)
+
+song = te.media.Video("song.ogg")
+print(song.width, song.height)
+song.seek(1)
+song.play()
+
+def update(dt):
+    if te.frame == 5:
+        song.pause()
+        song.play()
+    if te.frame == 10:
+        te.quit()
+
+def draw():
+    te.image(song, 0, 0)
+
+te.run(update, draw, fps=30)
+print("done")
+"#;
+    let nothing = work.join("no-programs").display().to_string();
+    let printed = printed(&run(&work, script, Some(&nothing)));
+    assert!(
+        printed.starts_with("te.media.Video: clip.mp4: playing this file needs ffmpeg"),
+        "{printed}"
+    );
+    assert!(printed.contains("winget install ffmpeg"), "{printed}");
+    assert!(printed.ends_with("0 0\ndone\n"), "{printed}");
+}
