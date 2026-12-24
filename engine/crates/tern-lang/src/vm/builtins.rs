@@ -1436,11 +1436,13 @@ impl Vm {
                 Value::Obj(class) => Ok(self.is_subclass(actual, class)),
                 _ => unreachable!("a class is in the heap"),
             },
-            Some(Object::Tuple(items)) if depth < 100 => {
-                for item in items.to_vec() {
+            Some(Object::Tuple(_)) if depth < 100 => {
+                let mut at = 0;
+                while let Some(item) = self.sequence_item(classes, at) {
                     if self.is_one_of(actual, item, refusal, depth + 1)? {
                         return Ok(true);
                     }
+                    at += 1;
                 }
                 Ok(false)
             }
