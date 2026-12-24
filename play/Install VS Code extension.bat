@@ -1,8 +1,8 @@
 @echo off
 chcp 65001 >nul
-rem Installs the Tern extension for VS Code: colors, live errors, completion of te. and
-rem formatting. Close VS Code first. Nothing is downloaded by this file except the Rust
-rem libraries that building tern needs.
+rem Installs the Tern extension for VS Code: colors, live errors, completion and help for te,
+rem go to definition and formatting. Close VS Code first. Nothing is downloaded by this file
+rem except the Rust libraries that building tern needs.
 setlocal
 cd /d "%~dp0.."
 echo Preparing tern...
@@ -33,7 +33,7 @@ if errorlevel 1 goto :failed
 copy /y "tools\vscode-tern\vsix\extension.vsixmanifest" "%STAGE%\extension.vsixmanifest" >nul
 copy /y "tools\vscode-tern\vsix\[Content_Types].xml" "%STAGE%\[Content_Types].xml" >nul
 
-set "DEST=%USERPROFILE%\.vscode\extensions\terminal-engine.tern-0.1.0"
+set "DEST=%USERPROFILE%\.vscode\extensions\terminal-engine.tern-0.2.0"
 set "CODE="
 for /f "delims=" %%I in ('where code.cmd 2^>nul') do if not defined CODE set "CODE=%%I"
 if not defined CODE if exist "%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd" set "CODE=%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd"
@@ -48,6 +48,8 @@ if errorlevel 1 goto :copy
 goto :done
 
 :copy
+rem The copy that an older version of this file made.
+if exist "%USERPROFILE%\.vscode\extensions\terminal-engine.tern-0.1.0" rmdir /s /q "%USERPROFILE%\.vscode\extensions\terminal-engine.tern-0.1.0"
 if exist "%DEST%" rmdir /s /q "%DEST%"
 if exist "%DEST%" goto :failed
 xcopy /e /i /q /y "%FOLDER%" "%DEST%" >nul

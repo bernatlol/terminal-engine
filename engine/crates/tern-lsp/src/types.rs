@@ -55,7 +55,7 @@ fn target_names<'a>(target: &'a Expr, f: &mut dyn FnMut(&'a str)) {
 }
 
 /// Calls `f` with every name that this node itself binds, in any scope.
-fn bound_names<'a>(node: Node<'a>, f: &mut dyn FnMut(&'a str)) {
+pub(crate) fn bound_names<'a>(node: Node<'a>, f: &mut dyn FnMut(&'a str)) {
     match node {
         Node::Stmt(stmt) => match &stmt.kind {
             StmtKind::Assign { targets, .. } | StmtKind::Delete(targets) => {
@@ -108,7 +108,7 @@ fn bound_names<'a>(node: Node<'a>, f: &mut dyn FnMut(&'a str)) {
 }
 
 /// Calls `f` for a node and everything inside it.
-fn walk<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>)) {
+pub(crate) fn walk<'a>(node: Node<'a>, f: &mut dyn FnMut(Node<'a>)) {
     f(node);
     match node {
         Node::Stmt(s) => s.kind.for_each_child(&mut |child| walk(child, f)),

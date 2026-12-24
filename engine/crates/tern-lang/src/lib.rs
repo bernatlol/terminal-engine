@@ -44,7 +44,7 @@ pub use compile::compile;
 pub use diagnostic::{Diagnostic, DiagnosticKind};
 pub use dump::dump_module;
 pub use fingerprint::{Fingerprints, fingerprints};
-pub use format::format_module;
+pub use format::{FormatError, format_module, format_source};
 pub use parser::parse;
 pub use prompt::needs_more;
 pub use vm::{
@@ -52,5 +52,5 @@ pub use vm::{
     ErrorClass, ErrorFrame, ExcKind, FileHook, FunctionInfo, Globals, Handle, HostValue,
     InputReader, InterruptHook, MemoryStats, ModuleId, ModuleSpec, Native, NativeFn, ObjRef,
     Permission, PermissionHook, PropertySpec, PyError, RandomState, Resume, SCRIPT_STACK_SIZE,
-    ScriptError, SharedBuffer, TraceEntry, Value, Vm, VmResult, WeakHandle,
+    ScriptError, SharedBuffer, TraceEntry, Value, Vm, VmResult, WeakHandle, stdlib_modules,
 };

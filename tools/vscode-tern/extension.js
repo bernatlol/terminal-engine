@@ -1,4 +1,4 @@
-// The VS Code side: it starts `tern lsp` and passes documents, completion and formatting to it.
+// The VS Code side: it starts `tern lsp` and passes documents and what the editor asks about them to it.
 "use strict";
 
 const fs = require("fs");
@@ -39,6 +39,19 @@ function open(document) {
 
 const toRange = (range) =>
   new vscode.Range(range.start.line, range.start.character, range.end.line, range.end.character);
+
+const at = (document, position) => ({
+  textDocument: identify(document),
+  position: { line: position.line, character: position.character },
+});
+
+// A completion of the server as one of VS Code, whose kinds are those of the protocol counted from 0.
+function completionItem(item) {
+  const completion = new vscode.CompletionItem(item.label, item.kind - 1);
+  completion.detail = item.detail;
+  completion.documentation = item.documentation;
+  return completion;
+}
 
 function showDiagnostics({ uri, diagnostics: list }) {
   diagnostics.set(
@@ -138,18 +151,28 @@ function activate(context) {
       "tern",
       {
         async provideCompletionItems(document, position) {
-          const items = await ask("textDocument/completion", {
-            textDocument: identify(document),
-            position: { line: position.line, character: position.character },
-          });
-          // The kinds of VS Code are those of the protocol, counted from 0.
-          return (items || []).map(
-            (item) => new vscode.CompletionItem(item.label, item.kind - 1)
-          );
+          const items = await ask("textDocument/completion", at(document, position));
+          return (items || []).map(completionItem);
         },
       },
       "."
     ),
+    vscode.languages.registerHoverProvider("tern", {
+      async provideHover(document, position) {
+        const hover = await ask("textDocument/hover", at(document, position));
+        if (!hover) {
+          return null;
+        }
+        const text = new vscode.MarkdownString(hover.contents.value);
+        return new vscode.Hover(text, toRange(hover.range));
+      },
+    }),
+    vscode.languages.registerDefinitionProvider("tern", {
+      async provideDefinition(document, position) {
+        const found = await ask("textDocument/definition", at(document, position));
+        return found ? new vscode.Location(vscode.Uri.parse(found.uri), toRange(found.range)) : null;
+      },
+    }),
     vscode.languages.registerDocumentFormattingEditProvider("tern", {
       async provideDocumentFormattingEdits(document, options) {
         const edits = await ask("textDocument/formatting", {
