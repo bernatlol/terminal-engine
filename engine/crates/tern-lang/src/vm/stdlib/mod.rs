@@ -22,6 +22,7 @@ pub(super) use collections::{
 };
 pub(super) use files::open;
 pub use files::{Access, EnvironmentHook, FileHook, Permission, PermissionHook};
+pub(super) use files::{seal as seal_file, sealed as sealed_file};
 pub use random::RandomState;
 pub(super) use re::Compiled;
 pub(super) use sys::Stream;

@@ -514,24 +514,88 @@ impl Vm {
         {
             return Some("its fields changed");
         }
-        let same = |x: Option<&ObjRef>, y: Option<&ObjRef>| match (x, y) {
-            (Some(&x), Some(&y)) => {
-                let (bx, by) = (self.class(x), self.class(y));
-                x == y
-                    || !bx.builtin
-                        && !by.builtin
-                        && bx.qualname == by.qualname
-                        && bx.module == by.module
-            }
-            (x, y) => x.is_none() && y.is_none(),
+        let same = |(&x, &y): (&ObjRef, &ObjRef)| {
+            let (bx, by) = (self.class(x), self.class(y));
+            x == y
+                || !bx.builtin
+                    && !by.builtin
+                    && bx.qualname == by.qualname
+                    && bx.module == by.module
         };
-        if !same(a.mro.get(1), b.mro.get(1)) {
+        // All of them: the order in which methods are looked for is not rewritten.
+        let same_bases =
+            a.mro.len() == b.mro.len() && a.mro.iter().skip(1).zip(b.mro.iter().skip(1)).all(same);
+        if !same_bases {
             return Some("its base class changed");
         }
         if a.meta.is_some() != b.meta.is_some() {
             return Some("the class of the class changed");
         }
         None
+    }
+
+    /// Why [`Vm::patch_class`] would not do all of its work on these two classes: the first of
+    /// them, or a class written inside them, whose objects could not be taken for those of the new
+    /// one. `None` also when either is not a class of a script. It changes nothing.
+    pub fn patch_refusal(&mut self, old: &HostValue, new: &HostValue) -> Option<String> {
+        let (old, new) = (self.to_value(old), self.to_value(new));
+        let (a, b) = (self.script_class(old)?, self.script_class(new)?);
+        self.refusal(a, b, 0)
+    }
+
+    fn refusal(&self, old: ObjRef, new: ObjRef, depth: u32) -> Option<String> {
+        if old == new {
+            return None;
+        }
+        let class = self.class(old);
+        if let Some(why) = self.incompatible(old, new) {
+            return Some(format!("class {}: {why}", class.qualname));
+        }
+        if depth > WRAPPERS {
+            return None;
+        }
+        let inner = format!("{}.", class.qualname);
+        for (symbol, value) in self
+            .class(new)
+            .attrs
+            .names()
+            .zip(self.class(new).attrs.values())
+        {
+            let Some(before) = class.attrs.get(symbol) else {
+                continue;
+            };
+            if let (Some(a), Some(b)) = (self.script_class(before), self.script_class(value))
+                && self.class(a).qualname == self.class(b).qualname
+                && self.class(a).qualname.starts_with(&inner)
+                && let Some(why) = self.refusal(a, b, depth + 1)
+            {
+                return Some(why);
+            }
+        }
+        None
+    }
+
+    /// Whether [`Vm::substitute`] would take `new` for `old`.
+    pub fn substitutable(&mut self, new: &HostValue, old: &HostValue) -> bool {
+        let pair = (self.to_value(new), self.to_value(old));
+        self.substitution(&[pair]).is_ok()
+    }
+
+    /// The arguments of a coroutine or a generator that has not run yet, or its local variables
+    /// as they are now; `None` for anything else.
+    pub fn coroutine_locals(&mut self, value: &HostValue) -> Option<Vec<HostValue>> {
+        let value = self.to_value(value);
+        let Some(Object::Generator(generator)) = self.heap.object(value) else {
+            return None;
+        };
+        let locals: Vec<Value> = generator
+            .saved
+            .iter()
+            .take(generator.code.slot_names.len())
+            .copied()
+            .filter(|value| !value.is_undefined())
+            .collect();
+        Some(locals.into_iter().map(|v| self.to_host(v)).collect())
     }
 
     /// Makes the class `old` what the class `new` is, in place, so that its objects and
@@ -1079,6 +1143,24 @@ impl Vm {
 
     fn new_hash(&mut self, key: Value, old: u64) -> VmResult<u64> {
         Ok(self.hash_of(key)?.unwrap_or(old))
+    }
+
+    // ----- Files -----
+
+    /// The files that are open and whose writes were being thrown away
+    /// ([`Permission::Discard`](super::stdlib::Permission::Discard)) refuse to be written from now
+    /// on: what a program writes to one that it kept would be lost without a word.
+    pub fn seal_discarded_files(&mut self) {
+        let files: Vec<ObjRef> = self.heap.objects().map(|(r, _)| r).collect();
+        for object in files {
+            stdlib::seal_file(self, Value::Obj(object));
+        }
+    }
+
+    /// Whether this is a file that [`Vm::seal_discarded_files`] closed to writing.
+    pub fn is_sealed_file(&mut self, value: &HostValue) -> bool {
+        let value = self.to_value(value);
+        stdlib::sealed_file(self, value)
     }
 
     // ----- Random numbers -----

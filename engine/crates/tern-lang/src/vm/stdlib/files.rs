@@ -250,6 +250,8 @@ struct TextFile {
     output: Vec<u8>,
     /// The host throws away what is written.
     discard: bool,
+    /// It was opened while writes were thrown away, which is over: writing it is an error.
+    sealed: bool,
     /// It is among the files that the machine has to write out.
     listed: bool,
 }
@@ -288,6 +290,21 @@ impl Drop for TextFile {
     fn drop(&mut self) {
         let _ = self.flush();
     }
+}
+
+pub(crate) fn seal(vm: &mut Vm, value: Value) {
+    if let Some(file) = vm.payload_mut::<TextFile>(value)
+        && file.discard
+        && file.file.is_some()
+    {
+        file.sealed = true;
+        file.output.clear();
+    }
+}
+
+pub(crate) fn sealed(vm: &mut Vm, value: Value) -> bool {
+    vm.payload_mut::<TextFile>(value)
+        .is_some_and(|file| file.sealed)
 }
 
 fn file_of<'a>(vm: &'a mut Vm, args: &Args) -> VmResult<&'a mut TextFile> {
@@ -475,6 +492,13 @@ fn write_text(vm: &mut Vm, args: &Args, value: Value) -> VmResult<usize> {
     let file = open_file(vm, args)?;
     if !file.writable {
         return Err(error(ExcKind::OSError, "not writable"));
+    }
+    if file.sealed {
+        return Err(error(
+            ExcKind::OSError,
+            "this file was opened while the program was reloading, and nothing can be written \
+             to it: start the program again (F5)",
+        ));
     }
     let buffered = file.output.len().saturating_add(text.len());
     vm.check_memory(buffered)?;
@@ -888,6 +912,7 @@ pub(in crate::vm) fn open(vm: &mut Vm, mut args: Args) -> R {
         input: Vec::new(),
         output: Vec::new(),
         discard,
+        sealed: false,
         listed: false,
     });
     vm.set_payload(object, payload);

@@ -317,8 +317,15 @@ pub(crate) struct Session<'a> {
     held: u8,
     /// The files of the program are watched, to reload them.
     watching: bool,
+    /// A frame has been played: the program is under way.
+    played: bool,
     /// Frames since the files to watch were last asked for.
     unwatched: u32,
+}
+
+/// Whether an error came out of the `ready` of a node.
+fn in_ready(error: &ScriptError) -> bool {
+    error.frames.iter().any(|frame| frame.function == "ready")
 }
 
 /// Frames between two looks for files of the program that are not watched yet.
@@ -348,6 +355,7 @@ impl<'a> Session<'a> {
             steps_last: 0,
             held: 0,
             watching: false,
+            played: false,
             unwatched: 0,
         }
     }
@@ -631,6 +639,16 @@ impl<'a> Session<'a> {
             return;
         }
         mesh::reload(&self.shared, &changes);
+        // A `ready` that failed is not run again for its node, so saving cannot mend it: before the
+        // first frame the program starts again, and later only F5 does.
+        if self.errored.as_deref().is_some_and(in_ready) {
+            let script = |change: &Change| change.path.extension().is_some_and(|e| e == "tern");
+            if !self.played && changes.iter().any(script) && self.host.reloads() {
+                self.outcome = Some(Box::new(ScriptError::interrupted(Interrupt::Restart)));
+                self.quit();
+            }
+            return;
+        }
         match self.host.poll_reload(&changes, self.errored.is_some()) {
             Some(Ok(reloaded)) if reloaded.restart => {
                 self.outcome = Some(Box::new(ScriptError::interrupted(Interrupt::Restart)));
@@ -733,16 +751,19 @@ impl<'a> Session<'a> {
             if self.outcome.is_none() {
                 self.compose(grid);
             }
-            if let Err(error) = played {
-                self.frozen.copy_from(grid);
-                self.fail(error);
+            match played {
+                Ok(_) => self.played = true,
+                Err(error) => {
+                    self.frozen.copy_from(grid);
+                    self.fail(error);
+                }
             }
         }
         if let Some(error) = &self.errored {
             if (self.frozen.cols(), self.frozen.rows()) != (grid.cols(), grid.rows()) {
                 self.frozen.resize(grid.cols(), grid.rows());
             }
-            let reloads = self.host.reloads();
+            let reloads = self.host.reloads() && !(self.played && in_ready(error));
             let source = self.source.as_ref();
             error_overlay::draw(grid, &self.frozen, error, source, self.scroll, reloads);
             console::overlay(&self.shared, grid);

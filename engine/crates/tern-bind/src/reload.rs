@@ -107,6 +107,8 @@ struct Shape {
     kind: Kind,
     /// Stands for what it is: equal for two runs of the same code.
     key: u64,
+    /// The object was looked into before, elsewhere: its parts are there.
+    repeat: bool,
     parts: Vec<(Part, Shape)>,
 }
 
@@ -146,6 +148,7 @@ struct Connection {
     module: Option<ModuleId>,
     signal: Ref,
     function: Shape,
+    slots: Vec<Slot>,
 }
 
 #[derive(Clone)]
@@ -158,6 +161,7 @@ struct Timer {
     name: String,
     seconds: f64,
     repeats: bool,
+    slots: Vec<Slot>,
 }
 
 #[derive(Clone)]
@@ -167,6 +171,19 @@ struct Task {
     handle: Ref,
     coroutine: Ref,
     name: String,
+    slots: Vec<Slot>,
+}
+
+/// One of the things that a registered callable is about: the object of a method, a variable or a
+/// default value of a function, an argument of a coroutine. Two timers of the same method are told
+/// apart by them.
+#[derive(Clone)]
+struct Slot {
+    object: Ref,
+    /// What it was made of when the body ended.
+    key: u64,
+    /// An object with a life of its own, so that which one it is matters and not only its value.
+    thing: bool,
 }
 
 #[derive(Clone)]
@@ -210,6 +227,8 @@ struct Captured {
 
 /// A body that runs again.
 struct Replay {
+    /// The objects that there were before it began.
+    old: Rc<HashSet<u64>>,
     /// The window at which it stops.
     target: u32,
     runs: u32,
@@ -308,6 +327,18 @@ pub(crate) fn generation(vm: &Vm) -> u64 {
     state(&ctx(vm)).generation
 }
 
+/// The generation of a signal that `instance` gets now. One that a body which runs again gives to
+/// an object that there was counts as old as the object: the body does not connect or emit it.
+pub(crate) fn born_for(vm: &mut Vm, instance: &HostValue) -> u64 {
+    let id = vm.object_id(instance).unwrap_or_default();
+    let ctx = ctx(vm);
+    let state = state(&ctx);
+    match &state.replay {
+        Some(replay) if replay.old.contains(&id) => 0,
+        _ => state.generation,
+    }
+}
+
 /// Notes something that the running body registers.
 fn record(vm: &mut Vm, note: impl FnOnce(&mut Vm, Option<ModuleId>, &mut Registered)) {
     let ctx = ctx(vm);
@@ -333,14 +364,16 @@ fn function_name(vm: &mut Vm, function: &HostValue) -> String {
     }
 }
 
-/// `signal.connect(function)`: whether to connect now. A body that runs again only connects what
-/// it made itself; the rest is decided when it has run.
+/// `signal.connect(function)`: whether to connect now. A body that runs again only connects
+/// signals that it made itself, so that it goes as the first time; the rest is decided when it has
+/// run.
 pub(crate) fn connecting(vm: &mut Vm, signal: &HostValue, born: u64, function: &HostValue) -> bool {
     record(vm, |_, module, registered| {
         registered.connections.push(Connection {
             module,
             signal: Ref::Strong(signal.clone()),
             function: plain(function.clone()),
+            slots: Vec::new(),
         });
     });
     !(replaying(vm) && born < generation(vm))
@@ -364,6 +397,7 @@ pub(crate) fn timer(
             callee: plain(callee.clone()),
             seconds,
             repeats,
+            slots: Vec::new(),
         });
     });
 }
@@ -377,6 +411,7 @@ pub(crate) fn task(vm: &mut Vm, handle: &HostValue, id: Rc<Cell<TaskId>>, corout
             handle: Ref::Strong(handle.clone()),
             coroutine: Ref::Strong(coroutine.clone()),
             name: function_name(vm, coroutine),
+            slots: Vec::new(),
         });
     });
 }
@@ -733,12 +768,17 @@ impl Builder {
             key: key(vm, value, 0, &mut self.keys),
             class,
             kind,
+            repeat: false,
             parts: Vec::new(),
         };
         let Some(id) = id else {
             return shape;
         };
-        if depth >= DEPTH || !self.seen.insert(id) {
+        if depth >= DEPTH {
+            return shape;
+        }
+        if !self.seen.insert(id) {
+            shape.repeat = true;
             return shape;
         }
         let parts: Vec<(Part, HostValue)> = match kind {
@@ -799,6 +839,105 @@ impl Builder {
             })
             .collect()
     }
+}
+
+/// A slot for one value, as it is now.
+fn slot(vm: &mut Vm, value: HostValue) -> Slot {
+    let (kind, class) = kind_of(vm, &value);
+    let thing = matches!(
+        kind,
+        Kind::Node
+            | Kind::Signal
+            | Kind::App
+            | Kind::Instance
+            | Kind::List
+            | Kind::Dict
+            | Kind::Set
+            | Kind::Other
+    );
+    let key = match kind {
+        Kind::Instance => {
+            let mut attributes: Vec<(String, u64)> = vm
+                .instance_attributes(&value)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(name, value)| (name, key_of(vm, &value)))
+                .collect();
+            attributes.sort_unstable();
+            hash_of((class, attributes))
+        }
+        Kind::Node => {
+            let shared = ctx(vm).shared.clone();
+            let name = node_id(vm, &value).map(|id| node::name(&shared, id));
+            hash_of((class, name))
+        }
+        _ => key_of(vm, &value),
+    };
+    Slot {
+        object: Ref::Strong(value),
+        key,
+        thing,
+    }
+}
+
+/// What a callable, or a coroutine that has not started, is about.
+fn slots(vm: &mut Vm, callable: &HostValue) -> Vec<Slot> {
+    let values: Vec<HostValue> = match kind_of(vm, callable).0 {
+        Kind::Method => vm.get_attr(callable, "__self__").into_iter().collect(),
+        Kind::Function => {
+            let mut values: Vec<HostValue> = vm
+                .closure_cells(callable)
+                .into_iter()
+                .filter(|(name, ..)| name != "__class__")
+                .filter_map(|(_, _, content)| content)
+                .collect();
+            if let Ok(defaults) = vm.get_attr(callable, "__defaults__")
+                && matches!(defaults, HostValue::Object(_))
+            {
+                values.extend(vm.items(&defaults).unwrap_or_default());
+            }
+            values
+        }
+        Kind::Instance => vec![callable.clone()],
+        _ => match vm.coroutine_locals(callable) {
+            Some(locals) => locals,
+            // A method of a list or of the like.
+            None => vm.get_attr(callable, "__self__").into_iter().collect(),
+        },
+    };
+    values.into_iter().map(|value| slot(vm, value)).collect()
+}
+
+/// The identifiers of every object that these shapes hold.
+fn reach(vm: &mut Vm, shape: &Shape, found: &mut HashSet<u64>) {
+    if let Some(value) = shape.object.get(vm)
+        && let Some(id) = vm.object_id(&value)
+    {
+        found.insert(id);
+    }
+    for (_, part) in &shape.parts {
+        reach(vm, part, found);
+    }
+}
+
+/// As [`reach`], for all that a body made.
+fn reach_all(vm: &mut Vm, globals: &[(String, Shape)], nodes: &[NodeShape]) -> HashSet<u64> {
+    let mut found = HashSet::new();
+    for (_, shape) in globals {
+        reach(vm, shape, &mut found);
+    }
+    for node in nodes {
+        if let Some(object) = node.object.get(vm) {
+            found.extend(vm.object_id(&object));
+        }
+        for (_, shape) in &node.properties {
+            reach(vm, shape, &mut found);
+        }
+        for (_, shape) in &node.attributes {
+            reach(vm, shape, &mut found);
+        }
+    }
+    found
 }
 
 /// The names of the properties of a node object that a script can set.
@@ -936,15 +1075,25 @@ fn seal(vm: &mut Vm, registered: &mut Registered) {
         }
         shape.weaken(vm);
     };
+    let about = |vm: &mut Vm, of: &Ref| {
+        let mut found = of.get(vm).map(|of| slots(vm, &of)).unwrap_or_default();
+        for slot in &mut found {
+            slot.object.weaken(vm);
+        }
+        found
+    };
     for connection in &mut registered.connections {
+        connection.slots = about(vm, &connection.function.object);
         callee(vm, &mut connection.function);
         connection.signal.weaken(vm);
     }
     for timer in &mut registered.timers {
+        timer.slots = about(vm, &timer.callee.object);
         callee(vm, &mut timer.callee);
         timer.handle.weaken(vm);
     }
     for task in &mut registered.tasks {
+        task.slots = about(vm, &task.coroutine);
         task.handle.weaken(vm);
         task.coroutine.weaken(vm);
     }
@@ -1168,6 +1317,7 @@ fn reload_module(vm: &mut Vm, id: ModuleId) -> Result<Option<Reloaded>, Failed> 
             _ => u32::MAX,
         };
         state.replay = Some(Replay {
+            old: Rc::new(old_objects.clone()),
             target,
             runs: 0,
             captured: None,
@@ -1179,10 +1329,12 @@ fn reload_module(vm: &mut Vm, id: ModuleId) -> Result<Option<Reloaded>, Failed> 
     }
     ledger::begin(&ctx.shared, true);
     let ran = {
-        let _deadline = ctx.watchdog.scope(10);
+        let _deadline = ctx.watchdog.scope(3);
         vm.run_body(id, &program, &shown, &source)
     };
     drop(ledger::end(&ctx.shared));
+    // What the body opened for writing and keeps was never a file it could write.
+    vm.seal_discarded_files();
     if let Some(now) = &now {
         let _ = vm.set_random_state(now);
     }
@@ -1203,6 +1355,16 @@ fn reload_module(vm: &mut Vm, id: ModuleId) -> Result<Option<Reloaded>, Failed> 
             return Err((error, fatal));
         }
         _ => {}
+    }
+    // Nothing has changed yet: what cannot be applied whole is not applied at all.
+    if let Some(why) = refusal(vm, id, &globals) {
+        vm.restore_globals(&globals);
+        discard(vm, &recording);
+        let report = format!(
+            "reload: {shown} was not applied, and the program is as it was ({why}). Press F5 to \
+             start it again with the change, or take the change back and save.\n"
+        );
+        return Err((static_error(report, &shown, None), false));
     }
     let mut merge = Merge::new(old_objects);
     // A body that no longer reaches its window did not make its world again: nothing can be said
@@ -1239,9 +1401,60 @@ fn reload_module(vm: &mut Vm, id: ModuleId) -> Result<Option<Reloaded>, Failed> 
     }
 }
 
+/// Why the classes that the new body wrote cannot take the place of those there are.
+fn refusal(vm: &mut Vm, id: ModuleId, globals: &Globals) -> Option<String> {
+    let ctx = ctx(vm);
+    let shapes = state(&ctx)
+        .modules
+        .iter()
+        .find(|m| m.id == id)
+        .map(|m| m.globals.clone())
+        .unwrap_or_default();
+    for (name, new) in vm.globals(id) {
+        let Some(info) = vm.class_info(&new) else {
+            continue;
+        };
+        let live = vm.snapshot_value(globals, &name);
+        let made = shapes.iter().find(|(n, _)| *n == name);
+        let made = made.and_then(|(_, shape)| shape.object.get(vm));
+        for old in made.into_iter().chain(live) {
+            if vm
+                .class_info(&old)
+                .is_some_and(|o| o.qualname == info.qualname)
+                && let Some(why) = vm.patch_refusal(&old, &new)
+            {
+                return Some(why);
+            }
+        }
+    }
+    None
+}
+
+/// The files that a missing module of an error would be, so that writing one tries again.
+fn would_be(state: &Inner, error: &ScriptError) -> Vec<PathBuf> {
+    let Some(root) = state.main_file.as_deref().and_then(Path::parent) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for rest in error.message.split("No module named '").skip(1) {
+        let Some((name, _)) = rest.split_once('\'') else {
+            continue;
+        };
+        let path = root.join(name.replace('.', "/"));
+        found.push(path.with_extension("tern"));
+        found.push(path.join("__init__.tern"));
+    }
+    found
+}
+
 /// Files that an error names and that are not modules yet, such as one that does not compile.
 fn remember_files(ctx: &Ctx, error: &ScriptError) {
     let mut state = state(ctx);
+    for file in would_be(&state, error) {
+        if !state.extra.contains(&file) {
+            state.extra.push(file);
+        }
+    }
     for frame in &error.frames {
         let file = real(Path::new(&frame.file));
         let known = state.modules.iter().any(|m| m.file == file);
@@ -1301,6 +1514,22 @@ struct Merge {
     error: Option<ScriptError>,
     /// Data and names stay as they are; only functions and classes are taken.
     code_only: bool,
+    /// What the console is told.
+    notes: Vec<String>,
+    /// Old objects that a new one already gives way to: one stands for no more than one.
+    claimed: HashSet<u64>,
+    /// What the new body put in globals whose statements were edited.
+    edited: HashSet<u64>,
+    /// The shape with its parts of each old object.
+    full: HashMap<u64, Shape>,
+    /// What the old body and the new one hold in globals and nodes.
+    reach_old: HashSet<u64>,
+    reach_new: HashSet<u64>,
+    /// Items of lists and dictionaries that follow an edit.
+    items: Vec<(HostValue, HostValue, HostValue)>,
+    /// Which old timer and task each new one goes on as.
+    timer_matches: Vec<Option<usize>>,
+    task_matches: Vec<Option<usize>>,
 }
 
 impl Merge {
@@ -1324,6 +1553,15 @@ impl Merge {
             removed: Vec::new(),
             error: None,
             code_only: false,
+            notes: Vec::new(),
+            claimed: HashSet::new(),
+            edited: HashSet::new(),
+            full: HashMap::new(),
+            reach_old: HashSet::new(),
+            reach_new: HashSet::new(),
+            items: Vec::new(),
+            timer_matches: Vec::new(),
+            task_matches: Vec::new(),
         }
     }
 
@@ -1341,9 +1579,13 @@ impl Merge {
         if from == to || self.old.contains(&from) || self.paired.contains_key(&from) {
             return;
         }
-        if vm.class_name(new) != vm.class_name(old) {
+        if vm.class_name(new) != vm.class_name(old)
+            || self.claimed.contains(&to)
+            || !vm.substitutable(new, old)
+        {
             return;
         }
+        self.claimed.insert(to);
         self.paired.insert(from, to);
         self.pairs.push((new.clone(), old.clone()));
         if crate::time::signal_born(vm, old).is_some() {
@@ -1364,24 +1606,76 @@ impl Merge {
         paired.is_some() && counterpart.is_some() && paired != counterpart
     }
 
+    /// The shape with its parts of what `shape` stands for.
+    fn whole(&self, vm: &mut Vm, shape: &Shape) -> Shape {
+        let id = shape.object.get(vm).and_then(|o| vm.object_id(&o));
+        match id
+            .filter(|_| shape.repeat)
+            .and_then(|id| self.full.get(&id))
+        {
+            Some(full) => full.clone(),
+            None => shape.clone(),
+        }
+    }
+
+    /// Whether `new` was made from something else than what `old` stands for.
+    fn made_differently(&self, vm: &mut Vm, new: &HostValue, old: &Shape) -> bool {
+        match old.kind {
+            Kind::Instance => {
+                let mut now: Vec<(String, u64)> = vm
+                    .instance_attributes(new)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(name, value)| (name, key_of(vm, &value)))
+                    .collect();
+                let mut had: Vec<(String, u64)> = old
+                    .parts
+                    .iter()
+                    .filter_map(|(part, shape)| match part {
+                        Part::Attribute(name) => Some((name.clone(), shape.key)),
+                        _ => None,
+                    })
+                    .collect();
+                now.sort_unstable();
+                had.sort_unstable();
+                now != had
+            }
+            Kind::Function => {
+                let cells = vm.closure_cells(new);
+                cells.into_iter().any(|(name, _, content)| {
+                    let had = old.part(&Part::Cell(name)).map(|shape| shape.key);
+                    content.is_some_and(|c| had.is_some_and(|had| key_of(vm, &c) != had))
+                })
+            }
+            Kind::Node => false,
+            _ => key_of(vm, new) != old.key,
+        }
+    }
+
     /// `new` was made where the body made `old` before: the old one goes on in its place, and takes
-    /// from the new one what was edited.
-    fn reconcile(&mut self, vm: &mut Vm, new: &HostValue, old: &Shape) {
+    /// from the new one what was edited. True when it must not: `new` is what an edited statement
+    /// made, and takes the place of `old` wherever the program still has what the body put there.
+    fn reconcile(&mut self, vm: &mut Vm, new: &HostValue, old: &Shape) -> bool {
         if !self.fresh(vm, new) {
-            return;
+            return false;
         }
         let Some(target) = old.object.get(vm) else {
-            return;
+            return false;
         };
         let (kind, class) = kind_of(vm, new);
         if kind != old.kind || class != old.class {
-            return;
+            return false;
         }
         let Some(id) = vm.object_id(new) else {
-            return;
+            return false;
         };
+        let full = self.whole(vm, old);
+        let old = &full;
+        if self.edited.contains(&id) && self.made_differently(vm, new, old) {
+            return true;
+        }
         if !self.visited.insert(id) {
-            return;
+            return false;
         }
         match kind {
             Kind::Function => self.adopt(vm, &target, new, old),
@@ -1400,7 +1694,7 @@ impl Merge {
             }
             Kind::Instance => {
                 if key_of(vm, new) != old.key {
-                    return;
+                    return false;
                 }
                 self.pair(vm, new, &target);
                 self.class_signals(vm, new, &target);
@@ -1422,19 +1716,54 @@ impl Merge {
                         .collect();
                     self.lists.push((new.clone(), target.clone(), had));
                 }
+                let now = vm.items(&target).unwrap_or_default();
+                let mut follows = false;
                 let items = vm.items(new).unwrap_or_default();
                 for (at, item) in items.iter().enumerate() {
-                    if let Some(part) = old.part(&Part::Item(at)) {
-                        self.reconcile(vm, item, part);
+                    let Some(part) = old.part(&Part::Item(at)) else {
+                        continue;
+                    };
+                    if !self.reconcile(vm, item, part) {
+                        continue;
+                    }
+                    follows = true;
+                    let Some(had) = part.object.get(vm) else {
+                        continue;
+                    };
+                    let there = now.get(at).is_some_and(|o| vm.identical(o, &had));
+                    let found = match there {
+                        true => Some(at),
+                        false => now.iter().position(|o| vm.identical(o, &had)),
+                    };
+                    if kind == Kind::List
+                        && let Some(found) = found
+                    {
+                        let key = HostValue::Int(found as i64);
+                        self.items.push((target.clone(), key, item.clone()));
                     }
                 }
+                // A tuple cannot be changed: it follows as a whole.
+                return follows && kind == Kind::Tuple;
             }
             Kind::Dict => {
                 self.pair(vm, new, &target);
+                let now = vm.dict_entries(&target).unwrap_or_default();
                 for (k, v) in vm.dict_entries(new).unwrap_or_default() {
-                    let entry = Part::Entry(key_of(vm, &k));
-                    if let Some(part) = old.part(&entry) {
-                        self.reconcile(vm, &v, part);
+                    let at = key_of(vm, &k);
+                    let Some(part) = old.part(&Part::Entry(at)) else {
+                        continue;
+                    };
+                    if !self.reconcile(vm, &v, part) {
+                        continue;
+                    }
+                    let Some(had) = part.object.get(vm) else {
+                        continue;
+                    };
+                    let live = now
+                        .iter()
+                        .any(|(key, value)| key_of(vm, key) == at && vm.identical(value, &had));
+                    if live {
+                        self.items.push((target.clone(), k, v));
                     }
                 }
             }
@@ -1461,11 +1790,28 @@ impl Merge {
             }
             Kind::Plain | Kind::Other => {}
         }
+        false
+    }
+
+    /// [`Merge::reconcile`] for a reference that `live` says the program still has.
+    fn follows(&mut self, vm: &mut Vm, new: &HostValue, old: &Shape, live: &HostValue) -> bool {
+        self.reconcile(vm, new, old)
+            && old
+                .object
+                .get(vm)
+                .is_some_and(|had| vm.identical(&had, live))
     }
 
     /// Puts the code of the function `new` into `target`, which goes on with its variables.
     fn adopt(&mut self, vm: &mut Vm, target: &HostValue, new: &HostValue, old: &Shape) {
         if function_name(vm, target) != function_name(vm, new) {
+            return;
+        }
+        // Code goes into one function from one other.
+        if vm
+            .object_id(target)
+            .is_some_and(|id| self.claimed.contains(&id))
+        {
             return;
         }
         let before = vm.closure_cells(target);
@@ -1489,6 +1835,10 @@ impl Merge {
                 Some(part) => {
                     if self.fresh_or_plain(vm, &content) && self.differs(vm, &content, part) {
                         // The body gives the variable something else than it did: it was edited.
+                        self.cells.push((kept.clone(), content));
+                    } else if let Some(now) = now
+                        && self.follows(vm, &content, part, now)
+                    {
                         self.cells.push((kept.clone(), content));
                     } else {
                         self.reconcile(vm, &content, part);
@@ -1521,6 +1871,10 @@ impl Merge {
             match before.iter().find(|(n, _)| *n == name) {
                 Some((_, shape)) => {
                     if self.differs(vm, &value, shape) {
+                        self.attributes.push((target.clone(), name, value));
+                    } else if let Some((_, live)) = had.iter().find(|(n, _)| *n == name)
+                        && self.follows(vm, &value, shape, live)
+                    {
                         self.attributes.push((target.clone(), name, value));
                     } else {
                         self.reconcile(vm, &value, shape);
@@ -1565,6 +1919,20 @@ impl Merge {
         }
     }
 
+    /// Notes where the parts of each old object are.
+    fn index(&mut self, vm: &mut Vm, shape: &Shape) {
+        if !shape.repeat
+            && !shape.parts.is_empty()
+            && let Some(value) = shape.object.get(vm)
+            && let Some(id) = vm.object_id(&value)
+        {
+            self.full.entry(id).or_insert_with(|| shape.clone());
+        }
+        for (_, part) in &shape.parts {
+            self.index(vm, part);
+        }
+    }
+
     /// The globals of a module: keeps or takes back each one.
     fn globals(&mut self, vm: &mut Vm, id: ModuleId, globals: &Globals, prints: &Fingerprints) {
         let ctx = ctx(vm);
@@ -1575,6 +1943,19 @@ impl Merge {
                 None => return,
             }
         };
+        for (_, shape) in &shapes {
+            self.index(vm, shape);
+        }
+        // What the edited statements made, before anything is paired.
+        let mut edited = Builder::default();
+        for (name, new) in vm.globals(id) {
+            let written = before.names.get(&name) != prints.names.get(&name);
+            let code = prints.functions.contains_key(&name) || prints.classes.contains_key(&name);
+            if written && !code && !set_by_the_machine(&name) {
+                let shape = edited.shape(vm, &new, 0);
+                reach(vm, &shape, &mut self.edited);
+            }
+        }
         for (name, new) in vm.globals(id) {
             if set_by_the_machine(&name) {
                 continue;
@@ -1589,23 +1970,44 @@ impl Merge {
             let same_source = before.names.get(&name) == prints.names.get(&name);
             let ((was, _), (is, _)) = (kind_of(vm, &old), kind_of(vm, &new));
             let fresh = self.fresh(vm, &new);
+            // What the body made the last time: the code goes into that, whatever the program has
+            // put in the global since.
+            let made = shape.and_then(|shape| shape.object.get(vm));
+            let defined = prints.functions.contains_key(&name);
+            // A function that an edited statement made otherwise, such as `make(2)` for `make(1)`,
+            // is not taken for the one that another global has.
+            let other = !defined
+                && is == Kind::Function
+                && vm
+                    .object_id(&new)
+                    .is_some_and(|id| self.edited.contains(&id))
+                && shape.is_some_and(|shape| {
+                    let full = self.whole(vm, shape);
+                    self.made_differently(vm, &new, &full)
+                });
             if was == Kind::Class && is == Kind::Class && fresh {
-                if self.patch(vm, &old, &new, &before, prints) {
+                let made = made.clone().unwrap_or_else(|| old.clone());
+                if self.patch(vm, &made, &new, &before, prints) {
                     vm.restore_global(globals, &name);
                     continue;
                 }
-            } else if was == Kind::Function
-                && is == Kind::Function
-                && fresh
-                && (same_source || prints.functions.contains_key(&name))
-                && function_name(vm, &old) == function_name(vm, &new)
-            {
-                let mut shape = shape.cloned().unwrap_or_default();
-                shape.object = Ref::Strong(old.clone());
-                self.visited.extend(vm.object_id(&new));
-                self.adopt(vm, &old, &new, &shape);
-                vm.restore_global(globals, &name);
-                continue;
+            } else if is == Kind::Function && fresh && !other && (same_source || defined) {
+                let named = function_name(vm, &new);
+                let target = match made.clone() {
+                    Some(made) if function_name(vm, &made) == named => Some(made),
+                    // A `def` whose function is gone: the one of its name that is there.
+                    _ => (defined && was == Kind::Function && function_name(vm, &old) == named)
+                        .then(|| old.clone()),
+                };
+                if let Some(target) = target {
+                    let shape = shape.map(|shape| self.whole(vm, shape));
+                    let mut shape = shape.unwrap_or_default();
+                    shape.object = Ref::Strong(target.clone());
+                    self.visited.extend(vm.object_id(&new));
+                    self.adopt(vm, &target, &new, &shape);
+                    vm.restore_global(globals, &name);
+                    continue;
+                }
             }
             if self.code_only {
                 vm.restore_global(globals, &name);
@@ -1616,16 +2018,32 @@ impl Merge {
                 self.pair(vm, &new, &old);
                 continue;
             }
+            // A file that the body opened while it ran again cannot be written: the one that the
+            // program has goes on.
+            if vm.is_sealed_file(&new) {
+                vm.restore_global(globals, &name);
+                if !same_source {
+                    self.notes.push(format!(
+                        "reload: `{name}` keeps the file that is open; F5 opens the new one"
+                    ));
+                }
+                continue;
+            }
             let remade = is_resource(vm, &new, 0)
                 && shape.is_some_and(|shape| key_of(vm, &new) != shape.key);
             if !same_source || remade {
                 continue;
             }
-            vm.restore_global(globals, &name);
             match shape {
-                Some(shape) if shape.object.get(vm).is_some() => self.reconcile(vm, &new, shape),
+                Some(shape) if shape.object.get(vm).is_some() => {
+                    if !self.follows(vm, &new, shape, &old) {
+                        vm.restore_global(globals, &name);
+                        self.reconcile(vm, &new, shape);
+                    }
+                }
                 // What the body made then is gone: what is there now takes its place.
                 _ => {
+                    vm.restore_global(globals, &name);
                     if was == is && matches!(is, Kind::Instance | Kind::List | Kind::Dict) {
                         self.pair(vm, &new, &old);
                     }
@@ -1751,6 +2169,14 @@ impl Merge {
     /// Brings the trees of the running apps up to what the body made this time.
     fn tree(&mut self, vm: &mut Vm, old: &[NodeShape], new: &[NodeShape]) {
         let shared = ctx(vm).shared.clone();
+        for node in old {
+            for (_, shape) in node.properties.iter() {
+                self.index(vm, shape);
+            }
+            for (_, shape) in &node.attributes {
+                self.index(vm, shape);
+            }
+        }
         let matched = self.match_nodes(vm, old, new);
         let targets: Vec<Option<HostValue>> = matched
             .iter()
@@ -1776,11 +2202,12 @@ impl Merge {
                 let Some((_, shape)) = before.properties.iter().find(|(p, _)| p == name) else {
                     continue;
                 };
-                if self.differs(vm, &value, shape) {
+                let live = vm.get_attr(target, name).ok();
+                if self.differs(vm, &value, shape)
+                    || live.is_some_and(|live| self.follows(vm, &value, shape, &live))
+                {
                     self.attributes
                         .push((target.clone(), name.to_string(), value));
-                } else {
-                    self.reconcile(vm, &value, shape);
                 }
             }
             let attributes: Vec<(&str, &Shape)> = before
@@ -1915,6 +2342,16 @@ impl Merge {
                 }
             }
         }
+        let kept = state(&ctx)
+            .modules
+            .iter()
+            .find(|m| m.id == id)
+            .map(|m| m.globals.clone());
+        self.reach_old = reach_all(vm, &kept.unwrap_or_default(), &body.nodes);
+        self.reach_new = match &captured {
+            Some(captured) => reach_all(vm, &captured.body.globals, &captured.body.nodes),
+            None => HashSet::new(),
+        };
         let mut next = None;
         if let Some(captured) = captured {
             let Captured {
@@ -1940,7 +2377,7 @@ impl Merge {
             }
             next = Some(new);
         }
-        self.callables(vm, id, &applied, &recording);
+        self.callables(vm, id, &applied, &mut recording);
         reloaded.args = args_changed;
         self.apply(vm, &ctx);
         self.registrations(vm, id, &mut applied, &mut recording, &before, prints);
@@ -1989,7 +2426,16 @@ impl Merge {
             .map(|m| m.prints.clone())
             .unwrap_or_default();
         let registered = state(&ctx).applied.clone();
-        self.callables(vm, id, &registered, &recording);
+        let kept = state(&ctx)
+            .modules
+            .iter()
+            .find(|m| m.id == id)
+            .map(|m| m.globals.clone());
+        self.reach_old = reach_all(vm, &kept.unwrap_or_default(), &[]);
+        let made = Builder::default().globals(vm, id);
+        self.reach_new = reach_all(vm, &made, &[]);
+        drop(made);
+        self.callables(vm, id, &registered, &mut recording);
         let shapes = {
             let mut shapes = Builder::default().globals(vm, id);
             self.apply(vm, &ctx);
@@ -2022,6 +2468,14 @@ impl Merge {
             if let Err(error) = vm.set_attr(&target, &name, &value) {
                 tracing::warn!("reload: {name}: {}", error.message);
             }
+        }
+        for (container, key, value) in std::mem::take(&mut self.items) {
+            if let Err(error) = vm.write_item(&container, &key, &value) {
+                tracing::warn!("reload: {}", error.message);
+            }
+        }
+        for note in std::mem::take(&mut self.notes) {
+            console::write_error(&ctx.shared, &format!("{note}\n"));
         }
         for (from, to) in std::mem::take(&mut self.contents) {
             node::copy_content(&shared, from, to);
@@ -2100,56 +2554,163 @@ impl Merge {
         }
     }
 
-    /// Gives the functions that were registered the new code, as those of the body that stand for
-    /// them: the ones that a module's global does not name, such as those written inside a
-    /// function. The handles of timers and tasks that there were go on too.
-    fn callables(&mut self, vm: &mut Vm, id: ModuleId, old: &Registered, new: &Registered) {
+    /// Which of the old callables each new one is: first by what it is about, so that the timer
+    /// of one object never goes on as that of another.
+    fn match_calls(&self, vm: &mut Vm, old: &[Call], new: &[Call]) -> Vec<Option<usize>> {
+        let ids = |vm: &mut Vm, call: &Call| -> Vec<Option<u64>> {
+            call.slots
+                .iter()
+                .map(|slot| slot.object.get(vm).and_then(|o| vm.object_id(&o)))
+                .collect()
+        };
+        let had: Vec<Vec<Option<u64>>> = old.iter().map(|call| ids(vm, call)).collect();
+        let has: Vec<Vec<Option<u64>>> = new.iter().map(|call| ids(vm, call)).collect();
+        // Whether a slot of a new call is that of an old one. `loose` also takes, for one that is
+        // held by nothing but the call, one like it that nothing else holds either.
+        let same = |n: &Slot, id: Option<u64>, o: &Slot, of: Option<u64>, loose: bool| {
+            if !n.thing {
+                return !o.thing && n.key == o.key;
+            }
+            let Some(id) = id.filter(|_| o.thing) else {
+                return false;
+            };
+            let counterpart = match self.paired.get(&id) {
+                Some(&to) => Some(to),
+                None => self.old.contains(&id).then_some(id),
+            };
+            if counterpart.is_some() && counterpart == of {
+                return true;
+            }
+            if !loose || n.key != o.key {
+                return false;
+            }
+            match of {
+                // What was is gone: it can only be this one.
+                None => true,
+                Some(of) => {
+                    counterpart.is_none()
+                        && !self.reach_new.contains(&id)
+                        && !self.reach_old.contains(&of)
+                }
+            }
+        };
+        let mut taken = vec![false; old.len()];
+        let mut found = vec![None; new.len()];
+        for (loose, timed) in [(false, true), (false, false), (true, true), (true, false)] {
+            for (n, call) in new.iter().enumerate() {
+                if found[n].is_some() {
+                    continue;
+                }
+                let at = old.iter().enumerate().position(|(o, was)| {
+                    !taken[o]
+                        && was.name == call.name
+                        && was.repeats == call.repeats
+                        && (!timed || was.seconds == call.seconds)
+                        && was.slots.len() == call.slots.len()
+                        && (0..call.slots.len()).all(|at| {
+                            let (a, b) = (&call.slots[at], &was.slots[at]);
+                            same(a, has[n][at], b, had[o][at], loose)
+                        })
+                });
+                if let Some(at) = at {
+                    (found[n], taken[at]) = (Some(at), true);
+                }
+            }
+        }
+        found
+    }
+
+    /// Finds which of the old timers, tasks and connections each new one is, and gives their
+    /// functions the new code: the ones that a module's global does not name, such as those
+    /// written inside a function. The handles of timers and tasks that there were go on too.
+    fn callables(&mut self, vm: &mut Vm, id: ModuleId, old: &Registered, new: &mut Registered) {
         let mine = |module: &Option<ModuleId>| *module == Some(id);
+        for timer in &mut new.timers {
+            if let Some(callee) = timer.callee.object.get(vm) {
+                timer.slots = slots(vm, &callee);
+            }
+        }
+        for task in &mut new.tasks {
+            if let Some(coroutine) = task.coroutine.get(vm) {
+                task.slots = slots(vm, &coroutine);
+            }
+        }
+        for connection in &mut new.connections {
+            if let Some(function) = connection.function.object.get(vm) {
+                connection.slots = slots(vm, &function);
+            }
+        }
+
         let timers: Vec<&Timer> = old.timers.iter().filter(|t| mine(&t.module)).collect();
-        let news: Vec<&Timer> = new.timers.iter().filter(|t| mine(&t.module)).collect();
-        for (new, found) in news.iter().zip(match_timers(&timers, &news)) {
-            let Some(old) = found.map(|at| timers[at]) else {
+        let calls: Vec<Call> = timers.iter().map(|t| Call::timer(t)).collect();
+        let news: Vec<Call> = new.timers.iter().map(Call::timer).collect();
+        self.timer_matches = self.match_calls(vm, &calls, &news);
+        for (new, found) in new.timers.iter().zip(self.timer_matches.clone()) {
+            let Some(old) = found.map(|at| timers[at]).filter(|_| mine(&new.module)) else {
                 continue;
             };
-            if let Some(callee) = new.callee.object.get(vm) {
-                self.reconcile(vm, &callee, &old.callee);
+            let callee = (new.callee.object.get(vm), old.callee.object.get(vm));
+            if let (Some(callee), Some(_)) = callee {
+                self.code(vm, &callee, &old.callee);
             }
             if let (Some(a), Some(b)) = (old.handle.get(vm), new.handle.get(vm)) {
                 self.pair(vm, &b, &a);
             }
         }
-        let mut tasks: Vec<&Task> = old.tasks.iter().filter(|t| mine(&t.module)).collect();
-        for new in new.tasks.iter().filter(|t| mine(&t.module)) {
-            if let Some(at) = tasks.iter().position(|t| t.name == new.name) {
-                let old = tasks.remove(at);
-                if let (Some(a), Some(b)) = (old.handle.get(vm), new.handle.get(vm)) {
-                    self.pair(vm, &b, &a);
-                }
+
+        let tasks: Vec<&Task> = old.tasks.iter().filter(|t| mine(&t.module)).collect();
+        let calls: Vec<Call> = tasks.iter().map(|t| Call::task(t)).collect();
+        let news: Vec<Call> = new.tasks.iter().map(Call::task).collect();
+        self.task_matches = self.match_calls(vm, &calls, &news);
+        for (new, found) in new.tasks.iter().zip(self.task_matches.clone()) {
+            let Some(old) = found.map(|at| tasks[at]).filter(|_| mine(&new.module)) else {
+                continue;
+            };
+            if let (Some(a), Some(b)) = (old.handle.get(vm), new.handle.get(vm)) {
+                self.pair(vm, &b, &a);
             }
         }
-        let functions = |vm: &mut Vm, list: &[Connection]| -> Vec<(String, Shape)> {
-            list.iter()
-                .filter(|c| mine(&c.module))
-                .filter_map(|c| {
-                    let function = c.function.object.get(vm)?;
-                    Some((function_name(vm, &function), c.function.clone()))
-                })
-                .collect()
-        };
-        let mut connected = functions(vm, &old.connections);
-        for (name, shape) in functions(vm, &new.connections) {
-            if let Some(at) = connected.iter().position(|(n, _)| *n == name) {
-                let (_, old) = connected.remove(at);
-                if let Some(function) = shape.object.get(vm) {
-                    self.reconcile(vm, &function, &old);
-                }
+
+        let connections: Vec<&Connection> =
+            old.connections.iter().filter(|c| mine(&c.module)).collect();
+        let calls: Vec<Call> = connections
+            .iter()
+            .map(|c| Call::connection(vm, c))
+            .collect();
+        let news: Vec<Call> = new
+            .connections
+            .iter()
+            .map(|c| Call::connection(vm, c))
+            .collect();
+        for (new, found) in new
+            .connections
+            .iter()
+            .zip(self.match_calls(vm, &calls, &news))
+        {
+            let Some(old) = found
+                .map(|at| connections[at])
+                .filter(|_| mine(&new.module))
+            else {
+                continue;
+            };
+            if let Some(function) = new.function.object.get(vm) {
+                self.code(vm, &function, &old.function);
             }
         }
+
         if let (Some((_, old)), Some((module, new))) = (&old.on_resize, &new.on_resize)
             && mine(module)
             && let Some(function) = new.object.get(vm)
         {
-            self.reconcile(vm, &function, old);
+            self.code(vm, &function, old);
+        }
+    }
+
+    /// The new code of a registered callable, for the old one. A method has it from its class, and
+    /// the objects of two methods are not taken for one another because they were registered alike.
+    fn code(&mut self, vm: &mut Vm, new: &HostValue, old: &Shape) {
+        if old.kind == Kind::Function {
+            self.reconcile(vm, new, old);
         }
     }
 
@@ -2218,45 +2779,64 @@ impl Merge {
             .into_iter()
             .partition(|t| t.module == Some(id));
         let mut kept = others;
-        let timers = std::mem::take(&mut new.timers);
-        let found = match_timers(
-            &mine.iter().collect::<Vec<_>>(),
-            &timers.iter().collect::<Vec<_>>(),
-        );
         let mut old_timers: Vec<Option<Timer>> = mine.drain(..).map(Some).collect();
-        for (mut timer, found) in timers.into_iter().zip(found) {
+        let timers = std::mem::take(&mut new.timers);
+        for (n, mut timer) in timers.into_iter().enumerate() {
             let Some(callee) = timer.callee.object.get(vm) else {
                 continue;
             };
-            let old = found.and_then(|at| old_timers[at].take());
+            let found = self.timer_matches.get(n).copied().flatten();
+            let old = found
+                .filter(|_| timer.module == Some(id))
+                .and_then(|at| old_timers[at].take());
             // One that the program cancelled, or that has had its turn, is left as it is: only one
             // that ended with an error is made again.
             let goes_on = old.as_ref().is_some_and(|old| {
                 old.seconds == timer.seconds && !time::timer_failed(shared, old.id.get())
             });
+            // What it calls stays that of the object it was about.
+            let kept_callee = old.as_ref().and_then(|old| old.callee.object.get(vm));
             match &old {
                 Some(old) if goes_on => {
                     timer.id.set(old.id.get());
                     timer.id = old.id.clone();
                     timer.handle = old.handle.clone();
                 }
+                // What it was about is gone: so is the timer.
+                Some(old) if kept_callee.is_none() => {
+                    timer.id.set(old.id.get());
+                    timer.id = old.id.clone();
+                }
                 _ => {
                     if let Some(old) = &old {
                         time::cancel_timer(shared, old.id.get());
                     }
+                    let called = kept_callee.clone().unwrap_or_else(|| callee.clone());
                     time::install_timer(
                         shared,
                         timer.id.get(),
                         timer.seconds,
                         timer.repeats,
-                        Obj::new(callee.clone()),
+                        Obj::new(called),
                     );
                 }
             }
-            // The old object has the new code, and the script's own handle gives way with it.
+            let callee = match old {
+                Some(old) => {
+                    // The same objects, as the body made them this time.
+                    for (slot, was) in timer.slots.iter_mut().zip(old.slots) {
+                        slot.object = was.object;
+                    }
+                    kept_callee.unwrap_or(callee)
+                }
+                None => callee,
+            };
             timer.callee = Builder::default().shape(vm, &callee, 0);
             timer.callee.weaken(vm);
             timer.handle.weaken(vm);
+            for slot in &mut timer.slots {
+                slot.object.weaken(vm);
+            }
             kept.push(timer);
         }
         let left = old_timers.into_iter().flatten();
@@ -2287,9 +2867,12 @@ impl Merge {
             .into_iter()
             .partition(|t| t.module == Some(id));
         let mut kept = others;
-        for mut task in std::mem::take(&mut new.tasks) {
-            let found = mine.iter().position(|t| t.name == task.name);
-            let old = found.map(|at| mine.remove(at));
+        let mut mine_at: Vec<Option<Task>> = mine.drain(..).map(Some).collect();
+        for (n, mut task) in std::mem::take(&mut new.tasks).into_iter().enumerate() {
+            let found = self.task_matches.get(n).copied().flatten();
+            let old = found
+                .filter(|_| task.module == Some(id))
+                .and_then(|at| mine_at[at].take());
             let Some(coroutine) = task.coroutine.get(vm) else {
                 continue;
             };
@@ -2298,6 +2881,13 @@ impl Merge {
                 Some(old) if unchanged && !time::task_failed(&shared, old.id.get()) => {
                     let _ = vm.close(&coroutine);
                     task.id.set(old.id.get());
+                    let mut old = old;
+                    // The same objects, as the body made them this time.
+                    if old.slots.len() == task.slots.len() {
+                        for (slot, now) in old.slots.iter_mut().zip(&task.slots) {
+                            slot.key = now.key;
+                        }
+                    }
                     kept.push(old);
                 }
                 old => {
@@ -2309,11 +2899,14 @@ impl Merge {
                     time::install_task(&shared, task.id.get(), Obj::new(coroutine));
                     task.handle.weaken(vm);
                     task.coroutine.weaken(vm);
+                    for slot in &mut task.slots {
+                        slot.object.weaken(vm);
+                    }
                     kept.push(task);
                 }
             }
         }
-        for old in mine {
+        for old in mine_at.into_iter().flatten() {
             if whole {
                 let cancelled = time::cancel_task(&shared, &mut TernHost::new(vm), old.id.get());
                 self.note(cancelled);
@@ -2368,7 +2961,11 @@ impl Merge {
                 module: *module,
                 signal: Ref::Strong(signal.clone()),
                 function: Builder::default().shape(vm, function, 0),
+                slots: slots(vm, function),
             };
+            for slot in &mut connection.slots {
+                slot.object.weaken(vm);
+            }
             connection.signal.weaken(vm);
             connection.function.weaken(vm);
             kept.push(connection);
@@ -2410,27 +3007,42 @@ impl Merge {
     }
 }
 
-/// Which of the old timers each new one is: the same function and time, else the same function.
-fn match_timers(old: &[&Timer], new: &[&Timer]) -> Vec<Option<usize>> {
-    let mut taken = vec![false; old.len()];
-    let mut found = vec![None; new.len()];
-    for timed in [true, false] {
-        for (n, timer) in new.iter().enumerate() {
-            if found[n].is_some() {
-                continue;
-            }
-            let at = old.iter().enumerate().position(|(o, t)| {
-                !taken[o]
-                    && t.name == timer.name
-                    && t.repeats == timer.repeats
-                    && (!timed || t.seconds == timer.seconds)
-            });
-            if let Some(at) = at {
-                (found[n], taken[at]) = (Some(at), true);
-            }
+/// A registered callable as [`Merge::match_calls`] compares it.
+struct Call {
+    name: String,
+    repeats: bool,
+    seconds: f64,
+    slots: Vec<Slot>,
+}
+
+impl Call {
+    fn timer(timer: &Timer) -> Self {
+        Call {
+            name: timer.name.clone(),
+            repeats: timer.repeats,
+            seconds: timer.seconds,
+            slots: timer.slots.clone(),
         }
     }
-    found
+
+    fn task(task: &Task) -> Self {
+        Call {
+            name: task.name.clone(),
+            repeats: false,
+            seconds: 0.0,
+            slots: task.slots.clone(),
+        }
+    }
+
+    fn connection(vm: &mut Vm, connection: &Connection) -> Self {
+        let name = connection.function.object.get(vm);
+        Call {
+            name: name.map(|f| function_name(vm, &f)).unwrap_or_default(),
+            repeats: false,
+            seconds: 0.0,
+            slots: connection.slots.clone(),
+        }
+    }
 }
 
 /// Whether a value is made of meshes, materials, pictures and sounds only.

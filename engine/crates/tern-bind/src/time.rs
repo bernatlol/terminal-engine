@@ -329,10 +329,10 @@ struct Signal {
     made: u64,
 }
 
-fn new_signal(vm: &mut Vm) -> Signal {
+fn new_signal(vm: &mut Vm, born: u64) -> Signal {
     Signal {
         handle: time::new_signal(&ctx(vm).shared),
-        born: reload::generation(vm),
+        born,
         functions: None,
         by_hash: HashMap::new(),
         made: 0,
@@ -349,8 +349,10 @@ pub(crate) fn signal_born(vm: &mut Vm, value: &HostValue) -> Option<u64> {
 }
 
 /// A signal written in a class body is one per object.
-fn bind_signal(vm: &mut Vm, _class_attribute: Value, _instance: Value) -> VmResult<Value> {
-    let signal = new_signal(vm);
+fn bind_signal(vm: &mut Vm, _class_attribute: Value, instance: Value) -> VmResult<Value> {
+    let instance = vm.to_host(instance);
+    let born = reload::born_for(vm, &instance);
+    let signal = new_signal(vm, born);
     Ok(object(vm, "Signal", signal))
 }
 
@@ -417,7 +419,12 @@ fn connect(vm: &mut Vm, args: Args) -> VmResult<Value> {
     if !reload::connecting(vm, &owner, born, &slot) {
         return Ok(Value::None);
     }
-    let hash = ctx(vm).hash(vm, values[0])?;
+    let mut hash = ctx(vm).hash(vm, values[0])?;
+    // While a body runs again the function, or its object, may give way to the old one afterwards,
+    // and its hash with it: filed as one without a hash, it is still found.
+    if reload::replaying(vm) {
+        hash = None;
+    }
     if find_connection(vm, signal, &slot, hash)?.is_some() {
         return Ok(Value::None);
     }
@@ -514,7 +521,10 @@ fn signal_await(vm: &mut Vm, args: Args) -> VmResult<Value> {
 }
 
 static SIGNAL: ClassSpec = ClassSpec {
-    construct: Construct::Payload(|vm| Ok(Box::new(new_signal(vm)))),
+    construct: Construct::Payload(|vm| {
+        let born = reload::generation(vm);
+        Ok(Box::new(new_signal(vm, born)))
+    }),
     methods: &[
         Native {
             name: "connect",

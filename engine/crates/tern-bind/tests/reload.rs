@@ -2039,3 +2039,508 @@ te.run(update)
         },
     );
 }
+
+// ----- What a reload must never mix up -----
+
+#[test]
+fn a_new_signal_connection_fires_once_and_a_refused_save_connects_nothing() {
+    const EXTRA: &str = "\
+import te
+class Bell(te.Node):
+    rung = te.Signal()
+bell = Bell()
+";
+    const V1: &str = "\
+import te
+import extra
+app = te.App()
+world = app.root
+hits = 0
+def got():
+    global hits
+    hits += 1
+class Boss(te.Node):
+    died = te.Signal()
+late = None
+n = 0
+before = 0
+shown = world.add(te.Label(text=''))
+class Ctl(te.Node):
+    def update(self, dt):
+        global before
+        before = hits
+        for boss in te.get_group('boss'):
+            boss.died.emit()
+        if late is not None:
+            late.emit()
+        extra.bell.rung.emit()
+        shown.text = f'per {hits - before}.'
+world.add(Ctl())
+app.run()
+";
+    const V2: &str = "\
+import te
+import extra
+app = te.App()
+world = app.root
+hits = 0
+def got():
+    global hits
+    hits += 1
+class Boss(te.Node):
+    died = te.Signal()
+late = te.Signal()
+late.connect(got)
+boss = world.add(Boss())
+boss.add_to_group('boss')
+boss.died.connect(got)
+n = 0
+before = 0
+shown = world.add(te.Label(text=''))
+class Ctl(te.Node):
+    def update(self, dt):
+        global before
+        before = hits
+        for boss in te.get_group('boss'):
+            boss.died.emit()
+        if late is not None:
+            late.emit()
+        extra.bell.rung.emit()
+        shown.text = f'per {hits - before}.'
+world.add(Ctl())
+app.run()
+";
+    // The signal of the other module's object is met for the first time by a body that fails.
+    const V3: &str = "\
+import te
+import extra
+def stray():
+    print('stray')
+extra.bell.rung.connect(stray)
+missing_thing()
+";
+    fn hook() -> Hook {
+        let mut stage = 0;
+        let mut since = 0;
+        Box::new(move |frame, grid, folder| {
+            assert!(frame < 4000, "stage {stage}:\n{}", text(grid));
+            since += 1;
+            let screen = text(grid);
+            let broken = screen.contains("Script error");
+            if broken {
+                if stage == 2 {
+                    (stage, since) = (3, 0);
+                    return folder.save("main.tern", &format!("{V2}# mended\n"));
+                }
+                return HookActions::default();
+            }
+            match stage {
+                0 if since > 3 => {
+                    assert!(screen.contains("per 0."), "{screen}");
+                    (stage, since) = (1, 0);
+                    return folder.save("main.tern", V2);
+                }
+                // Two connections, each called once a frame from the save on.
+                1 if since > 3 => {
+                    assert!(screen.contains("per 2."), "{screen}");
+                    (stage, since) = (2, 0);
+                    return folder.save("main.tern", V3);
+                }
+                3 if since > 3 => {
+                    assert!(screen.contains("per 2."), "{screen}");
+                    folder.write("mended", "yes");
+                    return HookActions {
+                        quit: true,
+                        ..HookActions::default()
+                    };
+                }
+                _ => {}
+            }
+            HookActions::default()
+        })
+    }
+    play(
+        "signals_once",
+        &[("main.tern", V1), ("extra.tern", EXTRA)],
+        ON_TERMINAL,
+        hook,
+        mended,
+    );
+}
+
+#[test]
+fn timers_and_tasks_stay_with_their_objects() {
+    const V1: &str = "\
+import te
+app = te.App()
+world = app.root
+fired = []
+class Enemy(te.Node):
+    def __init__(self, name):
+        super().__init__(name=name)
+        te.every(1 / 60, self.shoot)
+    def shoot(self):
+        fired.append(self.name)
+class Ghost:
+    def __init__(self, name):
+        self.name = name
+    def shoot(self):
+        fired.append('ghost ' + self.name)
+    async def patrol(self):
+        while True:
+            await te.next_frame()
+            fired.append('task ' + self.name)
+class Count:
+    def __init__(self, name):
+        self.name = name
+        self.ticks = 0
+    def tick(self):
+        self.ticks += 1
+        totals[self.name] = self.ticks
+totals = {}
+te.every(1 / 60, Count('one').tick)
+a = world.add(Enemy('a'))
+b = world.add(Enemy('b'))
+c = world.add(Enemy('c'))
+ghosts = [Ghost('x'), Ghost('y')]
+for ghost in ghosts:
+    te.every(1 / 60, ghost.shoot)
+    te.spawn(ghost.patrol())
+n = 0
+class Ctl(te.Node):
+    def update(self, dt):
+        global n
+        n += 1
+        if n % 10 == 0:
+            print(sorted(set(fired)), totals.get('one', 0) > totals.get('zero', 0), 'zero' in totals)
+            fired.clear()
+world.add(Ctl())
+app.run()
+";
+    fn edited() -> String {
+        V1.replace("a = world.add(Enemy('a'))\n", "")
+            .replace("[Ghost('x'), ", "[Ghost('z'), Ghost('x'), ")
+            .replace(
+                "te.every(1 / 60, Count('one').tick)\n",
+                "te.every(1 / 60, Count('zero').tick)\nte.every(1 / 60, Count('one').tick)\n",
+            )
+    }
+    fn hook() -> Hook {
+        Box::new(|frame, _, folder| match frame {
+            12 => folder.save("main.tern", &edited()),
+            // A second save finds them as the first left them.
+            32 => folder.save("main.tern", &format!("{}# again\n", edited())),
+            _ => HookActions::default(),
+        })
+    }
+    play(
+        "timers_objects",
+        &[("main.tern", V1)],
+        headless(52),
+        hook,
+        |printed, _| {
+            let printed = lines(printed);
+            let all = "['b', 'c', 'ghost x', 'ghost y', 'ghost z', 'task x', 'task y', 'task z'] \
+                       True True";
+            assert_eq!(printed[printed.len() - 1], all, "{printed:#?}");
+            assert_eq!(printed[printed.len() - 3], all, "{printed:#?}");
+        },
+    );
+}
+
+#[test]
+fn a_save_that_changes_nothing_calls_the_same_functions() {
+    const V1: &str = "\
+import te
+screens = [lambda: 'menu', lambda: 'playing']
+current = screens[0]
+def make(word):
+    def say():
+        return word
+    return say
+menu = make('menu')
+play = make('play')
+saying = menu
+def speed(by):
+    def move():
+        return by
+    return move
+walk = speed(1)
+run = speed(10)
+gait = walk
+chosen = []
+n = 0
+def update(dt):
+    global n, current, saying, gait
+    n += 1
+    if n == 1:
+        current = screens[1]
+        saying = play
+        gait = run
+    print(current(), screens[0](), saying(), menu(), gait(), walk(), run())
+te.run(update)
+";
+    fn hook() -> Hook {
+        Box::new(|frame, _, folder| match frame {
+            2 => folder.save("main.tern", &format!("{V1}# a comment\n")),
+            4 => folder.save("main.tern", &V1.replace("speed(1)\n", "speed(2)\n")),
+            _ => HookActions::default(),
+        })
+    }
+    play(
+        "same_functions",
+        &[("main.tern", V1)],
+        headless(7),
+        hook,
+        |printed, _| {
+            let mut expected = vec!["playing menu play menu 10 1 10"; 5];
+            expected.extend(["playing menu play menu 10 2 10"; 2]);
+            assert_eq!(lines(printed), expected);
+        },
+    );
+}
+
+#[test]
+fn an_edit_is_not_undone_by_another_name_of_the_object() {
+    const V1: &str = "\
+import te
+class Item:
+    def __init__(self, name, hp=3):
+        self.name = name
+        self.hp = hp
+enemies = [Item('a'), Item('b')]
+for last in enemies:
+    pass
+boss = enemies[1]
+king = Item('k')
+court = [king, Item('q')]
+p1 = Item('p', 10)
+p2 = Item('r', 20)
+turn = p1
+sword = Item('sword')
+items = [sword]
+n = 0
+def update(dt):
+    global n, turn
+    n += 1
+    if n == 1:
+        for enemy in enemies:
+            enemy.hp -= 1
+        sword.hp = 1
+        turn = p2
+    print([(e.name, e.hp) for e in enemies], boss.name, boss is enemies[1], last is enemies[1],
+          king.name, court[0] is king, p1.hp, turn.hp, sword.hp, sword is items[0], len(items))
+te.run(update)
+";
+    fn edited() -> String {
+        V1.replace("Item('b')]", "Item('x', 50)]")
+            .replace("king = Item('k')", "king = Item('new king')")
+            .replace("Item('p', 10)", "Item('p', 99)")
+            .replace("items = [sword]", "items = [sword, Item('shield')]")
+    }
+    fn hook() -> Hook {
+        Box::new(|frame, _, folder| match frame {
+            2 => folder.save("main.tern", &edited()),
+            _ => HookActions::default(),
+        })
+    }
+    play(
+        "other_names",
+        &[("main.tern", V1)],
+        headless(4),
+        hook,
+        |printed, _| {
+            let printed = lines(printed);
+            assert_eq!(
+                printed[3], "[('a', 3), ('x', 50)] x True True new king True 99 20 1 True 2",
+                "{printed:#?}"
+            );
+        },
+    );
+}
+
+#[test]
+fn a_class_that_cannot_change_in_place_is_refused_and_nothing_changes() {
+    const V1: &str = "\
+import te
+class Mix:
+    pass
+class Base:
+    def hi(self):
+        return 'one'
+class Enemy(Base):
+    pass
+class Hit:
+    pass
+foe = Enemy()
+last = Hit()
+count = 0
+def update(dt):
+    global count
+    count += 1
+def draw():
+    te.cls()
+    te.text(0, 0, f'count {count} {foe.hi()} {isinstance(last, Hit)}')
+te.run(update, draw, fps=200, fixed_hz=200)
+";
+    fn hook() -> Hook {
+        let mut stage = 0;
+        let mut reached = 0;
+        Box::new(move |frame, grid, folder| {
+            assert!(frame < 8000, "stage {stage}:\n{}", text(grid));
+            let screen = text(grid);
+            let refused = screen.contains("was not applied");
+            match stage {
+                0 => {
+                    if let Some(now) = count(grid).filter(|&n| n >= 5) {
+                        (stage, reached) = (1, now);
+                        let text = V1.replace("class Base:", "class Base(Mix):");
+                        return folder.save("main.tern", &text.replace("'one'", "'two'"));
+                    }
+                }
+                1 if refused => {
+                    assert!(screen.contains("class Base"), "{screen}");
+                    stage = 2;
+                    let text = V1.replace("class Hit:", "class Hit(Exception):");
+                    return folder.save("main.tern", &text);
+                }
+                2 if screen.contains("class Hit") => {
+                    stage = 3;
+                    return folder.save("main.tern", &V1.replace("'one'", "'three'"));
+                }
+                3 if !refused && screen.contains("three True") => {
+                    assert!(count(grid).is_some_and(|n| n >= reached), "{screen}");
+                    folder.write("mended", "yes");
+                    return HookActions {
+                        quit: true,
+                        ..HookActions::default()
+                    };
+                }
+                _ => {}
+            }
+            HookActions::default()
+        })
+    }
+    play("refused", &[("main.tern", V1)], ON_TERMINAL, hook, mended);
+}
+
+#[test]
+fn a_file_that_the_program_has_open_goes_on_being_written() {
+    const V1: &str = "\
+import te
+log = open('{dir}/one.log', 'w')
+n = 0
+def update(dt):
+    global n
+    n += 1
+    log.write(f'{n}\\n')
+    log.flush()
+te.run(update)
+";
+    fn hook() -> Hook {
+        Box::new(|frame, _, folder| {
+            if frame != 2 {
+                return HookActions::default();
+            }
+            let text = V1.replace("{dir}", &folder.0.display().to_string());
+            folder.save("main.tern", &text.replace("one.log", "two.log"))
+        })
+    }
+    play(
+        "open_file",
+        &[("main.tern", V1)],
+        headless(6),
+        hook,
+        |_, folder| {
+            let log = std::fs::read_to_string(folder.0.join("one.log")).expect("the log");
+            assert_eq!(log, "1\n2\n3\n4\n5\n6\n");
+            assert!(!folder.0.join("two.log").exists());
+        },
+    );
+}
+
+#[test]
+fn a_ready_that_fails_at_the_start_is_mended_by_saving() {
+    const BROKEN: &str = "\
+import te
+class Counter(te.Node):
+    def ready(self):
+        self.cuont = missing_thing
+    def update(self, dt):
+        self.count += 1
+        shown.text = f'count {self.count} two'
+app = te.App()
+shown = app.root.add(te.Label(text=''))
+app.root.add(Counter())
+app.run()
+";
+    fn hook() -> Hook {
+        let mut stage = 0;
+        Box::new(move |frame, grid, folder| {
+            assert!(frame < 8000, "stage {stage}:\n{}", text(grid));
+            let screen = text(grid);
+            if stage == 0 && screen.contains("missing_thing") {
+                assert!(screen.contains("Save the file to reload"), "{screen}");
+                stage = 1;
+                let mended = BROKEN.replace("self.cuont = missing_thing", "self.count = 0");
+                return folder.save("main.tern", &mended);
+            }
+            if stage == 1 && !screen.contains("Script error") && screen.contains("two") {
+                folder.write("mended", "yes");
+                return HookActions {
+                    quit: true,
+                    ..HookActions::default()
+                };
+            }
+            HookActions::default()
+        })
+    }
+    play("ready", &[("main.tern", BROKEN)], ON_TERMINAL, hook, mended);
+}
+
+#[test]
+fn a_missing_module_is_noticed_when_it_is_written() {
+    const USES: &str = "\
+import te
+import later
+count = 0
+def update(dt):
+    global count
+    count += later.step()
+def draw():
+    te.cls()
+    te.text(0, 0, f'count {count} two')
+te.run(update, draw, fps=200, fixed_hz=200)
+";
+    fn hook() -> Hook {
+        let mut stage = 0;
+        Box::new(move |frame, grid, folder| {
+            assert!(frame < 4000, "stage {stage}:\n{}", text(grid));
+            let screen = text(grid);
+            if stage == 0 && count(grid).is_some_and(|n| n >= 5) {
+                stage = 1;
+                return folder.save("main.tern", USES);
+            }
+            if stage == 1 && screen.contains("No module named 'later'") {
+                stage = 2;
+                // Only the watcher says that it is there.
+                folder.write("later.tern", "def step():\n    return 1\n");
+            }
+            if stage == 2 && screen.contains("two") && !screen.contains("Script error") {
+                folder.write("mended", "yes");
+                return HookActions {
+                    quit: true,
+                    ..HookActions::default()
+                };
+            }
+            HookActions::default()
+        })
+    }
+    play(
+        "missing_module",
+        &[("main.tern", COUNTER)],
+        ON_TERMINAL,
+        hook,
+        mended,
+    );
+}
