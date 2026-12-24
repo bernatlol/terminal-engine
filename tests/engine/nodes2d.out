@@ -11,7 +11,7 @@ TypeError: Sprite() got an unexpected keyword argument 'bogus'
 TypeError: Sprite() got multiple values for argument 'image'
 TypeError: position must be a vector
 ['spin'] True [0, 1] 30
-True 1
+[0, 1] 1
 ValueError: AnimatedSprite.play: there is no animation "walk"
 IndexError: animations: "a" has frame 7, and its sheet has 4
 score color(255, 255, 0, 255) None left False True

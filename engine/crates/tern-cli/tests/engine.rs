@@ -168,6 +168,7 @@ scripts! {
     platformer_with_a_tile_map: "platformer",
     options_menu: "menu",
     notes_list: "notes",
+    every_widget: "widgets",
 }
 
 /// The code block that follows a heading of a document.

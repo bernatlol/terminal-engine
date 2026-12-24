@@ -347,7 +347,19 @@ fn animations(vm: &mut Vm, args: Args) -> VmResult<Value> {
     node2d::animations(&ctx(vm).shared, id).map_err(raise)?;
     let kept = given(vm, id, "animations");
     let kept = vm.to_host(kept);
-    let entries = vm.dict_entries(&kept).unwrap_or_default();
+    let mut entries = vm.dict_entries(&kept).unwrap_or_default();
+    // The lists of frames are new too: changing what was read changes nothing.
+    for (_, entry) in &mut entries {
+        let value = vm.to_value(entry);
+        let parts = items(vm, value)?;
+        let [sheet, frames, fps] = &parts[..] else {
+            continue;
+        };
+        let frames = vm.to_value(frames);
+        let frames = items(vm, frames)?;
+        let frames = vm.new_list(&frames);
+        *entry = vm.new_tuple(&[sheet.clone(), frames, fps.clone()]);
+    }
     let dict = vm.new_dict_of(&entries).map_err(|e| vm.reraise(&e))?;
     Ok(vm.to_value(&dict))
 }

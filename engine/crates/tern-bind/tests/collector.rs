@@ -124,3 +124,10 @@ fn notes_list() {
                 18:enter,20:tab,21:up,22:enter,26:tab,27:enter,30:enter";
     script("notes", 60, Some(keys), Some((60, 16)));
 }
+
+#[test]
+fn every_widget() {
+    let keys =
+        "2:x,3:tab,5:space,6:tab,7:down,8:enter,10:tab,11:down,12:enter,13:tab,14:right,20:f1";
+    script("widgets", 30, Some(keys), Some((60, 24)));
+}

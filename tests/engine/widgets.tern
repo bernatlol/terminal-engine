@@ -1,0 +1,95 @@
+# tern run: --size 60x24 --frames 30 --keys "2:x,3:tab,5:space,6:tab,7:down,8:enter,10:tab,11:down,12:enter,13:tab,14:right,20:f1" --snapshot {out}
+# Every widget: its properties read and written, the functions it calls, classes of the script that
+# derive from widgets, and errors.
+import te
+from te import Image, color, ui
+
+
+def fails(action):
+    try:
+        action()
+    except (AttributeError, IndexError, PermissionError, TypeError, ValueError) as error:
+        print(type(error).__name__ + ":", error)
+    else:
+        print("no error")
+
+
+app = te.App(mode="half")
+log = []
+
+
+def said(what):
+    return lambda *args: log.append((te.frame, what) + args)
+
+
+class Notes(ui.TextArea):
+    def __init__(self):
+        super().__init__("first", height=3, placeholder="write")
+        self.changes = 0
+
+    def on_change(self, value):
+        self.changes += 1
+        said("area")(value)
+
+
+notes = Notes()
+box = ui.Checkbox("Sound", on_change=said("box"), shortcut="f1")
+items = ui.List(["red", "green", "blue"], height=3, on_select=said("select"),
+                on_activate=said("activate"))
+table = ui.Table(["name", "points"], [["ann", "3"], ["bob", "5"]], height=3,
+                 on_select=said("row"), on_activate=said("row activated"))
+tabs = ui.Tabs(on_change=said("tab"), height=3, children=[
+    ui.Label("one", name="first"), ui.Label("two", name="second")])
+picture = ui.ImageView(Image.new(8, 4, color("#20a060")), height=2, width=8)
+bar = ui.ProgressBar(0.25)
+scroll = ui.ScrollView(height=2, children=[ui.Label("a\nb\nc\nd", text_align="center")])
+grid = ui.Grid(2, gap=1, children=[ui.Button("one", on_click=said("one")),
+                                   ui.Button("two", enabled=False)])
+window = ui.VBox(children=[notes, box, items, table, tabs, picture, bar, scroll, grid])
+app.root.add(window)
+
+print(notes.value, notes.text == notes.value, notes.wrap, notes.placeholder, notes.height)
+print(box.text, box.checked, box.value, box.shortcut)
+print(items.items, items.selected, items.on_select is not None, items.on_close
+      if hasattr(items, "on_close") else "no on_close")
+print(table.columns, table.rows, table.selected)
+copy = table.rows
+copy.append(["eve", "1"])
+print(len(table.rows))
+print(picture.image.get(0, 0), bar.value, grid.columns, scroll.height)
+print(window.padding, window.gap, window.align, window.color, window.border, window.width)
+window.padding = (0, 1)
+window.color = color("#e0e0e0")
+window.width = "100%"
+print(window.padding, window.color, window.width)
+window.color = None
+window.padding = None
+
+fails(lambda: setattr(bar, "value", "half"))
+fails(lambda: setattr(items, "items", [1, 2]))
+fails(lambda: setattr(items, "items", "abc"))
+fails(lambda: setattr(items, "selected", -1))
+fails(lambda: setattr(table, "rows", ["a"]))
+fails(lambda: setattr(window, "align", "middle"))
+fails(lambda: setattr(window, "width", "wide"))
+fails(lambda: setattr(window, "border", "dotted"))
+fails(lambda: setattr(window, "gap", -1))
+fails(lambda: setattr(box, "shortcut", "hyper+x"))
+fails(lambda: setattr(box, "on_change", 3))
+fails(lambda: items.focused and None)
+fails(lambda: setattr(items, "focused", True))
+fails(lambda: ui.WebView("about:home"))
+fails(lambda: ui.Menu([("a",)]))
+fails(lambda: tabs.add_tab("x", te.Node()))
+
+
+def report():
+    for line in log:
+        print(*line)
+    print(notes.changes, repr(notes.value), box.checked, items.selected, items.value,
+          table.selected, tabs.selected)
+    print([w.name for w in window.find_all(ui.Label)], notes.focused)
+
+
+te.after(0.4, report)
+app.run()

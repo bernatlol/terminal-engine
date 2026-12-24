@@ -52,7 +52,7 @@ animated.finished.connect(lambda: ended.append(te.frame))
 given = animated.animations
 print(list(given), given["spin"][0] is sheet, given["spin"][1], given["spin"][2])
 given["spin"][1].append(3)
-print(animated.animations["spin"][1] is given["spin"][1], len(animated.animations))
+print(animated.animations["spin"][1], len(animated.animations))
 fails(lambda: animated.play("walk"))
 fails(lambda: setattr(animated, "animations", {"a": (sheet, [7], 1)}))
 

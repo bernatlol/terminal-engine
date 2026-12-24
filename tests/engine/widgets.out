@@ -1,0 +1,34 @@
+first True True write 3
+Sound False False f1
+['red', 'green', 'blue'] 0 True no on_close
+['name', 'points'] [['ann', '3'], ['bob', '5']] 0
+2
+color(32, 160, 96, 255) 0.25 2 2
+None 0 None None None None
+(0, 1) color(224, 224, 224, 255) 100%
+TypeError: value must be a number
+TypeError: items: each one must be a str, not int
+TypeError: items must be a list
+IndexError: selected: -1 is out of range
+TypeError: rows: each row must be a list of str
+ValueError: align must be "start", "center", "end" or "stretch", not "middle"
+ValueError: width: "wide" is not a percentage such as "50%"
+ValueError: border must be "none", "single", "double", "round" or "heavy", not "dotted"
+ValueError: gap cannot be negative
+ValueError: unknown keys for a shortcut: "hyper+x"
+TypeError: on_change must be callable, not int
+no error
+AttributeError: property 'focused' of 'List' object has no setter
+PermissionError: ui.WebView: a program that shows web pages must say `network = true` under [permissions] in its tern.toml
+TypeError: items: a pair is (label, hint)
+TypeError: Tabs.add_tab: the page must be a widget
+2 area xfirst
+5 box True
+7 select 1
+8 activate 1
+11 row 1
+12 row activated 1
+14 tab 1
+20 box False
+1 'xfirst' False 1 1 1 1
+['first', 'second', 'Label'] False
