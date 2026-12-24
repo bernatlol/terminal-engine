@@ -346,6 +346,11 @@ impl ScriptHost for MockHost {
         );
     }
 
+    /// The mock is a host that can reload.
+    fn reloads(&self) -> bool {
+        true
+    }
+
     fn poll_reload(&mut self, changes: &[Change]) -> Option<Result<(), ScriptError>> {
         self.reload.clone().and_then(|reload| reload(self, changes))
     }

@@ -12,8 +12,9 @@
 //!    cells, the text goes over them, then the UI and the engine's overlays.
 //! 5. Changed files are reloaded, between frames only.
 //!
-//! An error in a script stops the game and shows it over the last picture until the file is saved
-//! (hot reload), F5 restarts or Esc quits. Headless, it ends the run at once.
+//! An error in a script stops the game and shows it over the last picture until F5 restarts or Esc
+//! quits, or, with a host that can reload, until the file is saved. Headless, it ends the run at
+//! once.
 
 use std::cell::RefCell;
 use std::io;
@@ -621,7 +622,15 @@ impl<'a> Session<'a> {
             if (self.frozen.cols(), self.frozen.rows()) != (grid.cols(), grid.rows()) {
                 self.frozen.resize(grid.cols(), grid.rows());
             }
-            error_overlay::draw(&self.shared, grid, &self.frozen, error, self.scroll);
+            let reloads = self.host.reloads();
+            error_overlay::draw(
+                &self.shared,
+                grid,
+                &self.frozen,
+                error,
+                self.scroll,
+                reloads,
+            );
             console::overlay(&self.shared, grid);
         }
         time::end_frame(&self.shared);
@@ -646,7 +655,7 @@ impl<'a> Session<'a> {
         );
         if shown {
             let behind = grid.clone();
-            error_overlay::draw(&self.shared, grid, &behind, error, 0);
+            error_overlay::draw(&self.shared, grid, &behind, error, 0, self.host.reloads());
         }
         shown
     }

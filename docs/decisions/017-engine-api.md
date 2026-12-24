@@ -38,8 +38,13 @@ tables of `docs/API.md` also leave many details open.
 - Headless runs use virtual time: after `k` frames exactly `floor(k * fixed_hz / fps)` steps have run. They
   never sleep, their screen is 120 × 40 unless `size` says otherwise, and their terminal has every glyph but
   octants, so their pictures do not depend on the machine.
-- A script error on a terminal stops the game and shows the traceback over the last picture, until the file
-  is saved, F5 restarts or Esc quits; `te.run` then raises it. Headless, `te.run` raises it at once.
+- A script error on a terminal stops the game and shows the traceback over the last picture, until F5
+  restarts or Esc quits; `te.run` then raises it. With a language that can reload, saving the file is a third
+  way out, and only then does the screen offer it (Tern cannot yet). Headless, `te.run` raises it at once.
+- Ctrl+C closes the window from the game and from the error screen, and `te.run` raises `KeyboardInterrupt`.
+  A signal sent from outside is seen once per frame.
+- After F5 the terminal is the game's while the file is read again: if it does not compile, or fails before
+  opening a window, the same screen shows that and waits.
 - For F5, `te.run` raises an interruption that the program cannot catch, keeping the terminal open; whoever
   runs the script then resets the engine (`Shared::restart`) and runs it again with a new machine. The
   console, the permissions given and the command line stay.

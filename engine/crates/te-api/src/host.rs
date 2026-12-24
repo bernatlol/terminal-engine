@@ -393,6 +393,12 @@ pub trait ScriptHost {
         None
     }
 
+    /// Whether a saved file is run again, which the error screen then offers. A host whose
+    /// [`ScriptHost::poll_reload`] does nothing answers `false`.
+    fn reloads(&self) -> bool {
+        false
+    }
+
     /// The engine took the terminal (`true`) or gave it back. While it has it, `input()` and
     /// `sys.stdin` must raise: they would hang the game and take its keys.
     fn terminal_owned(&mut self, _owned: bool) {}
