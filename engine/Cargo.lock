@@ -2769,6 +2769,7 @@ dependencies = [
  "tern-bind",
  "tern-lang",
  "tern-lsp",
+ "toml",
  "tracing",
 ]
 

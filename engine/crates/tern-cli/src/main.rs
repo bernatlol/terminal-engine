@@ -1,12 +1,13 @@
 //! The `tern` binary: command-line interface of Terminal Engine.
 //!
 //! There are `tern doctor`, `tern view`, `tern web`, `tern run`, `tern new`, `tern repl`, `tern check`,
-//! `tern fmt`, `tern doc` and `tern lsp`.
+//! `tern fmt`, `tern doc`, `tern lsp` and `tern home`.
 //! The other commands are not built yet (see `docs/DESIGN.md` §5.15).
 
 mod check;
 mod doc;
 mod fmt;
+mod home;
 mod new;
 mod output;
 mod repl;
@@ -66,6 +67,8 @@ enum Commands {
     Doc(doc::DocArgs),
     /// Start the Tern language server on standard input and output (used by editors)
     Lsp(check::LspArgs),
+    /// Tern Home, a desktop in the terminal: games, apps, your files and projects, and an editor
+    Home(home::HomeArgs),
 }
 
 fn main() -> ExitCode {
@@ -78,6 +81,7 @@ fn main() -> ExitCode {
         Commands::Fmt(args) => return fmt::run_fmt(args),
         Commands::Doc(args) => return doc::run_doc(args),
         Commands::Lsp(_) => return check::run_lsp(),
+        Commands::Home(args) => return home::run_home(args),
         Commands::Web(args) => {
             init_log();
             return web::run_web(args);
@@ -97,7 +101,8 @@ fn main() -> ExitCode {
         | Commands::Check(_)
         | Commands::Fmt(_)
         | Commands::Doc(_)
-        | Commands::Lsp(_) => {
+        | Commands::Lsp(_)
+        | Commands::Home(_) => {
             unreachable!("handled above")
         }
     };

@@ -16,6 +16,8 @@ const CTRL_C: u32 = 130;
 static PRESSED: AtomicBool = AtomicBool::new(false);
 /// Ctrl+C pressed again and again while nothing stops.
 static IGNORED: AtomicU32 = AtomicU32::new(0);
+/// Another program has the terminal (see [`away`]).
+static AWAY: AtomicBool = AtomicBool::new(false);
 
 /// A size such as `512M` or `2G`, in bytes; `0` is no limit.
 pub fn parse_size(text: &str) -> Result<usize, String> {
@@ -38,6 +40,9 @@ pub fn parse_size(text: &str) -> Result<usize, String> {
 /// stopping ends the process, so that there is always a way out.
 pub fn catch_ctrl_c() {
     let installed = ctrlc::set_handler(|| {
+        if AWAY.load(Ordering::SeqCst) {
+            return;
+        }
         if PRESSED.swap(true, Ordering::SeqCst) && IGNORED.fetch_add(1, Ordering::SeqCst) >= 1 {
             std::process::exit(CTRL_C as i32);
         }
@@ -47,6 +52,23 @@ pub fn catch_ctrl_c() {
             io::stderr(),
             "warning: Ctrl+C will not stop the script cleanly: {e}"
         );
+    }
+}
+
+/// While another program runs in this terminal, Ctrl+C is its business: this process, which the
+/// system tells too, does nothing with it until the value is dropped.
+pub fn away() -> Away {
+    AWAY.store(true, Ordering::SeqCst);
+    Away
+}
+
+/// See [`away`].
+pub struct Away;
+
+impl Drop for Away {
+    fn drop(&mut self) {
+        forget_ctrl_c();
+        AWAY.store(false, Ordering::SeqCst);
     }
 }
 
