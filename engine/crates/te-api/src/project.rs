@@ -55,6 +55,8 @@ pub struct Manifest {
     pub permissions: Declared,
     /// `[debug] watchdog_ms`; 0 turns the watchdog off.
     pub watchdog_ms: Option<u64>,
+    /// `[build] exclude`: what `tern build` leaves out.
+    pub build_exclude: Vec<String>,
     /// Keys and tables that mean nothing, to be told to the author.
     pub warnings: Vec<String>,
 }
@@ -194,12 +196,63 @@ impl Manifest {
         }
         debug.finish(&mut manifest.warnings);
 
+        let mut build = Table::take(&mut file, "build")?;
+        match build.keys.remove("exclude") {
+            None => {}
+            Some(toml::Value::Array(entries)) => {
+                for entry in entries {
+                    match entry {
+                        toml::Value::String(pattern) => manifest.build_exclude.push(pattern),
+                        _ => return Err(wrong("build", "exclude", "a list of patterns")),
+                    }
+                }
+            }
+            Some(_) => return Err(wrong("build", "exclude", "a list of patterns")),
+        }
+        build.finish(&mut manifest.warnings);
+
         manifest.warnings.extend(
             file.keys()
                 .map(|key| format!("{MANIFEST}: unknown table or key {key}")),
         );
         Ok(manifest)
     }
+}
+
+impl Manifest {
+    /// The `tern.toml` of a pak, empty if it has none. A `name` that it does not give is the one
+    /// that `tern build` noted.
+    pub fn of_pak(pak: &te_pak::Pak) -> ApiResult<Manifest> {
+        let text = |name: &str| -> ApiResult<Option<String>> {
+            if !pak.has_file(name) {
+                return Ok(None);
+            }
+            if pak.size(name).is_some_and(|size| size > MANIFEST_LIMIT) {
+                return Err(ApiError::value(format!("{name} is not a project file")));
+            }
+            let bytes = pak
+                .read(name)
+                .map_err(|e| ApiError::os(format!("cannot read {name}: {e}")))?;
+            String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|_| ApiError::value(format!("{name} is not a project file")))
+        };
+        let mut manifest = match text(MANIFEST)? {
+            Some(text) => Manifest::parse(&text)?,
+            None => Manifest::default(),
+        };
+        if manifest.name.is_none() {
+            manifest.name = built_name(text(te_pak::BUILD_INFO)?.as_deref());
+        }
+        Ok(manifest)
+    }
+}
+
+/// What `tern build` notes in a pak about the game.
+pub fn build_info(name: &str) -> String {
+    let mut table = toml::Table::new();
+    table.insert("name".to_string(), toml::Value::String(name.to_string()));
+    table.to_string()
 }
 
 /// The folder of a program and what it declares.
@@ -211,6 +264,9 @@ pub struct Project {
     pub script: Option<PathBuf>,
     /// Its `tern.toml`, empty if there is none.
     pub manifest: Manifest,
+    /// The `.ternpak` or standalone program that this game comes in, if it is a packed one. The
+    /// root is then its game folder.
+    pub built: Option<PathBuf>,
 }
 
 fn absolute(path: &Path) -> PathBuf {
@@ -220,6 +276,38 @@ fn absolute(path: &Path) -> PathBuf {
         path
     };
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The `name` that `tern build` noted in the pak.
+fn built_name(info: Option<&str>) -> Option<String> {
+    let table: toml::Table = info?.parse().ok()?;
+    Some(table.get("name")?.as_str()?.to_string())
+}
+
+/// Whether a relative path goes above the folder it starts from. A path from the root of a disk is
+/// not relative: it says where it is.
+fn climbs_out(path: &Path) -> bool {
+    use std::path::Component;
+    if path.has_root() {
+        return false;
+    }
+    let mut depth = 0usize;
+    path.components().any(|part| match part {
+        // `C:name` is from whatever folder that drive is in.
+        Component::Prefix(_) => true,
+        Component::ParentDir => match depth.checked_sub(1) {
+            Some(up) => {
+                depth = up;
+                false
+            }
+            None => true,
+        },
+        Component::Normal(_) => {
+            depth += 1;
+            false
+        }
+        Component::RootDir | Component::CurDir => false,
+    })
 }
 
 /// The path with its links followed and `..` applied to where they lead, so that a file or a folder
@@ -267,7 +355,32 @@ impl Project {
             root: real(root).unwrap_or_else(|_| absolute(root)),
             script: None,
             manifest: Manifest::default(),
+            built: None,
         }
+    }
+
+    /// The project of a packed game: its `tern.toml` is the one in the pak, and its folder is the
+    /// game folder. Places of `files` that are written from the project folder upwards, which in the
+    /// pak lead nowhere, are left out.
+    pub fn packed(game: &te_pak::Game) -> ApiResult<Self> {
+        let mut manifest = Manifest::of_pak(game.pak())?;
+        let mut left_out = Vec::new();
+        manifest.permissions.files.retain(|entry| {
+            let climbs = climbs_out(Path::new(entry));
+            if climbs {
+                left_out.push(format!(
+                    "{MANIFEST}: files: {entry}: leads out of the game, so it is left out"
+                ));
+            }
+            !climbs
+        });
+        manifest.warnings.append(&mut left_out);
+        Ok(Project {
+            root: game.root().to_path_buf(),
+            script: None,
+            manifest,
+            built: Some(game.file().to_path_buf()),
+        })
     }
 
     /// The project of a folder: with its `tern.toml`, if it has one.
@@ -293,6 +406,11 @@ impl Project {
         let given = script.as_ref();
         let script = real(given)
             .map_err(|e| ApiError::os(format!("cannot use {}: {e}", given.display())))?;
+        if let Some(game) = te_pak::game().filter(|game| game.name_of(&script).is_some()) {
+            let mut project = Project::packed(game)?;
+            project.script = Some(script);
+            return Ok(project);
+        }
         let folder = script.parent().map(Path::to_path_buf).unwrap_or_default();
         let home = home_dir().and_then(|home| real(&home).ok());
         let found = folder
@@ -363,7 +481,7 @@ mod tests {
              [window]\ntitle = \"Pong\"\nmode = \"braille\"\nfps = 30\ncolors = \"256\"\n\
              size = [80, 30]\nfixed_hz = 120\n\
              [permissions]\nnetwork = true\nfiles = [\"./data\"]\nbrowser = false\n\
-             [debug]\nwatchdog_ms = 0\n",
+             [debug]\nwatchdog_ms = 0\n[build]\nexclude = [\"*.psd\"]\n",
         )
         .unwrap();
         assert_eq!(manifest.name.as_deref(), Some("pong"));
@@ -375,6 +493,7 @@ mod tests {
         assert!(manifest.permissions.network && !manifest.permissions.browser);
         assert_eq!(manifest.permissions.files, ["./data"]);
         assert_eq!(manifest.watchdog_ms, Some(0));
+        assert_eq!(manifest.build_exclude, ["*.psd"]);
         assert!(manifest.warnings.is_empty(), "{:?}", manifest.warnings);
     }
 
@@ -410,6 +529,22 @@ mod tests {
             let error = Manifest::parse(&text).unwrap_err();
             assert_eq!(error.kind, ErrorKind::Value, "{main}");
         }
+    }
+
+    #[test]
+    fn a_packed_game_does_not_reach_above_its_folder() {
+        for path in ["..", "../x", "a/../../b", "./.."] {
+            assert!(climbs_out(Path::new(path)), "{path}");
+        }
+        for path in [".", "data", "./data", "a/../b", "/abs/../x"] {
+            assert!(!climbs_out(Path::new(path)), "{path}");
+        }
+        let noted = build_info("A \"quoted\" name\n");
+        assert_eq!(
+            built_name(Some(&noted)).as_deref(),
+            Some("A \"quoted\" name\n")
+        );
+        assert_eq!(built_name(Some("name = 3")), None);
     }
 
     #[test]

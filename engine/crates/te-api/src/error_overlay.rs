@@ -50,12 +50,12 @@ impl Source {
             let file = [root.join(named), named.to_path_buf()]
                 .iter()
                 .filter_map(|path| permissions::resolve(path, &networks).ok())
-                .find(|file| file.starts_with(&root) && file.is_file())?;
+                .find(|file| file.starts_with(&root) && te_pak::code_is_file(file))?;
             let name = file.strip_prefix(&root).ok()?;
-            if std::fs::metadata(&file).ok()?.len() > LARGEST_SOURCE {
+            let bytes = te_pak::code_read(&file).ok()?;
+            if bytes.len() as u64 > LARGEST_SOURCE {
                 return None;
             }
-            let bytes = std::fs::read(&file).ok()?;
             let text = String::from_utf8_lossy(&bytes);
             let first = frame.line.saturating_sub(CONTEXT).max(1);
             let lines: Vec<(u32, String)> = (1u32..)

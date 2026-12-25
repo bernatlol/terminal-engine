@@ -123,6 +123,9 @@ impl Video {
         // Looking at the file takes a moment: not while the engine is borrowed, and not against the
         // script's time.
         let _not_counted = crate::watchdog::watchdog(shared).pause();
+        // A video of a packed game is played from a copy: the decoders open a file.
+        let file =
+            te_pak::real(&file).map_err(|e| ApiError::os(format!("{function}: {path}: {e}")))?;
         let player = Player::open(&file, &audio, Tools::find(), headless).map_err(|error| {
             let text = format!("{function}: {error}");
             match error {

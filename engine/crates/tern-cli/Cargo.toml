@@ -22,6 +22,7 @@ te-api = { version = "0.0.1", path = "../te-api", features = ["device"] }
 te-core = { version = "0.0.1", path = "../te-core" }
 te-gfx = { version = "0.0.1", path = "../te-gfx" }
 te-media = { version = "0.0.1", path = "../te-media" }
+te-pak = { version = "0.0.1", path = "../te-pak" }
 te-term = { version = "0.0.1", path = "../te-term" }
 te-web = { version = "0.0.1", path = "../te-web" }
 tern-bind = { version = "0.0.1", path = "../tern-bind" }
@@ -29,5 +30,8 @@ tern-lang = { version = "0.0.1", path = "../tern-lang" }
 tern-lsp = { version = "0.0.1", path = "../tern-lsp" }
 tracing = "0.1.44"
 
-[target."cfg(unix)".dev-dependencies]
+[target."cfg(unix)".dependencies]
 libc = "0.2.191"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_System_Console"] }

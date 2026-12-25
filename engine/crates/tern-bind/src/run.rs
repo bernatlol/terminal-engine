@@ -69,7 +69,7 @@ fn read(path: &Path) -> Result<Script, Unreadable> {
         report,
         line: None,
     };
-    let bytes = std::fs::read(path)
+    let bytes = te_pak::code_read(path)
         .map_err(|e| unreadable(2, format!("error: cannot read {name}: {e}\n")))?;
     let source = String::from_utf8(bytes).map_err(|e| {
         let at = e.utf8_error().valid_up_to();
@@ -92,6 +92,8 @@ fn read(path: &Path) -> Result<Script, Unreadable> {
 
 /// An error on standard error, which by now is not the screen of a game.
 fn report(text: &str) {
+    // For a packed game, whose window may close with it: the log keeps what went wrong.
+    tracing::error!("{}", text.trim_end());
     let _ = write!(io::stderr(), "{text}");
 }
 
@@ -151,8 +153,10 @@ fn guard(vm: &mut Vm, shared: &Shared, ctrl_c: Rc<dyn Fn() -> bool>, stopped: Rc
         }),
     );
     // A project with a `tern.toml` says there what its files are; a script on its own reaches
-    // what its user does, as with Python.
-    let limited = shared.project().root.join("tern.toml").is_file();
+    // what its user does, as with Python. A packed game is always held to its `tern.toml`: who
+    // runs it did not write it.
+    let project = shared.project();
+    let limited = project.built.is_some() || project.root.join("tern.toml").is_file();
     let engine = shared.clone();
     vm.set_file_hook(Box::new(move |path, access| {
         let access = match access {

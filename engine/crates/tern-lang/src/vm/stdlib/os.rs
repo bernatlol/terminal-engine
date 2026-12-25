@@ -62,6 +62,9 @@ fn absolute(vm: &mut Vm, path: &str) -> VmResult<String> {
 
 // ----- os -----
 
+/// What is said of a file that only the pak of a packed game has, which cannot be taken away.
+const PACKED: &str = "It is part of the packed game";
+
 fn listdir(vm: &mut Vm, mut args: Args) -> R {
     args.by_name("listdir", &["path"], 0)?;
     let path = match args.positional.first() {
@@ -69,13 +72,11 @@ fn listdir(vm: &mut Vm, mut args: Args) -> R {
         Some(&value) => vm.path_arg(value)?,
     };
     vm.check_permission(&path, Access::List)?;
-    let entries = fs::read_dir(&path).and_then(|entries| {
-        entries
-            .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
-            .collect::<std::io::Result<Vec<_>>>()
-    });
-    let names = match entries {
-        Ok(names) => names,
+    let names = match te_pak::list(&path) {
+        Ok(names) => names
+            .into_iter()
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect::<Vec<_>>(),
         Err(e) => return Err(vm.io_error(&e, &path)),
     };
     vm.check_memory(names.len() * 64)?;
@@ -91,10 +92,15 @@ fn getcwd(vm: &mut Vm, args: Args) -> R {
 }
 
 fn make_folder(vm: &mut Vm, path: &str, exist_ok: bool) -> VmResult<()> {
-    match fs::create_dir(path) {
+    // A folder of a packed game is there already.
+    let made = match te_pak::only_packed(path) {
+        true => Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists)),
+        false => te_pak::prepare_parent(path).and_then(|()| fs::create_dir(path)),
+    };
+    match made {
         Ok(()) => Ok(()),
         Err(e) if exist_ok && e.kind() == std::io::ErrorKind::AlreadyExists => {
-            if Path::new(path).is_dir() {
+            if te_pak::is_dir(path) {
                 Ok(())
             } else {
                 Err(vm.io_error(&e, path))
@@ -125,7 +131,7 @@ fn makedirs(vm: &mut Vm, mut args: Args) -> R {
         if tail.is_empty() {
             head = PATH.split(&head).0;
         }
-        if head.is_empty() || head == at || Path::new(&head).exists() {
+        if head.is_empty() || head == at || te_pak::exists(&head) {
             break;
         }
         missing.push(head.clone());
@@ -150,7 +156,10 @@ fn remove_file(vm: &mut Vm, mut args: Args, name: &str) -> R {
     if vm.check_permission(&path, Access::Delete)? {
         return Ok(Value::None);
     }
-    if Path::new(&path).is_dir() && !Path::new(&path).is_symlink() {
+    if te_pak::only_packed(&path) {
+        return Err(vm.os_error(13, PACKED, &path, None));
+    }
+    if te_pak::is_dir(&path) && !Path::new(&path).is_symlink() {
         let (number, text) = if cfg!(windows) {
             (13, "Access is denied")
         } else {
@@ -177,6 +186,9 @@ fn rmdir(vm: &mut Vm, mut args: Args) -> R {
     if vm.check_permission(&path, Access::Delete)? {
         return Ok(Value::None);
     }
+    if te_pak::only_packed(&path) {
+        return Err(vm.os_error(13, PACKED, &path, None));
+    }
     let mut removed = fs::remove_dir(&path);
     // On Windows, where the disk cannot delete as POSIX does, a file removed while open keeps its
     // name until it is closed. CPython closes a file as soon as the script drops it; here it takes
@@ -201,7 +213,10 @@ fn rename_path(vm: &mut Vm, mut args: Args, name: &str, replace: bool) -> R {
         return Ok(Value::None);
     }
     // `rename` does not replace a file on Windows, and `replace` does everywhere.
-    if !replace && cfg!(windows) && Path::new(to).exists() {
+    if te_pak::only_packed(from) {
+        return Err(vm.os_error(13, PACKED, from, Some(to)));
+    }
+    if !replace && cfg!(windows) && te_pak::exists(to) {
         return Err(vm.os_error(
             17,
             "Cannot create a file when that file already exists",
@@ -209,7 +224,7 @@ fn rename_path(vm: &mut Vm, mut args: Args, name: &str, replace: bool) -> R {
             Some(to),
         ));
     }
-    if let Err(e) = fs::rename(from, to) {
+    if let Err(e) = te_pak::prepare_parent(to).and_then(|()| fs::rename(from, to)) {
         return Err(vm.io_error_of_two(&e, from, to));
     }
     Ok(Value::None)
@@ -384,7 +399,7 @@ fn expanduser(vm: &mut Vm, mut args: Args) -> R {
 }
 
 /// What is at a path, if the host lets the script know.
-fn found(vm: &mut Vm, args: &mut Args, name: &str) -> VmResult<Option<fs::Metadata>> {
+fn found(vm: &mut Vm, args: &mut Args, name: &str) -> VmResult<Option<te_pak::Metadata>> {
     args.by_name(name, &["path"], 1)?;
     let value = args.positional[0];
     // A number would be a file descriptor, which Tern has not.
@@ -395,7 +410,7 @@ fn found(vm: &mut Vm, args: &mut Args, name: &str) -> VmResult<Option<fs::Metada
     if !vm.permitted(&path, Access::Read) {
         return Ok(None);
     }
-    Ok(fs::metadata(path).ok())
+    Ok(te_pak::metadata(path).ok())
 }
 
 fn exists(vm: &mut Vm, mut args: Args) -> R {
@@ -404,13 +419,13 @@ fn exists(vm: &mut Vm, mut args: Args) -> R {
 
 fn isfile(vm: &mut Vm, mut args: Args) -> R {
     Ok(Value::Bool(
-        found(vm, &mut args, "isfile")?.is_some_and(|m| m.is_file()),
+        found(vm, &mut args, "isfile")?.is_some_and(|m| m.is_file),
     ))
 }
 
 fn isdir(vm: &mut Vm, mut args: Args) -> R {
     Ok(Value::Bool(
-        found(vm, &mut args, "isdir")?.is_some_and(|m| m.is_dir()),
+        found(vm, &mut args, "isdir")?.is_some_and(|m| m.is_dir),
     ))
 }
 
@@ -430,10 +445,10 @@ fn islink(vm: &mut Vm, mut args: Args) -> R {
     Ok(Value::Bool(link))
 }
 
-fn metadata(vm: &mut Vm, args: &mut Args, name: &str) -> VmResult<(String, fs::Metadata)> {
+fn metadata(vm: &mut Vm, args: &mut Args, name: &str) -> VmResult<(String, te_pak::Metadata)> {
     let path = one_path(vm, args, name, "filename")?;
     vm.check_permission(&path, Access::Read)?;
-    match fs::metadata(&path) {
+    match te_pak::metadata(&path) {
         Ok(metadata) => Ok((path, metadata)),
         Err(e) => Err(vm.io_error(&e, &path)),
     }
@@ -441,16 +456,14 @@ fn metadata(vm: &mut Vm, args: &mut Args, name: &str) -> VmResult<(String, fs::M
 
 fn getsize(vm: &mut Vm, mut args: Args) -> R {
     let (_, metadata) = metadata(vm, &mut args, "getsize")?;
-    Ok(Value::Int(
-        i64::try_from(metadata.len()).unwrap_or(i64::MAX),
-    ))
+    Ok(Value::Int(i64::try_from(metadata.len).unwrap_or(i64::MAX)))
 }
 
 fn getmtime(vm: &mut Vm, mut args: Args) -> R {
     let (path, metadata) = metadata(vm, &mut args, "getmtime")?;
-    let modified = match metadata.modified() {
-        Ok(modified) => modified,
-        Err(e) => return Err(vm.io_error(&e, &path)),
+    let Some(modified) = metadata.modified else {
+        let unknown = std::io::Error::from(std::io::ErrorKind::Unsupported);
+        return Err(vm.io_error(&unknown, &path));
     };
     let seconds = match modified.duration_since(UNIX_EPOCH) {
         Ok(after) => after.as_secs_f64(),

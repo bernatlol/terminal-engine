@@ -1,0 +1,12 @@
+[package]
+name = "te-pak"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "`.ternpak` files, standalone programs and the files of a packed game"
+
+[dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }

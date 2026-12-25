@@ -213,7 +213,7 @@ impl Mesh {
             Source::Project(name) => shared.project().root.join(name),
             Source::Outside(file) => file,
         };
-        if !file.is_file() {
+        if !te_pak::is_file(&file) {
             return Err(missing());
         }
         let (mesh, read) = read_model(shared, &file);

@@ -17,6 +17,7 @@ rayon = "1.12"
 te-core = { version = "0.0.1", path = "../te-core" }
 te-gfx = { version = "0.0.1", path = "../te-gfx" }
 tracing = "0.1.44"
+te-pak = { version = "0.0.1", path = "../te-pak" }
 
 [dev-dependencies]
 te-term = { version = "0.0.1", path = "../te-term" }

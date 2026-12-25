@@ -17,3 +17,5 @@ unicode-normalization = "0.1"
 hashbrown = "0.17"
 # The engine behind the `re` module: it takes time in proportion to the text, whatever the pattern.
 regex-automata = "0.4"
+# Where the files of a packed game are read from; it is no part of the engine.
+te-pak = { version = "0.0.1", path = "../te-pak" }

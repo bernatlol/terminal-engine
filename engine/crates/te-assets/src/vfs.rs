@@ -33,6 +33,8 @@ struct Pak {
 enum Found<'a> {
     BuiltIn(&'a [u8]),
     Disk(PathBuf),
+    /// A file of the pak that the program came in (see [`te_pak::mount`]).
+    Game(PathBuf),
     /// A link of the project folder that ends outside it.
     Outside,
     Packed(&'a Pak, usize),
@@ -192,6 +194,9 @@ impl Vfs {
                     Found::Disk(path)
                 });
             }
+            if te_pak::only_packed(&path) {
+                return Some(Found::Game(path));
+            }
         }
         self.paks
             .iter()
@@ -203,6 +208,7 @@ impl Vfs {
     pub fn exists(&self, name: &str) -> bool {
         normalise(name).is_ok_and(|name| match self.find(&name) {
             Some(Found::Disk(path)) => path.is_file(),
+            Some(Found::Game(path)) => te_pak::is_file(path),
             Some(Found::BuiltIn(_) | Found::Packed(..)) => true,
             Some(Found::Outside) | None => false,
         })
@@ -218,6 +224,7 @@ impl Vfs {
                 "a link that leads outside the project folder",
             )),
             Some(Found::BuiltIn(bytes)) => Ok(bytes.to_vec()),
+            Some(Found::Game(path)) => te_pak::read(&path).map_err(|e| AssetError::new(&name, e)),
             Some(Found::Disk(path)) => {
                 // Asked before opening: opening a pipe waits for someone to write to it.
                 let metadata = std::fs::metadata(&path).map_err(|e| AssetError::new(&name, e))?;

@@ -75,7 +75,7 @@ fn project_root(folder: &Path) -> Option<PathBuf> {
     .ok()?;
     absolute
         .ancestors()
-        .find(|dir| dir.join("tern.toml").is_file())
+        .find(|dir| te_pak::code_is_file(dir.join("tern.toml")))
         .map(Path::to_path_buf)
 }
 

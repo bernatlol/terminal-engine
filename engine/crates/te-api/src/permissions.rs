@@ -376,6 +376,9 @@ pub(crate) fn resolve(path: &Path, trusted: &[String]) -> io::Result<PathBuf> {
 pub(crate) struct State {
     /// The project folder, resolved.
     pub root: PathBuf,
+    /// What remembered answers are kept under: the project folder, or for a packed game the file
+    /// it came in, so that another file does not get what was allowed to this one.
+    remember_as: PathBuf,
     /// The places on the network that the user chose, which may be looked at.
     pub(crate) networks: Vec<String>,
     /// What `tern.toml` lists, resolved.
@@ -445,6 +448,11 @@ impl State {
             .filter_map(|path| choose(path).ok())
             .collect();
         let store = data_dir.and_then(|dir| choose(&dir.join(STORE)).ok());
+        let remember_as = project
+            .built
+            .as_ref()
+            .and_then(|file| choose(file).ok())
+            .unwrap_or_else(|| root.clone());
         let declared = project
             .manifest
             .permissions
@@ -462,7 +470,7 @@ impl State {
             .collect();
         let mut granted = store
             .as_ref()
-            .map(|store| remembered(store, &root))
+            .map(|store| remembered(store, &remember_as))
             .unwrap_or_default();
         granted.write.extend(allowed);
         // A share is found by its name and again by where the name led: once is enough.
@@ -470,6 +478,7 @@ impl State {
         networks.dedup();
         State {
             root,
+            remember_as,
             networks,
             declared,
             granted,
@@ -534,7 +543,7 @@ impl State {
                 self.granted.add(place.clone(), question.write);
                 if answer == Answer::Always
                     && let Some(store) = &self.store
-                    && let Err(error) = remember(store, &self.root, &place, question.write)
+                    && let Err(error) = remember(store, &self.remember_as, &place, question.write)
                 {
                     tracing::warn!("the permission could not be remembered: {error}");
                 }

@@ -109,7 +109,10 @@ fn create(folder: &Path, name: &str, template: Template) -> Result<(), String> {
         .map(|(file, text)| (folder.join(file), text.replace("{{name}}", name)))
         .chain([
             (assets.join(".gitkeep"), String::new()),
-            (folder.join(".gitignore"), "logs/\nout/\n".to_string()),
+            (
+                folder.join(".gitignore"),
+                "logs/\nout/\ndist/\n".to_string(),
+            ),
         ]);
     for (path, text) in files {
         fs::File::create_new(&path)
