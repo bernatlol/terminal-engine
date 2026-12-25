@@ -91,8 +91,8 @@ The options of `tern run` for testing (`--headless`, `--frames`, `--size`, `--ke
 that is not one of them, or what follows `--`. Reload on save is off.
 
 A double click must not lose an error. When the console was opened for the game (on Windows, no other program
-is on it; on Linux, the game leads its session) and it ends with an error, or printed without ever opening a
-window, it waits for Enter; errors are also written to `logs/tern.log`. A file manager of Linux starts programs
+is on it; on Linux, the game leads its session) and it ends with an error, or without ever having opened a
+window, so that what it printed can be read, it waits for Enter; errors are also written to `logs/tern.log`. A file manager of Linux starts programs
 with no terminal: then, if there is a display, the game opens one.
 
 On Windows `tern` is built with the C runtime linked into it (`.cargo/config.toml`), so that neither it nor
