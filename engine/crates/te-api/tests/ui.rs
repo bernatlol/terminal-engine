@@ -3,6 +3,7 @@
 mod common;
 
 use std::cell::RefCell;
+use std::io::Read;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -934,17 +935,20 @@ fn a_web_view_browses_only_with_the_network_permission() {
     let shared = world.shared.clone();
     let node = view.node.clone();
     let (mut ready, mut frames) = (false, 0);
+    let (mut arrived, mut after) = (false, 0);
     world.run_until(move |grid| {
         let text = te_gfx::raster::to_text(grid);
         let loading = ui::get(&shared, node.id(), P::Loading).unwrap() == V::Bool(true);
         // The link can be chosen only once its page is there.
         ready = ready || (!loading && text.contains("Choose a link"));
         frames += u64::from(ready);
+        // A few frames more once it is there, for a call that should not be made.
+        arrived = arrived || (!loading && text.contains("Moving") && !calls.borrow().is_empty());
+        after += u64::from(arrived);
         match frames {
             2 => Some(key(Key::Tab)),
             4 => Some(key(Key::Enter)),
-            _ if !loading && text.contains("Moving") && !calls.borrow().is_empty() => None,
-            _ => Some(Vec::new()),
+            _ => (after < 3).then(Vec::new),
         }
     });
     assert_eq!(world.calls(), ["web.on_change(\"about:help\")"]);
@@ -1071,15 +1075,17 @@ fn a_button_taken_away_or_turned_off_gets_no_second_click() {
 #[test]
 fn an_address_from_a_program_reaches_this_computer_only_if_the_project_says_so() {
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}/status", server.local_addr().unwrap());
+    let local = server.local_addr().unwrap();
+    let address = format!("http://{local}/status");
     // Counted on a thread of its own, which is left waiting at the end: the test never waits for a
     // connection that is not to come.
     let came = Arc::new(AtomicUsize::new(0));
     let count = came.clone();
     std::thread::spawn(move || {
         for connection in server.incoming() {
-            drop(connection);
+            // Counted before it is closed: whoever sees it closed finds it counted.
             count.fetch_add(1, Ordering::SeqCst);
+            drop(connection);
         }
     });
     // Opens the address and runs until the view is done with it, whatever that came to.
@@ -1093,9 +1099,11 @@ fn an_address_from_a_program_reaches_this_computer_only_if_the_project_says_so()
         world.set(&view, P::Grow, V::Int(1));
         world.show(&view);
         world.run_until_loaded(&view);
-        // The count is made on another thread, which may be a moment behind.
-        std::thread::sleep(Duration::from_millis(100));
-        came.load(Ordering::SeqCst) - before
+        // Connections are taken in the order they came, so once the server has closed one made now,
+        // it has counted all those of the view.
+        let mut last = std::net::TcpStream::connect(local).unwrap();
+        let _ = last.read(&mut [0]);
+        came.load(Ordering::SeqCst) - before - 1
     };
     assert_eq!(knocks("[permissions]\nnetwork = true\n"), 0);
     let allowed = "[permissions]\nnetwork = true\nlocal_network = true\n";
