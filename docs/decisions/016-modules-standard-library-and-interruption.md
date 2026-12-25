@@ -64,6 +64,8 @@ Known differences from CPython:
 
 - A module has only the names of the table in LANGUAGE.md §10. What is missing raises `AttributeError`.
 - Files are UTF-8 text. There is no `bytes`, so no binary files.
+- On Windows a failed call of `os` says `[Errno N]` and the same words as elsewhere, where CPython says
+  `[WinError N]` and the words of Windows, and an `OSError` has no `winerror`.
 - What is written to a file that is not closed reaches the disk when the script next opens or looks at a
   path or imports a file, when it ends, or when the collector frees the file: not, as in CPython, at the
   moment its last reference goes.
