@@ -538,6 +538,14 @@ def rect(x: float, y: float, w: float, h: float, c: color) -> None:
     """{doc}"""'''
 
 
+CLAMP = '''@overload
+def clamp(x: int, low: int, high: int) -> int:
+    """{doc}"""
+@overload
+def clamp(x: float, low: float, high: float) -> float:
+    """{doc}"""'''
+
+
 class Stubs:
     def __init__(self):
         self.entries = reference()
@@ -612,6 +620,8 @@ class Stubs:
         for entry in self.members["te"]:
             if entry.name == "te.rect":
                 shown.append(RECT.format(doc=entry.doc))
+            elif entry.name == "te.clamp":
+                shown.append(CLAMP.format(doc=entry.doc))
             elif entry.params is None:
                 shown += attribute(entry, entry.name)
             else:

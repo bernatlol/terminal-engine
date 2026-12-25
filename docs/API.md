@@ -180,6 +180,7 @@ attribute that holds a whole number and takes no other, such as a widget's `widt
   `mat4.perspective(...)`, `mat4.translation(v)`, `mat4.rotation(q)`, `.inverse()`.
 - Functions: `lerp`, `clamp`, `remap`, `smoothstep`, `deg`, `rad`, `sign`, `approach`,
   `noise(x, y=0, z=0)` (Perlin/simplex), `fbm(...)`, `ease(name, t)`.
+  `clamp` of three ints gives an int; with a float among them, a float.
 
 ## 8. Nodes
 
