@@ -365,6 +365,25 @@ fn the_selected_tab_is_always_in_the_row_of_titles() {
 }
 
 #[test]
+fn the_knob_of_a_slider_with_the_keyboard_stands_out() {
+    for theme in [Theme::dark(), Theme::light()] {
+        let mut s = Screen::new(30, 3);
+        s.ui.set_theme(theme);
+        let root = s.ui.root();
+        s.ui.add(root, Widget::slider(0.0, 10.0, 5.0));
+        let grid = s.draw();
+        // The cell of the knob is lit with the color of the focus, not left dark on the panel.
+        let lit: Vec<_> = (0..30)
+            .filter_map(|x| grid.get(x, 0))
+            .filter(|cell| cell.style.bg == theme.focus.bg)
+            .collect();
+        assert_eq!(lit.len(), 1, "{}", s.text());
+        assert_eq!(lit[0].ch, '┃');
+        assert_ne!(lit[0].style.bg, theme.panel.bg);
+    }
+}
+
+#[test]
 fn the_mono_theme_tells_disabled_controls_and_the_slider_knob_apart() {
     let mut s = Screen::new(30, 6);
     s.ui.set_theme(Theme::mono());
