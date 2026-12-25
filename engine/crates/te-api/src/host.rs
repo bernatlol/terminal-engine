@@ -20,6 +20,7 @@ use te_core::color::Rgba;
 
 use crate::error::{ApiError, ErrorKind};
 use crate::input::InputEvent;
+use crate::session::Reloaded;
 use crate::time::{ExternalId, SignalId, TweenId};
 
 /// A strong reference to a script object: whatever the binding puts inside (a handle of the Tern
@@ -402,10 +403,22 @@ pub trait ScriptHost {
     /// that a reload can tell whether an edit changed what a module body wrote.
     fn value_key(&mut self, value: &Arg) -> u64;
 
-    /// Applies changed files by running changed modules again, if the language can. `None` means
-    /// nothing was reloaded. `Some(Ok(()))` clears a script error on screen.
-    fn poll_reload(&mut self, _changes: &[Change]) -> Option<Result<(), ScriptError>> {
+    /// Applies changed files by running changed modules again, if the language can. `errored`
+    /// says that a script error is on screen. `None` means nothing was reloaded. `Some(Ok(_))`
+    /// clears the error and says what the engine has to take over; `Some(Err(_))` shows it.
+    fn poll_reload(
+        &mut self,
+        _changes: &[Change],
+        _errored: bool,
+    ) -> Option<Result<Reloaded, ScriptError>> {
         None
+    }
+
+    /// The files of the program that are not assets and should be watched: its modules. Asked
+    /// from time to time while a window that can reload is open, since a program can import at any
+    /// moment.
+    fn sources(&mut self) -> Vec<PathBuf> {
+        Vec::new()
     }
 
     /// Whether a saved file is run again, which the error screen then offers. A host whose

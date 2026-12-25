@@ -62,6 +62,44 @@ standard error. A script that depends on one of them can pass on one machine and
 part to `tests/lang/tern_only/`, which compares with expected output. `diff_python.ps1` can also be run by
 hand on Linux, with PowerShell 7.
 
+## The Python package
+
+`te-py` is the same API for real Python: CPython 3.10 or later (not the free-threaded builds). It is not on
+PyPI; it is built from the source, with the Rust toolchain and the system libraries above.
+
+```bash
+pip install maturin
+cd engine/crates/te-py
+maturin build --release                          # writes engine/target/wheels/
+pip install ../../target/wheels/terminal_engine-*.whl
+```
+
+In PowerShell the last line is `pip install (Get-ChildItem ..\..\target\wheels\terminal_engine-*.whl)`.
+`pip install ./engine/crates/te-py`, from the root of the repository, does both at once. Then:
+
+```bash
+python examples/tern/pong/main.py                # a game, as any Python program
+python -m te run examples/tern/pong --headless --frames 120 --snapshot out
+```
+
+Each example has a `main.py` next to its `main.tern`, with the same source; a test keeps the two equal.
+
+The extension is only compiled by `maturin` (the feature `python` of the crate), so the check scripts need no
+Python headers and do not test it. With the wheel installed, check it with:
+
+```bash
+cargo clippy --manifest-path engine/Cargo.toml -p te-py --features python -- -D warnings
+python -m unittest discover -s engine/crates/te-py/tests
+cargo build --manifest-path engine/Cargo.toml --release -p tern-cli
+python tests/conformance/run.py                  # the same programs in Tern and in Python
+```
+
+One of the tests checks the type stubs with mypy, and is skipped where mypy is not installed.
+
+The tests of a real terminal (`test_terminal.py`) use pseudo terminals and run on Linux. After a change of
+the API or of `tern-lsp/src/reference.txt`, `python engine/crates/te-py/stubgen.py` writes the type stubs
+again from that reference.
+
 ## Rules that the code relies on
 
 - The terminal is always given back, also after a panic, Ctrl+C or an error, and nothing is written to
@@ -94,7 +132,7 @@ hand on Linux, with PowerShell 7.
 | `tern view clip.mp4` | Plays a video or a sound file. Space pauses, left and right seek 5 s (Page Up and Down 60 s), up and down set the volume, `[` and `]` the speed, M mutes, 1-8 the drawing mode, D dithering, C colors, Q quits. |
 | `tern view FILE --mode half --size 160x40 --snapshot out/shot.png` | Saves what would be shown as a PNG, without a terminal. `--text` and `--ansi` save the characters. `--at SECONDS` picks the moment of a video. |
 | `tern run SCRIPT.tern [ARGS]` | Runs a Tern script. What follows the script is its `sys.argv`; options of `tern`, such as `--memory-limit 2G`, go before it. |
-| `tern run --headless --frames 60 --snapshot out game.tern` | Runs a game without a terminal and writes the last frame as `out/frame.png`, `.txt` and `.ans`. `--keys`, `--size`, `--mode`, `--colors` and `--seed` also go before the script; `tern run --help` lists them. `--keys` takes modifiers too, as `ctrl+s`, or held with `+ctrl` and `-ctrl`. With no script, or a folder, it runs `main.tern`. |
+| `tern run --headless --frames 60 --snapshot out game.tern` | Runs a game without a terminal and writes the last frame as `out/frame.png`, `.txt` and `.ans`. `--keys`, `--size`, `--mode`, `--colors` and `--seed` also go before the script; `tern run --help` lists them. `--keys` takes modifiers too, as `ctrl+s`, or held with `+ctrl` and `-ctrl`. With no script, or a folder, it runs `main.tern`. While a game runs, saving one of its files applies the change and keeps its state ([how](decisions/019-hot-reload.md)); F5 on an error screen or in the console (F2) starts it again, and `--no-reload` turns reloading off. |
 | `tern new NAME` | Makes the project `NAME/` to start from: `tern.toml`, `main.tern` and `assets/`. `--template` is `2d` (the usual one), `3d` or `app`. It writes nothing over. |
 | `tern repl` | A prompt to type Tern at, with history and completion. It does not have `te`. |
 | `tern web [ADDRESS]` | The light web browser: an address, a host name, a file or words to search. |

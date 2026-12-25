@@ -9,6 +9,12 @@ one day to the next.
   timers and coroutines, a node tree, 3D, sound, files and saving. `tern run game.tern` opens the window, and
   `--headless --snapshot out` runs it without a terminal and writes what it would show. Scripts have the 2D
   nodes, tile maps, physics and the widgets of `te.ui` too.
+- **Reload on save.** Edit a game while it runs: the new code and the new values apply when you save, and the
+  score, the positions and the rest of the game stay. A mistake shows on screen until you save it right.
+  3D models are loaded again when their files change.
+- **The same API from Python.** A package built from the source gives CPython 3.10 or later `import te`:
+  `python game.py` opens the window, `python -m te run` takes the options of `tern run`, and each example has
+  its `main.py`. A test runs the same programs in Tern and in Python and compares every picture.
 - **`tern new`** makes a project to start from: a 2D game, a 3D scene or a program with a list.
 - **Eleven examples written in Tern**, each with its launcher in `play`: pong, snake, breakout, a ghost maze in
   3D, a spinning cube, a picture viewer, a platformer, a first-person shooter, a game with an options menu, a

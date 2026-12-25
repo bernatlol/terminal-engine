@@ -482,6 +482,42 @@ impl Tree {
         Ok(())
     }
 
+    /// Moves `child` under `parent`, as its last child, wherever it was. A node that stays in the
+    /// running tree, or out of it, only changes place: it gets no `exit` and no `ready`.
+    pub fn reparent(&mut self, child: NodeId, parent: NodeId) -> Result<(), TreeError> {
+        let inside = self.node(parent).ok_or(TreeError::Freed)?.inside;
+        let node = self.node(child).ok_or(TreeError::Freed)?;
+        let Some(before) = node.parent else {
+            return self.add(parent, child);
+        };
+        if before == parent {
+            return Ok(());
+        }
+        let was_inside = node.inside;
+        let mut above = Some(parent);
+        while let Some(id) = above {
+            if id == child {
+                return Err(TreeError::Cycle);
+            }
+            above = self.parent(id);
+        }
+        if was_inside != inside {
+            self.remove(before, child)?;
+            return self.add(parent, child);
+        }
+        if let Some(node) = self.node_mut(before) {
+            node.children.retain(|&c| c != child);
+        }
+        if let Some(node) = self.node_mut(child) {
+            node.parent = Some(parent);
+        }
+        if let Some(node) = self.node_mut(parent) {
+            node.children.push(child);
+        }
+        self.restructured();
+        Ok(())
+    }
+
     /// The nodes of a subtree, parents before children.
     pub fn subtree(&self, id: NodeId) -> Vec<NodeId> {
         let mut found = Vec::new();
@@ -788,6 +824,13 @@ impl Tree {
                 self.groups.remove(group);
             }
         }
+    }
+
+    /// The groups of a node, by name.
+    pub fn groups_of(&self, id: NodeId) -> Vec<String> {
+        self.node(id)
+            .map(|n| n.groups.iter().cloned().collect())
+            .unwrap_or_default()
     }
 
     /// Whether the node is in the group.

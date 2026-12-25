@@ -13,6 +13,7 @@ use crate::convert::{
     absent, callback, engine_error, integer, items, optional_string, raise, truth_or, type_error,
 };
 use crate::host::TernHost;
+use crate::reload::{self, Flow};
 
 /// The settings that `te.run` and `te.App` share, from their arguments in this order: `title`,
 /// `mode`, `fps`, `colors`, `size`, `fixed_hz`, `headless`. One that was left out stays unset, so
@@ -73,7 +74,14 @@ fn run(vm: &mut Vm, args: Args) -> VmResult<Value> {
     };
     let settings = run_args(vm, &values[2..], "te.run")?;
     let shared = ctx(vm).shared.clone();
+    let (update, draw) = (callbacks.update.as_ref(), callbacks.draw.as_ref());
+    match reload::run_called(vm, update, draw, &settings) {
+        Flow::Open => {}
+        Flow::Skip => return Ok(Value::None),
+        Flow::Stop(stop) => return Err(stop),
+    }
     let ran = session::run(&shared, &mut TernHost::new(vm), callbacks, settings);
+    reload::run_returned(vm);
     ran.map_err(|e| engine_error(vm, e))?;
     Ok(Value::None)
 }
@@ -87,13 +95,16 @@ fn quit(vm: &mut Vm, args: Args) -> VmResult<Value> {
 fn on_resize(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let values = args.bind("te.on_resize", 0, &["fn"], 1, &[])?;
     let function = callback(vm, values[0], "te.on_resize: fn")?;
+    if let Some(function) = &function {
+        reload::resize(vm, &crate::host::held(function));
+    }
     app::on_resize(&ctx(vm).shared, function);
     Ok(Value::None)
 }
 
 /// The payload of a `te.App`: nothing until `__init__` makes it.
 #[derive(Default)]
-struct AppObject(Option<(AppId, WeakHandle)>);
+pub(crate) struct AppObject(Option<(AppId, WeakHandle)>);
 
 fn app_this(vm: &mut Vm, args: &Args) -> VmResult<(AppId, WeakHandle)> {
     let this = vm.receiver::<AppObject>(args.positional[0], "App")?;
@@ -125,8 +136,9 @@ fn app_init(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let app_object = vm.to_host(args.positional[0]);
     let root_object = Obj::new(root.clone());
     te_api::node::bind(&shared, &mut TernHost::new(vm), node, &root_object);
-    let id = app::new_app(&shared, node, settings);
+    let id = app::new_app(&shared, node, settings.clone());
     vm.keep(&app_object, &root).map_err(|e| vm.reraise(&e))?;
+    reload::app_made(vm, &app_object, &root, id, &settings);
     let HostValue::Object(root) = root else {
         unreachable!("a node is an object");
     };
@@ -151,7 +163,14 @@ fn app_run(vm: &mut Vm, args: Args) -> VmResult<Value> {
         .ok_or_else(|| type_error("this App has no root"))?;
     let root = Obj::new(HostValue::Object(root));
     let shared = ctx(vm).shared.clone();
+    // The settings of the call are the app's, which were noted when it was made.
+    match reload::run_called(vm, None, None, &RunArgs::default()) {
+        Flow::Open => {}
+        Flow::Skip => return Ok(Value::None),
+        Flow::Stop(stop) => return Err(stop),
+    }
     let ran = session::run_app(&shared, &mut TernHost::new(vm), id, root);
+    reload::run_returned(vm);
     ran.map_err(|e| engine_error(vm, e))?;
     Ok(Value::None)
 }

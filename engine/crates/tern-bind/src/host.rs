@@ -1,14 +1,16 @@
 //! [`ScriptHost`] over the Tern machine: how the engine calls scripts.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use te_api::math::Vector;
 use te_api::math::vec::VecRef;
 use te_api::node::NodeHandle;
+use te_api::session::Reloaded;
 use te_api::{
-    ApiError, Arg, ErrorClass, ErrorFrame, Interrupt, MemoryStats, Obj, Resumed, ScriptError,
-    ScriptHost, TargetKey, Virtual, VirtualSet, WeakObj,
+    ApiError, Arg, Change, ErrorClass, ErrorFrame, Interrupt, MemoryStats, Obj, Resumed,
+    ScriptError, ScriptHost, TargetKey, Virtual, VirtualSet, WeakObj,
 };
 use tern_lang::{Args, HostValue, Native, Resume, TraceEntry, Value, Vm, VmResult, WeakHandle};
 
@@ -397,16 +399,24 @@ impl ScriptHost for TernHost<'_> {
     }
 
     fn value_key(&mut self, value: &Arg) -> u64 {
-        let text = match value {
-            Arg::Obj(object) => match held(object) {
-                HostValue::Object(handle) => format!("{:?}", self.vm.object_value(&handle)),
-                other => format!("{other:?}"),
-            },
-            other => format!("{other:?}"),
-        };
-        let mut hasher = DefaultHasher::new();
-        text.hash(&mut hasher);
-        hasher.finish()
+        let value = from_arg(self.vm, value);
+        crate::reload::key_of(self.vm, &value)
+    }
+
+    fn poll_reload(
+        &mut self,
+        changes: &[Change],
+        errored: bool,
+    ) -> Option<Result<Reloaded, ScriptError>> {
+        crate::reload::poll(self.vm, changes, errored)
+    }
+
+    fn sources(&mut self) -> Vec<PathBuf> {
+        crate::reload::sources(self.vm)
+    }
+
+    fn reloads(&self) -> bool {
+        crate::reload::enabled(self.vm)
     }
 
     fn terminal_owned(&mut self, owned: bool) {

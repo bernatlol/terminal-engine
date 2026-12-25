@@ -43,7 +43,8 @@ tables of `docs/API.md` also leave many details open.
   octants, so their pictures do not depend on the machine.
 - A script error on a terminal stops the game and shows the traceback over the last picture, until F5
   restarts or Esc quits; `te.run` then raises it. With a language that can reload, saving the file is a third
-  way out, and only then does the screen offer it (Tern cannot yet). Headless, `te.run` raises it at once.
+  way out, and only then does the screen offer it ([ADR 019](019-hot-reload.md)). Headless, `te.run` raises it
+  at once.
 - Ctrl+C closes the window from the game and from the error screen, and `te.run` raises `KeyboardInterrupt`.
   A signal sent from outside is seen once per frame.
 - After F5 the terminal is the game's while the file is read again: if it does not compile, or fails before
@@ -191,9 +192,8 @@ tables of `docs/API.md` also leave many details open.
 
 Networking, the web (`te.web.open`; `ui.WebView` works) and video answer `NotImplementedError` in Tern.
 `tern repl` does not have `te`. The permission question is only asked before the
-window opens (with it open the access is refused), network access is not asked about at all, hot reload has its
-call points but nothing reloads, and models are not loaded again when their files change. The `voxel` and `gpu`
-renderers and glTF do not exist, and `rumble` does nothing.
+window opens (with it open the access is refused), and network access is not asked about at all. The `voxel`
+and `gpu` renderers and glTF do not exist, and `rumble` does nothing.
 
 ## Consequences
 

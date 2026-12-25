@@ -855,7 +855,28 @@ impl Vm {
     }
 }
 
+/// What a generator of `random` will give from now on: see [`Vm::random_state`].
+#[derive(Clone)]
+pub struct RandomState(Box<Twister>);
+
+impl std::fmt::Debug for RandomState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RandomState")
+    }
+}
+
 impl Vm {
+    pub(in crate::vm) fn generator_state(&self, object: Value) -> Option<RandomState> {
+        self.payload::<Twister>(object)
+            .map(|twister| RandomState(Box::new(twister.clone())))
+    }
+
+    pub(in crate::vm) fn set_generator_state(&mut self, object: Value, state: &RandomState) {
+        if let Some(twister) = self.payload_mut::<Twister>(object) {
+            *twister = (*state.0).clone();
+        }
+    }
+
     /// The state of a `random.Random`, or of an object of a class derived from it, for its copy.
     pub(super) fn copied_generator(&self, object: Value) -> Option<Box<dyn std::any::Any>> {
         self.payload::<Twister>(object)

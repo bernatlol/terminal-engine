@@ -17,6 +17,7 @@ use crate::host::{
     Arg, Change, Obj, Resumed, ScriptError, ScriptHost, TargetKey, Virtual, VirtualSet, WeakObj,
 };
 use crate::node::{self, NodeHandle, NodeId};
+use crate::session::Reloaded;
 
 /// The body of a function or method.
 pub type Body = Rc<dyn Fn(&mut MockHost, &[Arg]) -> Result<Arg, ScriptError>>;
@@ -376,7 +377,12 @@ impl ScriptHost for MockHost {
         true
     }
 
-    fn poll_reload(&mut self, changes: &[Change]) -> Option<Result<(), ScriptError>> {
-        self.reload.clone().and_then(|reload| reload(self, changes))
+    fn poll_reload(
+        &mut self,
+        changes: &[Change],
+        _errored: bool,
+    ) -> Option<Result<Reloaded, ScriptError>> {
+        let applied = self.reload.clone().and_then(|reload| reload(self, changes));
+        applied.map(|applied| applied.map(|()| Reloaded::default()))
     }
 }

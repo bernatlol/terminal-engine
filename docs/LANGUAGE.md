@@ -176,8 +176,9 @@ raises `RuntimeError`.
 - There is no `sys.path`. The submodules of a package are looked for in the folder it was loaded from:
   changing its `__path__` does not change that, as it would let a script run files outside the folders
   that the host set.
-- Planned: hot reload, which runs a module again and **replaces the code** of existing functions and
-  classes, keeping instances and marked global state. The details are not settled yet.
+- In a game run with `tern run`, saving a file runs its module again and **replaces the code** of the
+  functions and classes there were, keeping instances. A global keeps its value unless the statements that
+  set it were edited. The rules are in [ADR 019](decisions/019-hot-reload.md).
 
 ## 10. Standard library (Python-compatible subset)
 
@@ -238,7 +239,8 @@ of CPython's.
   `Value` to write bindings quickly will come with the engine bindings.
 - **Embedding interface** (`vm/host.rs`, `vm/native.rs`, ADR 010): handles instead of values, loading a module
   and calling into it, errors with traceback and frames, native modules and classes, coroutines resumed from
-  Rust and interrupting a script.
+  Rust and interrupting a script. It also has what a hot reload is built from (`vm/reload.rs`, ADR 018): running
+  a new body in a module, moving new code into functions and classes, and telling what was edited.
 - **Errors**: traceback in Python's format (`Traceback (most recent call last):` …, without the
   `^^^^` marker lines and with no traceback objects, ADR 010) and, planned, a version with the
   source underlined in the game's error overlay.

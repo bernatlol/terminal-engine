@@ -9,6 +9,7 @@
 //! - The tree only queues `ready` and `exit`; [`flush`] calls them.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use glam::{DVec2, DVec3};
@@ -223,6 +224,109 @@ pub fn remove(
     let exited = flush(shared, host);
     unkeep(shared, host, parent, child);
     Ok(exited?)
+}
+
+/// Moves a node of the tree under another parent. One that stays in the running tree gets no
+/// `exit` and no `ready`.
+pub fn reparent(
+    shared: &Shared,
+    host: &mut dyn ScriptHost,
+    child: NodeId,
+    parent: NodeId,
+) -> Result<()> {
+    let before = shared.with(|e| e.node.tree.parent(child));
+    if before == Some(parent) {
+        return Ok(());
+    }
+    let above = object(shared, host, parent);
+    let below = object(shared, host, child);
+    shared
+        .with(|e| e.node.tree.reparent(child, parent))
+        .map_err(|e| tree_error("Node.add", e))?;
+    if let Some(before) = before {
+        unkeep(shared, host, before, child);
+    }
+    if let (Some(above), Some(below)) = (above, below) {
+        host.keep(&above, &below);
+        host.keep(&below, &above);
+    }
+    flush(shared, host)?;
+    Ok(())
+}
+
+/// The parent of a node in the tree, the root of an app included.
+pub fn parent_id(shared: &Shared, node: NodeId) -> Option<NodeId> {
+    shared.with(|e| e.node.tree.parent(node))
+}
+
+/// The children of a node, in order.
+pub fn child_ids(shared: &Shared, node: NodeId) -> Vec<NodeId> {
+    shared.with(|e| e.node.tree.children(node).to_vec())
+}
+
+/// The groups of a node.
+pub fn groups(shared: &Shared, node: NodeId) -> Vec<String> {
+    shared.with(|e| e.node.tree.groups_of(node))
+}
+
+/// Takes a node out of a group.
+pub fn remove_from_group(shared: &Shared, node: NodeId, group: &str) {
+    shared.with(|e| e.node.tree.remove_from_group(node, group));
+}
+
+/// Stands for what a node holds that is not among its properties: the cells of a `GridMap` with
+/// what covers them, and the tiles of a `TileMap`. 0 for other nodes. A hot reload tells with it
+/// whether a level was edited.
+pub fn content_key(shared: &Shared, node: NodeId) -> u64 {
+    shared.with(|e| {
+        let tree = &e.node.tree;
+        if let Some(grid) = tree.get::<crate::mesh::GridNode>(node) {
+            return crate::mesh::grid_key(grid);
+        }
+        let Some(map) = tree.get::<te_scene::TileMap>(node) else {
+            return 0;
+        };
+        let mut hasher = DefaultHasher::new();
+        for tile in map.filled() {
+            tile.hash(&mut hasher);
+        }
+        hasher.finish()
+    })
+}
+
+/// Gives `to` the cells of a `GridMap` or the tiles of a `TileMap` that `from` has.
+pub fn copy_content(shared: &Shared, from: NodeId, to: NodeId) {
+    shared.with(|e| {
+        let tree = &mut e.node.tree;
+        if let Some(grid) = tree.get::<crate::mesh::GridNode>(from) {
+            let (map, walls) = (grid.map.clone(), grid.walls.clone());
+            let (floor, ceiling) = (grid.floor.clone(), grid.ceiling.clone());
+            if let Some(old) = tree.get_mut::<crate::mesh::GridNode>(to) {
+                (old.map, old.walls) = (map, walls);
+                (old.floor, old.ceiling) = (floor, ceiling);
+            }
+            return;
+        }
+        let Some(tiles) = tree
+            .get::<te_scene::TileMap>(from)
+            .map(|map| map.filled().collect::<HashMap<_, _>>())
+        else {
+            return;
+        };
+        if let Some(map) = tree.get_mut::<te_scene::TileMap>(to) {
+            let had: Vec<(i32, i32)> = map.filled().map(|(cell, _)| cell).collect();
+            for (cx, cy) in had {
+                if !tiles.contains_key(&(cx, cy)) {
+                    map.set(cx, cy, None);
+                }
+            }
+            for ((cx, cy), id) in tiles {
+                if map.get(cx, cy) != Some(id) {
+                    map.set(cx, cy, Some(id));
+                }
+            }
+        }
+    });
 }
 
 /// Calls the `ready` and `exit` that the tree has queued.

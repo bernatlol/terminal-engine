@@ -1,5 +1,6 @@
 //! The clock, timers, tasks, the awaitables, tweens and signals (`docs/API.md` §6).
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -10,9 +11,10 @@ use tern_lang::{
     WeakHandle,
 };
 
-use crate::context::{ctx, define_class, functions, object};
+use crate::context::{ctx, define_class, functions, held, object};
 use crate::convert::{engine_error, function, number, raise, string, type_error};
 use crate::host::{TernHost, engine_side, to_arg};
+use crate::reload;
 
 // ----- The clock: `te.time`, `te.dt`, `te.frame`, `te.fps` -----
 
@@ -148,7 +150,9 @@ fn until(vm: &mut Vm, args: Args) -> VmResult<Value> {
 
 // ----- Timers -----
 
-struct Timer(TimerId);
+/// A handle of `te.after` and `te.every`. The identifier is shared with what a reload notes, which
+/// can make the handle stand for a timer that there was.
+struct Timer(Rc<Cell<TimerId>>);
 
 fn timer(vm: &mut Vm, args: &Args, function_name: &str, repeats: bool) -> VmResult<Value> {
     let values = args.bind(function_name, 0, &["s", "fn"], 2, &[])?;
@@ -160,7 +164,11 @@ fn timer(vm: &mut Vm, args: &Args, function_name: &str, repeats: bool) -> VmResu
     } else {
         time::after(shared, seconds, call)
     };
-    Ok(object(vm, "Timer", Timer(timer.map_err(raise)?)))
+    let id = Rc::new(Cell::new(timer.map_err(raise)?));
+    let callee = vm.to_host(values[1]);
+    let handle = held(vm, "Timer", Timer(id.clone()));
+    reload::timer(vm, &handle, id, &callee, seconds, repeats);
+    Ok(vm.to_value(&handle))
 }
 
 fn after(vm: &mut Vm, args: Args) -> VmResult<Value> {
@@ -173,7 +181,7 @@ fn every(vm: &mut Vm, args: Args) -> VmResult<Value> {
 
 fn timer_cancel(vm: &mut Vm, args: Args) -> VmResult<Value> {
     args.bind("Timer.cancel", 1, &[], 0, &[])?;
-    let timer = vm.receiver::<Timer>(args.positional[0], "cancel")?.0;
+    let timer = vm.receiver::<Timer>(args.positional[0], "cancel")?.0.get();
     time::cancel_timer(&ctx(vm).shared, timer);
     Ok(Value::None)
 }
@@ -186,22 +194,45 @@ static TIMER: ClassSpec = ClassSpec {
     ..ClassSpec::new("Timer")
 };
 
+/// The cell of the identifier of a timer, if this is its handle.
+pub(crate) fn timer_cell(vm: &mut Vm, value: &HostValue) -> Option<Rc<Cell<TimerId>>> {
+    let HostValue::Object(handle) = value else {
+        return None;
+    };
+    let value = vm.object_value(handle);
+    vm.payload::<Timer>(value).map(|timer| timer.0.clone())
+}
+
+/// As [`timer_cell`], for a task.
+pub(crate) fn task_cell(vm: &mut Vm, value: &HostValue) -> Option<Rc<Cell<TaskId>>> {
+    let HostValue::Object(handle) = value else {
+        return None;
+    };
+    let value = vm.object_value(handle);
+    vm.payload::<Task>(value).map(|task| task.0.clone())
+}
+
 // ----- Tasks -----
 
-struct Task(TaskId);
+/// A handle of `te.spawn`, as [`Timer`].
+struct Task(Rc<Cell<TaskId>>);
 
 fn spawn(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let values = args.bind("te.spawn", 0, &["coro"], 1, &[])?;
     let coroutine = Obj::new(vm.to_host(values[0]));
     let shared = ctx(vm).shared.clone();
+    let started = crate::host::held(&coroutine);
     let spawned = time::spawn(&shared, &mut TernHost::new(vm), coroutine);
     let task = spawned.map_err(|e| engine_error(vm, e))?;
-    Ok(object(vm, "Task", Task(task)))
+    let id = Rc::new(Cell::new(task));
+    let handle = held(vm, "Task", Task(id.clone()));
+    reload::task(vm, &handle, id, &started);
+    Ok(vm.to_value(&handle))
 }
 
 fn task_cancel(vm: &mut Vm, args: Args) -> VmResult<Value> {
     args.bind("Task.cancel", 1, &[], 0, &[])?;
-    let task = vm.receiver::<Task>(args.positional[0], "cancel")?.0;
+    let task = vm.receiver::<Task>(args.positional[0], "cancel")?.0.get();
     let shared = ctx(vm).shared.clone();
     let cancelled = time::cancel_task(&shared, &mut TernHost::new(vm), task);
     cancelled.map_err(|e| engine_error(vm, e))?;
@@ -209,7 +240,7 @@ fn task_cancel(vm: &mut Vm, args: Args) -> VmResult<Value> {
 }
 
 fn task_done(vm: &mut Vm, args: Args) -> VmResult<Value> {
-    let task = vm.receiver::<Task>(args.positional[0], "done")?.0;
+    let task = vm.receiver::<Task>(args.positional[0], "done")?.0.get();
     Ok(Value::Bool(time::task_done(&ctx(vm).shared, task)))
 }
 
@@ -305,6 +336,8 @@ static TWEEN: ClassSpec = ClassSpec {
 /// without going through the others.
 struct Signal {
     handle: Rc<SignalHandle>,
+    /// How many reloads had begun when it was made.
+    born: u64,
     /// The dictionary, made by the first connection.
     functions: Option<WeakHandle>,
     /// The connections by the `hash` of their function, which tells most others apart without
@@ -314,18 +347,30 @@ struct Signal {
     made: u64,
 }
 
-fn new_signal(vm: &mut Vm) -> Signal {
+fn new_signal(vm: &mut Vm, born: u64) -> Signal {
     Signal {
         handle: time::new_signal(&ctx(vm).shared),
+        born,
         functions: None,
         by_hash: HashMap::new(),
         made: 0,
     }
 }
 
+/// Of a signal object, how many reloads had begun when it was made; `None` for anything else.
+pub(crate) fn signal_born(vm: &mut Vm, value: &HostValue) -> Option<u64> {
+    let HostValue::Object(handle) = value else {
+        return None;
+    };
+    let value = vm.object_value(handle);
+    vm.payload::<Signal>(value).map(|signal| signal.born)
+}
+
 /// A signal written in a class body is one per object.
-fn bind_signal(vm: &mut Vm, _class_attribute: Value, _instance: Value) -> VmResult<Value> {
-    let signal = new_signal(vm);
+fn bind_signal(vm: &mut Vm, _class_attribute: Value, instance: Value) -> VmResult<Value> {
+    let instance = vm.to_host(instance);
+    let born = reload::born_for(vm, &instance);
+    let signal = new_signal(vm, born);
     Ok(object(vm, "Signal", signal))
 }
 
@@ -387,7 +432,17 @@ fn connect(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let signal = args.positional[0];
     function(vm, values[0], "Signal.connect: fn")?;
     let slot = vm.to_host(values[0]);
-    let hash = ctx(vm).hash(vm, values[0])?;
+    let born = vm.receiver::<Signal>(signal, "connect")?.born;
+    let owner = vm.to_host(signal);
+    if !reload::connecting(vm, &owner, born, &slot) {
+        return Ok(Value::None);
+    }
+    let mut hash = ctx(vm).hash(vm, values[0])?;
+    // While a body runs again the function, or its object, may give way to the old one afterwards,
+    // and its hash with it: filed as one without a hash, it is still found.
+    if reload::replaying(vm) {
+        hash = None;
+    }
     if find_connection(vm, signal, &slot, hash)?.is_some() {
         return Ok(Value::None);
     }
@@ -439,10 +494,12 @@ fn emit(vm: &mut Vm, args: Args) -> VmResult<Value> {
     if !args.keywords.is_empty() {
         return Err(type_error("Signal.emit() takes no keyword arguments"));
     }
-    let id = vm
-        .receiver::<Signal>(args.positional[0], "emit")?
-        .handle
-        .id();
+    let emitter = vm.receiver::<Signal>(args.positional[0], "emit")?;
+    let (id, born) = (emitter.handle.id(), emitter.born);
+    // A module body that runs again does not set off what the program has connected.
+    if reload::replaying(vm) && born < reload::generation(vm) {
+        return Ok(Value::None);
+    }
     // Those connected now: what connects or disconnects meanwhile counts from the next time. Held,
     // so that one that disconnects another does not free it.
     let slots = functions_of(vm, args.positional[0])?
@@ -482,7 +539,10 @@ fn signal_await(vm: &mut Vm, args: Args) -> VmResult<Value> {
 }
 
 static SIGNAL: ClassSpec = ClassSpec {
-    construct: Construct::Payload(|vm| Ok(Box::new(new_signal(vm)))),
+    construct: Construct::Payload(|vm| {
+        let born = reload::generation(vm);
+        Ok(Box::new(new_signal(vm, born)))
+    }),
     methods: &[
         Native {
             name: "connect",

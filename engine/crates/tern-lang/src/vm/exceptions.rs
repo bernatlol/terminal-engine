@@ -66,6 +66,13 @@ impl ExcData {
             .map_or(Value::Undefined, |f| f.self_value);
         [self.args, self.cause, self.context, self_value].into_iter()
     }
+
+    pub(super) fn values_mut(&mut self) -> impl Iterator<Item = &mut Value> {
+        let self_value = self.frame.as_mut().map(|f| &mut f.self_value);
+        [&mut self.args, &mut self.cause, &mut self.context]
+            .into_iter()
+            .chain(self_value)
+    }
 }
 
 /// The message of a bad `except` clause.

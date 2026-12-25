@@ -26,6 +26,7 @@ mod node2d;
 mod node3d;
 mod physics;
 mod print;
+mod reload;
 mod run;
 mod screen;
 mod text;
@@ -36,7 +37,7 @@ mod video;
 use te_api::Shared;
 use tern_lang::{ModuleSpec, Vm};
 
-pub use run::{Machine, RunRequest, run_script};
+pub use run::{Machine, RunRequest, run_script, run_script_with};
 
 static TE: ModuleSpec = ModuleSpec {
     name: "te",

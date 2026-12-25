@@ -4,7 +4,7 @@
 //! Order within a step: due timers, then tweens, then tasks; each in the order (due step, creation).
 //! A script error stops the step; what was due and did not run is run first in the next one.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use glam::{DVec2, DVec3, DVec4};
@@ -165,6 +165,9 @@ pub(crate) struct State {
     next: u64,
     /// What was due and has not run.
     due: VecDeque<Due<Obj, Values>>,
+    /// The timers and tasks that ended with a script error.
+    failed_timers: HashSet<TimerId>,
+    failed_tasks: HashSet<TaskId>,
 }
 
 impl State {
@@ -181,6 +184,8 @@ impl State {
             externals: BTreeMap::new(),
             next: 0,
             due: VecDeque::new(),
+            failed_timers: HashSet::new(),
+            failed_tasks: HashSet::new(),
         }
     }
 
@@ -221,6 +226,16 @@ pub(crate) fn start(shared: &Shared, hz: u32) {
     });
 }
 
+/// Changes the number of logic steps per second of a running window; `te.time` goes on.
+pub(crate) fn set_rate(shared: &Shared, hz: u32) {
+    shared.with(|e| {
+        let time = &mut e.time;
+        time.sched.set_rate(hz);
+        time.steps = (time.time * f64::from(hz)).round() as u64;
+        time.hz = hz;
+    });
+}
+
 fn seconds_of(function: &str, seconds: f64) -> ApiResult<f64> {
     if seconds.is_nan() {
         return Err(ApiError::value(format!(
@@ -230,25 +245,51 @@ fn seconds_of(function: &str, seconds: f64) -> ApiResult<f64> {
     Ok(seconds)
 }
 
+/// Makes a timer, or during a reload only reserves it.
+fn timer(shared: &Shared, seconds: f64, repeats: bool, function: Obj) -> TimerId {
+    let copy = function.clone();
+    let reloading = ledger::reloading(shared);
+    let id = shared.with(|e| e.time.sched.reserve_timer());
+    if !reloading {
+        install_timer(shared, id, seconds, repeats, function);
+    }
+    ledger::note(shared, || ledger::Entry::Timer {
+        id,
+        callee: copy,
+        seconds,
+        repeats,
+    });
+    id
+}
+
+/// Installs a timer that a reload had only reserved.
+pub fn install_timer(shared: &Shared, id: TimerId, seconds: f64, repeats: bool, function: Obj) {
+    shared.with(|e| {
+        if repeats {
+            e.time.sched.every_as(id, seconds, function);
+        } else {
+            e.time.sched.after_as(id, seconds, function);
+        }
+    });
+}
+
+/// Whether a timer ended because what it called raised.
+pub fn timer_failed(shared: &Shared, timer: TimerId) -> bool {
+    shared.with(|e| e.time.failed_timers.contains(&timer))
+}
+
 /// `te.after(s, fn)`.
 pub fn after(shared: &Shared, seconds: f64, function: Obj) -> ApiResult<TimerId> {
     let seconds = seconds_of("te.after", seconds)?;
-    let copy = function.clone();
-    let timer = shared.with(|e| e.time.sched.after(seconds, function));
-    ledger::note(shared, || ledger::Entry::Timer(timer, copy));
-    Ok(timer)
+    Ok(timer(shared, seconds, false, function))
 }
 
 /// `te.every(s, fn)`: at most once per step, without drifting.
 pub fn every(shared: &Shared, seconds: f64, function: Obj) -> ApiResult<TimerId> {
-    let above_zero = !seconds.is_nan() && seconds > 0.0;
-    let copy = function.clone();
-    let timer = above_zero
-        .then(|| shared.with(|e| e.time.sched.every(seconds, function)))
-        .flatten()
-        .ok_or_else(|| ApiError::value("te.every: the time must be above zero"))?;
-    ledger::note(shared, || ledger::Entry::Timer(timer, copy));
-    Ok(timer)
+    if seconds.is_nan() || seconds <= 0.0 {
+        return Err(ApiError::value("te.every: the time must be above zero"));
+    }
+    Ok(timer(shared, seconds, true, function))
 }
 
 /// `timer.cancel()`.
@@ -265,9 +306,27 @@ pub fn spawn(shared: &Shared, host: &mut dyn ScriptHost, coroutine: Obj) -> Resu
         )
         .into());
     }
-    let task = shared.with(|e| e.time.sched.spawn(coroutine));
-    ledger::note(shared, || ledger::Entry::Task(task));
+    let reloading = ledger::reloading(shared);
+    let copy = coroutine.clone();
+    let task = shared.with(|e| e.time.sched.reserve_task());
+    if !reloading {
+        install_task(shared, task, coroutine);
+    }
+    ledger::note(shared, || ledger::Entry::Task {
+        id: task,
+        coroutine: copy,
+    });
     Ok(task)
+}
+
+/// Starts a task that a reload had only reserved.
+pub fn install_task(shared: &Shared, task: TaskId, coroutine: Obj) {
+    shared.with(|e| e.time.sched.spawn_as(task, coroutine));
+}
+
+/// Whether a task ended with a script error.
+pub fn task_failed(shared: &Shared, task: TaskId) -> bool {
+    shared.with(|e| e.time.failed_tasks.contains(&task))
 }
 
 /// `task.cancel()`: the coroutine is closed, so its `finally` runs. A task that cancels itself is
@@ -401,6 +460,10 @@ pub fn tween(
              of one length"
         ))
         .into());
+    }
+    // A module body that a reload runs again does not move what is on screen.
+    if ledger::reloading(shared) {
+        return Ok(shared.with(|e| TweenId(e.time.id())));
     }
     let replaced: Vec<TweenId> = shared.with(|e| {
         e.time
@@ -619,6 +682,9 @@ fn resume(
     match resumed {
         Ok(Resumed::Await(wait)) => suspend(shared, host, task, coroutine, wait),
         finished => {
+            if finished.is_err() {
+                shared.with(|e| e.time.failed_tasks.insert(task));
+            }
             let left = shared.with(|e| e.time.sched.cancel_task(task));
             drop(left);
             finished.map(|_| ())
@@ -640,6 +706,7 @@ fn run_due(
             if result.is_err() {
                 // A repeating timer that fails would fail again at once.
                 cancel_timer(shared, timer);
+                shared.with(|e| e.time.failed_timers.insert(timer));
             }
             result
         }
@@ -653,7 +720,10 @@ fn run_due(
                 Ok(false) => Ok(()),
                 Err(error) => {
                     let _held = shared.with(|e| e.time.sched.held(task));
-                    let dead = shared.with(|e| e.time.sched.cancel_task(task));
+                    let dead = shared.with(|e| {
+                        e.time.failed_tasks.insert(task);
+                        e.time.sched.cancel_task(task)
+                    });
                     drop(dead);
                     Err(error)
                 }

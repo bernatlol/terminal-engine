@@ -31,6 +31,20 @@ pub fn dump_module(module: &Module, positions: bool) -> String {
     })
 }
 
+/// The same form of one statement or expression, without positions: what
+/// [`fingerprints`](crate::fingerprints) hashes.
+pub(crate) fn statement_text(statement: &Stmt) -> String {
+    let mut dump = Dump::plain();
+    dump.statement(statement);
+    dump.out
+}
+
+pub(crate) fn expression_text(expression: &Expr) -> String {
+    let mut dump = Dump::plain();
+    dump.expression(expression);
+    dump.out
+}
+
 struct Dump {
     out: String,
     line_starts: Vec<usize>,
@@ -38,6 +52,14 @@ struct Dump {
 }
 
 impl Dump {
+    fn plain() -> Dump {
+        Dump {
+            out: String::new(),
+            line_starts: Vec::new(),
+            positions: false,
+        }
+    }
+
     fn position(&mut self, span: Span) {
         if !self.positions {
             return;

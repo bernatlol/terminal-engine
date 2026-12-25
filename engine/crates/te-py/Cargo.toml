@@ -7,3 +7,29 @@ publish.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Exposes te-api to Python (PyO3)"
+
+# The extension module `te._core` of the Python package. It is built with maturin
+# (`pyproject.toml`, next to this file), which turns the feature `python` on. Without it the crate
+# is empty, so that `cargo build --workspace` needs no Python.
+[lib]
+name = "_core"
+crate-type = ["cdylib"]
+doc = false
+
+[features]
+default = []
+python = ["dep:pyo3"]
+# Plays through the sound card, as `tern` does. Without it sounds are silent, and nothing needs the
+# system's audio libraries to build.
+device = ["te-api/device"]
+
+[dependencies]
+# One binary for CPython 3.10 and later. `generate-import-lib` lets Windows link without the files
+# of an installed Python.
+pyo3 = { version = "0.30", features = ["abi3-py310", "generate-import-lib"], optional = true }
+te-api = { version = "0.0.1", path = "../te-api" }
+te-core = { version = "0.0.1", path = "../te-core" }
+te-gfx = { version = "0.0.1", path = "../te-gfx" }
+te-scene = { version = "0.0.1", path = "../te-scene" }
+te-term = { version = "0.0.1", path = "../te-term" }
+tracing = "0.1.44"

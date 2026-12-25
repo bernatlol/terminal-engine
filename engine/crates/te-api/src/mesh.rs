@@ -5,8 +5,9 @@
 
 use std::cell::RefCell;
 use std::fmt;
-use std::path::Path;
-use std::rc::Rc;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use glam::{DVec2, DVec3, Vec3};
@@ -17,6 +18,7 @@ use te_scene::{NodeKind, Tree};
 use crate::assets::{self, Source};
 use crate::engine::{Setup, Shared};
 use crate::error::{ApiError, ApiResult};
+use crate::host::Change;
 use crate::image::Image;
 use crate::node::{self, NodeHandle, NodeId};
 use crate::permissions;
@@ -55,17 +57,31 @@ const MOST_CELLS: usize = 4096;
 const SPHERE_SEGMENTS: i64 = 24;
 
 /// The meshes of a run. Meshes and materials belong to the script objects that hold them.
-pub(crate) struct State {}
+pub(crate) struct State {
+    /// The models that were loaded, to load them again when their files change.
+    models: Vec<Model>,
+}
 
 impl State {
     pub(crate) fn new(_setup: &Setup<'_>) -> Self {
-        State {}
+        State { models: Vec::new() }
     }
+}
+
+/// The shape of a mesh, which a changed model file replaces.
+type Shape = RefCell<Arc<te_3d::Mesh>>;
+
+/// A model that was loaded from a file.
+struct Model {
+    shape: Weak<Shape>,
+    file: PathBuf,
+    /// Every file that loading it read: the model, its materials and their textures.
+    read: Vec<PathBuf>,
 }
 
 /// A `te.Mesh`. Clones are the same shape.
 #[derive(Debug, Clone)]
-pub struct Mesh(Arc<te_3d::Mesh>);
+pub struct Mesh(Rc<Shape>);
 
 /// A measure of a primitive shape.
 fn measure(function: &str, what: &str, value: Option<f64>, default: f64) -> ApiResult<f32> {
@@ -91,26 +107,31 @@ fn point(function: &str, v: DVec3) -> ApiResult<glam::Vec3> {
 impl Mesh {
     /// The shape itself, for the renderer.
     pub(crate) fn shape(&self) -> Arc<te_3d::Mesh> {
-        self.0.clone()
+        self.0.borrow().clone()
     }
 
     /// Tells meshes apart: clones are the same mesh.
     pub fn id(&self) -> u64 {
-        Arc::as_ptr(&self.0) as u64
+        Rc::as_ptr(&self.0) as u64
+    }
+
+    /// A number that stands for the vertices, triangles, colors and materials of the shape.
+    pub fn content_key(&self) -> u64 {
+        self.0.borrow().content_hash()
     }
 
     /// The bytes that its vertices, triangles and textures take.
     pub fn bytes(&self) -> usize {
-        self.0.bytes()
+        self.0.borrow().bytes()
     }
 
     /// The number of triangles.
     pub fn triangles(&self) -> usize {
-        self.0.triangles()
+        self.0.borrow().triangles()
     }
 
     fn made(mesh: te_3d::Mesh) -> Mesh {
-        Mesh(Arc::new(mesh))
+        Mesh(Rc::new(RefCell::new(Arc::new(mesh))))
     }
 
     /// `Mesh.cube(s=1)`: a cube of side `s`.
@@ -195,13 +216,85 @@ impl Mesh {
         if !file.is_file() {
             return Err(missing());
         }
-        let allow = |named: &Path| permissions::permitted(shared, named);
-        te_core::panic::contain(|| te_3d::Mesh::load_filtered(&file, &allow))
+        let (mesh, read) = read_model(shared, &file);
+        let mesh = mesh
             .ok_or_else(|| {
                 ApiError::value(format!("{function}: {path}: this file cannot be decoded"))
             })?
             .map(Mesh::made)
-            .map_err(|e| ApiError::value(format!("{function}: {e}")))
+            .map_err(|e| ApiError::value(format!("{function}: {e}")))?;
+        let model = Model {
+            shape: Rc::downgrade(&mesh.0),
+            file,
+            read,
+        };
+        shared.with(|e| {
+            let models = &mut e.mesh.models;
+            models.retain(|m| m.shape.strong_count() > 0);
+            models.push(model);
+        });
+        Ok(mesh)
+    }
+}
+
+/// Reads a model, and gives with it every file that was read for it. `None` when the decoder could
+/// not cope with the file.
+#[allow(clippy::type_complexity)]
+fn read_model(
+    shared: &Shared,
+    file: &Path,
+) -> (Option<Result<te_3d::Mesh, te_3d::MeshError>>, Vec<PathBuf>) {
+    let read = RefCell::new(vec![file.to_path_buf()]);
+    let allow = |named: &Path| {
+        let allowed = permissions::permitted(shared, named);
+        if allowed {
+            read.borrow_mut().push(named.to_path_buf());
+        }
+        allowed
+    };
+    let mesh = te_core::panic::contain(|| te_3d::Mesh::load_filtered(file, &allow));
+    (mesh, read.into_inner())
+}
+
+/// The files that the models in use were read from.
+pub(crate) fn files(shared: &Shared) -> Vec<PathBuf> {
+    shared.with(|e| {
+        let models = e.mesh.models.iter();
+        models
+            .filter(|m| m.shape.strong_count() > 0)
+            .flat_map(|m| m.read.iter().cloned())
+            .collect()
+    })
+}
+
+/// Loads again the models of which a file changed. One that cannot be read keeps its shape.
+pub(crate) fn reload(shared: &Shared, changes: &[Change]) {
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let changed: Vec<PathBuf> = changes.iter().map(|c| real(&c.path)).collect();
+    let stale: Vec<(Weak<Shape>, PathBuf)> = shared.with(|e| {
+        let models = e.mesh.models.iter();
+        models
+            .filter(|m| m.read.iter().any(|file| changed.contains(&real(file))))
+            .map(|m| (m.shape.clone(), m.file.clone()))
+            .collect()
+    });
+    for (weak, file) in stale {
+        let Some(shape) = weak.upgrade() else {
+            continue;
+        };
+        let (mesh, read) = read_model(shared, &file);
+        match mesh {
+            Some(Ok(mesh)) => *shape.borrow_mut() = Arc::new(mesh),
+            Some(Err(error)) => tracing::warn!("keeping the old model: {error}"),
+            None => tracing::warn!("keeping the old model: {} cannot be read", file.display()),
+        }
+        // The files it names now, which may be others.
+        shared.with(|e| {
+            let mut models = e.mesh.models.iter_mut();
+            if let Some(model) = models.find(|m| m.shape.ptr_eq(&weak)) {
+                model.read = read;
+            }
+        });
     }
 }
 
@@ -478,6 +571,30 @@ pub fn create_grid_map(
         ceiling,
     };
     Ok(node::create(shared, class, name, kind))
+}
+
+/// Stands for the cells of a grid map and for what covers them.
+pub(crate) fn grid_key(grid: &GridNode) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    let map = &grid.map;
+    (map.width(), map.depth()).hash(&mut hasher);
+    for z in 0..map.depth() as i32 {
+        for x in 0..map.width() as i32 {
+            map.get(x, z).hash(&mut hasher);
+        }
+    }
+    let surfaces = grid.walls.iter().chain([&grid.floor]).chain(&grid.ceiling);
+    grid.ceiling.is_some().hash(&mut hasher);
+    for surface in surfaces {
+        match surface {
+            Surface::Color(color) => format!("{color:?}").hash(&mut hasher),
+            Surface::Image(image) => {
+                let pixels = image.pixels();
+                (pixels.width(), pixels.height(), pixels.pixels()).hash(&mut hasher);
+            }
+        }
+    }
+    hasher.finish()
 }
 
 fn with_grid<R>(

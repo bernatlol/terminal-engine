@@ -118,7 +118,6 @@ pub(crate) struct Engine {
     pub node2d: node2d::State,
     #[allow(dead_code)]
     pub node3d: node3d::State,
-    #[allow(dead_code)]
     pub mesh: mesh::State,
     pub render3d: render3d::State,
     pub audio: audio::State,

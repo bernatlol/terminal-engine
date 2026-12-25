@@ -33,6 +33,8 @@ pub(crate) struct Ctx {
     /// The objects that nodes were given, to be read back as they are.
     pub given: crate::node2d::Given,
     classes: RefCell<HashMap<&'static str, HostValue>>,
+    /// What hot reload remembers.
+    pub reload: crate::reload::State,
     /// The builtin `callable`.
     callable: RefCell<HostValue>,
     /// `object.__setattr__`.
@@ -52,6 +54,7 @@ impl Ctx {
             memory: Default::default(),
             given: Default::default(),
             classes: RefCell::default(),
+            reload: Default::default(),
             callable: RefCell::new(HostValue::None),
             setattr: RefCell::new(HostValue::None),
             hash: RefCell::new(HostValue::None),

@@ -106,8 +106,9 @@ fn make_folder(vm: &mut Vm, path: &str, exist_ok: bool) -> VmResult<()> {
 
 fn mkdir(vm: &mut Vm, mut args: Args) -> R {
     let path = arguments(vm, &mut args, "mkdir", &["path", "mode"], 1)?.remove(0);
-    vm.check_permission(&path, Access::Write)?;
-    make_folder(vm, &path, false)?;
+    if !vm.check_permission(&path, Access::Write)? {
+        make_folder(vm, &path, false)?;
+    }
     Ok(Value::None)
 }
 
@@ -115,7 +116,7 @@ fn makedirs(vm: &mut Vm, mut args: Args) -> R {
     let exist_ok = args.keyword("exist_ok");
     let path = arguments(vm, &mut args, "makedirs", &["name", "mode"], 1)?.remove(0);
     let exist_ok = vm.flag(exist_ok)?;
-    vm.check_permission(&path, Access::Write)?;
+    let mut discard = vm.check_permission(&path, Access::Write)?;
     // The parents that are missing, the outermost first.
     let mut missing = Vec::new();
     let mut at = path.clone();
@@ -132,7 +133,10 @@ fn makedirs(vm: &mut Vm, mut args: Args) -> R {
     }
     // The host is asked about each one before any is made.
     for folder in &missing {
-        vm.check_permission(folder, Access::Write)?;
+        discard |= vm.check_permission(folder, Access::Write)?;
+    }
+    if discard {
+        return Ok(Value::None);
     }
     for folder in missing.iter().rev() {
         make_folder(vm, folder, true)?;
@@ -143,7 +147,9 @@ fn makedirs(vm: &mut Vm, mut args: Args) -> R {
 
 fn remove_file(vm: &mut Vm, mut args: Args, name: &str) -> R {
     let path = one_path(vm, &mut args, name, "path")?;
-    vm.check_permission(&path, Access::Delete)?;
+    if vm.check_permission(&path, Access::Delete)? {
+        return Ok(Value::None);
+    }
     if Path::new(&path).is_dir() && !Path::new(&path).is_symlink() {
         let (number, text) = if cfg!(windows) {
             (13, "Access is denied")
@@ -168,7 +174,9 @@ fn unlink(vm: &mut Vm, args: Args) -> R {
 
 fn rmdir(vm: &mut Vm, mut args: Args) -> R {
     let path = one_path(vm, &mut args, "rmdir", "path")?;
-    vm.check_permission(&path, Access::Delete)?;
+    if vm.check_permission(&path, Access::Delete)? {
+        return Ok(Value::None);
+    }
     let mut removed = fs::remove_dir(&path);
     // On Windows, where the disk cannot delete as POSIX does, a file removed while open keeps its
     // name until it is closed. CPython closes a file as soon as the script drops it; here it takes
@@ -188,8 +196,10 @@ fn rmdir(vm: &mut Vm, mut args: Args) -> R {
 fn rename_path(vm: &mut Vm, mut args: Args, name: &str, replace: bool) -> R {
     let paths = arguments(vm, &mut args, name, &["src", "dst"], 2)?;
     let (from, to) = (&paths[0], &paths[1]);
-    vm.check_permission(from, Access::Delete)?;
-    vm.check_permission(to, Access::Write)?;
+    let discard = vm.check_permission(from, Access::Delete)?;
+    if vm.check_permission(to, Access::Write)? || discard {
+        return Ok(Value::None);
+    }
     // `rename` does not replace a file on Windows, and `replace` does everywhere.
     if !replace && cfg!(windows) && Path::new(to).exists() {
         return Err(vm.os_error(

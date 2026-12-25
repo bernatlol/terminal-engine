@@ -53,6 +53,38 @@ pub struct Mesh {
 }
 
 impl Mesh {
+    /// A number that stands for what the mesh looks like: two meshes that differ in their
+    /// vertices, triangles, colors or materials give different ones (within one run of a program).
+    pub fn content_hash(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        for v in self.positions.iter().chain(&self.normals) {
+            v.to_array().map(f32::to_bits).hash(&mut hasher);
+        }
+        for v in &self.uvs {
+            v.to_array().map(f32::to_bits).hash(&mut hasher);
+        }
+        self.colors.hash(&mut hasher);
+        self.indices.hash(&mut hasher);
+        for part in &self.parts {
+            if let Some(material) = &part.material {
+                format!(
+                    "{:?} {:?} {:?} {} {}",
+                    material.color,
+                    material.emissive,
+                    material.shading,
+                    material.double_sided,
+                    material.wireframe
+                )
+                .hash(&mut hasher);
+                if let Some(texture) = &material.texture {
+                    texture.hash_pixels(&mut hasher);
+                }
+            }
+        }
+        hasher.finish()
+    }
+
     /// The bytes that the vertices, the triangles and the textures of the mesh take.
     pub fn bytes(&self) -> usize {
         let mut textures: Vec<&std::sync::Arc<crate::Texture>> = self

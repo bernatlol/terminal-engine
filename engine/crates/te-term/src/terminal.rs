@@ -429,6 +429,12 @@ impl Backend for CrosstermBackend {
     }
 }
 
+/// Gives the terminal back before a program ends from a thread other than the one that draws,
+/// which is stuck and will not do it. Without a terminal in engine mode it does nothing.
+pub fn give_back() {
+    restore();
+}
+
 /// Returns the terminal to its normal state. Safe to call more than once.
 pub(crate) fn restore() {
     // A copy that panics must not give back its parent's terminal. It must not even wait for the output,

@@ -1,12 +1,13 @@
 # Engine API — `te` module
 
-> The same API in **Tern** (`import te`) and in **Python** (`import te`, from a package that is not published yet).
+> The same API in **Tern** (`import te`) and in **Python** (`import te`, from a package that is built from this
+> repository and is not published: see [DEVELOPMENT.md](DEVELOPMENT.md#the-python-package)).
 > Single source (planned): the `te-api` crate. This document is the contract; names may be added, but
 > **not changed** without an ADR.
 >
-> **Status:** Tern scripts can use `te` with `tern run`. What is not built raises `NotImplementedError`:
-> networking and the web (§11). There is no Python package yet. Parts of those exist in the Rust crates (see
-> the [roadmap](../ROADMAP.md)).
+> **Status:** Tern scripts can use `te` with `tern run`, and Python programs with the package. What is not
+> built raises `NotImplementedError`: networking and the web (§11). Parts of those exist in the Rust crates
+> (see the [roadmap](../ROADMAP.md)).
 
 Conventions:
 
@@ -71,6 +72,25 @@ world.add(MeshInstance(Mesh.load("assets/house.obj"), position=vec3(0, 0, -8)))
 world.add(Player(name="Player"))
 app.run()
 ```
+
+### 1.3 Reload on save
+
+Saving a `.tern` file of a running game applies the change, and the game goes on where it was: the score, the
+positions and everything it has made stay. The edited file runs again up to `te.run` or `app.run`, and what
+it makes differently from the last time is taken:
+
+- functions and methods get the new code, also those written inside `main()`;
+- a global takes the new value if its line was edited, and keeps the game's otherwise;
+- a node the script makes takes the properties that were edited (a color, a position); new ones are added and
+  those no longer written are removed;
+- what it registers (timers, tasks, bindings, connections) follows the file.
+
+Models loaded with `Mesh.load` are read again too, as pictures and sounds are. A mistake shows the error
+screen and changes nothing; saving again applies it. So does a change that cannot be made while the game
+runs, such as giving a class another base class: the screen says so, and F5 starts the game with it. F5 starts the program from nothing, and `tern run
+--no-reload` turns reloading off. What a reload does not keep or apply is listed in
+[ADR 019](decisions/019-hot-reload.md): for one, what the game built while running (in `ready()`, say) is not
+built again.
 
 ---
 
@@ -378,3 +398,22 @@ what was printed (PageUp and PageDown move through it).
 None in the `te` API. The language differences are in `LANGUAGE.md`. If a function can only
 exist in one of the two runtimes, **it does not go into `te`**: it goes in a separate module
 (`te_python`, `te_tern`) and is documented here.
+
+What surrounds `te` is not the same, because CPython is not the engine's to change
+([ADR 022](decisions/022-python-package.md)):
+
+- **Permissions** (`tern.toml`) cover what goes through `te`. In Tern they also cover the script's own `open`
+  and `os`; in Python those are not limited.
+- **Threads.** A Python program may start its own, and `te` belongs to the thread that used it first: from
+  another one it raises `RuntimeError`.
+- **Processes.** A process forked after `te` was used (`os.fork`, or `multiprocessing` with `"fork"`) cannot
+  use it: it raises `RuntimeError`. A fork made inside a callback ends when the callback comes back.
+- **The watchdog** (`watchdog_ms`) and Ctrl+C typed while a callback goes on act between two instructions of
+  Python. The exception of the watchdog is a `BaseException`, so `except Exception` does not catch it, but
+  `finally` and a bare `except:` run; it is raised again while the callback goes on. To a callback that waits
+  in one call (`time.sleep`, `Event.wait`) the watchdog sends `SIGINT` (Linux and macOS, on the main thread,
+  with Python's own handler). A callback that goes on 5 seconds past its time all the same ends the program,
+  with the terminal given back. Ctrl+C typed during such a wait is seen only when the wait ends.
+- **Starting it.** `python game.py` opens the window. `python -m te run game.py` takes the options of
+  `tern run` (all but `--memory-limit`), such as `--headless --frames 120 --snapshot out`; without it,
+  `random` is not seeded in a headless run.
