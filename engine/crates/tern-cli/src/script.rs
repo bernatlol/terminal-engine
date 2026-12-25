@@ -67,6 +67,10 @@ pub fn forget_ctrl_c() {
 
 /// The folder with a `tern.toml` that the folder is in, itself included.
 fn project_root(folder: &Path) -> Option<PathBuf> {
+    // A packed game is its own project: nothing above its folder is looked at.
+    if let Some(game) = te_pak::game().filter(|game| game.name_of(&folder.join(".")).is_some()) {
+        return Some(game.root().to_path_buf());
+    }
     let absolute = std::path::absolute(if folder.as_os_str().is_empty() {
         Path::new(".")
     } else {
@@ -75,7 +79,7 @@ fn project_root(folder: &Path) -> Option<PathBuf> {
     .ok()?;
     absolute
         .ancestors()
-        .find(|dir| te_pak::code_is_file(dir.join("tern.toml")))
+        .find(|dir| dir.join("tern.toml").is_file())
         .map(Path::to_path_buf)
 }
 

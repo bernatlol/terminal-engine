@@ -41,6 +41,7 @@ const WITH_VALUE: &[&str] = &[
 ];
 
 /// Set for a game that opened a terminal for itself.
+#[cfg(unix)]
 const OWN_TERMINAL: &str = "TERN_GAME_TERMINAL";
 
 #[derive(Parser)]

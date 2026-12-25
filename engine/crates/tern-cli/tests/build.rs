@@ -456,6 +456,65 @@ fn what_a_built_game_writes_stays_in_its_own_folder() {
     assert!(!folder.join("data/shipped.txt").exists());
 }
 
+const IMPORTS: &str = r#"
+import shipped
+import root_module
+
+print(shipped.WHERE, root_module.WHERE)
+try:
+    import planted
+except ImportError:
+    print("not found")
+"#;
+
+#[test]
+fn a_built_game_imports_only_what_is_inside_it() {
+    let work = scratch("imports");
+    let project = work.join("project");
+    // No tern.toml, and the main script in a folder of its own.
+    write(
+        &project,
+        &[
+            ("src/main.tern", IMPORTS.as_bytes()),
+            ("src/shipped.tern", b"WHERE = 'inside'\n"),
+            ("root_module.tern", b"WHERE = 'inside too'\n"),
+            (
+                "tern.toml",
+                b"[project]\nname = \"imports\"\nmain = \"src/main.tern\"\n",
+            ),
+        ],
+    );
+    let with = build_alone(&work, &project);
+    std::fs::remove_file(project.join("tern.toml")).expect("removed");
+    write(&project, &[("main.tern", IMPORTS.as_bytes())]);
+    write(&project, &[("shipped.tern", b"WHERE = 'inside'\n")]);
+    let second = work.join("second");
+    std::fs::create_dir_all(&second).expect("a folder");
+    let without = build_alone(&second, &project);
+
+    for (program, work) in [(with, work.clone()), (without, second)] {
+        // What someone else left around the folders of games.
+        write(
+            &work.join("data"),
+            &[
+                ("games/tern.toml", b""),
+                ("games/planted.tern", b"raise ValueError('from outside')\n"),
+                (
+                    "games/packages/planted.tern",
+                    b"raise ValueError('from outside')\n",
+                ),
+                ("tern.toml", b""),
+                (
+                    "packages/planted.tern",
+                    b"raise ValueError('from outside')\n",
+                ),
+            ],
+        );
+        let output = run(command(&program, &work, &work).arg("--headless"));
+        assert_eq!(succeeds(&output), "inside inside too\nnot found\n");
+    }
+}
+
 const PERMISSIONS: &str = r#"
 import os.path
 import sys
