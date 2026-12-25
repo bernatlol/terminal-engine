@@ -8,6 +8,7 @@ use super::Vm;
 use super::error::{ExcKind, VmResult, error, type_error, value_error};
 use super::object::Object;
 use super::special::Special;
+use super::stdlib;
 use super::value::Value;
 
 /// The methods of a binary operator: the usual one, the one for the right operand and the one of
@@ -147,6 +148,36 @@ impl Vm {
             }
         }
         Ok(None)
+    }
+
+    /// `int | None`: the union of two classes, or of a class and `None`, which `typing` makes.
+    pub(super) fn union_of_classes(&mut self, a: Value, b: Value) -> VmResult<Option<Value>> {
+        let class = |value| matches!(self.heap.object(value), Some(Object::Class(_)));
+        let (left, right) = (class(a), class(b));
+        let unites = (left || matches!(a, Value::None)) && (right || matches!(b, Value::None));
+        if !unites || !(left || right) {
+            return Ok(None);
+        }
+        let roots = self.root_all(&[a, b]);
+        let members = self.tuple(vec![a, b]);
+        let union = self.call_typing("_union", &[members]);
+        self.roots.truncate(roots);
+        union.map(Some)
+    }
+
+    /// Calls a function of `typing`, which makes what the built-in classes give when they are
+    /// joined or subscripted in annotations.
+    pub(super) fn call_typing(&mut self, name: &str, arguments: &[Value]) -> VmResult<Value> {
+        let typing = stdlib::find("typing").expect("it is in the library");
+        let roots = self.root_all(arguments);
+        let result = self.library_module(typing).and_then(|module| {
+            self.roots.push(module);
+            let function = self.get_attribute(module, name)?;
+            self.roots.push(function);
+            self.call_value(function, arguments)
+        });
+        self.roots.truncate(roots);
+        result
     }
 
     /// `pow(a, b, modulus)` by the special methods of `a` and `b`, asked as for `a ** b`. The

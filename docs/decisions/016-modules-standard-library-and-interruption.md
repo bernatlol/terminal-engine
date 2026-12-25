@@ -69,8 +69,9 @@ Known differences from CPython:
   moment its last reference goes.
 - `json` reads and writes only 64-bit integers (`OverflowError` beyond) and has no `cls=`.
 - Most of what `itertools` gives are generators, so their type and `repr` are not CPython's.
-- `|` makes a union of the forms of `typing` (`Optional[str] | None`), but not of two classes: `int | None`
-  and `list[int]` raise `TypeError` when an annotation that has them is evaluated.
+- `int | None` and `list[int]` are made by `typing`: their type is a class of that module, not
+  `types.UnionType` or `types.GenericAlias`. Only `list`, `dict`, `set`, `tuple`, `frozenset` and `type` of
+  the built-in classes can be subscripted.
 - `deque`, `Counter`, `defaultdict` and `OrderedDict` cannot be subclassed.
 - Annotations are evaluated with the globals of their module: in a `dataclass` inside a function, a type
   or an alias of `ClassVar` that is local to the function is not seen.

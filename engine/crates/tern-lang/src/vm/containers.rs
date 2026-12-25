@@ -1367,6 +1367,16 @@ impl Vm {
             Object::Class(class) if class.meta.is_some() => {
                 self.instance_get_item(object, index)?
             }
+            // `list[int]`, as annotations write it.
+            Object::Class(class)
+                if class.builtin
+                    && matches!(
+                        &*class.name,
+                        "list" | "dict" | "set" | "tuple" | "frozenset" | "type"
+                    ) =>
+            {
+                self.call_typing("_GenericAlias", &[object, index])?
+            }
             _ => return Err(self.not_subscriptable(object)),
         })
     }
