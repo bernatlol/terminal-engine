@@ -658,7 +658,17 @@ fn a_decoder_that_dies_stops_the_player_and_says_so() {
         assert_eq!(run.player.error(), None);
         run.seconds(1.0);
         assert!(run.player.playing() && run.loudest() > 0.05);
-        assert_eq!(second(run.light()), (at + 1.0).floor() as i32);
+        let position = run.player.position();
+        assert!(
+            (position - at - 1.0).abs() < 0.05,
+            "{which}: {position} from {at}"
+        );
+        // Where it stopped depends on how much the decoder had given when it was killed, and within
+        // half a picture of a whole second the picture shown is already that of the next one. So the
+        // picture is looked at in the middle of a second.
+        let middle = position.floor() + 1.5;
+        run.seconds(middle - position);
+        assert_eq!(second(run.light()), middle.floor() as i32, "{which}: {at}");
     }
 }
 
