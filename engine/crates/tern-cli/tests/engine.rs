@@ -171,6 +171,7 @@ scripts! {
     every_widget: "widgets",
     names_copies_and_signals: "details",
     deliveries_callbacks_and_tweens: "corners",
+    the_widgets_imported_on_their_own: "import_ui",
 }
 
 /// An error at a later step of a tween says where the tween was made.
