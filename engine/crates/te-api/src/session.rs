@@ -480,7 +480,7 @@ impl<'a> Session<'a> {
                 let (cols, rows) = self.config.size.unwrap_or((cols, rows));
                 Event::Resize { cols, rows }
             }
-            other => other,
+            ref other => other.clone(),
         };
         // What the interface takes, the game does not see.
         if !ui::handle(&self.shared, &event) {

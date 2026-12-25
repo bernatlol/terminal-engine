@@ -125,7 +125,7 @@ tables of `docs/API.md` also leave many details open.
 | `mouse.capture(b)` | Returns `False`: `dx` and `dy` come from the movement over cells. |
 | `gamepads()` | Empty, or one pad that joins them all; `rumble` does nothing. |
 | `clipboard` | `set` sends OSC 52; `get` returns what the script last set. |
-| `ev.type == "paste"` | Not delivered until the terminal layer reports pastes. |
+| `ev.type == "paste"` | On Linux, by the bracketed paste of the terminal. Not on Windows, where the console input is read record by record and a paste cannot be told from typing. |
 | Event routing and fields | Deepest and last sibling first; `consume()` stops it, and polling is not affected; fields that do not apply are `None`. |
 | `app.paused`, `node.paused` | `app.paused` stops time, timers, tasks, tweens, physics and the nodes' updates, but `input(ev)` still arrives (a game of nodes can unpause itself), drawing goes on and the `update` of `te.run` runs. A paused node's subtree gets neither updates nor input. |
 | `after` | Returns a timer handle (not the `Timer` node). `every` runs at most once per step and does not drift; 0 or less is `ValueError`. |

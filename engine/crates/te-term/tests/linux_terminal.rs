@@ -44,6 +44,10 @@ impl App for Program {
     fn event(&mut self, event: &Event) -> Control {
         match event {
             Event::Key(k) if k.kind == KeyKind::Press && k.key == Key::Char('q') => Control::Quit,
+            Event::Paste(text) => {
+                println!("PASTED {text:?};");
+                Control::Continue
+            }
             _ => Control::Continue,
         }
     }
@@ -802,7 +806,7 @@ impl Pty {
     /// it afterwards.
     fn assert_screen_restored(&self) {
         let out = self.output();
-        let pairs: [(&str, &str); 7] = [
+        let pairs: [(&str, &str); 8] = [
             ("\x1b[?1049h", "\x1b[?1049l"),
             ("\x1b[?25l", "\x1b[?25h"),
             ("\x1b[?1000h", "\x1b[?1000l"),
@@ -810,6 +814,7 @@ impl Pty {
             ("\x1b[?1003h", "\x1b[?1003l"),
             ("\x1b[?1006h", "\x1b[?1006l"),
             ("\x1b[?1004h", "\x1b[?1004l"),
+            ("\x1b[?2004h", "\x1b[?2004l"),
         ];
         for (on, off) in pairs {
             let switched_on = last(&out, on.as_bytes());
@@ -975,9 +980,28 @@ fn quitting_restores_and_everything_was_switched_on_before() {
     pty.assert_restored();
     // The other tests would check nothing if these had not been switched on.
     let text = pty.text();
-    for on in ["\x1b[?1000h", "\x1b[?1004h", "\x1b[>3u", "\x1b[?25l"] {
+    for on in [
+        "\x1b[?1000h",
+        "\x1b[?1004h",
+        "\x1b[?2004h",
+        "\x1b[>3u",
+        "\x1b[?25l",
+    ] {
         assert!(text.contains(on), "{on:?} missing in {text:?}");
     }
+}
+
+/// What is pasted arrives in one piece, with its lines: the `q` in it does not quit the program.
+#[test]
+fn a_paste_is_not_typing() {
+    let mut pty = start("wait");
+    pty.wait_until_playing();
+    // The line breaks of a paste come from a terminal as carriage returns.
+    pty.type_bytes(b"\x1b[200~a\tq\rb\x1b[201~");
+    pty.wait_for("PASTED \"a\\tq\\nb\";");
+    pty.type_bytes(b"q");
+    pty.wait_exit_code(0);
+    pty.assert_restored();
 }
 
 fn a_signal_restores_and_ends_the_program(signal: i32) {

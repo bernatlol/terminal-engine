@@ -39,6 +39,7 @@ impl Browser {
         let outcome = match event {
             Event::Key(key) if key.kind != KeyKind::Release => self.key(key),
             Event::Mouse(mouse) => self.mouse(mouse),
+            Event::Paste(text) => self.paste(text),
             Event::Resize { cols, rows } => {
                 self.set_size(*cols, *rows);
                 Outcome::Used
@@ -48,6 +49,29 @@ impl Browser {
         if outcome == Outcome::Used {
             self.changed = true;
         }
+        outcome
+    }
+
+    /// Pasted text goes into what is being written in, as Ctrl+V puts there what was cut. With
+    /// nothing to write in it does nothing: none of it is a command.
+    fn paste(&mut self, text: &str) -> Outcome {
+        let writing = match &self.overlay {
+            Overlay::Address(_) | Overlay::Find { .. } => true,
+            Overlay::None => self
+                .tab()
+                .shown
+                .as_ref()
+                .is_some_and(|shown| shown.editor.is_some()),
+            _ => false,
+        };
+        if !writing {
+            return Outcome::Ignored;
+        }
+        let mut paste = KeyEvent::press(Key::Char('v'));
+        (paste.ctrl, paste.text) = (true, None);
+        let cut = std::mem::replace(&mut self.clipboard, text.to_string());
+        let outcome = self.key(&paste);
+        self.clipboard = cut;
         outcome
     }
 

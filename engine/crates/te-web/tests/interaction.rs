@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use common::{Reply, Screen, Server};
 use te_core::input::{Event, Key, KeyEvent, MouseButton, MouseKind};
 use te_gfx::{Framebuffer, Rgba, io, raster};
-use te_web::{Config, Space};
+use te_web::{Config, Outcome, Space};
 
 const FORM: &str = include_str!("pages/forms.html");
 
@@ -798,4 +798,34 @@ fn a_focused_picture_has_a_frame() {
     for corner in ['┏', '┓', '┗', '┛'] {
         assert!(text.contains(corner), "{text}");
     }
+}
+
+#[test]
+fn pasted_text_goes_into_what_is_being_written() {
+    let server = forms();
+    let mut screen = Screen::sized(Config::default(), 70, 20);
+    screen.open(&server.url("/search"));
+    let paste = |screen: &mut Screen, text: &str| {
+        let outcome = screen.browser.handle(&Event::Paste(text.into()));
+        (outcome, screen.settle())
+    };
+    // With nothing to write in, none of it is a command.
+    let (outcome, _) = paste(&mut screen, "q\to\n");
+    assert_eq!(outcome, Outcome::Ignored);
+    assert_eq!(screen.browser.url(), server.url("/search"));
+    // Into a field: the Tab goes into the text and the line break sends nothing.
+    screen.press(Key::Tab);
+    screen.write("a");
+    let (outcome, text) = paste(&mut screen, "b\tc\nd");
+    assert_eq!(outcome, Outcome::Used);
+    assert!(text.contains("[ab    c d_"), "{text}");
+    assert_eq!(server.paths(), ["/search"]);
+    screen.press(Key::Esc);
+    // Into the address bar, over the address that is selected there.
+    let mut address = KeyEvent::press(Key::Char('l'));
+    address.ctrl = true;
+    screen.browser.handle(&Event::Key(address));
+    paste(&mut screen, &format!("{}\n", server.url("/pasted")));
+    let text = screen.press(Key::Enter);
+    assert!(text.contains("asked for /pasted"), "{text}");
 }

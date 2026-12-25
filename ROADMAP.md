@@ -69,6 +69,8 @@ projects.
 - Most terminals on Linux do not say when a key is let go: there a tapped key counts as held for about half a
   second (and a second tap in that time is not noticed), which makes the paddles of pong and breakout move in
   long steps.
+- On Windows, text pasted into a program arrives as typed keys: a Tab in it moves between widgets and a line
+  break sends a text field.
 - Videos, and sounds other than WAV, OGG Vorbis, MP3 and FLAC, need `ffmpeg` installed and on the `PATH`.
   Without it a faster speed also raises the tone.
 - Seeking in MPEG and OGG videos takes a moment, and shows a wrong picture for a while in the rare file whose

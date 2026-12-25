@@ -235,8 +235,8 @@ mod tests {
     fn key_scripts_with_modifiers() {
         let spec = "1:ctrl+t,4:t,3:+ctrl,5:-ctrl,6:t,7:+shift,8:a,9:-shift,10:alt+ctrl++";
         let script = parse_keys(spec).unwrap();
-        let key = |frame: u64, at: usize| match script.events(frame)[at] {
-            Event::Key(key) => key,
+        let key = |frame: u64, at: usize| match &script.events(frame)[at] {
+            Event::Key(key) => *key,
             event => panic!("{event:?}"),
         };
         let t = key(1, 0);
