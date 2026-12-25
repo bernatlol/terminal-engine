@@ -63,7 +63,7 @@ pub enum Answer {
 /// What the user is asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Question {
-    /// The project folder.
+    /// The project folder, or for a packed game the file it came in.
     pub project: PathBuf,
     /// The file or folder that access is asked for, resolved.
     pub path: PathBuf,
@@ -517,7 +517,8 @@ impl State {
         }
         let question = |place: &Path, write, declared| {
             Decision::Ask(Question {
-                project: self.root.clone(),
+                // What the user knows the program by: for a packed game, its file.
+                project: self.remember_as.clone(),
                 path: place.to_path_buf(),
                 write,
                 declared,
@@ -790,6 +791,41 @@ mod tests {
         ] {
             assert_eq!(shown(Path::new(canonical)), ordinary);
         }
+    }
+
+    #[test]
+    fn a_packed_game_is_remembered_and_named_by_its_file() {
+        let folder = std::env::temp_dir().join(format!("te-api-packed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(folder.join("game")).unwrap();
+        std::fs::write(folder.join("one.game"), "").unwrap();
+        std::fs::write(folder.join("two.game"), "").unwrap();
+        let asked = folder.join("notes.txt");
+        let options = CliOptions::default();
+        let state = |file: &str| {
+            let mut project = Project::bare(folder.join("game"));
+            project.built = Some(folder.join(file));
+            State::new(&project, &options, Some(&folder), Box::new(Deny))
+        };
+
+        let mut first = state("one.game");
+        let asked = resolve(&asked, &[]).unwrap();
+        let Decision::Ask(question) = first.decide(&asked, Access::Read) else {
+            panic!("outside the game folder");
+        };
+        assert!(question.project.ends_with("one.game"), "{question:?}");
+        first.answered(&question, Answer::Always);
+
+        // The same game folder, another file: what was allowed to the first is not for it.
+        assert!(matches!(
+            state("one.game").decide(&asked, Access::Read),
+            Decision::Allow
+        ));
+        assert!(matches!(
+            state("two.game").decide(&asked, Access::Read),
+            Decision::Ask(_)
+        ));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

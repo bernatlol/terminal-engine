@@ -9,6 +9,10 @@ one day to the next.
   timers and coroutines, a node tree, 3D, sound, files and saving. `tern run game.tern` opens the window, and
   `--headless --snapshot out` runs it without a terminal and writes what it would show. Scripts have the 2D
   nodes, tile maps, physics and the widgets of `te.ui` too.
+- **Hand your game to anyone.** `tern build my-game` makes one program that is the whole game: it runs from
+  an empty folder with nothing installed, reads its pictures, sounds, models and scripts from inside itself,
+  writes only in a folder of its own and asks before it touches anything else. It also makes a `.ternpak`,
+  which `tern run` plays.
 - **Reload on save.** Edit a game while it runs: the new code and the new values apply when you save, and the
   score, the positions and the rest of the game stay. A mistake shows on screen until you save it right.
   3D models are loaded again when their files change.

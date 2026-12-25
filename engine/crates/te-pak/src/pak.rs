@@ -115,7 +115,8 @@ pub struct Pak {
     files: BTreeMap<String, Entry>,
     /// Every folder that holds a file, at any depth; `""` is the top.
     folders: BTreeSet<String>,
-    /// The names by their lower case, for systems that do not tell capital letters apart.
+    /// The names of files and folders by their lower case, for systems that do not tell capital
+    /// letters apart.
     lower: HashMap<String, String>,
 }
 
@@ -211,6 +212,11 @@ impl Pak {
         if let Some(name) = files.keys().find(|name| folders.contains(*name)) {
             return Err(PakError::new(format!("{name} is a file and a folder")));
         }
+        for folder in &folders {
+            lower
+                .entry(folder.to_lowercase())
+                .or_insert_with(|| folder.clone());
+        }
         Ok(Pak {
             archive: Mutex::new(archive),
             files,
@@ -232,6 +238,13 @@ impl Pak {
         if let Some((found, _)) = self.files.get_key_value(name) {
             return Some(found);
         }
+        self.otherwise_spelled(name)
+            .filter(|found| self.files.contains_key(*found))
+    }
+
+    /// The name that differs from `name` only in capital letters, on a system where that is the
+    /// same name.
+    fn otherwise_spelled(&self, name: &str) -> Option<&str> {
         cfg!(windows)
             .then(|| self.lower.get(&name.to_lowercase()))
             .flatten()
@@ -253,13 +266,18 @@ impl Pak {
         self.files.get(self.find(name)?).map(|entry| entry.crc)
     }
 
-    /// Whether there is a folder of this name; `""` is the top.
+    /// Whether there is a folder of this name; `""` is the top. Capital letters as for
+    /// [`Pak::find`].
     pub fn is_folder(&self, name: &str) -> bool {
         self.folders.contains(name)
+            || self
+                .otherwise_spelled(name)
+                .is_some_and(|found| self.folders.contains(found))
     }
 
     /// The names of what is right inside a folder.
     pub fn children(&self, folder: &str) -> BTreeSet<&str> {
+        let folder = self.otherwise_spelled(folder).unwrap_or(folder);
         let prefix = match folder {
             "" => String::new(),
             _ => format!("{folder}/"),
@@ -400,6 +418,8 @@ mod tests {
             io::ErrorKind::NotFound
         );
         assert_eq!(pak.find("MAIN.tern").is_some(), cfg!(windows));
+        assert_eq!(pak.is_folder("Levels/ONE"), cfg!(windows));
+        assert_eq!(pak.children("LEVELS").len(), usize::from(cfg!(windows)));
         std::fs::remove_file(path).unwrap();
     }
 

@@ -196,6 +196,11 @@ impl Walk<'_> {
                 self.found.left_out.push((label, why));
                 continue;
             }
+            if entry.file_name().to_str().is_none() {
+                return Err(format!(
+                    "{name}: the name is not valid text (or --exclude it)"
+                ));
+            }
             let real = path.canonicalize().map_err(cannot)?;
             if link {
                 let Ok(inside) = real.strip_prefix(&self.root) else {
@@ -243,9 +248,6 @@ impl Walk<'_> {
         if !matches!(exe::find(&path), Ok(Payload::None)) {
             self.found.left_out.push((name, "a built game"));
             return Ok(());
-        }
-        if path.file_name().and_then(|n| n.to_str()).is_none() {
-            return Err(format!("{name}: the name is not valid text"));
         }
         check_name(&name).map_err(|why| {
             format!("{name} cannot be packed: {why} (rename it, or --exclude it)")

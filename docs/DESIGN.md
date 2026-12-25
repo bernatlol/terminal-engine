@@ -49,7 +49,7 @@ from TERminal ENgine: short, easy to say, and also a bird.
 - Command line: `tern`.
 - Engine module inside the language and in Python: `te` (`import te`).
 - Python package (not published yet): `terminal-engine`, imported as `te`.
-- Project manifest (planned): `tern.toml`. Distributable package: `.ternpak` (a zip).
+- Project manifest: `tern.toml`. Distributable package: `.ternpak` (a zip).
 
 ## 2. Architecture decisions
 
@@ -75,6 +75,7 @@ docs/             this file, the API, the language, development notes
 engine/           Cargo workspace
   crates/
     te-core       shared types: color, cell grid, input events, clock, event log
+    te-pak        .ternpak files, standalone programs and reading a packed game's files
     te-term       terminal backend, capabilities, frame diff, output
     te-gfx        pixel framebuffer, 2D drawing, images, encoders, dithering
     te-3d         software 3D renderer and raycaster
@@ -102,6 +103,8 @@ tools/            the VS Code extension
 scripts/          project checks, sample generators and the README pictures
 assets/           the original artwork of the logo
 ```
+
+`te-pak` is under all that reads files of a game, the language included.
 
 **Dependency rule**: `tern-lang` depends on nothing from the engine; `te-api` knows no scripting language;
 `tern-bind` and `te-py` are thin layers over `te-api`. The language and the engine can then be developed
@@ -335,15 +338,14 @@ script, `tern run` and `tern repl` stop on Ctrl+C, and the memory of a script is
 
 ### 5.15 Tools
 
-- Built: `tern doctor`, `view`, `run` (also without a terminal, with snapshots), `new`, `repl`, `web`, `check`,
-  `fmt`, `doc` and `lsp` (diagnostics, completion, hover, go to definition and formatting), and the VS Code
+- Built: `tern doctor`, `view`, `run` (also without a terminal, with snapshots), `new`, `build` (a `.ternpak`
+  and a standalone program, ADR 025), `repl`, `web`, `check`, `fmt`, `doc` and `lsp` (diagnostics, completion, hover, go to definition and formatting), and the VS Code
   extension with its grammar.
-- Planned: `test`, `build`, `serve`, `add`, `remove` and `home`.
+- Planned: `test`, `serve`, `add`, `remove` and `home`.
 - `--snapshot` (in `tern view`, `tern web` and the examples) saves the screen as a PNG, with block characters drawn by
   their shape and text in a built-in bitmap font (ADR 004).
 - The F3 overlay shows frame rate, time per stage and bytes per frame.
-- Planned: an error overlay that pauses the game, shows the traceback and continues when the file is saved;
-  `tern build` to make a `.ternpak` or a standalone program.
+- Planned: an error overlay that pauses the game, shows the traceback and continues when the file is saved.
 
 ### 5.16 Extensibility
 

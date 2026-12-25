@@ -383,6 +383,21 @@ played.
 `te.save("save1", obj)` / `te.load("save1", default=None)` store JSON data in the game's data
 folder (always allowed).
 
+### In a built game
+
+`tern build` packs a project into a `.ternpak` and into a standalone program
+([ADR 025](decisions/025-standalone-builds.md)). The API is the same there, with these differences:
+
+- The files of the project are inside the program. Names that are relative, in `te` and in `open` and `os`,
+  are of the game folder, `~/.tern/games/NAME-HASH/`, which is where the game writes: what it has written
+  there wins over what it shipped with. Code is only ever run from inside the program.
+- A file that the game shipped with cannot be removed or renamed (`OSError`).
+- `[permissions]` apply as under `tern run`, also without a `tern.toml`. A place of `files` that climbs out of
+  the project with `..` is left out.
+- `sys.argv[0]` is the program, and reload on save is off.
+
+`[build]` in `tern.toml` says what to leave out: `exclude = ["*.psd", "drafts/"]`.
+
 ## 13. Debugging
 
 `te.debug.overlay(True)`, `te.debug.log(*args)`, `te.debug.draw_line3d(a, b, c)`,

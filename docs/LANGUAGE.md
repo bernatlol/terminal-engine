@@ -128,7 +128,8 @@ open ord pow print range repr reversed round set setattr slice sorted str sum su
 
 Planned, not built yet: `dir`. In a project with a `tern.toml`, `tern run` lets `open` and `os` reach only
 what its `files` permission lists, `--allow files=PATH`, or what the user allows when asked (ADR 017). A
-script on its own reaches whatever the user who runs it can.
+script on its own reaches whatever the user who runs it can. A game made with `tern build` is always held to
+its permissions (ADR 025).
 
 `open` works with text files in UTF-8. There are no binary files (Tern has no `bytes`) and no other
 encodings: asking for one raises `NotImplementedError`.
@@ -165,7 +166,7 @@ raises `RuntimeError`.
   folder upwards) → its `packages/` → stdlib → native modules (`te`). `sys`, `math`, `time`,
   `itertools` and `__future__` are built in, as in CPython: no file takes their place. A file may take
   the name of another module of the stdlib, and the program then imports it; the modules of the stdlib
-  still import their own.
+  still import their own. A game made with `tern build` imports only the files that are inside it (ADR 025).
 - A module is a file `name.tern`; a package is a folder with `__init__.tern`. A folder without it is not
   a package. Capital letters count, also on systems whose file names ignore them.
 - `import a.b`, `import a as b`, `from a import b`, and relative imports inside a package.

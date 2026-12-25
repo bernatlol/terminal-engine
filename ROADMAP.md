@@ -38,6 +38,9 @@ These work and pass the automated tests, but are not complete or have not been t
 - **Projects and examples in Tern**: `tern new` with templates for a 2D game, a 3D scene and a program with a
   list, and pong, snake, breakout, a ghost maze, a spinning cube, a picture viewer, a platformer, a
   first-person shooter, a game with an options menu and a notes app in `examples/tern/`.
+- **Standalone builds**: `tern build` makes a `.ternpak` and a single program of a Tern game, which runs
+  copied alone into an empty folder with nothing installed
+  ([ADR 025](docs/decisions/025-standalone-builds.md)). Tried on Linux; not yet by hand on Windows.
 - **Light web browser**: `tern web`, and the web view of the widgets from Rust. Pages with their text, links,
   tables, forms and pictures; tabs, history, bookmarks, find and a reader mode. No JavaScript, no downloads or
   file uploads, and real pictures only one at a time on the whole screen.
@@ -53,7 +56,7 @@ These work and pass the automated tests, but are not complete or have not been t
 - The Python package on PyPI, with wheels for each system (today it is built from the source: see
   [DEVELOPMENT.md](docs/DEVELOPMENT.md#the-python-package)).
 - Networking and multiplayer.
-- Standalone builds, packages and native plugins, with permissions for scripts.
+- Packages and native plugins, with permissions for scripts.
 - Tern Home, a desktop inside the terminal.
 
 Possible after that, in no order: a GPU renderer, a voxel renderer, skeletal animation, JavaScript in the
@@ -78,6 +81,9 @@ projects.
 - The web browser shows pages that need JavaScript only as far as they go without it, and its layout is
   approximate: it is made to read pages, not to look like them.
 - macOS has not been tried at all.
+- A built game has no icon of its own and is not signed, so a system may warn whoever downloads it. On Linux it
+  needs a system as new as the one it was built on, with the ALSA and udev libraries, and `chmod +x` after a
+  download. Two games of the same name share their saves and files.
 - Flicker in large windows is still to be checked, and a slow terminal may stutter in full-screen 3D.
 - In a window 80 columns wide, the help line of the Rust examples `cube`, `walk`, `maze` and `noise` is cut
   short.

@@ -775,6 +775,42 @@ fn a_failing_game_says_so_and_keeps_it_in_its_log() {
     let log = game_folder(&work, "failing").join("logs/tern.log");
     let log = std::fs::read_to_string(log).expect("a log");
     assert!(log.contains("ValueError: it broke"), "{log}");
+
+    // The error screen shows the lines of the source, which it reads from the pak.
+    write(
+        &work,
+        &[(
+            "project/main.tern",
+            b"import te
+import other
+
+def update(dt):
+    other.boom()
+
+te.run(update)
+",
+        )],
+    );
+    let second = work.join("second");
+    std::fs::create_dir_all(&second).expect("a folder");
+    let program = build_alone(&second, &work.join("project"));
+    let output = run(command(&program, &second, &second).args([
+        "--headless",
+        "--frames",
+        "3",
+        "--overlay-on-error",
+        "--snapshot",
+        "shot",
+    ]));
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    let screen = std::fs::read_to_string(second.join("shot/frame.txt")).expect("a snapshot");
+    for shown in [
+        "ValueError: it broke",
+        "raise ValueError('it broke')",
+        "other.tern:2",
+    ] {
+        assert!(screen.contains(shown), "{shown}:\n{screen}");
+    }
 }
 
 /// A double click in a file manager of Linux gives a program no terminal: the game opens one.

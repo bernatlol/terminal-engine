@@ -212,9 +212,11 @@ impl Game {
         let file_name = name.rsplit('/').next().unwrap_or(&name);
         let folder = self.root.join(CACHE).join(format!("{crc:08x}-{size}"));
         let copy = folder.join(file_name);
-        if !fs::metadata(&copy).is_ok_and(|m| m.len() == size) {
+        let bytes = self.pak.read(&name)?;
+        // An old copy is used only if it is the same: one may be in use and not to be replaced.
+        if !fs::read(&copy).is_ok_and(|there| there == bytes) {
             fs::create_dir_all(&folder)?;
-            write_whole(&copy, &self.pak.read(&name)?)?;
+            write_whole(&copy, &bytes)?;
         }
         Ok(copy)
     }
@@ -399,6 +401,8 @@ mod tests {
         let copy = game.real(&scores).unwrap();
         assert!(copy.starts_with(root.join(CACHE)));
         assert_eq!(fs::read(&copy).unwrap(), b"shipped");
+        fs::write(&copy, "changed").unwrap();
+        assert_eq!(fs::read(game.real(&scores).unwrap()).unwrap(), b"shipped");
         assert_eq!(game.list(&root).unwrap(), ["data", "main.tern"]);
 
         game.prepare_write(&scores).unwrap();

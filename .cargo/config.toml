@@ -1,0 +1,4 @@
+# On Windows the C runtime is linked into the programs, so that what `tern build` makes from this
+# `tern` runs on a machine that has nothing installed.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
