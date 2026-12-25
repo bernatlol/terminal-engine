@@ -9,12 +9,37 @@ use std::time::{Duration, Instant};
 
 use te_pak::{Pak, Writer};
 
-/// An empty folder of its own for one test.
-fn scratch(name: &str) -> PathBuf {
+/// A folder of its own for one test. The built programs in it are large, so it is removed when the
+/// test passes; what a failing one leaves can be looked at.
+struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = PathBuf;
+
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for Scratch {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+fn scratch(name: &str) -> Scratch {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("build-{name}"));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("a folder");
-    folder
+    Scratch(folder)
 }
 
 /// Makes the files of a project.
@@ -187,9 +212,6 @@ fn every_example_runs_alone_and_looks_as_it_does_under_tern_run() {
         packed.env("TERN_DATA_DIR", work.join("data-of-pak"));
         succeeds(&run(packed.args(args)));
         assert_eq!(built, frame(&from_pak.join("shot")), "{name}");
-
-        // The programs are large in a test build.
-        std::fs::remove_dir_all(&work).expect("removed");
     }
 }
 
@@ -492,7 +514,7 @@ fn a_built_game_imports_only_what_is_inside_it() {
     std::fs::create_dir_all(&second).expect("a folder");
     let without = build_alone(&second, &project);
 
-    for (program, work) in [(with, work.clone()), (without, second)] {
+    for (program, work) in [(with, work.to_path_buf()), (without, second)] {
         // What someone else left around the folders of games.
         write(
             &work.join("data"),
