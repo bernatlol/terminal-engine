@@ -1,5 +1,5 @@
 # Tern cannot change the class of an object, the base of a class or the dictionary of an object, and
-# says so instead of doing nothing: see docs/decisions/010-tern-f6c.md.
+# says so instead of doing nothing: see docs/decisions/010-classes-exceptions-and-coroutines.md.
 class A:
     def who(self):
         return "A"
