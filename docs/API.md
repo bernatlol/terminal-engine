@@ -150,7 +150,9 @@ Modes: `"auto" "ascii" "half" "quadrant" "sextant" "braille" "octant" "mosaic" "
 "Pressed", "released", the typed text, `.dx`, `.dy` and `.wheel` say what happened since the last step in
 `update` and in the other code of a step, and since the last frame in `draw`, so that both see each press
 once. A terminal that does not say when a key is let go (most, outside Windows and the kitty protocol) keeps
-it "down" until its automatic repeat stops, and a second tap within that time is not a new press.
+it "down" until its automatic repeat stops, and a second tap within that time is not a new press. The kitty
+protocol does not say it for `"enter"`, `"tab"` and `"backspace"`, so they behave like that there too. A
+`"key"` event still comes for each repeat or tap.
 
 Nodes: method `input(self, ev)` with `ev.type` (`"key"`, `"mouse"`, `"wheel"`, `"text"`, `"resize"`,
 `"paste"`), `ev.key`, `ev.pressed`, `ev.x`, `ev.y`, `ev.col`, `ev.row`, `ev.button`, `ev.wheel`, `ev.text` and

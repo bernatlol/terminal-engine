@@ -59,8 +59,15 @@ fn run(name: &str, project: &Path, test: &str, args: &[&str]) -> (PathBuf, Outpu
     let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("example-{name}-{test}"));
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).expect("a folder");
+    let size: &[&str] = if args.contains(&"--size") {
+        &[]
+    } else {
+        &["--size", "80x24"]
+    };
     let output = Command::new(env!("CARGO_BIN_EXE_tern"))
-        .args(["run", "--headless", "--size", "80x24", "--snapshot"])
+        .args(["run", "--headless"])
+        .args(size)
+        .arg("--snapshot")
         .arg(&work)
         .args(args)
         .arg(project)
@@ -175,6 +182,20 @@ fn leaving_in_the_middle_of_a_game_keeps_the_best_score() {
         let (work, output) = run(name, &example(name), "best", &args);
         assert_clean(name, &output);
         assert!(saved_best(&work, name) > 0, "{name}");
+    }
+}
+
+#[test]
+fn the_launch_hint_of_breakout_is_not_written_over_the_level_name() {
+    // Frame 80: the name of the level is at rest in the middle of the court.
+    for size in ["80x24", "200x60"] {
+        let args = ["--size", size, "--frames", "80", "--keys", "2:space"];
+        let (work, output) = run("breakout", &example("breakout"), size, &args);
+        assert_clean("breakout", &output);
+        let screen = std::fs::read_to_string(work.join("frame.txt")).expect("a snapshot");
+        let hint = "Space or click to launch";
+        let row = screen.lines().find(|line| line.contains(hint));
+        assert_eq!(row.map(str::trim), Some(hint), "{size}:\n{screen}");
     }
 }
 

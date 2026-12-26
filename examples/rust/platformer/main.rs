@@ -832,7 +832,7 @@ impl Platformer {
         screen.text(
             1,
             screen.rows().saturating_sub(1),
-            " A D walk, space jumps, R again, Q quits ",
+            " Reach the flag · A D or arrows walk, space jumps, R again, Q quits ",
             style,
         );
         let message = if state.won {
@@ -1063,5 +1063,25 @@ mod tests {
             assert!(to.x > from.x + 10.0, "{jump:?}: {from:?} {to:?}");
             assert!(to.y < from.y - 15.0, "{jump:?}: {from:?} {to:?}");
         }
+    }
+
+    #[test]
+    fn the_screen_says_what_the_game_asks_for() {
+        let mut backend = HeadlessBackend::new(80, 24);
+        let options = GameOptions {
+            max_frames: Some(2),
+            ..GameOptions::default()
+        };
+        run_game(
+            &mut backend,
+            &mut Platformer::new(Mode::Half, true),
+            options,
+        )
+        .expect("it runs");
+        let row: String = backend.screen().cells()[80 * 23..][..80]
+            .iter()
+            .map(|c| c.ch)
+            .collect();
+        assert!(row.contains("Reach the flag"), "{row:?}");
     }
 }

@@ -336,16 +336,18 @@ impl ModelViewer {
         let keys = "· drag turn · wheel zoom · 1-8 mode · D dither · C colors · W wires · Space spin · \
                     Q quit ";
         let few = "· drag · wheel · 1-8 · Q quit ";
-        let fits = |text: &String| text.chars().count() <= usize::from(cols);
+        let fits = |text: &String| super::width_of(text) <= usize::from(cols);
         [
             format!("{details}{keys}"),
             format!("{brief}{keys}"),
             format!(" {name} {keys}"),
             format!("{details}{few}"),
+            format!("{brief}{few}"),
         ]
         .into_iter()
         .find(fits)
-        .unwrap_or_else(|| format!("{brief}{few}"))
+        // A name as long as the screen: what says how to leave comes first.
+        .unwrap_or_else(|| format!(" Q quit · {name}"))
     }
 
     fn key(&mut self, key: Key, kind: KeyKind) -> Control {
@@ -683,6 +685,14 @@ mod tests {
                 status.chars().count() <= usize::from(cols),
                 "{cols}: {status}"
             );
+        }
+        // Wide letters take two cells each.
+        viewer.name = format!("{}.obj", "写真".repeat(14));
+        for cols in [60, 80, 120] {
+            let mut grid = CellGrid::new(cols, 1);
+            grid.put_text(0, 0, &viewer.status(cols), Default::default());
+            let shown: String = grid.cells().iter().map(|c| c.ch).collect();
+            assert!(shown.contains("Q quit"), "{cols}: {shown}");
         }
         assert_eq!(viewer.key(Key::Char('q'), KeyKind::Press), Control::Quit);
         assert_eq!(viewer.key(Key::Esc, KeyKind::Press), Control::Quit);

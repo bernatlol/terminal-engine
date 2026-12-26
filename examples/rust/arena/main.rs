@@ -1000,7 +1000,7 @@ impl Arena {
             },
         );
         let top = format!(
-            " health {}  ammo {}  enemies {} ",
+            " health {}  ammo {}  enemies {} · beat them, then find the way out ",
             state.health.max(0),
             state.ammo,
             state.enemies
@@ -1295,5 +1295,20 @@ mod tests {
             after.0 > before.0 + 0.3 && after.1 > before.1 + 0.1,
             "{after:?}"
         );
+    }
+
+    #[test]
+    fn the_screen_says_what_the_game_asks_for() {
+        let mut backend = HeadlessBackend::new(80, 24);
+        let options = GameOptions {
+            max_frames: Some(2),
+            ..GameOptions::default()
+        };
+        run_game(&mut backend, &mut Arena::new(Mode::Half, true), options).expect("it runs");
+        let row: String = backend.screen().cells()[..80]
+            .iter()
+            .map(|c| c.ch)
+            .collect();
+        assert!(row.contains("then find the way out"), "{row:?}");
     }
 }

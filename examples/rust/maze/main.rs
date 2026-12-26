@@ -399,15 +399,20 @@ impl Game for Maze {
             fg: Color::Rgb(255, 255, 255),
             ..Style::default()
         };
-        screen.text(
-            1,
-            0,
-            "WASD walk · mouse or side arrows look · P autopilot · M map · N new maze · Q quit",
-            style,
-        );
+        const KEYS: &str =
+            "WASD walk · mouse or side arrows look · P autopilot · M map · N new maze · Q quit";
+        const FEW_KEYS: &str =
+            "WASD walk · arrows look · P autopilot · M map · N new maze · Q quit";
+        // What would be cut off at the right edge is how to quit.
+        let keys = if usize::from(screen.cols()) > KEYS.chars().count() {
+            KEYS
+        } else {
+            FEW_KEYS
+        };
+        screen.text(1, 0, keys, style);
         let row = screen.rows().saturating_sub(1);
         let status = format!(
-            "Orbs {}/{} · {:.0} s · {} mode",
+            "Find the EXIT · orbs {}/{} · {:.0} s · {} mode",
             self.orb_count - self.orbs.len(),
             self.orb_count,
             self.finished.unwrap_or(self.time),
@@ -811,5 +816,20 @@ mod tests {
             }
             assert!(maze.finished.is_some(), "{seed}: {}", maze.position);
         }
+    }
+
+    #[test]
+    fn how_to_quit_is_written_in_80_columns() {
+        let mut backend = HeadlessBackend::new(80, 24);
+        let options = GameOptions {
+            max_frames: Some(2),
+            ..GameOptions::default()
+        };
+        run_game(&mut backend, &mut Maze::new(Mode::Half, 1), options).expect("it runs");
+        let top: String = backend.screen().cells()[..80]
+            .iter()
+            .map(|c| c.ch)
+            .collect();
+        assert!(top.contains("Q quit"), "{top:?}");
     }
 }

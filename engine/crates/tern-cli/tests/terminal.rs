@@ -416,6 +416,50 @@ fn a_signal_closes_a_window_with_no_script_to_stop() {
     }
 }
 
+/// The kitty keyboard protocol never reports that Enter, Tab or Backspace are let go.
+#[test]
+fn enter_tab_and_backspace_are_held_and_let_go_with_the_kitty_keyboard() {
+    let game = "import te\n\
+        names = ['enter', 'tab', 'backspace']\n\
+        held = [False, False, False]\n\
+        ups = [0, 0, 0]\n\
+        def update(dt):\n\
+        \x20   for i, name in enumerate(names):\n\
+        \x20       if te.key_down(name):\n\
+        \x20           held[i] = True\n\
+        \x20       if te.key_released(name):\n\
+        \x20           ups[i] += 1\n\
+        \x20   if min(ups) >= 2 and ups[0] >= 3:\n\
+        \x20       te.quit()\n\
+        def draw():\n\
+        \x20   te.text(1, 1, 'PLAYING')\n\
+        \x20   for i, name in enumerate(names):\n\
+        \x20       if held[i] and ups[i] >= 1:\n\
+        \x20           te.text(1, 2 + i, name + '-once')\n\
+        \x20       if ups[i] >= 2:\n\
+        \x20           te.text(20, 2 + i, name + '-twice')\n\
+        te.run(update, draw)\n";
+    let dir = scripts("run-kitty-keys", &[("keys.tern", game)]);
+    let mut terminal = Terminal::start(&dir, &["run", "keys.tern"]);
+    terminal.expect(b"\x1b[?u\x1b[c");
+    terminal.send(b"\x1b[?0u\x1b[?62c");
+    // The flags are pushed: from here on the engine expects releases.
+    terminal.expect(b"\x1b[>3u");
+    terminal.expect(b"PLAYING");
+    let keys: [(&[u8], &str); 3] = [(b"\r", "enter"), (b"\t", "tab"), (b"\x7f", "backspace")];
+    // Seen as held, then let go, and then the same again.
+    for again in ["once", "twice"] {
+        for (bytes, name) in keys {
+            terminal.send(bytes);
+            terminal.expect(format!("{name}-{again}").as_bytes());
+        }
+    }
+    // Shift+Enter and one repeat of it, which says what it is.
+    terminal.send(b"\x1b[13;2u\x1b[13;2:2u");
+    let status = terminal.wait().expect("the repeated key is let go");
+    assert!(status.success(), "{status}");
+}
+
 #[test]
 fn ctrl_c_on_the_error_screen_reports_the_error_and_leaves() {
     let broken = "import te\n\

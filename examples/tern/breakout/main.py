@@ -395,8 +395,11 @@ def draw():
         row = max(rows - 8, below)
         centered(row, " Space or click to start ", bold=True)
         centered(row + 2, f" Best score: {best} ", DIM)
-    elif state == "ready" and middle + 5 < rows - 1:
-        centered(middle + 5, "Space or click to launch", DIM)
+    elif state == "ready":
+        # Near the paddle, under the place where the name of the level rests.
+        row = (top + round(73 * sy)) // (height // rows)
+        if middle < row < rows - 1:
+            centered(row, "Space or click to launch", DIM)
     elif state == "pause":
         centered(middle, "  PAUSED  ", GOLD, bold=True)
     elif state in ("over", "won"):

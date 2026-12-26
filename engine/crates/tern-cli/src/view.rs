@@ -414,6 +414,13 @@ pub fn run_view(args: &ViewArgs) -> io::Result<()> {
     Ok(())
 }
 
+/// Cells that a text takes.
+fn width_of(text: &str) -> usize {
+    text.chars()
+        .map(|c| usize::from(te_core::cell::char_width(c)))
+        .sum()
+}
+
 /// The interactive viewer.
 struct Viewer {
     name: String,
@@ -472,33 +479,53 @@ impl Viewer {
         };
     }
 
-    fn status(&self) -> String {
+    /// The status line: as much about the picture and its keys as fits in `cols`.
+    fn status(&self, cols: u16) -> String {
         let s = &self.settings;
+        let name = &self.name;
         let real = self.graphics.filter(|_| s.mode == Mode::Pixel);
-        let mut text = match real {
-            Some(graphics) => format!(
-                " {} · pixel ({}) · dither {} ",
-                self.name,
-                graphics.protocol.name(),
-                s.dither.name()
-            ),
-            None => format!(
-                " {} · {} · {} colors · dither {} ",
-                self.name,
-                s.mode.name(),
-                s.colors.name(),
-                s.dither.name()
+        let (mode, details) = match real {
+            Some(graphics) => {
+                let mode = format!("pixel ({})", graphics.protocol.name());
+                let details = format!("{mode} · dither {}", s.dither.name());
+                (mode, details)
+            }
+            None => (
+                s.mode.name().to_string(),
+                format!(
+                    "{} · {} colors · dither {}",
+                    s.mode.name(),
+                    s.colors.name(),
+                    s.dither.name()
+                ),
             ),
         };
-        match self.note {
-            Some(note) => text.push_str(&format!("· {note} ")),
-            None if real.is_some() => text.push_str("· 1-8 mode · D dither · Q quit "),
-            None if self.graphics.is_some() => {
-                text.push_str("· 1-8 mode · D dither · C colors · Q quit ");
-            }
-            None => text.push_str("· 1-7 mode · D dither · C colors · Q quit "),
-        }
-        text
+        let (keys, short) = match self.note {
+            Some(note) => (note, note),
+            None if real.is_some() => ("1-8 mode · D dither · Q quit", "1-8 D · Q quit"),
+            None if self.graphics.is_some() => (
+                "1-8 mode · D dither · C colors · Q quit",
+                "1-8 D C · Q quit",
+            ),
+            None => (
+                "1-7 mode · D dither · C colors · Q quit",
+                "1-7 D C · Q quit",
+            ),
+        };
+        let last = self.note.unwrap_or("Q quit");
+        let fits = |text: &String| width_of(text) <= usize::from(cols);
+        [
+            format!(" {name} · {details} · {keys} "),
+            // The keys are shortened before what D and C change goes.
+            format!(" {name} · {details} · {short} "),
+            format!(" {name} · {mode} · {keys} "),
+            format!(" {name} · {keys} "),
+            format!(" {name} · {last} "),
+        ]
+        .into_iter()
+        .find(fits)
+        // A name as long as the screen: what says how to leave comes first.
+        .unwrap_or_else(|| format!(" {last} · {name}"))
     }
 
     /// The setting after `current` in `all`, going around.
@@ -588,7 +615,8 @@ impl App for Viewer {
             bg: Color::Indexed(0),
             ..Style::default()
         };
-        grid.put_text(0, grid.rows().saturating_sub(1), &self.status(), bar);
+        let status = self.status(grid.cols());
+        grid.put_text(0, grid.rows().saturating_sub(1), &status, bar);
         Control::Continue
     }
 
@@ -742,17 +770,57 @@ mod tests {
         assert_eq!(viewer.settings.dither, Dither::Bayer4);
         assert_eq!(viewer.settings.colors, ColorDepth::Palette256);
         viewer.key(Key::Char('8'));
-        assert!(viewer.status().contains("cannot show real pictures"));
+        assert!(viewer.status(200).contains("cannot show real pictures"));
         assert_eq!(viewer.settings.mode, Mode::Half);
         viewer.graphics = Some(test_graphics(Protocol::Sixel));
         viewer.key(Key::Char('8'));
         assert_eq!(viewer.settings.mode, Mode::Pixel);
         assert!(
-            viewer.status().contains("pixel (sixel)"),
+            viewer.status(200).contains("pixel (sixel)"),
             "{}",
-            viewer.status()
+            viewer.status(200)
         );
+        // The way out stays on screen in a narrow terminal, however long the name of the file.
+        for name in ["x.png", &format!("{}.png", "holiday".repeat(12))] {
+            viewer.name = name.to_string();
+            for graphics in [viewer.graphics, None] {
+                viewer.graphics = graphics;
+                for cols in [40, 60, 80, 120, 200] {
+                    let status = viewer.status(cols);
+                    let shown: String = status.chars().take(usize::from(cols)).collect();
+                    assert!(shown.contains("Q quit"), "{cols}: {status}");
+                }
+            }
+        }
+        // Wide letters take two cells each.
+        viewer.name = format!("{}.png", "写真".repeat(14));
+        for graphics in [viewer.graphics, None] {
+            viewer.graphics = graphics;
+            for cols in [60, 80, 120] {
+                let mut grid = CellGrid::new(cols, 1);
+                grid.put_text(0, 0, &viewer.status(cols), Style::default());
+                let shown: String = grid.cells().iter().map(|c| c.ch).collect();
+                assert!(shown.contains("Q quit"), "{cols}: {shown}");
+            }
+        }
         assert_eq!(viewer.key(Key::Char('q')), Control::Quit);
+    }
+
+    #[test]
+    fn eighty_columns_still_say_what_the_colors_and_the_dither_are() {
+        let settings = Settings {
+            mode: Mode::Quadrant,
+            colors: ColorDepth::TrueColor,
+            dither: Dither::Bayer8,
+            sextants: true,
+            octants: false,
+        };
+        let viewer = Viewer::new("pic.png".into(), Vec::new(), settings);
+        let status = viewer.status(80);
+        for part in ["truecolor colors", "dither bayer8", "D C", "Q quit"] {
+            assert!(status.contains(part), "{status}");
+        }
+        assert!(width_of(&status) <= 80, "{status}");
     }
 
     fn test_graphics(protocol: Protocol) -> Graphics {
