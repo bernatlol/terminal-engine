@@ -820,10 +820,17 @@ fn report(project: &Project, package: &Package, locked: &Locked) {
     out(format_args!("  {count} files, {}", size(total)));
 
     let permissions = &project.manifest.permissions;
-    let listed = if permissions.files.is_empty() {
+    // Each entry whole, on a line of its own: none is to be missed. A line end in one must not
+    // pass for a line of the report.
+    let listed: Vec<String> = permissions
+        .files
+        .iter()
+        .map(|entry| clean(entry).replace('\n', "?"))
+        .collect();
+    let listed = if listed.is_empty() {
         "none listed; it can ask you, as your code can".to_string()
     } else {
-        one_line(&permissions.files.join(", "))
+        listed.join("\n           ")
     };
     out("\nNothing of it has run. When your program imports it, its code runs as your own does,");
     out("with all that this project may do, and what you have answered \"always\" to:");
@@ -985,16 +992,24 @@ fn remove(project: &Project, name: &str) -> Result<(), String> {
     check_package_name(name)?;
     let root = &project.root;
     let mut lock = Lock::read(root)?;
-    if lock.0.remove(name).is_none() {
+    let Some(locked) = lock.0.remove(name) else {
         return Err(format!(
             "{LOCK_FILE} has no package called {name}; `tern remove` deletes only what `tern add` \
              put there"
         ));
-    }
+    };
     let folder = root.join(FOLDER).join(name);
     let real = |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|about| about.is_dir());
     // A link in the way is left alone, and so is all it leads to.
     let ours = real(&root.join(FOLDER)) && real(&folder);
+    // What was changed may be the user's work, which deleting would lose.
+    if ours && let State::Changed(why) = state(root, &locked) {
+        return Err(format!(
+            "{FOLDER}/{name} is not what {LOCK_FILE} says: {why}. Nothing was removed: delete the \
+             folder yourself and run `tern remove {name}` again, or take its entry out of \
+             {LOCK_FILE} to keep it as code of your own"
+        ));
+    }
     if ours {
         std::fs::remove_dir_all(&folder)
             .map_err(|e| format!("cannot remove {}: {e}", folder.display()))?;

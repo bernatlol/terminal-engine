@@ -374,6 +374,11 @@ fn what_was_changed_does_not_run_and_is_not_written_over() {
     );
     assert_eq!(read(init.clone()), "WHAT = \"mine\"\n", "written over");
 
+    let remove = || world.tern(&project, &["remove", "p"]);
+    fails(&remove(), "Nothing was removed");
+    assert_eq!(read(init.clone()), "WHAT = \"mine\"\n", "removed");
+    assert!(project.join("tern.lock").exists());
+
     std::fs::remove_dir_all(project.join("packages/p")).expect("removed");
     fails(&run(), "run `tern add`");
     let restored = succeeds(&world.tern(&project, &["add"]));
@@ -927,6 +932,25 @@ fn a_signal_that_ends_tern_add_ends_git_and_removes_what_it_made() {
             wait("the end of ssh");
         }
         assert_eq!(names(&temporary), Vec::<String>::new(), "{name}");
+    }
+}
+
+#[test]
+fn every_file_permission_is_shown_when_a_package_is_added() {
+    let world = World::new("listed");
+    world.package("p.git", "p", "first");
+    let long = "a".repeat(300);
+    let toml = format!(
+        "[permissions]\nfiles = [\"./{long}\", \"x\\n  network  no\", \"./the-last\"]\n"
+    );
+    let project = world.project("game", &toml, "");
+    let added = succeeds(&world.tern(&project, &["add", &url("p.git")]));
+    for line in [
+        format!("  files    ./{long}\n"),
+        "           x?  network  no\n".to_string(),
+        "           ./the-last\n".to_string(),
+    ] {
+        assert!(added.contains(&line), "no {line:?} in: {added}");
     }
 }
 

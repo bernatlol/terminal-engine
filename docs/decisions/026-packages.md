@@ -51,7 +51,8 @@ and the language server look modules up in the same order.
   package and records it. Adding a name again from the same address updates it; from another address it is
   refused.
 - `tern add` alone fetches what `tern.lock` lists and is not in `packages/`, at the locked commit.
-- `tern remove NAME` deletes a package that `tern add` put there, and its entry.
+- `tern remove NAME` deletes a package that `tern add` put there, and its entry. Not one that was changed:
+  nothing is removed then, so that no work is lost.
 
 `tern add` prints where the package comes from, the commit, the files (the first 60), what was left out, and
 what the code of the project may do, which is what the package may do. It asks no question: the user named the
