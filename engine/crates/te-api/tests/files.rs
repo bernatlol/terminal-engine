@@ -250,6 +250,28 @@ fn allow_on_the_command_line() {
     );
 }
 
+#[test]
+fn allow_read_on_the_command_line_is_not_leave_to_write() {
+    let (base, game) = project("");
+    let mut start = Launch::headless(Project::in_folder(&game).unwrap());
+    start.options.allow_read = vec![base.path().join("other")];
+    let shared = Shared::new(start);
+    assert_eq!(fs::read_text(&shared, "../other/b.txt").unwrap(), "outside");
+    assert_eq!(fs::list(&shared, "../other").unwrap(), ["b.txt"]);
+    assert_eq!(
+        kind(fs::write_text(&shared, "../other/b.txt", "changed")),
+        ErrorKind::Permission
+    );
+    assert_eq!(
+        kind(fs::write_text(&shared, "../other/new.txt", "")),
+        ErrorKind::Permission
+    );
+    assert_eq!(
+        kind(fs::read_text(&shared, "secret.txt")),
+        ErrorKind::Permission
+    );
+}
+
 fn png(width: u32, height: u32, color: Rgba) -> Vec<u8> {
     let folder = Folder::new("png");
     let file = folder.path().join("p.png");

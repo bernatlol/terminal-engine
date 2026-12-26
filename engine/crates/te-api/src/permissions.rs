@@ -159,6 +159,12 @@ fn leads_away() -> io::Error {
     )
 }
 
+/// The path that opening `path`, which the user chose, would reach: links followed. A link that
+/// leads to another computer is an error, and nothing is sent to it. For a file browser.
+pub fn real_place(path: &Path) -> io::Result<PathBuf> {
+    resolve(path, &chosen(path)).map(|found| PathBuf::from(shown(&found)))
+}
+
 /// The place on the network of a path the user chose, to be trusted.
 pub(crate) fn chosen(path: &Path) -> Vec<String> {
     network_place(&path.to_string_lossy()).into_iter().collect()
@@ -457,6 +463,12 @@ impl State {
             .iter()
             .filter_map(|path| choose(path).ok())
             .collect();
+        // `--allow read=` is for reading only.
+        let readable: Vec<PathBuf> = options
+            .allow_read
+            .iter()
+            .filter_map(|path| choose(path).ok())
+            .collect();
         let store = data_dir.and_then(|dir| choose(&dir.join(STORE)).ok());
         // Packed also when the way to the file cannot be followed, as through a link to a share:
         // a game is never remembered by its folder, which another one of its name and id has too.
@@ -497,6 +509,7 @@ impl State {
         };
         state.granted = state.remembered();
         state.granted.write.extend(allowed);
+        state.granted.read.extend(readable);
         state
     }
 

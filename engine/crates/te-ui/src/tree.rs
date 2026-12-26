@@ -725,6 +725,15 @@ impl Ui {
         });
     }
 
+    /// Whether Tab indents in a text area instead of moving the focus.
+    pub fn set_tab_indents(&mut self, id: WidgetId, on: bool) {
+        self.change(id, |node| {
+            if let Kind::Area { tab_indents, .. } = &mut node.props.kind {
+                *tab_indents = on;
+            }
+        });
+    }
+
     /// The ends of a slider and how much a key moves it (`None`: a step that suits them). The value stays
     /// as near as it can.
     pub fn set_range(&mut self, id: WidgetId, min: f64, max: f64, value: f64, step: Option<f64>) {

@@ -1,8 +1,8 @@
 //! The `tern` binary: command-line interface of Terminal Engine.
 //!
 //! There are `tern doctor`, `tern view`, `tern web`, `tern run`, `tern new`, `tern build`, `tern repl`,
-//! `tern check`, `tern fmt`, `tern doc` and `tern lsp`. A copy of the binary with a game at its end,
-//! as `tern build` makes it, is that game and has no commands.
+//! `tern check`, `tern fmt`, `tern doc`, `tern lsp` and `tern home`. A copy of the binary with a game at
+//! its end, as `tern build` makes it, is that game and has no commands.
 //! The other commands are not built yet (see `docs/DESIGN.md` §5.15).
 
 mod build;
@@ -10,6 +10,7 @@ mod check;
 mod doc;
 mod fmt;
 mod game;
+mod home;
 mod new;
 mod output;
 mod repl;
@@ -20,7 +21,7 @@ mod web;
 mod web_full;
 
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -73,6 +74,8 @@ enum Commands {
     Doc(doc::DocArgs),
     /// Start the Tern language server on standard input and output (used by editors)
     Lsp(check::LspArgs),
+    /// Tern Home, a desktop in the terminal: games, apps, your files and projects, and an editor
+    Home(home::HomeArgs),
 }
 
 fn main() -> ExitCode {
@@ -89,6 +92,7 @@ fn main() -> ExitCode {
         Commands::Fmt(args) => return fmt::run_fmt(args),
         Commands::Doc(args) => return doc::run_doc(args),
         Commands::Lsp(_) => return check::run_lsp(),
+        Commands::Home(args) => return home::run_home(args),
         Commands::Web(args) => {
             init_log();
             return web::run_web(args);
@@ -109,7 +113,8 @@ fn main() -> ExitCode {
         | Commands::Check(_)
         | Commands::Fmt(_)
         | Commands::Doc(_)
-        | Commands::Lsp(_) => {
+        | Commands::Lsp(_)
+        | Commands::Home(_) => {
             unreachable!("handled above")
         }
     };
@@ -123,7 +128,10 @@ fn main() -> ExitCode {
 }
 
 fn init_log() {
-    if let Err(e) = logging::init_file(Path::new("logs/tern.log")) {
+    // Under `tern home`, what is not a program of the user's own writes where Home does.
+    let path = std::env::var_os(home::LOG_VARIABLE)
+        .map_or_else(|| PathBuf::from("logs/tern.log"), PathBuf::from);
+    if let Err(e) = logging::init_file(&path) {
         eprintln!("warning: no event log: {e}");
     }
 }

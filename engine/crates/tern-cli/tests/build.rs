@@ -689,6 +689,18 @@ fn a_built_game_is_held_to_its_permissions() {
         said(&output)
     );
     assert_eq!(std::fs::read_to_string(&secret).expect("there"), "changed");
+
+    let output = run(command(&program, &second, &work).args([
+        "--headless",
+        "--allow",
+        "read=secret.txt",
+        ask,
+    ]));
+    assert!(
+        succeeds(&output).starts_with("fs changed\nopen changed\nwrite refused\nseen True\n"),
+        "{}",
+        said(&output)
+    );
 }
 
 #[test]

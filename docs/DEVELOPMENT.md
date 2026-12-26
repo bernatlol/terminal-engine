@@ -131,11 +131,12 @@ again from that reference.
 | `tern view FILE` | Shows a picture (PNG, JPEG, GIF, BMP, WebP) or an OBJ model, or plays a video or a sound file. |
 | `tern view clip.mp4` | Plays a video or a sound file. Space pauses, left and right seek 5 s (Page Up and Down 60 s), up and down set the volume, `[` and `]` the speed, M mutes, 1-8 the drawing mode, D dithering, C colors, Q quits. |
 | `tern view FILE --mode half --size 160x40 --snapshot out/shot.png` | Saves what would be shown as a PNG, without a terminal. `--text` and `--ansi` save the characters. `--at SECONDS` picks the moment of a video. |
-| `tern run SCRIPT.tern [ARGS]` | Runs a Tern script. What follows the script is its `sys.argv`; options of `tern`, such as `--memory-limit 2G`, go before it. |
+| `tern run SCRIPT.tern [ARGS]` | Runs a Tern script. What follows the script is its `sys.argv`; options of `tern`, such as `--memory-limit 2G`, go before it. `--allow files=PATH` lets it read and write a place without asking, `--allow read=PATH` only read it. |
 | `tern run --headless --frames 60 --snapshot out game.tern` | Runs a game without a terminal and writes the last frame as `out/frame.png`, `.txt` and `.ans`. `--keys`, `--size`, `--mode`, `--colors` and `--seed` also go before the script; `tern run --help` lists them. `--keys` takes modifiers too, as `ctrl+s`, or held with `+ctrl` and `-ctrl`. With no script, or a folder, it runs `main.tern`. While a game runs, saving one of its files applies the change and keeps its state ([how](decisions/019-hot-reload.md)); F5 on an error screen or in the console (F2) starts it again, and `--no-reload` turns reloading off. |
 | `tern new NAME` | Makes the project `NAME/` to start from: `tern.toml`, `main.tern` and `assets/`. `--template` is `2d` (the usual one), `3d` or `app`. It writes nothing over. |
 | `tern build [PROJECT]` | Packs a project into `dist/NAME.ternpak` and into a standalone program, `dist/NAME` (`NAME.exe` on Windows), which runs with no `tern` installed. `--out DIR`, `--pak-only`, `--exclude PATTERN` and `--runtime FILE` ([below](#standalone-builds)). |
 | `tern repl` | A prompt to type Tern at, with history and completion. It does not have `te`. |
+| `tern home [FOLDER]` | Tern Home, the desktop in the terminal: games, apps, projects, files and an editor. A folder starts it in Files. `--examples DIR` says where the examples are; `--headless`, `--keys`, `--size`, `--frames` and `--snapshot` work as for `tern run`, and print what would be opened instead of opening it ([how it works](decisions/028-tern-home.md)). |
 | `tern web [ADDRESS]` | The light web browser: an address, a host name, a file or words to search. |
 | `tern web ADDRESS --size 100x40 --snapshot out/page.png` | Loads a page and saves what would be shown, without a terminal. `--text` and `--ansi` save the characters, `--scroll N` skips rows. |
 | `tern web --full [ADDRESS]` | The full browser: Edge, Chrome or Chromium shown in the terminal. `--snapshot`, `--text`, `--ansi` and `--size` work as above. |
@@ -353,7 +354,7 @@ the new one brings it back.
 | `Tern shooter.bat` | A small first-person shooter, in Tern | W S or up and down arrows, A D (sideways), side arrows or mouse (turn), Space, F, Enter or click (shoot), M map, R, Q or Esc |
 | `Tern options menu.bat` | A small game with an options menu, in Tern | arrows, W A S D or mouse, Space, Esc (menu), Q. In the menu: up and down (choose), left and right (change), Tab, Enter |
 | `Tern notes.bat` | Notes with a list and an editor, in Tern. They are saved in `%USERPROFILE%\.tern\saves` | Tab, arrows, Enter, mouse, Ctrl+N, Ctrl+D, Ctrl+S, Esc (list, then quit), Ctrl+Q |
-| `Terminal Engine.bat` | What your terminal can show | |
+| `Terminal Engine.bat` | Tern Home: games, apps, your projects and files and an editor; what your terminal can show is in Apps. Drag a folder onto it to start there | 1-4 (sections), Enter, Tab, arrows, mouse; in Files Backspace, E, N, R, A, M, G, H (hidden files); in the editor Tab (indent), Shift+Tab (to the buttons), Ctrl+S, F5, Esc; Q leaves |
 | `Check it all.bat` | A guided check of what only eyes can judge. It saves the answers to `out\screen-check.txt` | |
 | `Noise demo.bat` | 20 seconds of full-screen color at 60 frames per second. It saves the numbers to `out\` | |
 | `Install VS Code extension.bat` | The Tern extension for VS Code. Close VS Code first | |

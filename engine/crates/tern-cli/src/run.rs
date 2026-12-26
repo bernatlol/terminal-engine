@@ -6,6 +6,8 @@ use std::io::{self, BufWriter, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use te_api::config::{CliOptions, ColorChoice, ModeChoice, check_size};
 use tern_bind::RunRequest;
@@ -58,9 +60,9 @@ pub struct RunArgs {
     /// Run without sound
     #[arg(long)]
     no_audio: bool,
-    /// Allow a file or folder without asking: files=PATH
+    /// Allow a file or folder without asking: files=PATH to read and write, read=PATH to read
     #[arg(long, value_name = "files=PATH", value_parser = parse_allow)]
-    allow: Vec<PathBuf>,
+    allow: Vec<Allowed>,
     /// With --snapshot, draw the error screen into the picture of a script that fails
     #[arg(long, requires = "snapshot")]
     overlay_on_error: bool,
@@ -74,10 +76,20 @@ fn parse_cells(text: &str) -> Result<(u16, u16), String> {
     check_size(cols, rows).map_err(|e| e.message)
 }
 
-fn parse_allow(text: &str) -> Result<PathBuf, String> {
-    match text.strip_prefix("files=") {
-        Some(path) if !path.is_empty() => Ok(PathBuf::from(path)),
-        _ => Err("write files=PATH".to_string()),
+/// What an `--allow` gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Allowed {
+    /// `files=PATH`: reading and writing.
+    Files(PathBuf),
+    /// `read=PATH`: reading only.
+    Read(PathBuf),
+}
+
+fn parse_allow(text: &str) -> Result<Allowed, String> {
+    match text.split_once('=') {
+        Some(("files", path)) if !path.is_empty() => Ok(Allowed::Files(path.into())),
+        Some(("read", path)) if !path.is_empty() => Ok(Allowed::Read(path.into())),
+        _ => Err("write files=PATH or read=PATH".to_string()),
     }
 }
 
@@ -104,7 +116,22 @@ impl RunArgs {
             seed: self.seed,
             reload: !self.no_reload,
             audio: !self.no_audio,
-            allow_files: self.allow.clone(),
+            allow_files: self
+                .allow
+                .iter()
+                .filter_map(|allowed| match allowed {
+                    Allowed::Files(path) => Some(path.clone()),
+                    Allowed::Read(_) => None,
+                })
+                .collect(),
+            allow_read: self
+                .allow
+                .iter()
+                .filter_map(|allowed| match allowed {
+                    Allowed::Read(path) => Some(path.clone()),
+                    Allowed::Files(_) => None,
+                })
+                .collect(),
             overlay_on_error: self.overlay_on_error,
             dev_keys: true,
             args: self
@@ -132,13 +159,27 @@ pub fn run_script(args: &RunArgs) -> ExitCode {
     if game::is_pak(&path) {
         return game::run_pak(&path, args);
     }
-    ExitCode::from(start(
+    let windowed = Arc::new(AtomicBool::new(false));
+    let opened = windowed.clone();
+    let code = start(
         path,
         argv,
         args.options(),
         args.memory_limit,
-        Box::new(crate::init_log),
-    ))
+        Box::new(move || {
+            opened.store(true, Ordering::SeqCst);
+            crate::init_log();
+        }),
+    );
+    // Under `tern home`, which would cover at once what a program without a window printed.
+    // Home itself waits after one that failed.
+    if code == 0
+        && !windowed.load(Ordering::SeqCst)
+        && std::env::var_os(crate::home::WAIT_VARIABLE).is_some()
+    {
+        crate::home::wait_for_enter("The program ended.");
+    }
+    ExitCode::from(code)
 }
 
 /// Runs a script on a thread of its own, with a stack as large as the language needs, and gives the
