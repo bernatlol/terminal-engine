@@ -72,7 +72,8 @@ pub(super) fn start(program: &Path, switches: &[String], profile: &Path) -> io::
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
-        .process_group(0);
+        .process_group(0)
+        .envs(crate::profile::variables(profile));
     // What the browser leaves in the temporary folder when it is killed then goes with the profile.
     if profile.as_os_str().len() <= SHORT {
         command.env("TMPDIR", profile);

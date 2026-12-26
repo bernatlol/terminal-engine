@@ -3,7 +3,7 @@
 //! which is where older versions look. All its processes are in a job that is closed with this program,
 //! however it ends.
 
-use std::ffi::{OsStr, c_void};
+use std::ffi::{OsStr, OsString, c_void};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::iter::once;
@@ -29,11 +29,11 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CREATE_NEW_PROCESS_GROUP, CREATE_SUSPENDED, CreateProcessW, DeleteProcThreadAttributeList,
-    EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, InitializeProcThreadAttributeList,
-    OpenProcess, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION,
-    PROCESS_QUERY_LIMITED_INFORMATION, ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW,
-    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+    CREATE_NEW_PROCESS_GROUP, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
+    DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess,
+    InitializeProcThreadAttributeList, OpenProcess, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, ResumeThread, STARTF_USESTDHANDLES,
+    STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
 // Marks of a descriptor the C runtime of a new process takes over.
@@ -142,6 +142,33 @@ fn descriptors(handles: &[(u8, HANDLE)]) -> Vec<u8> {
     for (_, handle) in handles {
         block.extend((*handle as usize).to_le_bytes());
     }
+    block
+}
+
+/// The environment of a new process: `ours`, with these variables set, as Windows wants it.
+fn environment(
+    ours: impl Iterator<Item = (OsString, OsString)>,
+    set: &[(&str, std::path::PathBuf)],
+) -> Vec<u16> {
+    // Names are the same however they are capitalised.
+    let upper = |name: &OsStr| name.to_string_lossy().to_uppercase();
+    let mut all: Vec<(String, OsString, OsString)> = ours
+        .filter(|(name, _)| {
+            !set.iter()
+                .any(|(new, _)| upper(name) == upper(new.as_ref()))
+        })
+        .chain(set.iter().map(|(name, value)| (name.into(), value.into())))
+        .map(|(name, value)| (upper(&name), name, value))
+        .collect();
+    all.sort();
+    let mut block = Vec::new();
+    for (_, name, value) in all {
+        block.extend(name.encode_wide());
+        block.push(u16::from(b'='));
+        block.extend(value.encode_wide());
+        block.push(0);
+    }
+    block.push(0);
     block
 }
 
@@ -261,10 +288,14 @@ pub(super) fn start(program: &Path, switches: &[String], profile: &Path) -> io::
     let job = job()?;
     let program = wide(program.as_os_str());
     let folder = wide(profile.as_os_str());
+    let variables = environment(std::env::vars_os(), &crate::profile::variables(profile));
     // SAFETY: plain data, filled by the call.
     let mut info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     // Suspended, so that it is in the job before it can start anything.
-    let flags = CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP | EXTENDED_STARTUPINFO_PRESENT;
+    let flags = CREATE_SUSPENDED
+        | CREATE_NEW_PROCESS_GROUP
+        | CREATE_UNICODE_ENVIRONMENT
+        | EXTENDED_STARTUPINFO_PRESENT;
     // SAFETY: NUL terminated strings, a command line that may be written to, and structures that live
     // through the call.
     check(unsafe {
@@ -275,7 +306,7 @@ pub(super) fn start(program: &Path, switches: &[String], profile: &Path) -> io::
             std::ptr::null(),
             1,
             flags,
-            std::ptr::null(),
+            variables.as_ptr().cast(),
             folder.as_ptr(),
             &startup.StartupInfo,
             &mut info,
@@ -367,6 +398,17 @@ mod tests {
         let mut line = Vec::new();
         quote(&mut line, OsStr::new(argument));
         String::from_utf16(&line).unwrap()
+    }
+
+    #[test]
+    fn the_environment_is_ours_with_the_new_variables() {
+        let ours = [("b", "2"), ("Dumps", "old"), ("A", "1")]
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)));
+        let block = environment(ours.into_iter(), &[("DUMPS", r"C:\new".into())]);
+        assert_eq!(
+            String::from_utf16(&block).unwrap(),
+            "A=1\0b=2\0DUMPS=C:\\new\0\0"
+        );
     }
 
     #[test]

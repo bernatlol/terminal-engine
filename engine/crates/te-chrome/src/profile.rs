@@ -10,12 +10,18 @@ use std::hash::{BuildHasher, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How the names of the folders start.
 const PREFIX: &str = "tern-browser-";
 /// A file that says a folder is one of ours.
 const MARKER: &str = "tern-profile";
+/// Where the browser is told to put what it keeps about a crash, which names the pages open then, and
+/// what it would keep in the user's folder of settings.
+const CRASHES: &str = "crashes";
+const CONFIG: &str = "config";
+/// Longest time spent trying to delete a folder.
+const DELETING: Duration = Duration::from_secs(10);
 
 /// Creates the folder of a new profile in `parent`.
 pub(crate) fn create(parent: &Path) -> io::Result<PathBuf> {
@@ -52,12 +58,24 @@ fn make_private(path: &Path) -> io::Result<()> {
     fs::create_dir(path)
 }
 
+/// The variables that keep in the profile what the browser would else leave outside of it. The first
+/// moves the reports of crashes on every system it is known to; the second what Chrome and Chromium on
+/// Linux keep beside the profile they are given.
+pub(crate) fn variables(profile: &Path) -> [(&'static str, PathBuf); 2] {
+    [
+        ("BREAKPAD_DUMP_LOCATION", profile.join(CRASHES)),
+        ("CHROME_CONFIG_HOME", profile.join(CONFIG)),
+    ]
+}
+
 /// The marker, the folder for files and the settings the browser starts with.
 fn fill(profile: &Path) -> io::Result<()> {
     fs::write(profile.join(MARKER), b"")?;
     let downloads = profile.join("downloads");
     make_private(&downloads)?;
     make_private(&profile.join("Default"))?;
+    make_private(&profile.join(CRASHES))?;
+    make_private(&profile.join(CONFIG))?;
     // Downloads are refused over the control connection. Should one get through all the same, it stays
     // in this folder and goes with it.
     let folder = serde_json::json!(downloads.to_string_lossy());
@@ -71,14 +89,18 @@ fn fill(profile: &Path) -> io::Result<()> {
 /// Deletes the folder. A browser that has just ended may still be letting go of its files, so it is
 /// tried for a while.
 pub(crate) fn remove(profile: &Path) {
-    for _ in 0..40 {
+    let start = Instant::now();
+    loop {
         match fs::remove_dir_all(profile) {
             Ok(()) => return,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return,
+            Err(e) if start.elapsed() >= DELETING => {
+                tracing::warn!("could not delete {}: {e}", profile.display());
+                return;
+            }
             Err(_) => thread::sleep(Duration::from_millis(50)),
         }
     }
-    tracing::warn!("could not delete {}", profile.display());
 }
 
 /// The process that made the folder of this name.
