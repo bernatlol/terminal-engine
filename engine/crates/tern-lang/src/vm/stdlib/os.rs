@@ -212,6 +212,11 @@ fn rename_path(vm: &mut Vm, mut args: Args, name: &str, replace: bool) -> R {
     if vm.check_permission(to, Access::Write)? || discard {
         return Ok(Value::None);
     }
+    // A rename onto a link replaces the link itself, and not what it leads to: that removes it.
+    let link = std::fs::symlink_metadata(to).is_ok_and(|about| about.file_type().is_symlink());
+    if link && vm.check_permission(to, Access::Delete)? {
+        return Ok(Value::None);
+    }
     // `rename` does not replace a file on Windows, and `replace` does everywhere.
     if te_pak::only_packed(from) {
         return Err(vm.os_error(13, PACKED, from, Some(to)));

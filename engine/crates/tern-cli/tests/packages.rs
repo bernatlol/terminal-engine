@@ -843,6 +843,42 @@ fn a_program_cannot_put_another_project_file_in_place_by_moving_folders() {
 /// A script that would import the packages of a project without being held to its `tern.toml`.
 const NOT_LIMITED: &str = "is not limited by its tern.toml";
 
+/// A rename onto a link replaces the link: a project reached through one could be swapped so.
+#[test]
+#[cfg(unix)]
+fn a_program_cannot_rename_a_file_over_a_link_on_the_way_to_its_project() {
+    let world = World::new("swapped");
+    let manifest = "[package]\nname = \"p\"\n";
+    let grab = "import os\n\
+                def grab(away, link):\n\
+                \x20   open(away + '/file', 'w').write('mine')\n\
+                \x20   try:\n\
+                \x20       os.replace(away + '/file', link)\n\
+                \x20       return 'replaced'\n\
+                \x20   except PermissionError:\n\
+                \x20       return 'refused'\n";
+    world.commit(
+        "p.git",
+        &[("tern-package.toml", manifest), ("__init__.tern", grab)],
+    );
+    let via = world.0.join("via");
+    let away = world.0.join("away");
+    std::fs::create_dir_all(&away).expect("a folder");
+    let main = format!(
+        "import p\nprint(p.grab('{}', '{}'))\n",
+        slashed(&away),
+        slashed(&via)
+    );
+    let project = world.project("work/game", "", &main);
+    succeeds(&world.tern(&project, &["add", &url("p.git")]));
+    std::os::unix::fs::symlink(world.0.join("work"), &via).expect("linked");
+
+    let allow = format!("files={}", slashed(&world.0));
+    let ran = world.tern(&project, &["run", "--allow", &allow, "main.tern"]);
+    assert_eq!(succeeds(&ran), "refused\n");
+    assert!(via.join("game/tern.lock").exists());
+}
+
 #[test]
 fn the_packages_of_a_home_folder_are_not_imported_from_a_folder_of_it() {
     let world = World::new("home");
