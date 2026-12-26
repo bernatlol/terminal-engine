@@ -68,7 +68,7 @@ All with Python semantics:
   them, in an annotated assignment, a parameter default, a `return`, or an argument of a module
   function. `None` as a value and every other annotation are left alone. When an annotation is evaluated,
   `int | None` is a union, which `isinstance` accepts, and `list[int]` is allowed for `list`, `dict`, `set`,
-  `tuple` and `type`, as in CPython.
+  `frozenset`, `tuple`, `type`, `deque`, `defaultdict`, `Counter` and `OrderedDict`, as in CPython.
 - `if`/`elif`/`else`, `while`/`else`, `for`/`else`, `break`, `continue`, `pass`.
 - `def` (positional parameters, defaults, `*args`, keyword-only after `*`, `**kwargs`,
   positional-only with `/`, annotations), `return`, `lambda`, decorators.

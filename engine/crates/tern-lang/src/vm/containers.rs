@@ -1367,12 +1367,21 @@ impl Vm {
             Object::Class(class) if class.meta.is_some() => {
                 self.instance_get_item(object, index)?
             }
-            // `list[int]`, as annotations write it.
+            // `list[int]` or `deque[int]`, as annotations write it.
             Object::Class(class)
                 if class.builtin
                     && matches!(
                         &*class.name,
-                        "list" | "dict" | "set" | "tuple" | "frozenset" | "type"
+                        "list"
+                            | "dict"
+                            | "set"
+                            | "tuple"
+                            | "frozenset"
+                            | "type"
+                            | "deque"
+                            | "defaultdict"
+                            | "Counter"
+                            | "OrderedDict"
                     ) =>
             {
                 self.call_typing("_GenericAlias", &[object, index])?

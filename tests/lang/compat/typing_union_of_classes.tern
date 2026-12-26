@@ -1,4 +1,5 @@
 # `int | None` and `list[int]`: what annotations write with the classes themselves.
+from collections import Counter, OrderedDict, defaultdict, deque
 from dataclasses import dataclass, field, fields
 from typing import Any, ClassVar, List, Optional, Union
 
@@ -33,6 +34,9 @@ print(list[int], dict[str, int], set[str], type[Node], tuple[int, str], list[Non
 print(list[int] | None, dict[str, list[int] | None])
 print(list[int] == list[int], list[int] == list[str], list[int] == list, list[int] == List[int])
 print(list[int](), dict[str, int](a=1), list[str]("ab"), list[int].__origin__ is list, list[int].__args__)
+print(frozenset[int], deque[int], defaultdict[str, int], Counter[str], OrderedDict[str, int] | None)
+print(deque[int]([1, 2]), defaultdict[str, int](int)["a"], Counter[str]("aab"), OrderedDict[str, int](a=1)["a"])
+print(deque[int].__origin__ is deque, Counter[str].__args__, deque[int] == deque[int], deque[int] == list[int])
 for attempt in [lambda: isinstance([], list[int]), lambda: isinstance(1, int | list[int] | str)]:
     try:
         attempt()
