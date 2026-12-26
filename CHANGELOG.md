@@ -24,7 +24,8 @@ one day to the next.
 - **Packages.** `tern add <git-url>` puts Tern code from a git repository in your project's `packages/`, and
   `tern remove` takes it out. `tern.lock` records the commit and what the files are, and the program does not
   start with a package that was changed. Nothing of a package runs when it is added; when your program imports
-  it, it may do whatever your program may. It needs git. There is no registry.
+  it, it may do whatever your program may (at `tern repl`, whatever you can). It needs git. There is no
+  registry.
 - **`import` looks in `packages/` last**, after the standard library and `te`, so that nothing there takes
   their place. A module of yours in `packages/` with the name of a standard one no longer replaces it.
 - **Reload on save.** Edit a game while it runs: the new code and the new values apply when you save, and the
