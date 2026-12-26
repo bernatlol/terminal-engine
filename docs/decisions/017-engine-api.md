@@ -66,7 +66,8 @@ tables of `docs/API.md` also leave many details open.
   is asked about too: a program from someone else could list the whole disk.
 - Reading and writing are answered apart. A yes to reading does not allow writing, which is then asked as
   "read and write". A yes to writing allows both. A no to reading covers writing; a no to writing a file
-  leaves reading it to be asked. An entry of `files`, and `--allow`, mean both.
+  leaves reading it to be asked. An entry of `files`, and `--allow files=`, mean both; `--allow read=` is for
+  reading only.
 - Paths are compared after following links (dangling ones too) and `..`, and what was checked is what is
   opened. Remembered places are compared as they were written, without following links, so that a link put
   there later is not allowed.

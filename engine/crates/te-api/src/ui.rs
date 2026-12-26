@@ -89,6 +89,7 @@ pub const NAMES: &[Name] = &[
     ("ui.TextArea.value", Group::Ui),
     ("ui.TextArea.placeholder", Group::Ui),
     ("ui.TextArea.wrap", Group::Ui),
+    ("ui.TextArea.tab_indents", Group::Ui),
     ("ui.TextArea.on_change", Group::Ui),
     ("ui.Checkbox.text", Group::Ui),
     ("ui.Checkbox.checked", Group::Ui),
@@ -329,6 +330,8 @@ pub enum Property {
     Password,
     /// `wrap`.
     Wrap,
+    /// `tab_indents` of a text area.
+    TabIndents,
     /// `text_align` of a label: `"left"`, `"center"` or `"right"`.
     TextAlign,
     /// `items` of a list or menu.
@@ -347,7 +350,7 @@ pub enum Property {
 
 impl Property {
     /// All of them.
-    pub const ALL: [Property; 37] = [
+    pub const ALL: [Property; 38] = [
         Property::Enabled,
         Property::Focused,
         Property::Grow,
@@ -378,6 +381,7 @@ impl Property {
         Property::Placeholder,
         Property::Password,
         Property::Wrap,
+        Property::TabIndents,
         Property::TextAlign,
         Property::Items,
         Property::Columns,
@@ -420,6 +424,7 @@ impl Property {
             Property::Placeholder => "placeholder",
             Property::Password => "password",
             Property::Wrap => "wrap",
+            Property::TabIndents => "tab_indents",
             Property::TextAlign => "text_align",
             Property::Items => "items",
             Property::Columns => "columns",
@@ -463,6 +468,7 @@ impl Property {
             P::Placeholder => matches!(class, C::TextInput | C::TextArea),
             P::Password => class == C::TextInput,
             P::Wrap => matches!(class, C::Label | C::TextArea),
+            P::TabIndents => class == C::TextArea,
             P::TextAlign => class == C::Label,
             P::Items => matches!(class, C::List | C::Menu),
             P::Columns => matches!(class, C::Grid | C::Table),
@@ -1152,7 +1158,7 @@ fn read(ui: &Ui, entry: &Entry, property: Property) -> UiValue {
         P::Shadow => stored(UiValue::Bool(matches!(entry.class, C::Dialog | C::Menu))),
         P::Min => stored(UiValue::Float(0.0)),
         P::Max => stored(UiValue::Float(100.0)),
-        P::Password => stored(UiValue::Bool(false)),
+        P::Password | P::TabIndents => stored(UiValue::Bool(false)),
         P::Wrap => stored(UiValue::Bool(true)),
         P::TextAlign => stored(UiValue::Str("left".into())),
         P::Placeholder => stored(UiValue::Str(String::new())),
@@ -1503,6 +1509,7 @@ pub fn set(shared: &Shared, node: NodeId, property: Property, value: UiValue) ->
             P::Placeholder => ui.set_placeholder(id, text_of(property, value)?),
             P::Password => ui.set_password(id, boolean(property, value)?),
             P::Wrap => ui.set_wrap(id, boolean(property, value)?),
+            P::TabIndents => ui.set_tab_indents(id, boolean(property, value)?),
             P::TextAlign => {
                 let align = match text_of(property, value)? {
                     "left" => Align::Start,

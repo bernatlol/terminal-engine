@@ -28,7 +28,11 @@ te-web = { version = "0.0.1", path = "../te-web" }
 tern-bind = { version = "0.0.1", path = "../tern-bind" }
 tern-lang = { version = "0.0.1", path = "../tern-lang" }
 tern-lsp = { version = "0.0.1", path = "../tern-lsp" }
+toml = "1.2.3"
 tracing = "0.1.44"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Storage_FileSystem"] }
 
 [target."cfg(unix)".dev-dependencies]
 libc = "0.2.191"

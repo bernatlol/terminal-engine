@@ -321,6 +321,8 @@ pub(crate) enum Kind {
         editor: Editor,
         placeholder: String,
         wrap: bool,
+        /// Tab writes spaces instead of moving the focus.
+        tab_indents: bool,
     },
     List {
         items: Vec<String>,
@@ -516,6 +518,7 @@ impl Widget {
             editor: Editor::new(value, true),
             placeholder: String::new(),
             wrap: true,
+            tab_indents: false,
         })
     }
 
@@ -759,6 +762,15 @@ impl Widget {
     pub fn wrap(mut self, on: bool) -> Widget {
         if let Kind::Label { wrap, .. } | Kind::Area { wrap, .. } = &mut self.props.kind {
             *wrap = on;
+        }
+        self
+    }
+
+    /// Makes Tab indent in a [`Widget::text_area`] instead of moving the focus, as in a code editor.
+    /// Shift+Tab still leaves it.
+    pub fn tab_indents(mut self, on: bool) -> Widget {
+        if let Kind::Area { tab_indents, .. } = &mut self.props.kind {
+            *tab_indents = on;
         }
         self
     }

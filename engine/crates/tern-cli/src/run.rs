@@ -6,6 +6,8 @@ use std::io::{self, BufWriter, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use te_api::config::{CliOptions, ColorChoice, ModeChoice, check_size};
 use tern_bind::RunRequest;
@@ -57,9 +59,9 @@ pub struct RunArgs {
     /// Run without sound
     #[arg(long)]
     no_audio: bool,
-    /// Allow a file or folder without asking: files=PATH
+    /// Allow a file or folder without asking: files=PATH to read and write, read=PATH to read
     #[arg(long, value_name = "files=PATH", value_parser = parse_allow)]
-    allow: Vec<PathBuf>,
+    allow: Vec<Allowed>,
     /// With --snapshot, draw the error screen into the picture of a script that fails
     #[arg(long, requires = "snapshot")]
     overlay_on_error: bool,
@@ -73,10 +75,20 @@ fn parse_cells(text: &str) -> Result<(u16, u16), String> {
     check_size(cols, rows).map_err(|e| e.message)
 }
 
-fn parse_allow(text: &str) -> Result<PathBuf, String> {
-    match text.strip_prefix("files=") {
-        Some(path) if !path.is_empty() => Ok(PathBuf::from(path)),
-        _ => Err("write files=PATH".to_string()),
+/// What an `--allow` gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Allowed {
+    /// `files=PATH`: reading and writing.
+    Files(PathBuf),
+    /// `read=PATH`: reading only.
+    Read(PathBuf),
+}
+
+fn parse_allow(text: &str) -> Result<Allowed, String> {
+    match text.split_once('=') {
+        Some(("files", path)) if !path.is_empty() => Ok(Allowed::Files(path.into())),
+        Some(("read", path)) if !path.is_empty() => Ok(Allowed::Read(path.into())),
+        _ => Err("write files=PATH or read=PATH".to_string()),
     }
 }
 
@@ -94,7 +106,22 @@ impl RunArgs {
             seed: self.seed,
             reload: !self.no_reload,
             audio: !self.no_audio,
-            allow_files: self.allow.clone(),
+            allow_files: self
+                .allow
+                .iter()
+                .filter_map(|allowed| match allowed {
+                    Allowed::Files(path) => Some(path.clone()),
+                    Allowed::Read(_) => None,
+                })
+                .collect(),
+            allow_read: self
+                .allow
+                .iter()
+                .filter_map(|allowed| match allowed {
+                    Allowed::Read(path) => Some(path.clone()),
+                    Allowed::Files(_) => None,
+                })
+                .collect(),
             overlay_on_error: self.overlay_on_error,
             dev_keys: true,
             args: self
@@ -126,12 +153,24 @@ pub fn run_script(args: &RunArgs) -> ExitCode {
     }
     let memory_limit = args.memory_limit;
     script::catch_ctrl_c();
+    let windowed = Arc::new(AtomicBool::new(false));
+    let opened = windowed.clone();
     let worker = std::thread::Builder::new()
         .name("tern-script".into())
         .stack_size(SCRIPT_STACK_SIZE)
-        .spawn(move || execute(path, argv, options, memory_limit));
+        .spawn(move || execute(path, argv, options, memory_limit, opened));
     match worker.map(|handle| handle.join()) {
-        Ok(Ok(code)) => ExitCode::from(code),
+        Ok(Ok(code)) => {
+            // Under `tern home`, which would cover at once what a program without a window printed.
+            // Home itself waits after one that failed.
+            if code == 0
+                && !windowed.load(Ordering::SeqCst)
+                && std::env::var_os(crate::home::WAIT_VARIABLE).is_some()
+            {
+                crate::home::wait_for_enter("The program ended.");
+            }
+            ExitCode::from(code)
+        }
         Ok(Err(_)) => {
             say("error: the script thread stopped unexpectedly");
             ExitCode::from(70)
@@ -149,7 +188,13 @@ fn say(message: impl Display) {
     let _ = writeln!(io::stderr(), "{message}");
 }
 
-fn execute(path: PathBuf, argv: Vec<String>, options: CliOptions, memory_limit: usize) -> u8 {
+fn execute(
+    path: PathBuf,
+    argv: Vec<String>,
+    options: CliOptions,
+    memory_limit: usize,
+    windowed: Arc<AtomicBool>,
+) -> u8 {
     // On a terminal every line must show at once; in a pipe, big blocks are faster.
     let stdout = io::stdout();
     let stdout: Box<dyn Write> = if stdout.is_terminal() {
@@ -164,6 +209,9 @@ fn execute(path: PathBuf, argv: Vec<String>, options: CliOptions, memory_limit: 
         machine: Box::new(move |out, folder| script::machine(out, folder, memory_limit)),
         ctrl_c: Rc::new(script::take_ctrl_c),
         stdout,
-        on_window: Box::new(crate::init_log),
+        on_window: Box::new(move || {
+            windowed.store(true, Ordering::SeqCst);
+            crate::init_log();
+        }),
     })
 }

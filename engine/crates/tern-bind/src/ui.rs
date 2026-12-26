@@ -550,13 +550,21 @@ widget!(
     TextArea,
     ["value"],
     false,
-    ["value", "text", "placeholder", "wrap", "on_change"],
+    [
+        "value",
+        "text",
+        "placeholder",
+        "wrap",
+        "tab_indents",
+        "on_change"
+    ],
     [],
     [
         value!("value", Value),
         value!("text", Text),
         value!("placeholder", Placeholder),
         value!("wrap", Wrap),
+        value!("tab_indents", TabIndents),
         called!("on_change", Change)
     ]
 );
