@@ -991,6 +991,16 @@ fn a_hostile_pak_is_refused_and_writes_nothing() {
         assert_eq!(output.status.code(), Some(2), "{}", said(&output));
         assert!(said(&output).contains("in the game"), "{}", said(&output));
     }
+    // What a stranger's pak names does not tell the terminal what to do.
+    let mut writer = Writer::new(std::io::Cursor::new(Vec::new()));
+    let manifest = b"[project]\nmain = \"\\u001b]0;owned\\u0007.tern\"\n";
+    writer.add("tern.toml", manifest).expect("added");
+    let bytes = writer.finish().expect("made").into_inner();
+    write(&inside, &[("loud.ternpak", &bytes)]);
+    let output = tern(&work, &["run", "inside/loud.ternpak"]);
+    let heard = said(&output);
+    assert!(heard.contains("]0;owned.tern in the game"), "{heard}");
+    assert!(!heard.contains(['\u{1b}', '\u{7}']), "{heard:?}");
 }
 
 #[test]

@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use clap::Parser;
 use te_api::config::CliOptions;
+use te_api::console::without_controls;
 use te_api::project::{Manifest, Project, user_data_dir};
 use te_pak::Pak;
 use te_pak::exe::{self, Payload};
@@ -298,8 +299,9 @@ fn play(
         .name_of(&main)
         .filter(|name| game.pak().has_file(name))
         .ok_or_else(|| {
+            // The name is the pak's to choose, and this goes to the terminal.
             let main = project.manifest.main.as_deref().unwrap_or("main.tern");
-            format!("there is no {main} in the game")
+            format!("there is no {} in the game", without_controls(main))
         })?;
     crate::init_log();
     options.reload = false;

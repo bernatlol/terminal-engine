@@ -4,6 +4,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::config::{ColorChoice, ModeChoice, check_fixed_hz, check_fps, check_size};
+use crate::console::without_controls;
 use crate::error::{ApiError, ApiResult};
 use crate::permissions::{chosen, network_place, resolve, shown};
 
@@ -62,6 +63,13 @@ pub struct Manifest {
     pub build_exclude: Vec<String>,
     /// Keys and tables that mean nothing, to be told to the author.
     pub warnings: Vec<String>,
+}
+
+/// A warning on one line. It names what the file holds, which may be anything, and it is shown on
+/// the terminal: nothing in it may tell the terminal what to do.
+fn plain(mut warning: String) -> String {
+    warning.retain(|c| !c.is_control());
+    warning
 }
 
 fn wrong(table: &str, key: &str, expected: &str) -> ApiError {
@@ -123,7 +131,18 @@ impl Table {
 
 impl Manifest {
     /// Reads the text of a `tern.toml`. Unknown keys are warnings; a wrong type is an error.
+    /// What either says of the file has no control characters but the line ends of an error.
     pub fn parse(text: &str) -> ApiResult<Manifest> {
+        let mut manifest = Manifest::read(text).map_err(|mut error| {
+            // It quotes the file.
+            error.message = without_controls(&error.message).into_owned();
+            error
+        })?;
+        manifest.warnings = manifest.warnings.into_iter().map(plain).collect();
+        Ok(manifest)
+    }
+
+    fn read(text: &str) -> ApiResult<Manifest> {
         let mut file: toml::Table = text
             .parse()
             .map_err(|e: toml::de::Error| ApiError::value(format!("{MANIFEST}: {e}")))?;
@@ -387,9 +406,9 @@ impl Project {
         manifest.permissions.files.retain(|entry| {
             let climbs = climbs_out(Path::new(entry));
             if climbs {
-                left_out.push(format!(
+                left_out.push(plain(format!(
                     "{MANIFEST}: files: {entry}: leads out of the game, so it is left out"
-                ));
+                )));
             }
             !climbs
         });
@@ -543,6 +562,32 @@ mod tests {
             let error = Manifest::parse(wrong).unwrap_err();
             assert_eq!(error.kind, ErrorKind::Value, "{wrong}");
             assert!(error.message.starts_with("tern.toml"), "{}", error.message);
+        }
+    }
+
+    #[test]
+    fn what_is_said_of_a_file_gives_the_terminal_no_orders() {
+        let manifest =
+            Manifest::parse("\"\\u001b]0;x\\u0007\\nkey\" = 1\n[window]\n\"\\u009b2J\" = 1\n")
+                .unwrap();
+        assert_eq!(
+            manifest.warnings,
+            [
+                "tern.toml: unknown key [window] 2J",
+                "tern.toml: unknown table or key ]0;xkey",
+            ]
+        );
+        // A mistake of the file is shown with the line it is in, and so is a value that is refused.
+        for wrong in [
+            "a = \"\u{1b}]0;x\u{7}\"",
+            "[window]\nmode = \"\\u001b]0;x\\u0007\"",
+        ] {
+            let message = Manifest::parse(wrong).unwrap_err().message;
+            assert!(message.contains("]0;x"), "{message:?}");
+            assert!(
+                !message.chars().any(|c| c.is_control() && c != '\n'),
+                "{message:?}"
+            );
         }
     }
 

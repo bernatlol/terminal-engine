@@ -4,6 +4,7 @@
 //! last ones and to the log. Otherwise they go to standard output (and to the ring). F2 shows the ring
 //! over the bottom half of the screen; PageUp and PageDown move through it.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::io::{self, Write};
 
@@ -17,6 +18,17 @@ use crate::engine::Shared;
 const KEPT: usize = 1000;
 /// Longest line kept, in characters.
 const LONGEST: usize = 4096;
+
+/// `text` with no control characters but newline and tab, so that nothing in it can tell the
+/// terminal what to do.
+pub fn without_controls(text: &str) -> Cow<'_, str> {
+    let unsafe_one = |c: char| c.is_control() && c != '\n' && c != '\t';
+    if text.contains(unsafe_one) {
+        Cow::Owned(text.chars().filter(|&c| !unsafe_one(c)).collect())
+    } else {
+        Cow::Borrowed(text)
+    }
+}
 
 /// The console of a run.
 pub(crate) struct State {
