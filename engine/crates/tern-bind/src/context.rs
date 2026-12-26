@@ -161,9 +161,20 @@ pub(crate) fn define_class(
     spec: &'static ClassSpec,
     base: Option<&str>,
 ) -> HostValue {
+    define_class_in(vm, "te", export, spec, base)
+}
+
+/// As [`define_class`], shown as being in the module `shown_in`.
+pub(crate) fn define_class_in(
+    vm: &mut Vm,
+    shown_in: &str,
+    export: Option<&HostValue>,
+    spec: &'static ClassSpec,
+    base: Option<&str>,
+) -> HostValue {
     let ctx = ctx(vm);
     let base = base.map(|name| ctx.class(name));
-    let class = vm.register_class(spec, "te", base.as_ref());
+    let class = vm.register_class(spec, shown_in, base.as_ref());
     ctx.classes.borrow_mut().insert(spec.name, class.clone());
     if let Some(module) = export {
         vm.define_attribute(module, spec.name, &class);

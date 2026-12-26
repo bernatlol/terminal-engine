@@ -2772,6 +2772,7 @@ dependencies = [
  "te-scene",
  "te-term",
  "tern-lang",
+ "tern-plugin",
  "tracing",
 ]
 
@@ -2821,6 +2822,14 @@ dependencies = [
  "te-api",
  "tern-bind",
  "tern-lang",
+]
+
+[[package]]
+name = "tern-plugin"
+version = "0.0.1"
+dependencies = [
+ "libc",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

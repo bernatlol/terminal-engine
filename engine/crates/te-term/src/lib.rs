@@ -31,7 +31,7 @@ pub use headless::HeadlessBackend;
 pub use layer::Picture;
 pub use runner::{App, Control, FrameInfo, RunOptions, RunStats, run};
 pub use te_core::cell;
-pub use terminal::CrosstermBackend;
+pub use terminal::{CrosstermBackend, restore_on_crash};
 
 /// Runs `hook` when a signal is about to end the program, after the terminal has been given back: for
 /// what no destructor would clean up then, such as other processes and temporary files. It runs on a

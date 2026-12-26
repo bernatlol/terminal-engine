@@ -154,8 +154,8 @@ A program that may write above its project (`--allow`, or a yes to a folder ther
 of a folder: move the project away, change it and move it back, or prepare a folder and move it in. So the
 program of such a project also does not move or remove its project folder or one above it, nor a folder that
 holds a `tern.toml`, `tern.lock` or `.git` (or a `permissions.toml`) at any depth, wherever the folder is.
-`os.makedirs(..., exist_ok=True)` on them still works. No program, with packages or without, moves or removes
-a folder that holds the file of the remembered answers.
+`os.makedirs(..., exist_ok=True)` on them still works. No program whose files are limited, with packages or
+without, moves or removes a folder that holds the file of the remembered answers.
 
 These rules are about what says what a project may do and what it runs. They do not make a program that may
 write outside its project harmless: with `--allow` over your home folder, a package can write the files that
@@ -185,4 +185,5 @@ add` that has nothing to fetch works without it).
   it.
 - A package that depends on another says so in its own words only.
 - Two `tern add` at once on one project are not guarded against.
-- Native plugins are not part of this decision.
+- A package loads no native plugin of its own, and the project's only as the project's code does
+  ([ADR 027](027-native-plugins.md)).

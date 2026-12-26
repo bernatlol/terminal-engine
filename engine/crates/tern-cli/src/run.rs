@@ -60,7 +60,8 @@ pub struct RunArgs {
     /// Run without sound
     #[arg(long)]
     no_audio: bool,
-    /// Allow a file or folder without asking: files=PATH to read and write, read=PATH to read
+    /// Allow without asking: files=PATH to read and write, read=PATH to read, plugin=SHA256 to load
+    /// the native plugin with that digest
     #[arg(long, value_name = "files=PATH", value_parser = parse_allow)]
     allow: Vec<Allowed>,
     /// With --snapshot, draw the error screen into the picture of a script that fails
@@ -83,13 +84,25 @@ enum Allowed {
     Files(PathBuf),
     /// `read=PATH`: reading only.
     Read(PathBuf),
+    /// `plugin=SHA256`: loading the native plugin whose file has this digest.
+    Plugin(String),
 }
 
 fn parse_allow(text: &str) -> Result<Allowed, String> {
     match text.split_once('=') {
         Some(("files", path)) if !path.is_empty() => Ok(Allowed::Files(path.into())),
         Some(("read", path)) if !path.is_empty() => Ok(Allowed::Read(path.into())),
-        _ => Err("write files=PATH or read=PATH".to_string()),
+        Some(("plugin", digest))
+            if digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()) =>
+        {
+            Ok(Allowed::Plugin(digest.to_ascii_lowercase()))
+        }
+        Some(("plugin", _)) => Err(
+            "write plugin= and the 64 digits of the SHA-256 of the file, \
+                                    as the refusal to load it says them"
+                .to_string(),
+        ),
+        _ => Err("write files=PATH, read=PATH or plugin=SHA256".to_string()),
     }
 }
 
@@ -121,7 +134,7 @@ impl RunArgs {
                 .iter()
                 .filter_map(|allowed| match allowed {
                     Allowed::Files(path) => Some(path.clone()),
-                    Allowed::Read(_) => None,
+                    Allowed::Read(_) | Allowed::Plugin(_) => None,
                 })
                 .collect(),
             allow_read: self
@@ -129,7 +142,15 @@ impl RunArgs {
                 .iter()
                 .filter_map(|allowed| match allowed {
                     Allowed::Read(path) => Some(path.clone()),
-                    Allowed::Files(_) => None,
+                    Allowed::Files(_) | Allowed::Plugin(_) => None,
+                })
+                .collect(),
+            allow_plugins: self
+                .allow
+                .iter()
+                .filter_map(|allowed| match allowed {
+                    Allowed::Plugin(digest) => Some(digest.clone()),
+                    Allowed::Files(_) | Allowed::Read(_) => None,
                 })
                 .collect(),
             overlay_on_error: self.overlay_on_error,

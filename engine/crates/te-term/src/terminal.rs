@@ -590,6 +590,32 @@ fn leaving_sequences() -> [&'static [u8]; 5] {
     ]
 }
 
+/// Has the terminal given back also when the program crashes, on a fault of native code such as a
+/// plugin's: nothing else runs then. Without a window open at the time, nothing is done.
+pub fn restore_on_crash() {
+    static INSTALLED: Once = Once::new();
+    INSTALLED.call_once(|| {
+        #[cfg(unix)]
+        signals::restore_on_crash();
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::Diagnostics::Debug::{
+                EXCEPTION_POINTERS, SetUnhandledExceptionFilter,
+            };
+
+            /// Answering 0 has Windows go on to end the program as it would have.
+            unsafe extern "system" fn on_crash(_crash: *const EXCEPTION_POINTERS) -> i32 {
+                restore_and_code_page();
+                0
+            }
+
+            // SAFETY: the filter has the signature Windows expects and lives as long as the
+            // program.
+            unsafe { SetUnhandledExceptionFilter(Some(on_crash)) };
+        }
+    });
+}
+
 /// What the console signal handler runs: nothing else will, because the program ends right after it.
 fn restore_and_code_page() {
     restore();

@@ -158,6 +158,19 @@ fn excluded(pattern: &str, name: &str, is_dir: bool) -> bool {
     }
 }
 
+/// Whether `name` is where a native plugin of the project is: a library in its `plugins` folder.
+/// A built game loads none (`docs/decisions/027-native-plugins.md`), and nothing of it is a
+/// program that could be written to the disk.
+fn is_native_plugin(name: &str) -> bool {
+    let name = name.to_lowercase();
+    name.strip_prefix("plugins/").is_some_and(|file| {
+        !file.contains('/')
+            && [".so", ".dll", ".dylib"]
+                .iter()
+                .any(|ending| file.ends_with(ending))
+    })
+}
+
 /// Why `name`, a file or folder of the project, is not part of the game.
 fn reason(name: &str, is_dir: bool, exclude: &[String]) -> Option<&'static str> {
     let last = name.rsplit('/').next().unwrap_or(name).to_lowercase();
@@ -181,6 +194,9 @@ fn reason(name: &str, is_dir: bool, exclude: &[String]) -> Option<&'static str> 
         return Some("a packed game");
     } else if KEY_NAMES.contains(&last.as_str()) || KEY_ENDINGS.iter().any(|e| last.ends_with(e)) {
         return Some("a private key");
+    }
+    if !is_dir && is_native_plugin(name) {
+        return Some("a native plugin, which a built game cannot load");
     }
     // Without its tern.toml a game has no name, no id and no permissions: no pattern takes it.
     let manifest = !is_dir && name == "tern.toml";
@@ -668,6 +684,13 @@ fn build(args: &BuildArgs) -> Result<(), String> {
                  of the game is left out"
             ));
         }
+    }
+
+    if project.manifest.permissions.native_plugins {
+        say(
+            "warning: tern.toml: native_plugins: a built game cannot load native plugins, so \
+             te_tern.load_plugin raises PermissionError in it",
+        );
     }
 
     if project.manifest.id.is_none() {

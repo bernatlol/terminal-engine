@@ -76,8 +76,9 @@ tables of `docs/API.md` also leave many details open.
   sign-in to the server. This covers what a script names, the entries of `files`, `[project] main`, and links
   to such places. The shares the user chose (where the project is, `--allow`) can be used.
 - "Once" lasts until the program ends; "always" is remembered for that project in
-  `~/.tern/permissions.toml` (`files` for reading and writing, `read` for reading), which no program may
-  write. If that file cannot be read it is left as it is. A refusal is not asked again in the same run.
+  `~/.tern/permissions.toml` (`files` for reading and writing, `read` for reading), which a program whose
+  files are limited may not write. (A script with no `tern.toml` has no limits: it can write that file, as it
+  can any other of the user's.) If that file cannot be read it is left as it is. A refusal is not asked again in the same run.
   Headless runs ask nothing. The time the user takes to answer does not count for the watchdog. Ctrl+C at
   the question is a no, and stops the program with `KeyboardInterrupt`.
 - The program that causes a question had the terminal just before, so every question is asked in one way

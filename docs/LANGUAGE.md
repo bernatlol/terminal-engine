@@ -174,7 +174,7 @@ raises `RuntimeError`.
 ## 9. Modules and importing
 
 - Search order: script folder → project root (the closest folder with a `tern.toml`, from the script's
-  folder upwards) → stdlib → native modules (`te`) → the `packages/` of the project. `sys`, `math`,
+  folder upwards) → stdlib → native modules (`te`, `te_tern`) → the `packages/` of the project. `sys`, `math`,
   `time`, `itertools` and `__future__` are built in, as in CPython: no file takes their place. A file of the
   script folder or the project root may take the name of another module of the stdlib, and the program then
   imports it; the modules of the stdlib still import their own. Nothing in `packages/` takes the name of a
@@ -183,6 +183,8 @@ raises `RuntimeError`.
 - `tern add` puts packages from git repositories in `packages/` and `tern remove` takes them out. `tern.lock`
   records them, and `tern run`, `tern repl` and `tern build` refuse to start when one is not what was added
   ([ADR 026](decisions/026-packages.md)). A package imports its own modules with relative imports.
+- Native plugins are not imported: `te_tern.load_plugin` loads them, after the user says yes
+  ([API.md](API.md) §16, [ADR 027](decisions/027-native-plugins.md)).
 - A module is a file `name.tern`; a package is a folder with `__init__.tern`. A folder without it is not
   a package. Capital letters count, also on systems whose file names ignore them.
 - `import a.b`, `import a as b`, `from a import b`, and relative imports inside a package.

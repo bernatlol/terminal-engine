@@ -11,3 +11,6 @@ Thumbs.db
 
 # Python caches of the README picture scripts
 __pycache__/
+
+# The native plugin that the example builds
+examples/plugin/plugins/

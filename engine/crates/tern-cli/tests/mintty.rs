@@ -50,14 +50,25 @@ fn nothing_is_asked_through_the_pipes_of_mintty() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mintty");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("game")).expect("a folder");
-    std::fs::write(dir.join("game/tern.toml"), "").expect("a file");
+    std::fs::write(
+        dir.join("game/tern.toml"),
+        "[permissions]\nnative_plugins = true\n",
+    )
+    .expect("a file");
+    std::fs::create_dir(dir.join("game/plugins")).expect("a folder");
+    std::fs::write(dir.join("game/plugins/x.dll"), "not a library").expect("a file");
     std::fs::write(
         dir.join("game/main.tern"),
-        "try:\n\
+        "import te_tern\n\
+         try:\n\
          \x20   open('../out.txt', 'w').write('x')\n\
          \x20   print('let', 'in')\n\
          except PermissionError:\n\
-         \x20   print('kept', 'out')\n",
+         \x20   print('kept', 'out')\n\
+         try:\n\
+         \x20   te_tern.load_plugin('x')\n\
+         except PermissionError:\n\
+         \x20   print('nothing', 'loaded')\n",
     )
     .expect("a script");
 
@@ -87,8 +98,11 @@ fn nothing_is_asked_through_the_pipes_of_mintty() {
     let said = said.join().expect("read");
     let printed = String::from_utf8_lossy(&output.stdout);
     assert!(printed.contains("kept out"), "{printed:?} {said:?}");
-    assert!(said.contains("gives programs a pipe"), "{said:?}");
+    assert!(printed.contains("nothing loaded"), "{printed:?} {said:?}");
+    // Neither question: about the file, nor about the plugin.
+    assert_eq!(said.matches("gives programs a pipe").count(), 2, "{said:?}");
     assert!(!said.contains("Allow?"), "{said:?}");
+    assert!(!said.contains("to refuse:"), "{said:?}");
     assert!(!dir.join("out.txt").exists());
     assert!(!dir.join("data/permissions.toml").exists());
 }

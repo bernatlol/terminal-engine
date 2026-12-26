@@ -847,6 +847,17 @@ unsafe extern "C" fn in_forked_copy() {
 
 /// SIGABRT: `abort()` ends the program as soon as this returns, so it cannot be left to a thread.
 fn on_abort() {
+    give_back_in_handler();
+    // A SIGABRT sent by another program has to end this one too.
+    // SAFETY: both are async-signal-safe. The signal is delivered when the handler returns.
+    unsafe {
+        libc::signal(SIGABRT, libc::SIG_DFL);
+        libc::raise(SIGABRT);
+    }
+}
+
+/// Gives the terminal back from a signal handler, if it is changed: only what is async-signal-safe.
+fn give_back_in_handler() {
     if ENGAGED.load(Ordering::SeqCst) {
         // Other threads go on while this runs: nothing more of a frame may be sent, and one that finds
         // the writer gone has to wait for the end instead of leaving with a status of its own.
@@ -860,11 +871,69 @@ fn on_abort() {
         }
         restore_modes();
     }
-    // A SIGABRT sent by another program has to end this one too.
-    // SAFETY: both are async-signal-safe. The signal is delivered when the handler returns.
+}
+
+/// The signals of a fault of the processor, which end the program where it is.
+const CRASHES: [i32; 4] = [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE];
+/// What was done about each of them before, to be done still: the standard library tells of a stack
+/// overflow. Written once, before the handler that reads it is in place.
+static BEFORE_CRASH: [AtomicPtr<libc::sigaction>; 4] =
+    [const { AtomicPtr::new(std::ptr::null_mut()) }; 4];
+
+extern "C" fn on_crash(
+    signal: libc::c_int,
+    info: *mut libc::siginfo_t,
+    _context: *mut libc::c_void,
+) {
+    for (at, &crash) in CRASHES.iter().enumerate() {
+        if crash == signal {
+            let before = BEFORE_CRASH[at].load(Ordering::SeqCst);
+            // Put back first, so that a fault in here ends the program.
+            // SAFETY: async-signal-safe, with an action that was read from this signal and is
+            // never freed.
+            unsafe {
+                if before.is_null() {
+                    libc::signal(signal, libc::SIG_DFL);
+                } else {
+                    libc::sigaction(signal, before, std::ptr::null_mut());
+                }
+            }
+        }
+    }
+    give_back_in_handler();
+    // A fault happens again as soon as this returns, and meets what was there before. One that
+    // was sent does not.
+    // SAFETY: the system gives a valid description of the signal; `raise` is async-signal-safe.
     unsafe {
-        libc::signal(SIGABRT, libc::SIG_DFL);
-        libc::raise(SIGABRT);
+        if info.is_null() || (*info).si_code <= 0 {
+            libc::raise(signal);
+        }
+    }
+}
+
+/// See [`crate::restore_on_crash`]. To be called once.
+pub(crate) fn restore_on_crash() {
+    for (at, &signal) in CRASHES.iter().enumerate() {
+        let Some(before) = action(signal) else {
+            continue;
+        };
+        // One that the program ignores is left alone.
+        if before.sa_sigaction == libc::SIG_IGN {
+            continue;
+        }
+        BEFORE_CRASH[at].store(Box::into_raw(Box::new(before)), Ordering::SeqCst);
+        // SAFETY: all zeros is a valid `sigaction`, and the handler only does what is
+        // async-signal-safe.
+        unsafe {
+            let mut ours: libc::sigaction = std::mem::zeroed();
+            ours.sa_sigaction = on_crash
+                as extern "C" fn(libc::c_int, *mut libc::siginfo_t, *mut libc::c_void)
+                as usize;
+            // On the other stack: a stack overflow is one of these.
+            ours.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+            libc::sigemptyset(&mut ours.sa_mask);
+            libc::sigaction(signal, &ours, std::ptr::null_mut());
+        }
     }
 }
 

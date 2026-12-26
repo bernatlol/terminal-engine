@@ -3,6 +3,9 @@
 //! This crate only converts: values of scripts to Rust and back, errors of the engine to
 //! exceptions, and the engine's calls into scripts ([`host`]). What a function does is in `te-api`.
 //!
+//! Native plugins are not part of `te`, since Python has no use for them: they are loaded with the
+//! module `te_tern` (`plugins.rs`).
+//!
 //! Each area of the API has a file with its classes and functions and a `register` of its own.
 //! [`run_script`] runs a program as `tern run` does; [`register`] adds `te` to a machine of the
 //! caller's.
@@ -25,6 +28,7 @@ mod node;
 mod node2d;
 mod node3d;
 mod physics;
+mod plugins;
 mod print;
 mod reload;
 mod run;
@@ -45,7 +49,7 @@ static TE: ModuleSpec = ModuleSpec {
     computed: time::COMPUTED,
 };
 
-/// Adds the module `te` over an engine to a machine. It takes the machine's host state.
+/// Adds the modules `te` and `te_tern` over an engine to a machine. It takes the machine's host state.
 pub fn register(vm: &mut Vm, shared: Shared) {
     let ctx = context::Ctx::new(shared);
     vm.set_host(ctx.clone());
@@ -70,4 +74,5 @@ pub fn register(vm: &mut Vm, shared: Shared) {
     debug::register(vm, &te);
     video::register(vm, &te);
     later::register(vm, &te);
+    plugins::register(vm);
 }

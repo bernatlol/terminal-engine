@@ -39,7 +39,9 @@ const LISTED: usize = 60;
 
 /// Names that no package takes, besides those of the standard library and the words of the
 /// language: the engine's own, and those that would be mistaken for them.
-const RESERVED: &[&str] = &["te", "tern", "builtins", "native", "packages"];
+const RESERVED: &[&str] = &[
+    "te", "te_tern", "te_home", "tern", "builtins", "native", "packages",
+];
 const KEYWORDS: &[&str] = &[
     "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif",
     "else", "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda",

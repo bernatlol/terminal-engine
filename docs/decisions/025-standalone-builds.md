@@ -159,4 +159,5 @@ what it builds needs anything installed.
   is its author's.
 - Old copies in `.cache/` stay until the game folder is removed.
 - A build takes the `packages/` of the project with it, once they are what `tern.lock` says
-  ([ADR 026](026-packages.md)). Native plugins are not part of this decision.
+  ([ADR 026](026-packages.md)). Native plugins are not
+  packed, and a built game loads none ([ADR 027](027-native-plugins.md)).

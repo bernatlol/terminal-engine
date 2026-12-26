@@ -23,8 +23,11 @@
 //! program does not move or remove the project folder, one above it, or a folder that holds one of
 //! those files either.
 //!
-//! No program writes the file of the remembered answers, nor moves or removes a folder that it is
-//! in.
+//! No program whose files are limited writes the file of the remembered answers, nor moves or removes
+//! a folder that it is in. (A script with no `tern.toml` is not limited, and reaches what its user
+//! does.)
+//!
+//! Native plugins have rules of their own: see [`plugin`].
 //!
 //! A place on the network (`\\server\share`) is refused before it is looked at, on every system: on
 //! Windows, only asking whether a file is there sends the user's sign-in to that server. The shares
@@ -39,6 +42,10 @@ use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
 use te_term::question::{self, Asked};
+
+mod plugins;
+
+pub use plugins::{PluginFile, PluginQuestion, plugin};
 
 use crate::config::CliOptions;
 use crate::engine::Shared;
@@ -101,20 +108,6 @@ impl Question {
     /// The question as text, without the answers to choose from.
     pub fn text(&self) -> String {
         let what = if self.write { "read and write" } else { "read" };
-        // Control characters of a file name must not reach the terminal, nor the marks that make
-        // text read in another order, which would disguise the name.
-        let clean = |path: &Path| -> String {
-            shown(path)
-                .chars()
-                .map(|c| {
-                    if c.is_control() || reorders(c) {
-                        '?'
-                    } else {
-                        c
-                    }
-                })
-                .collect()
-        };
         let why = if self.declared {
             " (tern.toml lists it, and it is outside the project)"
         } else {
@@ -126,6 +119,21 @@ impl Question {
             clean(&self.path)
         )
     }
+}
+
+/// A path as it is written in a question. Control characters of a file name must not reach the
+/// terminal, nor the marks that make text read in another order, which would disguise the name.
+fn clean(path: &Path) -> String {
+    shown(path)
+        .chars()
+        .map(|c| {
+            if c.is_control() || reorders(c) {
+                '?'
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 /// Whether a character changes the order or the lines that text is shown in.
@@ -197,6 +205,12 @@ pub trait Asker {
     /// whether it did since it was last asked.
     fn watch_interrupts(&mut self, _taken: Rc<dyn Fn() -> bool>) {}
 
+    /// The answer to whether a native plugin may be loaded, or `None` if there is nobody to ask.
+    /// One who does not say otherwise is not asked, and the plugin is not loaded.
+    fn ask_plugin(&mut self, _question: &PluginQuestion) -> Option<Answer> {
+        None
+    }
+
     /// Whether Ctrl+C ended the last question, which [`Asker::ask`] then answered with `None`.
     fn interrupted(&mut self) -> bool {
         false
@@ -229,19 +243,30 @@ impl Asker for StdinAsker {
     }
 
     fn ask(&mut self, question: &Question) -> Option<Answer> {
-        self.on_terminal(&question.text())
+        self.on_terminal(&question.text(), PROMPT, parse_answer)
+    }
+
+    fn ask_plugin(&mut self, question: &PluginQuestion) -> Option<Answer> {
+        // A yes has to be typed with digits that nothing said before the question can know.
+        let code = plugins::Code::draw()?;
+        self.on_terminal(&question.text(), &code.prompt(), |line| code.answer(line))
     }
 }
 
 impl StdinAsker {
     /// Asks on the terminal, in the one way that the engine asks there: see [`question::ask`].
-    fn on_terminal(&mut self, text: &str) -> Option<Answer> {
+    fn on_terminal(
+        &mut self,
+        text: &str,
+        prompt: &str,
+        answer: impl Fn(&str) -> Option<Answer>,
+    ) -> Option<Answer> {
         if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
             return None;
         }
         let taken = self.taken.clone();
         let taken = || taken.as_ref().is_some_and(|taken| taken());
-        match question::ask(text, PROMPT, parse_answer, &taken) {
+        match question::ask(text, prompt, answer, &taken) {
             Ok(Asked::Answered(answer)) => Some(answer),
             Ok(Asked::Interrupted) => {
                 self.interrupted = true;
@@ -398,6 +423,10 @@ pub(crate) struct State {
     granted: Places,
     /// Refused in this run, not to be asked again.
     refused: Places,
+    /// Whether the project declares `native_plugins`, and is not a packed game.
+    native_plugins: bool,
+    /// What was answered about native plugins.
+    plugins: plugins::Answers,
     /// Where answers are remembered.
     store: Option<PathBuf>,
     asker: Option<Box<dyn Asker>>,
@@ -572,7 +601,10 @@ impl State {
             .filter(|file| std::fs::symlink_metadata(file).is_ok_and(|about| about.is_symlink()))
             .filter_map(|file| resolve(&file, &networks).ok())
             .collect();
+        let native_plugins = packed.is_none() && project.manifest.permissions.native_plugins;
         let mut state = State {
+            native_plugins,
+            plugins: plugins::Answers::new(&options.allow_plugins),
             packages,
             linked,
             root,
@@ -657,6 +689,19 @@ impl State {
     fn forbids(&self, path: &Path, access: Access) -> Option<&'static str> {
         if matches!(access, Access::Asset | Access::Read) {
             return None;
+        }
+        // What is loaded from there is native code, which a program must not be able to put.
+        if self.native_plugins
+            && within(path, &self.root).is_some_and(|inside| {
+                inside
+                    .components()
+                    .next()
+                    .is_some_and(|first| plain_name(first.as_os_str()) == plugins::FOLDER)
+            })
+        {
+            return Some(
+                "cannot be written: it is where the native plugins of the project are loaded from",
+            );
         }
         if self.keeps(path) {
             return Some(
@@ -853,7 +898,7 @@ fn remember(store: &Path, key: &str, place: &Path, write: bool) -> io::Result<()
     let Some(place) = place.to_str() else {
         return Err(io::Error::other("the path is not valid text"));
     };
-    let damaged = || io::Error::other("the file is damaged; it is left as it is");
+    let damaged = damaged_store;
     let mut file = read_store(store)?;
     let project = file
         .entry(key)
@@ -869,6 +914,14 @@ fn remember(store: &Path, key: &str, place: &Path, write: bool) -> io::Result<()
     if !places.contains(&place) {
         places.push(place);
     }
+    write_store(store, &file)
+}
+
+fn damaged_store() -> io::Error {
+    io::Error::other("the file is damaged; it is left as it is")
+}
+
+fn write_store(store: &Path, file: &toml::Table) -> io::Result<()> {
     if let Some(folder) = store.parent() {
         std::fs::create_dir_all(folder)?;
     }

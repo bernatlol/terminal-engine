@@ -17,6 +17,9 @@ and [DESIGN.md](DESIGN.md) for how it all fits together.
 - **Linux**: a C toolchain, `pkg-config`, and the development files of ALSA and udev. On Ubuntu:
   `build-essential pkg-config libasound2-dev libudev-dev`.
 - **CPython 3.14** to run the tests that compare Tern with Python.
+- **GCC or Clang** for the tests of native plugins, which build them in C. On Linux the C toolchain above has
+  one. On Windows, without one (such as MinGW-w64 on the `PATH`; `TERN_TEST_CC` names another) those tests
+  are skipped, and say so.
 - **Edge, Chrome or Chromium** for the full browser and its tests; without one they are skipped, and say so.
 - **ffmpeg** (with `ffprobe`), to play videos: `winget install ffmpeg` on Windows, `apt install ffmpeg` on
   Ubuntu. Everything else works without it, and the tests that need it say that they are skipped.

@@ -1,0 +1,16 @@
+# Calls the native plugin of this folder, mathx.c. Build it first (see the top of that file), then
+# `tern run` this folder: you are asked before the plugin is loaded.
+import te_tern
+
+mathx = te_tern.load_plugin("mathx")
+
+print(mathx.shout("hello from a plugin"))
+
+primes = mathx.primes(100)
+print(f"{len(primes)} primes up to 100, the last is {primes[-1]}")
+print(f"their mean is {mathx.mean(primes)}")
+
+try:
+    mathx.mean([])
+except ValueError as error:
+    print(f"ValueError: {error}")

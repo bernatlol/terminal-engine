@@ -412,6 +412,7 @@ refused: use Windows Terminal or the console, or pass `--allow`.
 - `HASH` is made from the name and the `id` of the game (below). Saves and written files stay across new
   versions and moves of the program as long as both do.
 - A file that the game shipped with cannot be removed or renamed (`OSError`).
+- Native plugins are not packed, and `te_tern.load_plugin` raises `PermissionError` (§16).
 - `[permissions]` apply as under `tern run`, also without a `tern.toml`. A place of `files` that climbs out of
   the project with `..` is left out.
 - `sys.argv[0]` is the program, and reload on save is off.
@@ -484,6 +485,8 @@ None in the `te` API. The language differences are in `LANGUAGE.md`. If a functi
 exist in one of the two runtimes, **it does not go into `te`**: it goes in a separate module
 (`te_python`, `te_tern`) and is documented here.
 
+Native plugins are one of those: they are in `te_tern` (§16), and Python has its own ways to load native code.
+
 What surrounds `te` is not the same, because CPython is not the engine's to change
 ([ADR 022](decisions/022-python-package.md)):
 
@@ -527,3 +530,55 @@ It is not part of `te`, and Python does not have it.
 | `file()` | The path of the loaded file, links followed. |
 | `create(folder, name)` | Makes an empty file and gives its path. It never writes over one. |
 | `ffmpeg()` | Whether videos can be played. |
+
+## 16. Native plugins (`te_tern`)
+
+A plugin is a shared library in C or any language that can make one, loaded by a Tern script. It is native
+code: once loaded it can do anything you can, whatever `tern.toml` says
+([ADR 027](decisions/027-native-plugins.md)). Tern only: the Python package has no `te_tern`.
+
+```toml
+# tern.toml
+[permissions]
+native_plugins = true
+```
+
+```python
+import te_tern
+
+mathx = te_tern.load_plugin("mathx")   # plugins/mathx.so (.dll, .dylib) of the project
+print(mathx.shout("hello"))
+```
+
+`load_plugin(name)` gives an object whose attributes are the functions of the plugin. Before it loads a file it
+**asks you**, with the path and the SHA-256 of the file: `native_plugins` alone is not enough, since it comes
+with the project. A yes is typed with four digits that the question draws, so that a program cannot have had
+you press it beforehand: for `4821`, type `4821` to allow it once, `a4821` to allow it always, or `n` to
+refuse. "Always" is for that file as it is in that folder; one that changed is asked about again. Call it at
+the top of the script: the engine cannot ask while the window is open. Ctrl+C at the question stops the
+program.
+
+The SHA-256 is of that one file. **It does not cover the libraries that the plugin needs or loads**: those are
+whatever the system finds when it is loaded (on Windows only those of Windows).
+
+- Without a terminal (`--headless`) nothing is asked: pass `tern run --allow plugin=SHA256`, with the digest
+  that the refusal says.
+- The file is one of the `plugins` folder of the project and no link; the name has no path or ending. A program
+  of the project cannot write into that folder.
+- A function takes None, `bool`, `int`, `float`, `str`, and lists and tuples of these, and gives one of these
+  or a list. There are no keyword arguments. A function that fails raises `RuntimeError`, `ValueError` or
+  `TypeError`. It cannot be interrupted.
+- `load_plugin` raises `PermissionError` when it may not load (always in a built game), `FileNotFoundError`,
+  `ImportError` for what is not a plugin of this version, and `ValueError` for a wrong name.
+- A plugin file is loaded once in a run. One that is replaced while you are asked about it is not loaded, and
+  one that changes after it was loaded raises `PermissionError` until the program is started again.
+
+To write one, include [`include/tern_plugin.h`](../include/tern_plugin.h), which says the rules, and see
+[`examples/plugin`](../examples/plugin):
+
+```bash
+cd examples/plugin
+mkdir -p plugins
+cc -shared -fPIC -O2 -I ../../include mathx.c -o plugins/mathx.so     # Windows: gcc -shared -static-libgcc ... -o plugins/mathx.dll
+tern run .
+```

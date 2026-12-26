@@ -67,7 +67,7 @@ These work and pass the automated tests, but are not complete or have not been t
 - The Python package on PyPI, with wheels for each system (today it is built from the source: see
   [DEVELOPMENT.md](docs/DEVELOPMENT.md#the-python-package)).
 - Networking and multiplayer.
-- Native plugins, and more permissions for scripts. No registry of packages is planned.
+- More permissions for scripts. No registry of packages is planned.
 
 Possible after that, in no order: a GPU renderer, a voxel renderer, skeletal animation, JavaScript in the
 light browser, a visual scene editor, a debugger for Tern, the engine in a web page, and importing Scratch
@@ -108,6 +108,7 @@ projects.
 - Some drawing modes need a font that has their characters.
 - Permissions for Tern scripts are only partly there: in a project with a `tern.toml` the files a script uses
   are checked, but a script on its own can read and write whatever you can. Run only scripts you trust.
+- A native plugin has no limits at all once you allow it, and built games cannot carry one.
 - A package has no permissions of its own: its code may do whatever your project may, and there is no sandbox
   between it and the rest of the program. Its `tern.lock` is no signature. A package brings no packages of its
   own.

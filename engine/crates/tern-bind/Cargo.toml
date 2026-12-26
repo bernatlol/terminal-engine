@@ -15,4 +15,5 @@ te-pak = { version = "0.0.1", path = "../te-pak" }
 te-scene = { version = "0.0.1", path = "../te-scene" }
 te-term = { version = "0.0.1", path = "../te-term" }
 tern-lang = { version = "0.0.1", path = "../tern-lang" }
+tern-plugin = { version = "0.0.1", path = "../tern-plugin" }
 tracing = "0.1.44"

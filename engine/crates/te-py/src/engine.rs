@@ -328,6 +328,8 @@ fn configure(py: Python<'_>, script: PathBuf, settings: &Bound<'_, PyDict>) -> P
         audio: !flag("no_audio")?,
         allow_files,
         allow_read: Vec::new(),
+        // Python has no native plugins: it loads what it needs with its own tools.
+        allow_plugins: Vec::new(),
         overlay_on_error: flag("overlay_on_error")?,
         dev_keys: true,
         args,

@@ -162,6 +162,9 @@ pub struct CliOptions {
     pub allow_files: Vec<PathBuf>,
     /// `--allow read=PATH`: files and folders allowed to be read, not written, without asking.
     pub allow_read: Vec<PathBuf>,
+    /// `--allow plugin=`: the SHA-256 (64 hex digits, small letters) of native plugins that may be
+    /// loaded without asking.
+    pub allow_plugins: Vec<String>,
     /// `--overlay-on-error`: a headless run draws the error screen into the snapshot.
     pub overlay_on_error: bool,
     /// F2 and F3 are the engine's (the console and the timings), as under `tern run`.
@@ -186,6 +189,7 @@ impl Default for CliOptions {
             audio: true,
             allow_files: Vec::new(),
             allow_read: Vec::new(),
+            allow_plugins: Vec::new(),
             overlay_on_error: false,
             dev_keys: true,
             args: Vec::new(),

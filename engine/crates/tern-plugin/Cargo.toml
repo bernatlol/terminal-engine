@@ -1,0 +1,18 @@
+[package]
+name = "tern-plugin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Loads native plugins through the C interface of include/tern_plugin.h"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+] }
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.191"

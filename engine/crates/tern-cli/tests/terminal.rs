@@ -6,6 +6,8 @@
 
 #![cfg(target_os = "linux")]
 
+mod compiler;
+
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -1208,4 +1210,143 @@ fn home_leaves_no_log_in_the_folder_it_is_started_from() {
     assert!(!dir.join("logs").exists());
     // The home folder of the test is `dir`: the log is with the rest of what the user keeps.
     assert!(dir.join(".tern/logs/tern.log").is_file());
+}
+
+impl Terminal {
+    /// Waits for the question about a plugin, replying to it as a terminal does, and gives the
+    /// digits that a yes to it is typed with.
+    fn asked_about_a_plugin(&mut self) -> u32 {
+        let reply = self.reply_to_a_question();
+        self.send(&reply);
+        self.expect(b" to refuse: ");
+        let said = String::from_utf8_lossy(&self.output).into_owned();
+        let (_, after) = said.rsplit_once("Type ").expect("the digits");
+        let digits = after.split(' ').next().expect("the digits");
+        assert!(
+            said.contains(&format!(" a{digits} to allow it always")),
+            "{said:?}"
+        );
+        digits.parse().expect("digits")
+    }
+}
+
+#[test]
+fn a_native_plugin_is_let_in_only_by_the_digits_of_its_question() {
+    let dir = folder("plugin-question");
+    std::fs::create_dir(dir.join("plugins")).expect("a folder");
+    let plugin = dir.join("plugins/x.so");
+    // Whether it may be loaded is asked before anything of it is read as a library.
+    std::fs::write(&plugin, "not a library").expect("written");
+    std::fs::write(
+        dir.join("tern.toml"),
+        "[permissions]\nnative_plugins = true\nfiles = [\"go\"]\n",
+    )
+    .expect("written");
+    std::fs::write(
+        dir.join("main.tern"),
+        r#"import os, te_tern, time
+print("\x1b[8mready")
+while not os.path.exists("go"):
+    time.sleep(0.01)
+try:
+    te_tern.load_plugin("x")
+except ImportError:
+    print("let", "in")
+except PermissionError:
+    print("kept", "out")
+except KeyboardInterrupt:
+    print("caught", "it")
+"#,
+    )
+    .expect("written");
+
+    let mut terminal = Terminal::start(&dir, &["run", "main.tern"]);
+    terminal.expect(b"ready");
+    terminal.forget();
+    // What a program could have the user type just before.
+    terminal.send(b"a\r");
+    terminal.expect(b"a");
+    std::fs::write(dir.join("go"), "").expect("written");
+    let digits = terminal.asked_about_a_plugin();
+    let said = String::from_utf8_lossy(&terminal.output).into_owned();
+    assert!(said.contains("plugins/x.so"), "{said:?}");
+    assert!(said.contains("SHA-256"), "{said:?}");
+    assert!(said.contains("not of the libraries"), "{said:?}");
+    // Colors and effects that the program left are undone before the question.
+    assert!(said.contains("\x1b]110\x1b\\"), "{said:?}");
+    // Neither the answers about a file nor other digits say yes.
+    let wrong = if digits == 9999 { 1000 } else { digits + 1 };
+    for typed in ["a", "o", "", &format!("a{wrong}")] {
+        terminal.forget();
+        terminal.send(format!("{typed}\r").as_bytes());
+        assert_eq!(terminal.asked_about_a_plugin(), digits, "{typed:?}");
+    }
+    assert!(!terminal.wrote(b"let in"));
+    terminal.send(b"n\r");
+    terminal.expect(b"kept out");
+    assert!(terminal.wait().expect("it ends").success());
+
+    let mut terminal = Terminal::start(&dir, &["run", "main.tern"]);
+    let digits = terminal.asked_about_a_plugin();
+    assert!(!terminal.wrote(b"it has changed"));
+    terminal.send(format!("a{digits}\r").as_bytes());
+    terminal.expect(b"let in");
+    assert!(terminal.wait().expect("it ends").success());
+
+    // Remembered for good.
+    let mut terminal = Terminal::start(&dir, &["run", "main.tern"]);
+    terminal.expect(b"let in");
+    assert!(!terminal.wrote(b" to refuse: "));
+    assert!(terminal.wait().expect("it ends").success());
+
+    // And asked about again when the file is another.
+    std::fs::write(&plugin, "not a library either").expect("written");
+    let mut terminal = Terminal::start(&dir, &["run", "main.tern"]);
+    let digits = terminal.asked_about_a_plugin();
+    assert!(terminal.wrote(b"it has changed"));
+    terminal.send(format!("{digits}\r").as_bytes());
+    terminal.expect(b"let in");
+    assert!(terminal.wait().expect("it ends").success());
+
+    // Ctrl+C at the question stops the program, and no `except` catches it.
+    let mut terminal = Terminal::start(&dir, &["run", "main.tern"]);
+    terminal.asked_about_a_plugin();
+    terminal.send(b"\x03");
+    let status = terminal.wait().expect("Ctrl+C ends it");
+    let said = String::from_utf8_lossy(&terminal.output).into_owned();
+    assert_eq!(status.code(), Some(130), "{status}: {said:?}");
+    assert!(said.contains("KeyboardInterrupt"), "{said:?}");
+    assert!(!said.contains("caught it"), "{said:?}");
+}
+
+#[test]
+fn a_plugin_that_crashes_with_a_window_open_leaves_the_terminal_as_it_was() {
+    if !compiler::can_build() {
+        return;
+    }
+    let dir = folder("plugin-crash");
+    let probe = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/plugins/probe.c");
+    compiler::build(&probe, &dir.join("plugins/probe.so"), &[]);
+    std::fs::write(
+        dir.join("tern.toml"),
+        "[permissions]\nnative_plugins = true\n",
+    )
+    .expect("written");
+    std::fs::write(
+        dir.join("main.tern"),
+        "import te, te_tern\n\
+         probe = te_tern.load_plugin('probe')\n\
+         def update(dt):\n\
+         \x20   probe.crash()\n\
+         te.run(update)\n",
+    )
+    .expect("written");
+    let mut terminal = Terminal::start(&dir, &["run", "main.tern"]);
+    let digits = terminal.asked_about_a_plugin();
+    terminal.send(format!("{digits}\r").as_bytes());
+    terminal.entered();
+    let status = terminal.wait().expect("the crash ends it");
+    assert_eq!(status.signal(), Some(libc::SIGSEGV), "{status}");
+    assert!(terminal.wrote(b"\x1b[?1049l"), "the screen was left");
+    assert_eq!(modes(&terminal.slave), terminal.modes_at_start);
 }

@@ -16,6 +16,9 @@ const MAX_PROBLEMS: usize = 50;
 /// The modules that are built in, whose names no file of a project takes.
 pub(crate) const BUILT_IN: &[&str] = &["sys", "math", "time", "itertools", "__future__"];
 
+/// The module of Tern's native plugins (`docs/API.md` §16), which is part of the engine.
+const NATIVE_PLUGINS: &str = "te_tern";
+
 /// The parts of `te` that are modules to `import`; `te.screen` and the like are objects.
 const SUBMODULES: &[&str] = &[
     "te.ui",
@@ -180,7 +183,7 @@ impl<'a> Checker<'a> {
             let Some(roots) = &self.roots else {
                 continue;
             };
-            if project::find(roots, name).is_none() {
+            if name != NATIVE_PLUGINS && project::find(roots, name).is_none() {
                 self.missing_module(name, alias.span);
             }
         }
@@ -216,6 +219,16 @@ impl<'a> Checker<'a> {
             };
             match project::find(roots, written) {
                 Some(found) => found,
+                None if written == NATIVE_PLUGINS => {
+                    for alias in names {
+                        if alias.name != "load_plugin" && !alias.name.starts_with("__") {
+                            let message =
+                                format!("cannot import name '{}' from '{written}'", alias.name);
+                            self.report("ImportError", message, alias.span, None);
+                        }
+                    }
+                    return;
+                }
                 None => {
                     self.missing_module(written, stmt.span);
                     return;

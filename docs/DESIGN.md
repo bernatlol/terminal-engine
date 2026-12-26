@@ -76,6 +76,7 @@ docs/             this file, the API, the language, development notes
 engine/           Cargo workspace
   crates/
     te-core       shared types: color, cell grid, input events, clock, event log
+    tern-plugin   loads native plugins through the C interface of include/tern_plugin.h
     te-pak        .ternpak files, standalone programs and reading a packed game's files
     te-term       terminal backend, capabilities, frame diff, output
     te-gfx        pixel framebuffer, 2D drawing, images, encoders, dithering
@@ -359,7 +360,8 @@ Planned:
 
 1. **Tern scripts** and packages (`tern add <git-url>`, [ADR 026](decisions/026-packages.md)).
 2. **Python** with the same API, and with it the whole Python ecosystem.
-3. **Native plugins** with a C ABI (`tern_plugin_init`), off unless permitted.
+3. **Native plugins** with a C ABI (`tern_plugin_init`), off unless permitted. Built for Tern scripts:
+   [ADR 027](decisions/027-native-plugins.md).
 4. **The engine as a Rust library** (`te-api`).
 5. **Tern Home**: a desktop in the terminal, written in Tern, with a launcher, browser, file explorer, viewer,
    music player, code editor and game library.

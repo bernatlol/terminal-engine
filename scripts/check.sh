@@ -7,6 +7,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 command -v cargo >/dev/null 2>&1 || export PATH="$HOME/.cargo/bin:$PATH"
 # The Tern tests must really compare with CPython here, never skip.
 export TE_REQUIRE_CPYTHON=1
+# Nor the tests that build native plugins.
+export TE_REQUIRE_CC=1
 
 step() {
     local name="$1"
