@@ -5,10 +5,11 @@
 
 use std::io::{self, IsTerminal, Write};
 
-/// What leaves whatever a full-screen program may have switched on: the mouse and focus reports, the
-/// keyboard protocol of kitty, synchronized output, the alternate screen, the hidden cursor and colors.
+/// What leaves whatever a full-screen program may have switched on: the mouse and focus reports, bracketed
+/// paste, the keyboard protocol of kitty, synchronized output, the alternate screen, the hidden cursor and
+/// colors.
 const LEAVE: &[u8] =
-    b"\x1b[?2026l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1015l\x1b[?1006l\x1b[?1004l\
+    b"\x1b[?2026l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1015l\x1b[?1006l\x1b[?1004l\x1b[?2004l\
 \x1b[<u\x1b[?1049l\x1b[?25h\x1b[0m";
 
 /// The modes of the terminal at one moment.
@@ -112,5 +113,20 @@ pub fn flush_input() {
         };
         // SAFETY: a handle that is no console input fails and nothing happens.
         unsafe { FlushConsoleInputBuffer(GetStdHandle(STD_INPUT_HANDLE)) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LEAVE;
+
+    #[test]
+    fn what_a_dead_program_may_have_left_on_is_switched_off() {
+        let leave = std::str::from_utf8(LEAVE).expect("text");
+        for mode in [
+            "2026", "1000", "1002", "1003", "1015", "1006", "1004", "2004", "1049",
+        ] {
+            assert!(leave.contains(&format!("\x1b[?{mode}l")), "{mode}");
+        }
     }
 }

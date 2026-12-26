@@ -818,6 +818,10 @@ fn home_is_back_after_ctrl_c_and_after_a_program_is_killed() {
     terminal.expect(b"loops stopped unexpectedly (signal 9).");
     terminal.expect(b"Press Enter");
     assert!(terminal.wrote(b"\x1b[?1049l"), "the screen was left");
+    assert!(
+        terminal.wrote(b"\x1b[?2004l"),
+        "bracketed paste was left on"
+    );
     assert_eq!(modes(&terminal.slave), terminal.modes_at_start);
     terminal.press_for_window(b"\r", "stopped unexpectedly");
     terminal.leave_home();
@@ -925,6 +929,52 @@ fn a_paste_into_the_editor_presses_no_button() {
         "def f():\n        print(1)\nENDold\n"
     );
     terminal.send(b"\x1b");
+    terminal.no_longer_reads("Close Esc");
+    terminal.leave_home();
+}
+
+/// Between the marks of bracketed paste the text is one paste: it goes into the text as it is, and on a
+/// button it presses nothing.
+#[test]
+fn a_marked_paste_goes_into_the_editor_and_presses_no_button() {
+    let dir = home_folder("home-marked-paste");
+    let file = dir.join("projects/a.tern");
+    std::fs::write(&file, "if 1:\n\told()\n").expect("a file");
+    let mut terminal = home_in_files(&dir);
+    // Past the four projects, the file.
+    for _ in 0..4 {
+        terminal.send(DOWN);
+    }
+    terminal.send(b"e");
+    terminal.reads("Close Esc");
+    assert!(terminal.wrote(b"\x1b[?2004h"), "bracketed paste is on");
+    terminal.send(b"\x1b[200~def f():\r\tprint(1)\r\x1b[201~");
+    terminal.reads("print(1)");
+    assert!(
+        !terminal.screen().contains("Run a script"),
+        "{}",
+        terminal.screen()
+    );
+    // Ctrl+S.
+    terminal.send(b"\x13");
+    terminal.reads("Saved.");
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("the file"),
+        "def f():\n\tprint(1)\nif 1:\n\told()\n"
+    );
+    // With the focus on a button, the last one, which closes: neither Enter nor Space presses it, and
+    // Tab stays where it is. Three times Shift+Tab on from there would be elsewhere if it had moved.
+    terminal.send(b"\x1b[Z");
+    terminal.send(b"\x1b[200~ \r\t \r\x1b[201~");
+    // Back to the text.
+    terminal.send(b"\x1b[Z\x1b[Z\x1b[Z");
+    terminal.send(b"Q");
+    terminal.reads("Qif 1:");
+    terminal.send(b"\x1b");
+    terminal.reads("Discard changes");
+    // To "Discard changes".
+    terminal.send(b"\x1b[C");
+    terminal.send(b"\r");
     terminal.no_longer_reads("Close Esc");
     terminal.leave_home();
 }
