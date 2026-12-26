@@ -98,8 +98,16 @@ There is no syntax highlighting: a field is drawn in one style. There are no lin
 
 ### Where the examples are
 
-Home looks for `examples/tern` in the folder named with `--examples`, above the `tern` program, and where it
-was built. It never looks in the current folder, which may be a download of anybody's.
+Home looks for `examples/tern` in the folder named with `--examples`; else in the folder of the `tern`
+program, in the repository whose `engine/target` folder the program is in, and where it was built. It does
+not try every folder above the program, one of which may be anybody's to write in, and never the current
+folder, which may be a download of anybody's.
+
+### Logs
+
+Home starts in whatever folder the user is in, so its log is `~/.tern/logs/tern.log`, and so is that of the
+examples, the viewers, the browser and the doctor that it opens. A program of the user's own runs from its
+folder and logs there, as under `tern run`.
 
 ## Consequences
 

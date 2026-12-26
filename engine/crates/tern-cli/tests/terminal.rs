@@ -895,3 +895,52 @@ fn a_script_run_from_the_editor_leads_back_to_the_editor() {
     terminal.no_longer_reads("Run F5");
     terminal.leave_home();
 }
+
+/// Without bracketed paste a paste arrives as keys, its Tabs and line ends among them.
+#[test]
+fn a_paste_into_the_editor_presses_no_button() {
+    let dir = home_folder("home-paste");
+    let file = dir.join("projects/a.tern");
+    std::fs::write(&file, "old\n").expect("a file");
+    let mut terminal = home_in_files(&dir);
+    // Past the four projects, the file.
+    for _ in 0..4 {
+        terminal.send(DOWN);
+    }
+    terminal.send(b"e");
+    terminal.reads("Close Esc");
+    terminal.send(b"def f():\r\t\tprint(1)\rEND");
+    terminal.reads("ENDold");
+    assert!(
+        !terminal.screen().contains("Run a script"),
+        "{}",
+        terminal.screen()
+    );
+    assert_eq!(std::fs::read_to_string(&file).expect("the file"), "old\n");
+    // Ctrl+S.
+    terminal.send(b"\x13");
+    terminal.reads("Saved.");
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("the file"),
+        "def f():\n        print(1)\nENDold\n"
+    );
+    terminal.send(b"\x1b");
+    terminal.no_longer_reads("Close Esc");
+    terminal.leave_home();
+}
+
+#[test]
+fn home_leaves_no_log_in_the_folder_it_is_started_from() {
+    let dir = folder("home-logs");
+    let mut terminal = Terminal::start(&dir, &["home"]);
+    terminal.shows("Slime Hopper");
+    // An example, which runs where Home was started.
+    terminal.send(DOWN);
+    terminal.reads("Against the computer");
+    terminal.press_for_window(b"\r", "one player");
+    terminal.press_for_window(b"q", "Against the computer");
+    terminal.leave_home();
+    assert!(!dir.join("logs").exists());
+    // The home folder of the test is `dir`: the log is with the rest of what the user keeps.
+    assert!(dir.join(".tern/logs/tern.log").is_file());
+}

@@ -14,6 +14,10 @@ use te_term::saved::{self, Saved};
 /// that what it printed can be read before Home covers it.
 pub const WAIT_VARIABLE: &str = "TERN_HOME_WAIT";
 
+/// Names the event log for a `tern` that Home runs outside the folders of the user's programs, so that
+/// no `logs/` folder appears where Home was started.
+pub const LOG_VARIABLE: &str = "TERN_HOME_LOG";
+
 /// What can be asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -228,8 +232,13 @@ pub fn wait_for_enter(message: &str) {
     let _ = writeln!(out);
 }
 
-/// Runs a command of `tern` in this terminal and waits for it to end.
-pub fn run(program: &Path, launch: &Launch, title: &str) -> Ended {
+/// Where Home and what is its own write their log: in the user's data folder.
+pub fn log_file(data_dir: Option<PathBuf>) -> Option<PathBuf> {
+    data_dir.map(|dir| dir.join("logs").join("tern.log"))
+}
+
+/// Runs a command of `tern` in this terminal and waits for it to end. `log` is Home's own.
+pub fn run(program: &Path, launch: &Launch, title: &str, log: Option<&Path>) -> Ended {
     let mut command = Command::new(program);
     command.args(&launch.args);
     if let Some(folder) = &launch.folder {
@@ -240,6 +249,11 @@ pub fn run(program: &Path, launch: &Launch, title: &str) -> Ended {
     } else {
         command.env_remove(WAIT_VARIABLE);
     }
+    // A program of the user's own runs as `tern run` does in its folder, log and all.
+    match log.filter(|_| launch.folder.is_none()) {
+        Some(log) => command.env(LOG_VARIABLE, log),
+        None => command.env_remove(LOG_VARIABLE),
+    };
     let terminal = Saved::take();
     // Ctrl+C is for what runs now, not for Home.
     let _away = crate::script::away();
@@ -477,7 +491,7 @@ mod tests {
             may_only_print: false,
             wait: false,
         };
-        let ended = run(Path::new("/nowhere/tern"), &launch, "Pong");
+        let ended = run(Path::new("/nowhere/tern"), &launch, "Pong", None);
         assert!(matches!(ended, Ended::NotStarted(_)), "{ended:?}");
     }
 }

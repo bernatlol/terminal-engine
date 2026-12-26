@@ -48,8 +48,8 @@ These work and pass the automated tests, but are not complete or have not been t
   on Windows, running `.tern` files with a double click.
 - **Tern Home**: `tern home`, a desktop in the terminal written in Tern: the games and apps, a file
   explorer, the user's projects, the viewers, the browser, the music player and an editor, all opened and
-  closed from it ([ADR 028](docs/decisions/028-tern-home.md)). The editor has no syntax highlighting, line
-  numbers or indenting with Tab.
+  closed from it ([ADR 028](docs/decisions/028-tern-home.md)). The editor has no syntax highlighting or line
+  numbers.
 
 ## Later
 

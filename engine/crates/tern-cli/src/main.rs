@@ -17,7 +17,7 @@ mod view;
 mod web;
 
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -116,7 +116,10 @@ fn main() -> ExitCode {
 }
 
 fn init_log() {
-    if let Err(e) = logging::init_file(Path::new("logs/tern.log")) {
+    // Under `tern home`, what is not a program of the user's own writes where Home does.
+    let path = std::env::var_os(home::LOG_VARIABLE)
+        .map_or_else(|| PathBuf::from("logs/tern.log"), PathBuf::from);
+    if let Err(e) = logging::init_file(&path) {
         eprintln!("warning: no event log: {e}");
     }
 }

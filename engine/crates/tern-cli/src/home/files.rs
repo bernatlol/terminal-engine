@@ -192,8 +192,46 @@ fn home_dir() -> Option<PathBuf> {
     home.map(PathBuf::from)
 }
 
-/// The folders to jump to: a name and a path for each that exists.
+/// The drives of a mask of Windows' `GetLogicalDrives`. A and B are floppy drives, which take long to
+/// answer.
+fn drives(mask: u32) -> impl Iterator<Item = (String, PathBuf)> {
+    ('A'..='Z')
+        .enumerate()
+        .skip(2)
+        .filter(move |(bit, _)| mask & (1 << bit) != 0)
+        .map(|(_, letter)| {
+            (
+                format!("Drive {letter}:"),
+                PathBuf::from(format!("{letter}:\\")),
+            )
+        })
+}
+
+/// The mask of the drives there are. Asking for it touches none of them: a network drive whose computer is
+/// gone takes long to say so.
+fn drive_mask() -> u32 {
+    #[cfg(windows)]
+    {
+        // SAFETY: a function without arguments.
+        unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() }
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+/// The folders to jump to: a name and a path for each.
 pub fn places(start: Option<&Path>) -> Vec<(String, PathBuf)> {
+    places_of(start, home_dir(), cfg!(windows), drive_mask())
+}
+
+fn places_of(
+    start: Option<&Path>,
+    home: Option<PathBuf>,
+    windows: bool,
+    mask: u32,
+) -> Vec<(String, PathBuf)> {
     let mut places: Vec<(String, PathBuf)> = Vec::new();
     let mut add = |name: &str, path: PathBuf| {
         if path.is_dir() && !places.iter().any(|(_, known)| *known == path) {
@@ -203,7 +241,7 @@ pub fn places(start: Option<&Path>) -> Vec<(String, PathBuf)> {
     if let Some(start) = start {
         add("Where Tern Home started", start.to_path_buf());
     }
-    if let Some(home) = home_dir() {
+    if let Some(home) = home {
         add("Home folder", home.clone());
         for name in [
             "Desktop",
@@ -213,21 +251,18 @@ pub fn places(start: Option<&Path>) -> Vec<(String, PathBuf)> {
             "Music",
             "Videos",
         ] {
-            // On Windows some of these are often kept in the folder of OneDrive.
             add(name, home.join(name));
-            if cfg!(windows) {
-                add(name, home.join("OneDrive").join(name));
+            // On Windows some of these are often kept in the folder of OneDrive.
+            if windows {
+                add(
+                    &format!("{name} (OneDrive)"),
+                    home.join("OneDrive").join(name),
+                );
             }
         }
     }
-    if cfg!(windows) {
-        // A and B are floppy drives, which take long to answer.
-        for letter in 'C'..='Z' {
-            add(
-                &format!("Drive {letter}:"),
-                PathBuf::from(format!("{letter}:\\")),
-            );
-        }
+    if windows {
+        places.extend(drives(mask));
     } else {
         add("Root of the disk", PathBuf::from("/"));
     }
@@ -422,5 +457,31 @@ mod tests {
             "not toml ["
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn places_name_the_folders_of_onedrive_apart_and_drives_are_not_asked() {
+        let home = folder("places");
+        for name in ["Documents", "OneDrive/Documents", "OneDrive/Desktop"] {
+            std::fs::create_dir_all(home.join(name)).unwrap();
+        }
+        // Drives A, C and Z: none of them has to exist here, since none is looked at.
+        let mask = 1 | 1 << 2 | 1 << 25;
+        let names: Vec<String> = places_of(None, Some(home.clone()), true, mask)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Home folder",
+                "Desktop (OneDrive)",
+                "Documents",
+                "Documents (OneDrive)",
+                "Drive C:",
+                "Drive Z:",
+            ]
+        );
+        std::fs::remove_dir_all(home).unwrap();
     }
 }

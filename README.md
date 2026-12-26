@@ -62,7 +62,7 @@ Tern is the engine's own language, and it reads like Python. `tern run` runs scr
 
 ## A desktop in the terminal
 
-`tern home`, or `play\Terminal Engine.bat`, opens a screen with the games and apps written in Tern, a file explorer, your own projects (folders with a `tern.toml` that you add) and an editor for scripts and text files. Pictures, videos, songs, 3D models and web pages open from the explorer, each closes back to where you were, and it works with the keyboard and the mouse. It is itself written in Tern. The editor keeps your line endings and never leaves a half-written file, but it has no syntax colors or line numbers. A program opened from Home has the permissions it would have on its own, and Home asks before running a script that is in no project, since such a script can do what you can ([how](docs/decisions/028-tern-home.md)).
+`tern home`, or `play\Terminal Engine.bat`, opens a screen with the games and apps written in Tern, a file explorer, your own projects (folders with a `tern.toml` that you add) and an editor for scripts and text files. Pictures, videos, songs, 3D models and web pages open from the explorer, each closes back to where you were, and it works with the keyboard and the mouse. It is itself written in Tern. The editor keeps your line endings and never leaves a half-written file, but it has no syntax colors or line numbers. A program opened from Home has the permissions it would have on its own, and Home asks before running a program that no `tern.toml` limits, since such a program can do what you can ([how](docs/decisions/028-tern-home.md)).
 
 ## How to start
 

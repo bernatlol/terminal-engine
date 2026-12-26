@@ -23,7 +23,7 @@ use tern_lang::{ErrorClass, SCRIPT_STACK_SIZE, Vm};
 use crate::script;
 use launch::{Desk, Ended, Request, Shown};
 
-pub use launch::{WAIT_VARIABLE, wait_for_enter};
+pub use launch::{LOG_VARIABLE, WAIT_VARIABLE, wait_for_enter};
 
 /// The program of Home.
 const SOURCE: &str = include_str!("../home/home.tern");
@@ -75,19 +75,37 @@ impl HomeArgs {
     }
 }
 
-/// The folder of the examples: the one named, else the `examples/tern` above the program or where it was
-/// built. Never one found from the current folder, which may be anybody's.
+/// The folders that may hold `examples/tern` for a program: its own, the repository whose `target` folder
+/// it is in, and the one where it was built. Not every folder above it: one of those, such as the root of a
+/// disk, may be anybody's to write in.
+fn example_places(program: Option<&Path>, built: &Path) -> Vec<PathBuf> {
+    let mut places = Vec::new();
+    if let Some(own) = program.and_then(Path::parent) {
+        places.push(own.to_path_buf());
+        // `engine/target/release/tern`, or with the name of a target before the profile.
+        let repository = own
+            .ancestors()
+            .skip(1)
+            .take(2)
+            .find(|folder| folder.ends_with("engine/target"))
+            .and_then(|target| target.ancestors().nth(2));
+        places.extend(repository.map(Path::to_path_buf));
+    }
+    places.push(built.to_path_buf());
+    places
+}
+
+/// The folder of the examples: the one named, else the `examples/tern` of [`example_places`]. Never one
+/// found from the current folder, which may be anybody's.
 fn examples(named: Option<&Path>) -> Option<PathBuf> {
     let absolute = |path: &Path| std::path::absolute(path).ok();
     if let Some(named) = named {
         return absolute(named).filter(|path| path.is_dir());
     }
-    let beside = std::env::current_exe().ok();
+    let program = std::env::current_exe().ok();
     let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    beside
-        .iter()
-        .flat_map(|program| program.ancestors().skip(1))
-        .chain([built.as_path()])
+    example_places(program.as_deref(), &built)
+        .into_iter()
         .map(|folder| folder.join("examples").join("tern"))
         .find(|folder| folder.join("pong").join("main.tern").is_file())
         .and_then(|folder| te_api::permissions::real_place(&folder).ok())
@@ -163,10 +181,19 @@ fn script_run(options: CliOptions, mut home: module::Home) -> Shown {
     }
 }
 
+/// The log of Home, which is not in the folder it was started from.
+fn log_file() -> Option<PathBuf> {
+    launch::log_file(te_api::project::user_data_dir())
+}
+
 /// Opens the terminal, with the log started first.
 fn logged(mut open: TerminalFactory) -> TerminalFactory {
     Box::new(move || {
-        crate::init_log();
+        if let Some(log) = log_file()
+            && let Err(e) = te_core::logging::init_file(&log)
+        {
+            say(format_args!("warning: no event log: {e}"));
+        }
         open()
     })
 }
@@ -235,7 +262,12 @@ impl Desk for Terminal {
 
     fn open(&mut self, request: &Request) -> Ended {
         match launch::launch(request, self.examples.as_deref()) {
-            Ok(command) => launch::run(&self.program, &command, &request.title),
+            Ok(command) => launch::run(
+                &self.program,
+                &command,
+                &request.title,
+                log_file().as_deref(),
+            ),
             Err(why) => Ended::NotStarted(why),
         }
     }
@@ -288,4 +320,34 @@ pub fn run_home(args: &HomeArgs) -> ExitCode {
         program,
     };
     ExitCode::from(launch::desktop(&mut desk))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_examples_are_not_looked_for_in_every_folder_above_the_program() {
+        let built = Path::new("/built");
+        let places = |program: &str| example_places(Some(Path::new(program)), built);
+        let paths =
+            |folders: &[&str]| -> Vec<PathBuf> { folders.iter().map(PathBuf::from).collect() };
+        assert_eq!(
+            places("/home/a/tools/tern"),
+            paths(&["/home/a/tools", "/built"])
+        );
+        assert_eq!(
+            places("/a/repo/engine/target/release/tern"),
+            paths(&["/a/repo/engine/target/release", "/a/repo", "/built"])
+        );
+        assert_eq!(
+            places("/a/repo/engine/target/some-triple/debug/tern"),
+            paths(&[
+                "/a/repo/engine/target/some-triple/debug",
+                "/a/repo",
+                "/built"
+            ])
+        );
+        assert_eq!(example_places(None, built), paths(&["/built"]));
+    }
 }
