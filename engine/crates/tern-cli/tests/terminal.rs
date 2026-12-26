@@ -704,13 +704,18 @@ impl Terminal {
     }
 }
 
-/// A folder to start Home in: a project that fails, one that only prints, one that loops.
+/// A folder to start Home in: a project that fails, one that loops, one that only prints and one that
+/// fails once its window is open.
 fn home_folder(name: &str) -> PathBuf {
     let dir = folder(name);
     let _ = std::fs::remove_file(dir.join("pic.png"));
     for (project, source) in [
         ("fails", "print('BEFORE-THE-END')\nboom()\n"),
         ("says", "print('PRINTED-BY-IT')\n"),
+        (
+            "window",
+            "import te\ndef draw():\n    boom()\nte.run(draw=draw)\n",
+        ),
         (
             "loops",
             "import te\ndef draw():\n    te.text(1, 1, 'LOOPING')\nte.run(draw=draw)\n",
@@ -724,8 +729,8 @@ fn home_folder(name: &str) -> PathBuf {
     dir
 }
 
-/// The first of Home's windows, showing Files at `projects`: `..`, `fails`, `loops`, `says`, with the
-/// first project selected.
+/// The first of Home's windows, showing Files at `projects`: `..`, `fails`, `loops`, `says`, `window`,
+/// with the first project selected.
 fn home_in_files(dir: &std::path::Path) -> Terminal {
     let mut terminal = Terminal::start(dir, &["home", "projects"]);
     terminal.shows("parent folder");
@@ -773,6 +778,18 @@ fn home_waits_after_a_program_that_failed_or_only_printed() {
     assert!(terminal.wrote(b"PRINTED-BY-IT"));
     assert!(terminal.wrote(b"The program ended."));
     terminal.press_for_window(b"\r", "parent folder");
+
+    // The error screen of a game, left with Esc: the traceback is read before Home comes back.
+    terminal.send(DOWN);
+    terminal.send(DOWN);
+    terminal.send(DOWN);
+    terminal.press_for_window(b"r", "Script error");
+    terminal.forget();
+    terminal.send(b"\x1b");
+    terminal.expect(b"window ended with an error (exit code 1).");
+    terminal.expect(b"Press Enter");
+    assert!(terminal.wrote(b"NameError: name 'boom' is not defined"));
+    terminal.press_for_window(b"\r", "window ended with an error");
     terminal.leave_home();
 }
 
@@ -811,8 +828,8 @@ fn ctrl_c_in_the_editor_keeps_what_was_written() {
     let dir = home_folder("home-editor");
     std::fs::write(dir.join("projects/a.txt"), "old\n").expect("a file");
     let mut terminal = home_in_files(&dir);
-    // `..`, three folders, the file.
-    for _ in 0..3 {
+    // Past the four projects, the file.
+    for _ in 0..4 {
         terminal.send(DOWN);
     }
     terminal.send(b"e");
