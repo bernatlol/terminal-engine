@@ -150,11 +150,9 @@ impl Vm {
         if level == 0 {
             let module = self.import_module(name)?;
             return match name.split_once('.') {
-                // `import a.b` binds `a`.
-                Some((first, _)) if top => match self.loaded_module(first) {
-                    Some(package) => Ok(package),
-                    None => Err(self.not_found(first, "")),
-                },
+                // `import a.b` binds `a`, which is not loaded yet when `a.b` was put in
+                // `sys.modules` by itself, as `te.ui` is.
+                Some((first, _)) if top => self.import_module(first),
                 _ => Ok(module),
             };
         }

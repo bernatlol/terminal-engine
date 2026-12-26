@@ -190,6 +190,25 @@ impl Input {
             }
             Event::FocusLost => self.release_all(),
             Event::FocusGained | Event::Resize { .. } => {}
+            Event::Paste(text) => {
+                // Pasted text is typed text, for a program that writes its own fields. Its lines
+                // and tabs are spaces there, as there is no key to tell them apart.
+                for c in text.chars() {
+                    match c {
+                        '\n' | '\t' => self.type_char(' '),
+                        c if !c.is_control() => self.type_char(c),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    fn type_char(&mut self, c: char) {
+        self.text.push(c);
+        // Bounded, for a program that never looks at its frames.
+        if self.frame_text.len() < MOST_FRAME_TEXT {
+            self.frame_text.push(c);
         }
     }
 
@@ -198,11 +217,7 @@ impl Input {
             && event.kind != KeyKind::Release
             && !c.is_control()
         {
-            self.text.push(c);
-            // Bounded, for a program that never looks at its frames.
-            if self.frame_text.len() < MOST_FRAME_TEXT {
-                self.frame_text.push(c);
-            }
+            self.type_char(c);
         }
         let held = self.keys.entry(event.key).or_default();
         match event.kind {

@@ -101,7 +101,7 @@ rules for a program that runs whatever a site sends.
   changed.
 - There is no find in page, no bookmarks and no file uploads. The list of a `<select>` does not show in a
   browser without a window: after a click on it, the arrows move in it and Enter takes the choice.
-- It has been run with a browser on Linux only. On Windows, the way it is started and ended has been checked
-  under Wine with a stand-in; Edge and Chrome there have not been tried.
+- It has been used with a real browser by automated tests only, on Linux and on Windows. Nobody has yet used
+  it by hand in a Windows terminal.
 - Tests need a browser: they say so and pass without one. `TE_BROWSER` names it and `TE_REQUIRE_BROWSER=1`
   makes it required.

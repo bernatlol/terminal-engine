@@ -236,7 +236,7 @@ te.ORANGE -> color :: Orange.
 te.PURPLE -> color :: Purple.
 te.TRANSPARENT -> color :: Fully transparent.
 te.lerp(a, b, t) -> float :: The number between a and b at t.
-te.clamp(x, low, high) -> float :: x limited to a range.
+te.clamp(x, low, high) -> int | float :: x limited to a range: an int if all three are ints.
 te.remap(x, a, b, c, d) -> float :: Moves x from the range a..b to the range c..d.
 te.smoothstep(edge0, edge1, x) -> float :: A smooth step from 0 to 1 between the two edges.
 te.deg(r) -> float :: Radians to degrees.

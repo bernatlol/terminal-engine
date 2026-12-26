@@ -140,4 +140,6 @@ for wrong in [
     lambda: te.clamp(x=1, low=0, high=2),
 ]:
     check(wrong)
+print(te.clamp(15, 0, 10), te.clamp(-3, 0, 10), te.clamp(True, 0, 10), te.clamp(15, 0, 10.0), te.clamp(2.5, 0, 10))
+check(lambda: te.clamp(1, 2, 0))
 print(te.smoothstep(0, 1, 2), te.fbm(1.5, 2.5, z=1, octaves=2, lacunarity=3, gain=0.25))
