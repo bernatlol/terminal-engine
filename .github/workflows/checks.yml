@@ -30,6 +30,13 @@ jobs:
       - run: rustup toolchain install 1.96.1 --profile minimal --component clippy,rustfmt
       - run: rustup default 1.96.1
       - run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1
+      # The Python package: built from the source as a user would, installed, and checked against Tern.
+      - run: pip install "maturin>=1.9,<2"
+      - run: maturin build --release -m engine/crates/te-py/Cargo.toml -o wheels
+      - run: pip install --no-index --find-links wheels terminal-engine
+      - run: cargo clippy --manifest-path engine/Cargo.toml -p te-py --features python -- -D warnings
+      - run: python -m unittest discover -s engine/crates/te-py/tests
+      - run: python tests/conformance/run.py
 
   linux:
     name: Linux
@@ -53,3 +60,10 @@ jobs:
       - run: rustup toolchain install 1.96.1 --profile minimal --component clippy,rustfmt
       - run: rustup default 1.96.1
       - run: bash scripts/check.sh
+      # The Python package: built from the source as a user would, installed, and checked against Tern.
+      - run: pip install "maturin>=1.9,<2"
+      - run: maturin build --release -m engine/crates/te-py/Cargo.toml -o wheels
+      - run: pip install --no-index --find-links wheels terminal-engine
+      - run: cargo clippy --manifest-path engine/Cargo.toml -p te-py --features python -- -D warnings
+      - run: python -m unittest discover -s engine/crates/te-py/tests
+      - run: python tests/conformance/run.py

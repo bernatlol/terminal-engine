@@ -88,7 +88,8 @@ python -m te run examples/tern/pong --headless --frames 120 --snapshot out
 Each example has a `main.py` next to its `main.tern`, with the same source; a test keeps the two equal.
 
 The extension is only compiled by `maturin` (the feature `python` of the crate), so the check scripts need no
-Python headers and do not test it. With the wheel installed, check it with:
+Python headers and do not test it. The checks on GitHub do, on both systems, after the check script. With the
+wheel installed, check it with:
 
 ```bash
 cargo clippy --manifest-path engine/Cargo.toml -p te-py --features python -- -D warnings
