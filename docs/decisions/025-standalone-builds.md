@@ -52,6 +52,7 @@ exclude = ["*.psd", "drafts/", "art/raw/**"]
 
 A pattern without `/` is for a file or folder of that name anywhere; one with `/` is a path from the project
 folder; one that ends in `/` is only for folders. `*` and `?` stay within a name, `**` crosses folders.
+The `tern.toml` of the project always goes in: without it the game would have no name, `id` or permissions.
 
 The build lists what went in, what was left out and why, and the sizes. It fails on a script that does not
 compile, when the main script is not among the files, and on names that do not mean the same everywhere (a
@@ -119,7 +120,8 @@ The `[permissions]` of the `tern.toml` in the pak apply as under `tern run`, and
 No entry of a pak is ever written under a path it chooses, and the whole pak is refused if a name is not safe
 (absolute, with `..`, a drive, a backslash, a device or a character that Windows does not allow, or more than
 32 folders deep), if it has more than 20,000 files, names of more than 2 MB in all, a file over 256 MB or more
-than 2 GB unpacked, or is encrypted. A file is never read past
+than 2 GB unpacked, or is encrypted. The list of what is in a zip is kept in memory before any of this can be
+looked at, so one of more than 16 MB is refused while it is read. A file is never read past
 the size the pak declares for it, and its checksum is checked.
 
 ### Running it

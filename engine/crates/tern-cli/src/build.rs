@@ -176,7 +176,9 @@ fn reason(name: &str, is_dir: bool, exclude: &[String]) -> Option<&'static str> 
     } else if KEY_NAMES.contains(&last.as_str()) || KEY_ENDINGS.iter().any(|e| last.ends_with(e)) {
         return Some("a private key");
     }
-    if exclude.iter().any(|p| excluded(p, name, is_dir)) {
+    // Without its tern.toml a game has no name, no id and no permissions: no pattern takes it.
+    let manifest = !is_dir && name == "tern.toml";
+    if !manifest && exclude.iter().any(|p| excluded(p, name, is_dir)) {
         return Some("excluded");
     }
     None
@@ -309,9 +311,14 @@ impl Walk<'_> {
     }
 
     fn file(&mut self, name: String, path: PathBuf, real: &Path, len: u64) -> Result<(), String> {
-        if !matches!(exe::find(&path), Ok(Payload::None)) {
-            self.found.left_out.push((name, "a built game"));
-            return Ok(());
+        match exe::find(&path) {
+            Ok(Payload::None) => {}
+            Ok(_) => {
+                self.found.left_out.push((name, "a built game"));
+                return Ok(());
+            }
+            // Never left out in silence: the game would be built without it.
+            Err(e) => return Err(format!("cannot read {name}: {e} (or --exclude it)")),
         }
         let out_is_a_folder_of_the_project =
             self.out != self.root && self.out.starts_with(&self.root);
@@ -726,6 +733,10 @@ mod tests {
         ] {
             assert_eq!(reason(name, is_dir, &[]), None, "{name}");
         }
+        let toml = ["*.toml".to_string()];
+        assert_eq!(reason("tern.toml", false, &toml), None);
+        assert!(reason("data/tern.toml", false, &toml).is_some());
+        assert!(reason("levels.toml", false, &toml).is_some());
     }
 
     #[test]

@@ -9,7 +9,8 @@ use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
@@ -31,6 +32,9 @@ const MAX_DEPTH: usize = 32;
 /// Most that the names of all the entries of a pak take together, in bytes. With [`MAX_DEPTH`] it
 /// bounds the memory that the list of files and folders takes, which the size of the pak does not.
 pub const MAX_NAMES: usize = 2 * 1024 * 1024;
+/// Most that is read of a file to get the list of what is in it. The whole list is kept in memory
+/// before anything can be said about it, and a pak of the most files takes a quarter of this.
+const MAX_LIST: u64 = 16 * 1024 * 1024;
 
 /// Whether `name`, with `/` between folders, can be the name of a file of a pak: one that stays
 /// inside the folder of the game and means the same on Windows and Linux. The error says why not.
@@ -89,15 +93,24 @@ struct Window {
     start: u64,
     len: u64,
     at: u64,
+    /// How many bytes may still be read.
+    allowed: Arc<AtomicU64>,
 }
 
 impl Read for Window {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         let left = self.len.saturating_sub(self.at);
         let most = usize::try_from(left).map_or(buffer.len(), |left| left.min(buffer.len()));
+        let allowed = self.allowed.load(Ordering::Relaxed);
+        if allowed == 0 && most > 0 {
+            return Err(io::Error::other("too much to read"));
+        }
+        let most = usize::try_from(allowed).map_or(most, |allowed| allowed.min(most));
         self.file.seek(SeekFrom::Start(self.start + self.at))?;
         let count = self.file.read(&mut buffer[..most])?;
         self.at += count as u64;
+        self.allowed
+            .store(allowed - count as u64, Ordering::Relaxed);
         Ok(count)
     }
 }
@@ -160,18 +173,26 @@ impl Pak {
     /// Opens the pak that takes `len` bytes of a file from `start` on.
     pub fn open_range(path: &Path, start: u64, len: u64) -> Result<Pak, PakError> {
         let file = File::open(path).map_err(PakError::new)?;
+        let allowed = Arc::new(AtomicU64::new(MAX_LIST));
         let window = Window {
             file,
             start,
             len,
             at: 0,
+            allowed: allowed.clone(),
         };
-        guarded(|| Pak::check(BufReader::new(window)))
+        guarded(|| Pak::check(BufReader::new(window), &allowed))
     }
 
-    fn check(source: BufReader<Window>) -> Result<Pak, PakError> {
+    fn check(source: BufReader<Window>, allowed: &AtomicU64) -> Result<Pak, PakError> {
         let damaged = |e| PakError::new(format!("not a pak, or a damaged one: {e}"));
-        let mut archive = ZipArchive::new(source).map_err(damaged)?;
+        let archive = ZipArchive::new(source);
+        if archive.is_err() && allowed.load(Ordering::Relaxed) == 0 {
+            return Err(PakError::new("the list of its files is larger than 16 MB"));
+        }
+        let mut archive = archive.map_err(damaged)?;
+        // The files themselves are bounded by the sizes that the list declares.
+        allowed.store(u64::MAX, Ordering::Relaxed);
         if archive.len() > MAX_FILES {
             return Err(PakError::new(format!("more than {MAX_FILES} files")));
         }
@@ -504,6 +525,62 @@ mod tests {
         let error = open("names", &write(&entries)).unwrap_err().to_string();
         assert!(error.contains("names of its files"), "{error}");
         assert!(open("some", &write(&entries[..100])).is_ok());
+    }
+
+    /// A zip whose list of files gives each of them a comment of `comment` bytes, which the
+    /// writer of the library does not do.
+    fn with_comments(files: u16, comment: u16) -> Vec<u8> {
+        let mut zip = Vec::new();
+        let put = |zip: &mut Vec<u8>, fields: &[(u32, usize)]| {
+            for &(value, bytes) in fields {
+                zip.extend_from_slice(&value.to_le_bytes()[..bytes]);
+            }
+        };
+        // One empty file, which every entry of the list points to.
+        put(
+            &mut zip,
+            &[(0x0403_4b50, 4), (20, 2), (0, 2), (0, 2), (0, 4)],
+        );
+        put(&mut zip, &[(0, 4), (0, 4), (0, 4), (1, 2), (0, 2)]);
+        zip.push(b'f');
+        let list = zip.len();
+        for at in 0..files {
+            let name = format!("{at:05}");
+            put(
+                &mut zip,
+                &[(0x0201_4b50, 4), (20, 2), (20, 2), (0, 2), (0, 2)],
+            );
+            put(&mut zip, &[(0, 4), (0, 4), (0, 4), (0, 4)]);
+            put(
+                &mut zip,
+                &[(name.len() as u32, 2), (0, 2), (comment.into(), 2)],
+            );
+            put(&mut zip, &[(0, 2), (0, 2), (0, 4), (0, 4)]);
+            zip.extend_from_slice(name.as_bytes());
+            zip.resize(zip.len() + usize::from(comment), b'c');
+        }
+        let size = (zip.len() - list) as u32;
+        put(&mut zip, &[(0x0605_4b50, 4), (0, 2), (0, 2)]);
+        put(&mut zip, &[(files.into(), 2), (files.into(), 2)]);
+        put(&mut zip, &[(size, 4), (list as u32, 4), (0, 2)]);
+        zip
+    }
+
+    #[test]
+    fn a_list_of_files_too_large_to_keep_refuses_the_pak() {
+        let small = open("comments", &with_comments(3, 100)).expect("a zip like any other");
+        assert_eq!(small.files().count(), 3);
+        let error = open("list", &with_comments(300, u16::MAX))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("list of its files"), "{error}");
+
+        // The most files and names that a pak can have are far from that.
+        let long = "a".repeat(MAX_NAMES / MAX_FILES - 6);
+        let names: Vec<String> = (0..MAX_FILES).map(|at| format!("{at:05}-{long}")).collect();
+        let entries: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b""[..])).collect();
+        let pak = open("most", &write(&entries)).expect("the most that a pak can have");
+        assert_eq!(pak.files().count(), MAX_FILES);
     }
 
     #[test]

@@ -458,7 +458,12 @@ impl State {
             .filter_map(|path| choose(path).ok())
             .collect();
         let store = data_dir.and_then(|dir| choose(&dir.join(STORE)).ok());
-        let packed = project.built.as_ref().and_then(|file| choose(file).ok());
+        // Packed also when the way to the file cannot be followed, as through a link to a share:
+        // a game is never remembered by its folder, which another one of its name and id has too.
+        let packed = project
+            .built
+            .as_ref()
+            .map(|file| choose(file).unwrap_or_else(|_| file.clone()));
         let known_as = packed.clone().unwrap_or_else(|| root.clone());
         let declared = project
             .manifest
@@ -907,6 +912,36 @@ mod tests {
             state("program.game").decide(&asked, Access::Read),
             Decision::Allow
         ));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_game_whose_file_cannot_be_followed_is_not_remembered_by_its_folder() {
+        let folder = std::env::temp_dir().join(format!("te-api-lost-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(folder.join("game")).unwrap();
+        // A link to itself stands for any way that cannot be followed.
+        std::os::unix::fs::symlink("lost.game", folder.join("lost.game")).unwrap();
+        let options = CliOptions::default();
+        let state = |built: Option<&str>| {
+            let mut project = Project::bare(folder.join("game"));
+            project.built = built.map(|file| folder.join(file));
+            State::new(&project, &options, Some(&folder), Box::new(Deny))
+        };
+        let asked = resolve(&folder, &[]).unwrap().join("notes.txt");
+        let mut first = state(Some("lost.game"));
+        let Decision::Ask(question) = first.decide(&asked, Access::Read) else {
+            panic!("outside the game folder");
+        };
+        assert!(question.project.ends_with("lost.game"), "{question:?}");
+        first.answered(&question, Answer::Always);
+        for built in [None, Some("lost.game")] {
+            assert!(matches!(
+                state(built).decide(&asked, Access::Read),
+                Decision::Ask(_)
+            ));
+        }
         std::fs::remove_dir_all(folder).unwrap();
     }
 

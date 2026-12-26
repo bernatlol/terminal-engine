@@ -797,6 +797,50 @@ fn a_build_that_cannot_work_says_why() {
     assert_eq!(names(&work.join("only")), ["fine.ternpak"]);
 }
 
+/// A file that cannot be read for as long as this is kept, or `None` where no file can be made so,
+/// as for the root of Linux.
+fn held_shut(file: &Path) -> Option<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0);
+    let held = options.open(file).expect("opened");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o000)).expect("shut");
+    }
+    let shut = std::fs::File::open(file).is_err();
+    if !shut {
+        eprintln!("skipped: every file can be read here");
+    }
+    shut.then_some(held)
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_not_left_out_in_silence() {
+    let work = scratch("unreadable");
+    write(
+        &work,
+        &[
+            ("project/main.tern", b"print(1)\n"),
+            ("project/level.txt", b"level"),
+        ],
+    );
+    let Some(held) = held_shut(&work.join("project/level.txt")) else {
+        return;
+    };
+    let output = tern(&work, &["build", "project"]);
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    assert!(
+        said(&output).contains("cannot read level.txt"),
+        "{}",
+        said(&output)
+    );
+    assert!(!work.join("project/dist/project.ternpak").exists());
+    drop(held);
+}
+
 #[test]
 fn a_damaged_game_fails_cleanly() {
     let work = scratch("damaged");
@@ -810,8 +854,12 @@ fn a_damaged_game_fails_cleanly() {
     let program = build_alone(&work, &work.join("project"));
     let whole = std::fs::read(&program).expect("read");
     let alone = program.parent().expect("a folder");
-    let damaged = alone.join(if cfg!(windows) { "cut.exe" } else { "cut" });
-    let attempt = |bytes: &[u8], args: &[&str]| {
+    // A name of its own for each: Windows may still hold a program that has just run.
+    let mut copies = 0;
+    let mut attempt = |bytes: &[u8], args: &[&str]| {
+        copies += 1;
+        let ending = if cfg!(windows) { ".exe" } else { "" };
+        let damaged = alone.join(format!("damaged-{copies}{ending}"));
         std::fs::copy(&program, &damaged).expect("copied");
         let mut file = std::fs::File::create(&damaged).expect("opened");
         file.write_all(bytes).expect("written");
