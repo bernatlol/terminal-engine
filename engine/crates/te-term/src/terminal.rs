@@ -154,8 +154,7 @@ pub struct CrosstermBackend {
     #[cfg(windows)]
     console: Option<ConsoleInput>,
     releases: bool,
-    /// A release the terminal will not report, to be given after its press.
-    owed: Option<Event>,
+    silent: SilentKeys,
     /// The screen was set up again and has to be drawn whole.
     redraw: bool,
     _utf8: Utf8Console,
@@ -242,7 +241,7 @@ impl CrosstermBackend {
             #[cfg(windows)]
             console,
             releases,
-            owed: None,
+            silent: SilentKeys::default(),
             redraw: false,
             _utf8: utf8,
         })
@@ -250,11 +249,8 @@ impl CrosstermBackend {
 
     /// The next input event, from the Windows console or through crossterm.
     fn read_event(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
-        if let Some(release) = self.owed.take() {
-            return Ok(Some(release));
-        }
         if let Some(typed) = crate::probe::take_typed() {
-            self.owed = self.unreported_release(&typed);
+            self.note_silent_key(&typed);
             return Ok(Some(typed));
         }
         #[cfg(windows)]
@@ -266,8 +262,19 @@ impl CrosstermBackend {
         let _input = signals::UnblockedInput::new();
         let start = Instant::now();
         loop {
-            if !event::poll(timeout.saturating_sub(start.elapsed()))? {
-                return Ok(None);
+            // What is already waiting is read first: a repeat in it keeps its key held.
+            let left = timeout.saturating_sub(start.elapsed());
+            let wait = self.silent.next_release().map_or(left, |at| {
+                left.min(at.saturating_duration_since(Instant::now()))
+            });
+            if !event::poll(wait)? {
+                if let Some(release) = self.silent.release_due(Instant::now()) {
+                    return Ok(Some(release));
+                }
+                if start.elapsed() >= timeout {
+                    return Ok(None);
+                }
+                continue;
             }
             // What the engine has no use for is consumed here, so that it never piles up in front of
             // the next key.
@@ -282,37 +289,72 @@ impl CrosstermBackend {
                 {
                     (*cols, *rows) = size;
                 }
-                self.owed = self.unreported_release(&ev);
+                self.note_silent_key(&ev);
                 return Ok(Some(ev));
             }
         }
     }
 
-    /// The release to give after `event`, for a terminal that reports releases through the kitty
-    /// keyboard protocol.
-    fn unreported_release(&self, event: &Event) -> Option<Event> {
-        KEYS_ENHANCED
-            .load(Ordering::SeqCst)
-            .then(|| release_of_text_key(event))
-            .flatten()
+    /// Keeps count of the keys whose release the terminal will not report.
+    fn note_silent_key(&mut self, event: &Event) {
+        if KEYS_ENHANCED.load(Ordering::SeqCst) {
+            self.silent.note(event, Instant::now());
+        }
     }
 }
 
-/// The kitty keyboard protocol sends Enter, Tab and Backspace as a plain terminal does and never reports
-/// their release. Without one, the key would count as held for good and could not be pressed again.
-fn release_of_text_key(event: &Event) -> Option<Event> {
-    let Event::Key(key) = event else {
-        return None;
-    };
-    let silent = matches!(key.key, Key::Enter | Key::Tab | Key::Backspace);
-    if key.kind != KeyKind::Press || !silent {
-        return None;
+/// How long one of the [`SilentKeys`] stays held after it was pressed: longer than keyboards wait before
+/// they start repeating.
+const FIRST_REPEAT: Duration = Duration::from_millis(700);
+/// ... and after a repeat: a bit more than the time between repeats.
+const NEXT_REPEAT: Duration = Duration::from_millis(120);
+
+/// The kitty keyboard protocol never reports that Enter, Tab or Backspace are let go. Without a release
+/// they would count as held for good, so one is given when they stop repeating.
+///
+/// Their repeats look like presses unless a modifier is held, so another press while the key is held is
+/// taken for a repeat.
+#[derive(Default)]
+struct SilentKeys {
+    /// The release owed for each of them that is held, and when to give it.
+    owed: Vec<(KeyEvent, Instant)>,
+}
+
+impl SilentKeys {
+    /// Takes note of an event read at `now`.
+    fn note(&mut self, event: &Event, now: Instant) {
+        let Event::Key(key) = event else {
+            return;
+        };
+        if !matches!(key.key, Key::Enter | Key::Tab | Key::Backspace) {
+            return;
+        }
+        let held = self.owed.iter().position(|(owed, _)| owed.key == key.key);
+        let repeating = held.is_some() || key.kind == KeyKind::Repeat;
+        if let Some(at) = held {
+            self.owed.swap_remove(at);
+        }
+        if key.kind != KeyKind::Release {
+            let release = KeyEvent {
+                kind: KeyKind::Release,
+                text: None,
+                ..*key
+            };
+            let wait = if repeating { NEXT_REPEAT } else { FIRST_REPEAT };
+            self.owed.push((release, now + wait));
+        }
     }
-    Some(Event::Key(KeyEvent {
-        kind: KeyKind::Release,
-        text: None,
-        ..*key
-    }))
+
+    /// When the next release is to be given.
+    fn next_release(&self) -> Option<Instant> {
+        self.owed.iter().map(|&(_, at)| at).min()
+    }
+
+    /// A release whose time has come by `now`.
+    fn release_due(&mut self, now: Instant) -> Option<Event> {
+        let due = self.owed.iter().position(|&(_, at)| at <= now)?;
+        Some(Event::Key(self.owed.swap_remove(due).0))
+    }
 }
 
 /// Alternate screen, empty and with no cursor.
@@ -814,5 +856,60 @@ fn modifier(code: crossterm::event::ModifierKeyCode) -> Key {
         M::LeftControl | M::RightControl => Key::Ctrl,
         M::LeftAlt | M::RightAlt => Key::Alt,
         _ => Key::Other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(key: Key, kind: KeyKind) -> Event {
+        Event::Key(KeyEvent {
+            kind,
+            ..KeyEvent::press(key)
+        })
+    }
+
+    fn after(start: Instant, ms: u64) -> Instant {
+        start + Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn a_silent_key_is_released_once_it_stops_repeating() {
+        let start = Instant::now();
+        for silent in [Key::Enter, Key::Tab, Key::Backspace] {
+            let release = Some(key(silent, KeyKind::Release));
+            let mut keys = SilentKeys::default();
+            keys.note(&key(silent, KeyKind::Press), start);
+            assert_eq!(keys.release_due(after(start, 699)), None);
+            assert_eq!(keys.release_due(after(start, 700)), release);
+            assert_eq!(keys.release_due(after(start, 5000)), None);
+
+            // Without a modifier a repeat looks like a press; with one it says it is a repeat.
+            for repeat in [KeyKind::Press, KeyKind::Repeat] {
+                keys.note(&key(silent, KeyKind::Press), start);
+                keys.note(&key(silent, repeat), after(start, 660));
+                assert_eq!(keys.release_due(after(start, 779)), None);
+                assert_eq!(keys.next_release(), Some(after(start, 780)));
+                assert_eq!(keys.release_due(after(start, 780)), release);
+                assert_eq!(keys.next_release(), None);
+            }
+
+            // A repeat that comes after its key was let go owes a release as well.
+            keys.note(&key(silent, KeyKind::Repeat), start);
+            assert_eq!(keys.release_due(after(start, 120)), release);
+        }
+    }
+
+    #[test]
+    fn no_release_is_owed_for_a_key_the_terminal_reports() {
+        let now = Instant::now();
+        let mut keys = SilentKeys::default();
+        keys.note(&key(Key::Char('a'), KeyKind::Press), now);
+        assert_eq!(keys.next_release(), None);
+        // Nor for one of the silent keys once the terminal does say it was let go.
+        keys.note(&key(Key::Enter, KeyKind::Press), now);
+        keys.note(&key(Key::Enter, KeyKind::Release), now);
+        assert_eq!(keys.next_release(), None);
     }
 }
