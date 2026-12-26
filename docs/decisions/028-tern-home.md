@@ -67,8 +67,11 @@ The projects that the user adds are kept in `~/.tern/home.toml`: folders, not pe
 The text field of the interface has no carriage returns, shows tabs as spaces and drops other control
 characters, so Rust keeps the file as it was read:
 
-- Saving writes the lines that were not edited byte for byte. Edited lines take the line ending of the file
-  and, in a file indented with tabs, their leading spaces become tabs again. A byte order mark stays.
+- Saving writes the lines that were not edited byte for byte. An edited line is put next to the line it
+  was, and what was not changed of it, tabs and indentation included, is written as the file had it. It
+  takes the line ending of the file. A new line is indented with tabs if most indented lines of the file
+  are: a single tab in a string or on a blank line does not count. A byte order mark stays.
+- A tab typed in the editor writes spaces; only indentation becomes tabs again.
 - The new contents go to a file next to the old one, which then takes its place: a save that fails, for
   any reason, leaves the old file and keeps the text in the editor. A file marked read-only is not replaced.
   A link is followed, so it stays a link.
