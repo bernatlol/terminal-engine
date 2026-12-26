@@ -4,14 +4,16 @@
 //! things must hold whatever it wrote and whatever it had the user type:
 //!
 //! - **The question shows.** What the program may have left on is ended or put back: a sequence cut
-//!   short, synchronized output, attributes, character sets, colors of the palette and default
-//!   colors, margins, another page or the status line, pictures. The screen is scrolled away, not
-//!   erased, so that what was on it can still be read above, and the question is written in colors of
-//!   its own.
+//!   short, output sent to a printer, VT52 or Tektronix graphics, synchronized output,
+//!   attributes, character sets, colors of the palette and default colors, margins, another page or
+//!   the status line, pictures. The screen is scrolled away, not erased, so that what was on it can
+//!   still be read above, the question is written in colors of its own, and it is written again
+//!   just before it takes an answer.
 //! - **Only what is typed with the question on the screen answers it.** Outside Windows the terminal
-//!   is first asked for something, and nothing counts until it has replied, which it does after it
-//!   has read the question. Then the keyboard has to be left alone for a second. What was typed until
-//!   then is thrown away. Where that cannot be done the question is not asked.
+//!   is first asked where its cursor is, at two places picked for this question, and nothing counts
+//!   until it has replied, which it does after it has read the question. A reply to something the
+//!   program asked is not that one. Then the keyboard has to be left alone for a second. What was
+//!   typed until then is thrown away. Where that cannot be done the question is not asked.
 
 use std::io::{self, Write};
 use std::time::Duration;
@@ -37,14 +39,16 @@ const TURN: Duration = Duration::from_millis(50);
 /// may print of it is scrolled away afterwards.
 const RESET: &str = concat!(
     // A sequence or a string left open would take the question in: CAN aborts it and ST ends it.
-    // Then out of the VT52 mode, in which the rest would not be read.
-    "\x18\x1b\\\x1b<",
+    // Then out of the modes in which the rest would not be read or shown: output sent to a
+    // printer (xterm and urxvt have it) and VT52. In the Tektronix window of xterm the screen is
+    // cleared and text is written again, so that the question shows in that window.
+    "\x18\x1b\\\x1b\x0c\x1f\x1b[4i\x1b<",
     // Synchronized output shows nothing until it is ended, in either of its forms.
     "\x1b[?2026l\x1bP=2s\x1b\\",
-    // Keys as keys: the keyboard protocol of kitty and that of xterm off, no win32 input, no
-    // bracketed paste, no reports of focus or mouse, the keyboard not locked.
-    "\x1b[=0u\x1b[>4;0m\x1b[?9001l\x1b[?2004l\x1b[?1004l\x1b[?1000l\x1b[?1002l\x1b[?1003l",
-    "\x1b[?1015l\x1b[?1006l\x1b[2l",
+    // Keys as keys: the keyboard protocol of kitty and that of xterm off, no bracketed paste, no
+    // reports of mouse, size or color scheme, the keyboard not locked.
+    "\x1b[=0u\x1b[>4;0m\x1b[?2004l\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l",
+    "\x1b[?1015l\x1b[?1006l\x1b[?2031l\x1b[?2048l\x1b[2l",
     // Soft reset: attributes, character sets, margins, cursor, insert mode.
     "\x1b[!p",
     // What that leaves in some terminals: the status line or another page as the one written to,
@@ -59,17 +63,27 @@ const RESET: &str = concat!(
     "\x1b_Ga=d,d=A,q=2\x1b\\",
     "\x1b[0m\x1b[?25h",
 );
-/// White on black, whatever the default colors are.
-const COLORS: &str = "\x1b[0;1;37;40m";
+/// No win32 input and no reports of focus. Not on Windows: there the console asks the terminal for
+/// both itself, and input is read from the console, which they do not change.
+const RESET_INPUT: &str = if cfg!(windows) {
+    ""
+} else {
+    "\x1b[?9001l\x1b[?1004l"
+};
+/// White on black, whatever the default colors are. Said again as direct colors, which no palette
+/// changes, for a terminal that does not put its palette back. There is no 0 among their numbers,
+/// so a terminal that reads them one by one is not reset by them.
+const COLORS: &str = "\x1b[0;1;37;40;38;2;255;255;255;48;2;1;1;1m";
 const PLAIN: &str = "\x1b[0m";
 
-/// What is written before the first prompt: the reset, the screen scrolled away and the question.
+/// What is written before the first wait: the reset, the screen scrolled away and the question.
 /// Without escape sequences (an old console of Windows) only the scrolling and the text.
 fn opening(question: &str, rows: u16, sequences: bool) -> String {
     let scroll = "\r\n".repeat(usize::from(rows));
     let mut out = String::new();
     if sequences {
         out.push_str(RESET);
+        out.push_str(RESET_INPUT);
         // From the last row, each line feed scrolls one row away.
         out.push_str("\x1b[999;1H");
         out.push_str(&scroll);
@@ -77,6 +91,20 @@ fn opening(question: &str, rows: u16, sequences: bool) -> String {
     } else {
         out.push_str(&scroll);
     }
+    lines(&mut out, question, sequences);
+    out
+}
+
+/// The reset and the question once more, where it already is: what reached the terminal after it
+/// was first written, as through a pipe that another program empties, is gone.
+fn again(question: &str) -> String {
+    // Erased from the second column: from the first one, some terminals keep a copy of the screen.
+    let mut out = format!("{RESET}{RESET_INPUT}\x1b[1;2H\x1b[J\r");
+    lines(&mut out, question, true);
+    out
+}
+
+fn lines(out: &mut String, question: &str, sequences: bool) {
     for line in question.split('\n') {
         if sequences {
             out.push_str(&format!("{COLORS}{line}{PLAIN}\r\n"));
@@ -84,7 +112,6 @@ fn opening(question: &str, rows: u16, sequences: bool) -> String {
             out.push_str(&format!("{line}\r\n"));
         }
     }
-    out
 }
 
 fn write(text: &str) -> io::Result<()> {
@@ -116,7 +143,7 @@ pub fn ask<T>(
             Asked::Closed => return Ok(Asked::Closed),
         }
         if terminal.sequences() {
-            write(&format!("{COLORS}{prompt}"))?;
+            write(&format!("{}{COLORS}{prompt}", again(question)))?;
         } else {
             write(prompt)?;
         }
@@ -142,14 +169,38 @@ mod sys {
     use std::sync::{Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
+    use std::hash::{BuildHasher, RandomState};
+
     use super::{Asked, PAUSE, PLAIN, TURN, write};
     use crate::probe::{self, HeldSignals};
     use crate::signals;
 
-    /// Longest wait for the terminal to say that it has read the question.
-    const PATIENCE: Duration = Duration::from_secs(3);
-    /// Asks for the attributes of the terminal (DA1), which every one of them answers.
-    const ASK: &str = "\x1b[c";
+    /// Longest wait for the terminal to say that it has read the question. Long, for a slow line:
+    /// only a terminal that never replies waits this out.
+    const PATIENCE: Duration = Duration::from_secs(10);
+
+    /// What asks the terminal where its cursor is (DSR 6) at two places of the lower half of the
+    /// screen, and what it replies. The program cannot guess the places, so no reply to anything
+    /// that it asked itself is taken for this one.
+    pub(super) fn where_is_the_cursor(rows: u16, columns: u16) -> (String, String) {
+        let mut random = RandomState::new().hash_one(0u8);
+        let mut pick = |from: u16, to: u16| {
+            let count = u64::from(to.saturating_sub(from)) + 1;
+            let picked = from + u16::try_from(random % count).unwrap_or(0);
+            random /= count;
+            picked
+        };
+        // Never the first row: a reply for it reads like F3 with a modifier.
+        let top = rows / 2 + 1;
+        let (mut ask, mut reply) = (String::from("\x1b7"), String::new());
+        for _ in 0..2 {
+            let (row, column) = (pick(top.max(2), rows.max(2)), pick(2, columns.max(2)));
+            ask.push_str(&format!("\x1b[{row};{column}H\x1b[6n"));
+            reply.push_str(&format!("\x1b[{row};{column}R"));
+        }
+        ask.push_str("\x1b8");
+        (ask, reply)
+    }
 
     /// The modes to put back if a signal ends the program while a question is up.
     static BEFORE: Mutex<Option<libc::termios>> = Mutex::new(None);
@@ -226,13 +277,22 @@ mod sys {
             set(&modes, libc::TCSAFLUSH)
         }
 
-        pub fn rows(&self) -> u16 {
+        /// Rows and columns, zero where they are not known.
+        fn size() -> (u16, u16) {
             // SAFETY: the structure is plain data, filled by the call.
             let mut size: libc::winsize = unsafe { std::mem::zeroed() };
             // SAFETY: a valid place for the size.
             let got = unsafe { libc::ioctl(libc::STDERR_FILENO, libc::TIOCGWINSZ, &mut size) };
-            match size.ws_row {
-                rows @ 1..=500 if got == 0 => rows,
+            if got == 0 {
+                (size.ws_row, size.ws_col)
+            } else {
+                (0, 0)
+            }
+        }
+
+        pub fn rows(&self) -> u16 {
+            match Self::size().0 {
+                rows @ 1..=500 => rows,
                 _ => 50,
             }
         }
@@ -270,6 +330,8 @@ mod sys {
                 }
                 _ => -1,
             };
+            // Kept at once: looking for Ctrl+C can change what the system says of the failure.
+            let failed = (read < 0).then(io::Error::last_os_error);
             // Looked at again: Ctrl+C can end a read with nothing.
             if self.stopped() {
                 return Ok(Asked::Interrupted);
@@ -278,7 +340,7 @@ mod sys {
                 Ok(0) => Ok(Asked::Closed),
                 Ok(count) => Ok(Asked::Answered(chunk[..count].to_vec())),
                 Err(_) => {
-                    let error = io::Error::last_os_error();
+                    let error = failed.unwrap_or_else(|| io::ErrorKind::Other.into());
                     match error.kind() {
                         io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock => {
                             Ok(Asked::Answered(Vec::new()))
@@ -295,10 +357,15 @@ mod sys {
             self.quiet()?;
             // The reply comes after what was typed before the terminal read this, the question
             // included, and after its replies to what the program asked.
-            write(&format!("{PLAIN}{ASK}"))?;
+            let (rows, columns) = Self::size();
+            let rows = if rows == 0 { 24 } else { rows.min(500) };
+            let columns = if columns == 0 { 80 } else { columns };
+            let (ask, reply) = where_is_the_cursor(rows, columns);
+            write(&format!("{PLAIN}{ask}"))?;
             let end = Instant::now() + PATIENCE;
+            let replied = |seen: &[u8]| seen.windows(reply.len()).any(|w| w == reply.as_bytes());
             let mut seen = Vec::new();
-            while !probe::parse(&seen).complete && Instant::now() < end && seen.len() < 1 << 16 {
+            while !replied(&seen) && Instant::now() < end && seen.len() < 1 << 16 {
                 match self.turn(end.saturating_duration_since(Instant::now()))? {
                     Asked::Answered(bytes) => seen.extend(bytes),
                     Asked::Interrupted => return Ok(Asked::Interrupted),
@@ -622,6 +689,8 @@ mod tests {
         let scrolled = text.find("\x1b[999;1H\r\n\r\n\r\n").expect("scrolled away");
         for put_back in [
             "\x18\x1b\\",
+            "\x1b\x0c\x1f",
+            "\x1b[4i",
             "\x1b[?2026l",
             "\x1b[!p",
             "\x1b(B\x0f",
@@ -639,11 +708,41 @@ mod tests {
         for line in ["Who goes", "there?"] {
             assert!(text.contains(&format!("{COLORS}{line}{PLAIN}\r\n")));
         }
+        // The console of Windows asks the terminal for these itself.
+        assert_eq!(text.contains("\x1b[?9001l"), !cfg!(windows));
+        // Written again, it is where it was, and nothing is scrolled.
+        let again = again("Who goes\nthere?");
+        assert!(again.contains("\x1b]111\x1b\\") && !again.contains("\x1b[999;1H"));
+        assert!(again.ends_with(&text[text.find("\x1b[H\x1b[J").expect("home") + 6..]));
         // No full reset and nothing erased before it has been scrolled away.
         assert!(!text.contains("\x1bc") && !text.contains("\x1b[2J") && !text.contains("\x1b[3J"));
         assert_eq!(
             opening("Who goes\nthere?", 2, false),
             "\r\n\r\nWho goes\r\nthere?\r\n"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_places_asked_about_are_in_the_lower_half_and_are_not_always_the_same() {
+        let mut asked = std::collections::HashSet::new();
+        for _ in 0..50 {
+            let (ask, reply) = sys::where_is_the_cursor(24, 80);
+            assert!(
+                ask.starts_with("\x1b7") && ask.ends_with("\x1b[6n\x1b8"),
+                "{ask:?}"
+            );
+            let places: Vec<_> = reply.split_terminator('R').collect();
+            assert_eq!(places.len(), 2, "{reply:?}");
+            for place in places {
+                let (row, column) = place[2..].split_once(';').expect("a place");
+                let row: u16 = row.parse().expect("a row");
+                let column: u16 = column.parse().expect("a column");
+                assert!((13..=24).contains(&row), "{reply:?}");
+                assert!((2..=80).contains(&column), "{reply:?}");
+            }
+            asked.insert(reply);
+        }
+        assert!(asked.len() > 40, "{}", asked.len());
     }
 }

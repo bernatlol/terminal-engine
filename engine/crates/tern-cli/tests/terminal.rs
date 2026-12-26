@@ -582,15 +582,28 @@ fn ctrl_c_at_the_permission_question_stops_the_program() {
 
 /// The line that waits for an answer.
 const PROMPT: &[u8] = b"Allow? [o]nce / [a]lways / [n]o: ";
-/// What the engine asks the terminal after writing a question, and what a terminal replies.
-const READ_IT: &[u8] = b"\x1b[0m\x1b[c";
-const IT_IS_READ: &[u8] = b"\x1b[?62c";
+/// The end of what the engine asks the terminal after writing a question: where its cursor is, at
+/// two places.
+const READ_IT: &[u8] = b"\x1b[6n\x1b8";
 
 impl Terminal {
+    /// Waits for that, and gives what a terminal replies to it.
+    fn reply_to_a_question(&mut self) -> Vec<u8> {
+        self.expect(READ_IT);
+        let said = String::from_utf8_lossy(&self.output).into_owned();
+        let (before, _) = said.rsplit_once("\x1b[6n\x1b8").expect("asked");
+        let (_, places) = before.rsplit_once("\x1b7").expect("the places");
+        let replies: String = places
+            .split("\x1b[6n")
+            .map(|place| place.strip_suffix('H').expect("a place").to_string() + "R")
+            .collect();
+        replies.into_bytes()
+    }
+
     /// Waits for a question to be ready for an answer, replying to it as a terminal does.
     fn asked_to_allow(&mut self) {
-        self.expect(READ_IT);
-        self.send(IT_IS_READ);
+        let reply = self.reply_to_a_question();
+        self.send(&reply);
         self.expect(PROMPT);
     }
 }
@@ -662,9 +675,9 @@ fn keys_typed_before_a_permission_question_do_not_answer_it() {
     let mut terminal = Terminal::start(&dir.join("game"), &["run", "main.tern"]);
     terminal.expect(b"ready");
     go(&dir);
-    terminal.expect(READ_IT);
+    let reply = terminal.reply_to_a_question();
     terminal.send(b"a\r");
-    terminal.send(IT_IS_READ);
+    terminal.send(&reply);
     terminal.expect(PROMPT);
     assert!(!terminal.read(Duration::from_millis(500), Some(b"let in")));
     nothing_allowed(&dir);
@@ -672,6 +685,26 @@ fn keys_typed_before_a_permission_question_do_not_answer_it() {
     terminal.expect(b"let in");
     assert!(terminal.wait().expect("it ends").success());
     assert!(dir.join("out.txt").is_file());
+
+    // Replies to what the program asked itself come first: they are not the one waited for, so
+    // what is typed between them and that one does not count either.
+    let dir = writes_outside("ask-own", "print('\\x1b[c\\x1b[6n', end='')");
+    let mut terminal = Terminal::start(&dir.join("game"), &["run", "main.tern"]);
+    terminal.expect(b"ready");
+    go(&dir);
+    let reply = terminal.reply_to_a_question();
+    terminal.send(b"\x1b[?62c\x1b[1;1R");
+    // Longer than the keyboard has to be left alone: nothing may be asked yet.
+    assert!(!terminal.read(Duration::from_millis(1500), Some(PROMPT)));
+    terminal.send(b"a\r");
+    terminal.send(&reply);
+    terminal.expect(PROMPT);
+    assert!(!terminal.read(Duration::from_millis(500), Some(b"let in")));
+    nothing_allowed(&dir);
+    terminal.send(b"n\r");
+    terminal.expect(b"kept out");
+    assert!(terminal.wait().expect("it ends").success());
+    nothing_allowed(&dir);
 
     // A terminal that does not reply is asked after a while, and takes the answer all the same.
     let dir = writes_outside("ask-mute", "");
@@ -707,6 +740,9 @@ fn a_permission_question_shows_whatever_the_program_left_on() {
     for put_back in [
         // The title ends here, and is not the question.
         "\x18\x1b\\",
+        // Text again in the Tektronix window, and output no longer goes to a printer.
+        "\x1b\x0c\x1f",
+        "\x1b[4i",
         "\x1b[?2026l",
         "\x1b[!p",
         "\x1b(B\x0f",
@@ -724,13 +760,14 @@ fn a_permission_question_shows_whatever_the_program_left_on() {
     assert!(scroll.matches('\n').count() >= 24, "{scroll:?}");
     // In colors of its own, line and prompt.
     assert!(
-        between.ends_with(
-            &between[between
-                .rfind("\x1b[0;1;37;40mThe program in")
-                .expect("colors")..]
-        )
+        between.contains("\x1b[0;1;37;40;38;2;255;255;255;48;2;1;1;1mThe program in"),
+        "{between:?}"
     );
-    assert!(said.contains("\x1b[0;1;37;40mAllow? "), "{said:?}");
+    // And the question is written once more just before it takes an answer.
+    let (_, later) = said.split_once("\x1b[6n\x1b8").expect("asked");
+    let (again, _) = later.split_once("mAllow? ").expect("the prompt");
+    assert!(again.contains("\x1b]111\x1b\\"), "{again:?}");
+    assert!(again.contains("wants to read and write"), "{again:?}");
     terminal.send(b"n\r");
     terminal.expect(b"kept out");
     assert!(terminal.wait().expect("it ends").success());

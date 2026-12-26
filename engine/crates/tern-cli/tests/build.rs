@@ -1001,6 +1001,14 @@ fn a_hostile_pak_is_refused_and_writes_nothing() {
     let heard = said(&output);
     assert!(heard.contains("]0;owned.tern in the game"), "{heard}");
     assert!(!heard.contains(['\u{1b}', '\u{7}']), "{heard:?}");
+    // Nor what a stranger's folder names, to run it or to build it.
+    write(&work, &[("folder/tern.toml", manifest)]);
+    for command in ["run", "build"] {
+        let output = tern(&work, &[command, "folder"]);
+        let heard = said(&output);
+        assert!(heard.contains("]0;owned.tern"), "{command}: {heard}");
+        assert!(!heard.contains(['\u{1b}', '\u{7}']), "{command}: {heard:?}");
+    }
 }
 
 #[test]

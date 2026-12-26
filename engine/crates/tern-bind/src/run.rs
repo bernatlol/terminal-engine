@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use te_api::config::CliOptions;
+use te_api::console::without_controls;
 use te_api::engine::TerminalFactory;
 use te_api::permissions::{self, Access};
 use te_api::project::Project;
@@ -70,11 +71,13 @@ fn read(path: &Path) -> Result<Script, Unreadable> {
         report,
         line: None,
     };
+    // The name may be the one that a stranger's tern.toml gives, and it goes to the terminal.
+    let said = without_controls(&name);
     let bytes = te_pak::code_read(path)
-        .map_err(|e| unreadable(2, format!("error: cannot read {name}: {e}\n")))?;
+        .map_err(|e| unreadable(2, format!("error: cannot read {said}: {e}\n")))?;
     let source = String::from_utf8(bytes).map_err(|e| {
         let at = e.utf8_error().valid_up_to();
-        unreadable(1, format!("error: {name} is not valid UTF-8 (byte {at})\n"))
+        unreadable(1, format!("error: {said} is not valid UTF-8 (byte {at})\n"))
     })?;
     let mistakes = |errors: &[tern_lang::Diagnostic]| Unreadable {
         code: 1,

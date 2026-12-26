@@ -396,6 +396,8 @@ folder (always allowed).
 A permission that is not given by `tern.toml` or `--allow` is asked about in the terminal, before a window is
 open: `o` once, `a` always, `n` no, and Enter. The question takes over the screen (what was there can be read
 above), and `Allow?` appears once the keyboard has been left alone for a second: nothing typed before counts.
+Outside Windows that second starts when the terminal has said that the question is on its screen; a terminal
+that never says so is waited for ten seconds first.
 In mintty, the window of Git Bash, typed keys cannot be thrown away, so nothing is asked and the access is
 refused: use Windows Terminal or the console, or pass `--allow`.
 

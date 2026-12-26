@@ -8,8 +8,10 @@ one day to the next.
 - **Safer permission questions.** A program could hide the question about a file (with colors or effects it
   left on), or have you type its answer before it was there. Now the terminal is put back and the screen
   scrolled before the question, what was typed before it shows does not count (it takes a second before
-  `Allow?` appears), and in terminals where that cannot be done, such as mintty (the window of Git Bash),
-  nothing is asked: use Windows Terminal or `--allow`.
+  `Allow?` appears, and about ten in a terminal that does not say when the question is on its screen), and
+  in terminals where that cannot be done, such as mintty (the window of Git Bash), nothing is asked: use
+  Windows Terminal or `--allow`. Control characters in a `tern.toml` no longer reach the terminal through
+  what `tern` says about the file.
 - **Tern Home.** `tern home` (and `play\Terminal Engine.bat`, which now opens it) is a desktop inside the
   terminal, written in Tern: the example games and apps, a file explorer, your own projects, the picture,
   video and model viewers, the web browser, the music player and a small editor that keeps a file as it was

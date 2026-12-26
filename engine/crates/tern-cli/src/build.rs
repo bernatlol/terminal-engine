@@ -8,6 +8,7 @@ use std::io::{self, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use te_api::console::without_controls;
 use te_api::project::{Project, build_info, new_id};
 use te_pak::exe::{self, Payload};
 use te_pak::{BUILD_INFO, MAX_FILE, MAX_FILES, MAX_NAMES, MAX_TOTAL, Pak, Writer, check_name};
@@ -647,8 +648,9 @@ fn build(args: &BuildArgs) -> Result<(), String> {
     let main_name = main_name.strip_prefix("./").unwrap_or(&main_name);
     if !found.files.contains_key(main_name) {
         return Err(format!(
-            "the game would not start: {main} is not among its files (see [project] main in \
-             tern.toml)"
+            "the game would not start: {} is not among its files (see [project] main in \
+             tern.toml)",
+            without_controls(main)
         ));
     }
     if !found.files.contains_key("tern.toml") {
