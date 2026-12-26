@@ -78,6 +78,14 @@ pub(crate) fn launch(program: &Path, switches: &[String], profile: &Path) -> io:
 }
 
 impl Process {
+    /// One whose browser has ended, to test the rest without one.
+    #[cfg(test)]
+    pub(crate) fn gone() -> Self {
+        Self {
+            running: Arc::new(Mutex::new(None)),
+        }
+    }
+
     /// The last lines the browser wrote about itself, where they are kept.
     pub(crate) fn complaints(&self) -> String {
         lock(&self.running)

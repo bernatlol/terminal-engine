@@ -4,8 +4,11 @@
 //! Commands are never waited for while writing: a thread of its own sends them, and another reads what
 //! the browser says, so that a browser that is busy or stuck does not hold the screen.
 
+use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -18,6 +21,8 @@ const MESSAGE_LIMIT: u64 = 64 << 20;
 pub(crate) const TOO_LONG: &str = "the answer is too long";
 /// Messages that may wait to be read; then the browser waits too.
 const WAITING: usize = 512;
+/// A picture of a page that has changed.
+const PICTURE: &str = "Page.screencastFrame";
 
 /// A message from the browser.
 #[derive(Debug, PartialEq)]
@@ -39,10 +44,35 @@ pub(crate) enum Incoming {
 #[derive(Debug, PartialEq)]
 pub(crate) struct Closed;
 
+/// The newest picture of each tab that has not been taken yet.
+type Pictures = Arc<Mutex<HashMap<String, Value>>>;
+
+/// Where commands go, and their numbers. The reading thread sends some of its own.
+#[derive(Clone)]
+struct Commands {
+    queue: Sender<Vec<u8>>,
+    last: Arc<AtomicU64>,
+}
+
+impl Commands {
+    fn send(&self, session: Option<&str>, method: &str, params: Value) -> u64 {
+        let id = self.last.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut command = json!({ "id": id, "method": method, "params": params });
+        if let Some(session) = session {
+            command["sessionId"] = Value::from(session);
+        }
+        let mut bytes = command.to_string().into_bytes();
+        bytes.push(0);
+        // If the browser is gone, reading says so.
+        let _ = self.queue.send(bytes);
+        id
+    }
+}
+
 pub(crate) struct Connection {
-    commands: Sender<Vec<u8>>,
+    commands: Commands,
     messages: Receiver<Incoming>,
-    last: u64,
+    pictures: Pictures,
 }
 
 impl Connection {
@@ -59,7 +89,7 @@ impl Connection {
         mut input: Box<dyn Write + Send>,
         limit: u64,
     ) -> io::Result<Self> {
-        let (commands, queued) = mpsc::channel::<Vec<u8>>();
+        let (queue, queued) = mpsc::channel::<Vec<u8>>();
         thread::Builder::new()
             .name("tern-browser-write".into())
             .spawn(move || {
@@ -71,7 +101,13 @@ impl Connection {
                     }
                 }
             })?;
+        let commands = Commands {
+            queue,
+            last: Arc::default(),
+        };
+        let pictures = Pictures::default();
         let (read, messages) = mpsc::sync_channel(WAITING);
+        let (answering, newest) = (commands.clone(), pictures.clone());
         thread::Builder::new()
             .name("tern-browser-read".into())
             .spawn(move || {
@@ -98,6 +134,7 @@ impl Connection {
                         }
                     };
                     if let Some(message) = message
+                        && let Some(message) = keep_newest(message, &answering, &newest)
                         && read.send(message).is_err()
                     {
                         return;
@@ -107,31 +144,65 @@ impl Connection {
         Ok(Self {
             commands,
             messages,
-            last: 0,
+            pictures,
         })
     }
 
     /// Sends a command to the tab of `session`, or to the browser. Gives the number of its answer.
     pub(crate) fn send(&mut self, session: Option<&str>, method: &str, params: Value) -> u64 {
-        self.last += 1;
-        let mut command = json!({ "id": self.last, "method": method, "params": params });
-        if let Some(session) = session {
-            command["sessionId"] = Value::from(session);
-        }
-        let mut bytes = command.to_string().into_bytes();
-        bytes.push(0);
-        // If the browser is gone, reading says so.
-        let _ = self.commands.send(bytes);
-        self.last
+        self.commands.send(session, method, params)
     }
 
     /// The next message, waiting `timeout` at most. `None` if there is none yet.
     pub(crate) fn receive(&mut self, timeout: Duration) -> Result<Option<Incoming>, Closed> {
         match self.messages.recv_timeout(timeout) {
-            Ok(message) => Ok(Some(message)),
+            Ok(mut message) => {
+                if let Incoming::Event {
+                    session: Some(session),
+                    method,
+                    params,
+                } = &mut message
+                    && method == PICTURE
+                {
+                    let newest = lock(&self.pictures).remove(session);
+                    *params = newest.unwrap_or_default();
+                }
+                Ok(Some(message))
+            }
             Err(RecvTimeoutError::Timeout) => Ok(None),
             Err(RecvTimeoutError::Disconnected) => Err(Closed),
         }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A picture is acknowledged as soon as it is read, however long it is until it is taken: the browser
+/// sends no more than a couple that are not, and drops the others, so the last picture of a change
+/// could be lost. Only the newest one of a tab is kept, and one message says it is there.
+fn keep_newest(message: Incoming, commands: &Commands, newest: &Pictures) -> Option<Incoming> {
+    match message {
+        Incoming::Event {
+            session: Some(session),
+            method,
+            params,
+        } if method == PICTURE => {
+            let number = params["sessionId"].as_i64().unwrap_or_default();
+            let first = lock(newest).insert(session.clone(), params).is_none();
+            commands.send(
+                Some(&session),
+                "Page.screencastFrameAck",
+                json!({ "sessionId": number }),
+            );
+            first.then_some(Incoming::Event {
+                session: Some(session),
+                method,
+                params: Value::Null,
+            })
+        }
+        other => Some(other),
     }
 }
 
@@ -252,6 +323,53 @@ mod tests {
             }))
         );
         assert_eq!(connection.receive(wait), Err(Closed));
+    }
+
+    /// Gives each command written to it to the test.
+    struct Tap(Sender<Vec<u8>>);
+
+    impl Write for Tap {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let _ = self.0.send(bytes.to_vec());
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn pictures_are_acknowledged_as_they_come_and_the_newest_is_kept() {
+        let mut sent = Vec::new();
+        for (number, data) in [(1, "old"), (2, "new")] {
+            let frame = json!({
+                "method": PICTURE, "sessionId": "tab",
+                "params": { "data": data, "sessionId": number },
+            });
+            sent.extend_from_slice(frame.to_string().as_bytes());
+            sent.push(0);
+        }
+        sent.extend_from_slice(b"{\"method\":\"Page.x\",\"params\":{}}\0");
+        let (tap, written) = mpsc::channel();
+        let output = Box::new(io::Cursor::new(sent));
+        let mut connection = Connection::new(output, Box::new(Tap(tap))).unwrap();
+        let wait = Duration::from_secs(10);
+        // Both are answered before either is taken.
+        for number in [1, 2] {
+            let ack = written.recv_timeout(wait).expect("an acknowledgement");
+            let ack: Value = serde_json::from_slice(&ack[..ack.len() - 1]).unwrap();
+            assert_eq!(ack["method"], "Page.screencastFrameAck");
+            assert_eq!(ack["params"]["sessionId"], number);
+        }
+        let Ok(Some(Incoming::Event { params, .. })) = connection.receive(wait) else {
+            panic!("a picture");
+        };
+        assert_eq!(params["data"], "new");
+        let Ok(Some(Incoming::Event { method, .. })) = connection.receive(wait) else {
+            panic!("the event after them");
+        };
+        assert_eq!(method, "Page.x");
     }
 
     #[test]

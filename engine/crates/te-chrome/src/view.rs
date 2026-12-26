@@ -38,7 +38,7 @@ const HELP: [&str; 15] = [
     "Ctrl+Q, Ctrl+C  quit",
     "",
     "Pages run their scripts and can reach your local network,",
-    "as in any browser. Nothing is kept after you quit.",
+    "as in any browser. Its history and cookies go when you quit.",
     "Press a key to go back.",
 ];
 
@@ -129,6 +129,16 @@ pub(crate) struct Drawn {
     encoder: Encoder,
     of: Option<(Arc<Framebuffer>, u16, u16, Mode)>,
     cells: Option<CellGrid>,
+    shown: Option<Shown>,
+}
+
+/// The words of a page that its picture shows, and what that was found from: looking at the picture
+/// behind each of them again is too much to do on every draw.
+struct Shown {
+    frame: Arc<Framebuffer>,
+    texts: Arc<Vec<TextBox>>,
+    view: (u32, u32),
+    seen: Vec<TextBox>,
 }
 
 /// A tab in the tab bar.
@@ -296,14 +306,28 @@ impl FullBrowser {
             }
         }
         if self.options.sharp_text {
-            // Words the page has but does not show, in ways its styles do not tell.
-            let texts: Vec<TextBox> = tab
-                .texts
-                .iter()
-                .filter(|t| t.kind != Kind::Text || !sharp::blank(frame_of, shape.view, t))
-                .cloned()
-                .collect();
-            self.places = sharp::draw(grid, shape, &texts, self.options.colors, frame_of);
+            let known = drawn.shown.as_ref().is_some_and(|s| {
+                Arc::ptr_eq(&s.frame, frame_of)
+                    && Arc::ptr_eq(&s.texts, &tab.texts)
+                    && s.view == shape.view
+            });
+            if !known {
+                // Words the page has but does not show, in ways its styles do not tell.
+                let seen = tab
+                    .texts
+                    .iter()
+                    .filter(|t| t.kind != Kind::Text || !sharp::blank(frame_of, shape.view, t))
+                    .cloned()
+                    .collect();
+                drawn.shown = Some(Shown {
+                    frame: frame_of.clone(),
+                    texts: tab.texts.clone(),
+                    view: shape.view,
+                    seen,
+                });
+            }
+            let seen = &drawn.shown.as_ref()?.seen;
+            self.places = sharp::draw(grid, shape, seen, self.options.colors, frame_of);
         }
         None
     }
@@ -382,6 +406,14 @@ fn wrap(text: &str, width: usize, most: usize) -> Vec<String> {
     let mut lines = vec![String::new()];
     let mut used = 0;
     for c in text.chars() {
+        if c == '\n' {
+            if lines.len() == most {
+                break;
+            }
+            lines.push(String::new());
+            used = 0;
+            continue;
+        }
         let size = usize::from(char_width(c));
         if used + size > width {
             if lines.len() == most {

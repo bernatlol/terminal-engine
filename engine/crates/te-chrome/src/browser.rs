@@ -123,7 +123,10 @@ pub(crate) struct Tab {
     /// Where its commands go, once the browser has said.
     session: Option<String>,
     pub(crate) title: String,
+    /// The address as it is shown.
     pub(crate) url: String,
+    /// The address as the browser has it, to be opened again after a crash.
+    address: String,
     pub(crate) loading: bool,
     pub(crate) crashed: bool,
     /// The page has been loaded again after a crash: a second one is left as it is.
@@ -134,11 +137,19 @@ pub(crate) struct Tab {
     /// The last picture of the page, as it came and decoded.
     received: Option<String>,
     pub(crate) frame: Option<Arc<Framebuffer>>,
-    pub(crate) texts: Vec<TextBox>,
+    /// Replaced whole when the words are read again, never changed.
+    pub(crate) texts: Arc<Vec<TextBox>>,
     /// What the page holds is too much to be asked for its words.
     too_large: bool,
     /// The number of the command that is reading the words of the page now shown, until answered.
     reading: Option<u64>,
+}
+
+impl Tab {
+    fn is_at(&mut self, address: &str) {
+        self.address = address.to_string();
+        self.url = clean(address);
+    }
 }
 
 pub(crate) enum Overlay {
@@ -151,7 +162,6 @@ pub(crate) enum Overlay {
 enum Waiting {
     /// A new tab, known by a name of its own until the browser gives one.
     Created(String),
-    Attach(String),
     Navigate(String),
     History(String, i64),
     Texts(String),
@@ -170,6 +180,8 @@ pub struct FullBrowser {
     pub(crate) tabs: Vec<Tab>,
     pub(crate) active: usize,
     waiting: HashMap<u64, Waiting>,
+    /// The sessions of pages that were reached before it was known which tab they are of.
+    reached: HashMap<String, String>,
     /// Size of the screen in cells.
     pub(crate) size: (u16, u16),
     /// Size of a cell in pixels when the page is shown as a real picture.
@@ -193,11 +205,24 @@ pub struct FullBrowser {
     lost: bool,
 }
 
-/// What a page gives to be shown, without control characters and not too long.
+/// What a page gives to be shown on one line, without control characters and not too long.
 pub(crate) fn clean(text: &str) -> String {
+    kept(text, false)
+}
+
+/// The same, for a message of several lines.
+fn clean_lines(text: &str) -> String {
+    kept(text, true)
+}
+
+fn kept(text: &str, lines: bool) -> String {
     text.chars()
-        .filter(|&c| {
-            !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        .filter_map(|c| match c {
+            '\n' if lines => Some(c),
+            // What keeps words apart still does.
+            '\n' | '\t' => Some(' '),
+            '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => None,
+            c => (!c.is_control()).then_some(c),
         })
         .take(TEXT)
         .collect()
@@ -269,15 +294,28 @@ impl FullBrowser {
             &profile,
         )?;
         let connection = Connection::new(launched.output, launched.input)?;
-        let mut browser = Self {
+        let mut browser = Self::with(options, connection, launched.process, profile, (cols, rows));
+        browser.handshake(give_up)?;
+        Ok(browser)
+    }
+
+    fn with(
+        options: Options,
+        connection: Connection,
+        process: Process,
+        profile: PathBuf,
+        size: (u16, u16),
+    ) -> Self {
+        Self {
             options,
             connection,
-            process: launched.process,
+            process,
             profile,
             tabs: Vec::new(),
             active: 0,
             waiting: HashMap::new(),
-            size: (cols, rows),
+            reached: HashMap::new(),
+            size,
             cell: None,
             placed: None,
             overlay: Overlay::None,
@@ -292,9 +330,7 @@ impl FullBrowser {
             info_asked: Instant::now(),
             started: false,
             lost: false,
-        };
-        browser.handshake(give_up)?;
-        Ok(browser)
+        }
     }
 
     /// The first commands, each of which has to succeed.
@@ -311,12 +347,26 @@ impl FullBrowser {
             json!({ "discover": true }),
             give_up,
         )?;
+        // Every new page is held before it runs anything, so that it is listened to by the time it
+        // asks something: a page opened by another one could ask at once.
+        self.call(
+            "Target.setAutoAttach",
+            json!({
+                "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true,
+                "filter": [{ "type": "page" }, { "exclude": true }],
+            }),
+            give_up,
+        )?;
         self.started = true;
         let blank = json!({ "url": "about:blank" });
         let created = self.call("Target.createTarget", blank, give_up)?;
         let target = created["targetId"].as_str().unwrap_or_default().to_string();
-        self.adopt(target.clone());
-        self.activate(self.tabs.len().saturating_sub(1));
+        self.tabs.push(Tab {
+            target: target.clone(),
+            ..Tab::default()
+        });
+        self.activate(0);
+        self.claim(0);
         let start = Instant::now();
         while self.tab_of(&target).is_some_and(|t| t.session.is_none()) {
             self.asked_to_stop(give_up)?;
@@ -444,7 +494,7 @@ impl FullBrowser {
         tab.title = clean(info["title"].as_str().unwrap_or_default());
         // While a page loads or after it crashed, the address asked for is shown, not the one there.
         if !tab.loading && !tab.crashed {
-            tab.url = clean(info["url"].as_str().unwrap_or_default());
+            tab.is_at(info["url"].as_str().unwrap_or_default());
         }
     }
 
@@ -528,25 +578,76 @@ impl FullBrowser {
         self.tabs.get(self.active)
     }
 
-    /// Adds a tab of the browser to ours and asks to control it.
-    fn adopt(&mut self, target: String) {
-        if target.is_empty() || self.tab_at(&target).is_some() {
+    /// The browser has reached a new page, which may be waiting to be told to run.
+    fn attached(&mut self, params: &Value) {
+        let info = &params["targetInfo"];
+        let (Some(session), Some(target)) =
+            (params["sessionId"].as_str(), info["targetId"].as_str())
+        else {
+            return;
+        };
+        if let Some(index) = self.tab_at(target) {
+            self.tabs[index].session = Some(session.to_string());
+            self.prepare(index);
             return;
         }
-        self.tabs.push(Tab {
-            target: target.clone(),
+        let url = info["url"].as_str().unwrap_or_default();
+        let internal = ["chrome", "devtools:", "edge:"]
+            .iter()
+            .any(|p| url.starts_with(p));
+        let opened = info["openerId"].is_string();
+        // What the browser had before, and what is not a page of ours, is let go.
+        if !self.started || info["type"] != "page" || opened && internal {
+            self.release(session);
+            self.tell_browser("Target.detachFromTarget", json!({ "sessionId": session }));
+            return;
+        }
+        if !opened {
+            // The tab being created for us: the answer that names it is still to come.
+            self.reached.insert(target.to_string(), session.to_string());
+            self.tell_session(session, "Page.enable", json!({}));
+            self.release(session);
+            return;
+        }
+        // A tab a page opened: it is shown, as browsers do.
+        if self.tabs.len() >= TABS {
+            self.tell_browser("Target.closeTarget", json!({ "targetId": target }));
+            self.release(session);
+            self.message = Some("Too many tabs: a new one was closed".into());
+            return;
+        }
+        let mut tab = Tab {
+            target: target.to_string(),
+            session: Some(session.to_string()),
             ..Tab::default()
-        });
-        self.attach(target);
+        };
+        tab.is_at(url);
+        self.tabs.push(tab);
+        let index = self.tabs.len() - 1;
+        self.prepare(index);
+        self.activate(index);
     }
 
-    fn attach(&mut self, target: String) {
-        let id = self.connection.send(
-            None,
-            "Target.attachToTarget",
-            json!({ "targetId": target, "flatten": true }),
-        );
-        self.waiting.insert(id, Waiting::Attach(target));
+    /// Sets up the tab `index` if its page has been reached already.
+    fn claim(&mut self, index: usize) {
+        let reached = self
+            .tabs
+            .get(index)
+            .and_then(|t| self.reached.remove(&t.target));
+        if let Some(session) = reached {
+            self.tabs[index].session = Some(session);
+            self.prepare(index);
+        }
+    }
+
+    fn tell_session(&mut self, session: &str, method: &'static str, params: Value) {
+        let id = self.connection.send(Some(session), method, params);
+        self.waiting.insert(id, Waiting::Nothing(method));
+    }
+
+    /// Lets a page that was held before it started run.
+    fn release(&mut self, session: &str) {
+        self.tell_session(session, "Runtime.runIfWaitingForDebugger", json!({}));
     }
 
     /// Sends a command to the tab `index`, if it is ready.
@@ -554,8 +655,7 @@ impl FullBrowser {
         let Some(session) = self.tabs.get(index).and_then(|t| t.session.clone()) else {
             return;
         };
-        let id = self.connection.send(Some(&session), method, params);
-        self.waiting.insert(id, Waiting::Nothing(method));
+        self.tell_session(&session, method, params);
     }
 
     fn tell_browser(&mut self, method: &'static str, params: Value) {
@@ -563,8 +663,9 @@ impl FullBrowser {
         self.waiting.insert(id, Waiting::Nothing(method));
     }
 
-    /// Sets a tab up once its session is known.
-    fn prepare(&mut self, index: usize) {
+    /// What the page of a tab is told before anything else. It is said again after a crash: what was
+    /// sent to the process that died may never have reached it.
+    fn set_up(&mut self, index: usize) {
         self.tell(index, "Page.enable", json!({}));
         self.tell(
             index,
@@ -572,6 +673,14 @@ impl FullBrowser {
             json!({ "enabled": true }),
         );
         self.reshape(index);
+    }
+
+    /// Sets a tab up once its session is known, and lets its page run.
+    fn prepare(&mut self, index: usize) {
+        self.set_up(index);
+        if let Some(session) = self.tabs.get(index).and_then(|t| t.session.clone()) {
+            self.release(&session);
+        }
         if index == self.active {
             self.watch(index);
         }
@@ -617,7 +726,7 @@ impl FullBrowser {
         for index in 0..self.tabs.len() {
             self.reshape(index);
             if let Some(tab) = self.tabs.get_mut(index) {
-                tab.texts.clear();
+                tab.texts = Arc::default();
             }
         }
         self.watch(self.active);
@@ -686,25 +795,22 @@ impl FullBrowser {
                 let target = result["targetId"].as_str().unwrap_or_default().to_string();
                 match self.tab_at(&name) {
                     Some(index) => {
-                        self.tabs[index].target = target.clone();
-                        self.attach(target);
+                        self.tabs[index].target = target;
                         if index == self.active {
                             self.activate(index);
                         }
+                        self.claim(index);
                     }
                     // Closed before it was there.
-                    None => self.tell_browser("Target.closeTarget", json!({ "targetId": target })),
+                    None => {
+                        self.reached.remove(&target);
+                        self.tell_browser("Target.closeTarget", json!({ "targetId": target }));
+                    }
                 }
             }
             (Waiting::Created(name), Err(why)) => {
                 self.message = Some(format!("No new tab: {}", clean(&why)));
                 self.forget(&name);
-            }
-            (Waiting::Attach(target), Ok(result)) => {
-                if let Some(index) = self.tab_at(&target) {
-                    self.tabs[index].session = result["sessionId"].as_str().map(str::to_string);
-                    self.prepare(index);
-                }
             }
             (Waiting::Navigate(target), Ok(result)) => {
                 let failed = result["errorText"].as_str().filter(|e| !e.is_empty());
@@ -748,7 +854,7 @@ impl FullBrowser {
                     && tab.reading == Some(id)
                 {
                     tab.reading = None;
-                    tab.texts = sharp::read(&result, view);
+                    tab.texts = Arc::new(sharp::read(&result, view));
                 }
             }
             (Waiting::Texts(target), Err(why)) => {
@@ -758,7 +864,7 @@ impl FullBrowser {
                     tab.reading = None;
                     if why == TOO_LONG {
                         tab.too_large = true;
-                        tab.texts.clear();
+                        tab.texts = Arc::default();
                         self.message = Some("This page is too large for sharp text".into());
                     } else {
                         tracing::debug!("the words of a page were not read: {why}");
@@ -783,32 +889,12 @@ impl FullBrowser {
             .unwrap_or_default()
             .to_string();
         match method {
-            // A tab a page opened: it is shown, as browsers do.
-            "Target.targetCreated" => {
-                let url = info["url"].as_str().unwrap_or_default();
-                let internal = ["chrome", "devtools:", "edge:"]
-                    .iter()
-                    .any(|p| url.starts_with(p));
-                // The tab being created for us has no opener and is adopted by its answer.
-                let opened = info["openerId"].is_string();
-                if !self.started || info["type"] != "page" || internal || !opened {
-                    return;
-                }
-                if self.tabs.len() >= TABS {
-                    self.tell_browser("Target.closeTarget", json!({ "targetId": target }));
-                    self.message = Some("Too many tabs: a new one was closed".into());
-                    return;
-                }
-                self.adopt(target.clone());
-                if let Some(index) = self.tab_at(&target) {
-                    if let Some(tab) = self.tabs.get_mut(index) {
-                        tab.url = clean(url);
-                    }
-                    self.activate(index);
-                }
-            }
+            "Target.attachedToTarget" => self.attached(&params),
             "Target.targetInfoChanged" => self.note(info),
-            "Target.targetDestroyed" => self.forget(&target),
+            "Target.targetDestroyed" => {
+                self.reached.remove(&target);
+                self.forget(&target);
+            }
             "Target.targetCrashed" => self.crashed(&target),
             "Browser.downloadWillBegin" => {
                 let name = clean(params["suggestedFilename"].as_str().unwrap_or_default());
@@ -823,26 +909,18 @@ impl FullBrowser {
 
     fn page_event(&mut self, session: &str, method: &str, params: Value) {
         if method == "Page.screencastFrame" {
-            // Said at once, or no more pictures come.
-            let number = params["sessionId"].as_i64().unwrap_or_default();
-            let id = self.connection.send(
-                Some(session),
-                "Page.screencastFrameAck",
-                json!({ "sessionId": number }),
-            );
-            self.waiting
-                .insert(id, Waiting::Nothing("Page.screencastFrameAck"));
             self.frames += 1;
             self.texts_due = true;
         }
-        // A new process of the engine has taken over after a crash: it is told the size again.
+        // A new process of the engine has taken over after a crash: it is set up again.
         if method == "Inspector.targetReloadedAfterCrash" {
             let found = self
                 .tabs
                 .iter()
                 .position(|t| t.session.as_deref() == Some(session));
             if let Some(index) = found {
-                self.reshape(index);
+                self.set_up(index);
+                self.release(session);
                 if index == self.active {
                     self.watch(index);
                 }
@@ -863,11 +941,12 @@ impl FullBrowser {
             }
             "Page.frameStoppedLoading" if main => tab.loading = false,
             "Page.frameNavigated" if params["frame"]["parentId"].is_null() => {
-                tab.texts.clear();
+                tab.texts = Arc::default();
                 tab.too_large = false;
                 tab.reading = None;
                 if let Some(url) = params["frame"]["url"].as_str() {
-                    tab.url = clean(url);
+                    let fragment = params["frame"]["urlFragment"].as_str();
+                    tab.is_at(&format!("{url}{}", fragment.unwrap_or_default()));
                 }
                 // Should no picture of the new page come after this.
                 self.texts_due = true;
@@ -881,7 +960,7 @@ impl FullBrowser {
                 };
                 tab.dialog = Some(Dialog {
                     kind,
-                    message: clean(params["message"].as_str().unwrap_or_default()),
+                    message: clean_lines(params["message"].as_str().unwrap_or_default()),
                     answer: Line::chosen(params["defaultPrompt"].as_str().unwrap_or_default()),
                 });
             }
@@ -899,16 +978,17 @@ impl FullBrowser {
         let tab = &mut self.tabs[index];
         tab.loading = false;
         tab.frame = None;
-        tab.texts.clear();
+        tab.texts = Arc::default();
+        tab.too_large = false;
         tab.reading = None;
         tab.dialog = None;
-        if tab.retried || tab.url.is_empty() {
+        if tab.retried || tab.address.is_empty() {
             tab.crashed = true;
             return;
         }
         tab.retried = true;
-        let url = tab.url.clone();
-        self.navigate(index, url);
+        let address = tab.address.clone();
+        self.navigate(index, address);
     }
 
     /// A tab is gone. There is always one left.
@@ -989,7 +1069,7 @@ impl FullBrowser {
         };
         tab.loading = true;
         tab.crashed = false;
-        tab.url = clean(&url);
+        tab.is_at(&url);
         let target = tab.target.clone();
         let id = self
             .connection
@@ -1016,9 +1096,9 @@ impl FullBrowser {
         self.may_retry();
         // After a crash there may be nothing to reload but what was asked for.
         match self.tabs.get(self.active) {
-            Some(tab) if tab.crashed && !tab.url.is_empty() => {
-                let url = tab.url.clone();
-                self.navigate(self.active, url);
+            Some(tab) if tab.crashed && !tab.address.is_empty() => {
+                let address = tab.address.clone();
+                self.navigate(self.active, address);
             }
             _ => self.tell(self.active, "Page.reload", json!({})),
         }
@@ -1399,5 +1479,248 @@ impl Drop for FullBrowser {
         // Asked nicely if nothing is wrong; killed in any case.
         self.connection.send(None, "Browser.close", json!({}));
         self.process.end(!std::thread::panicking() && !self.lost);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! What is said to the browser, with no browser: what it says is given to [`FullBrowser`] here,
+    //! and what is written to it is read back.
+
+    use std::io::{Read, Write};
+    use std::sync::mpsc::{self, Receiver, Sender};
+
+    use te_core::cell::CellGrid;
+    use te_gfx::Rgba;
+
+    use super::*;
+    use crate::sharp::Kind;
+
+    /// Gives each command written to it to the test.
+    struct Tap(Sender<Vec<u8>>);
+
+    impl Write for Tap {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let _ = self.0.send(bytes.to_vec());
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A browser that says nothing and does not close.
+    struct Silent(Receiver<()>);
+
+    impl Read for Silent {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            let _ = self.0.recv();
+            Ok(0)
+        }
+    }
+
+    struct Fake {
+        browser: FullBrowser,
+        written: Receiver<Vec<u8>>,
+        _open: Sender<()>,
+    }
+
+    /// A browser with one tab, `one`, in the session `first`.
+    fn fake() -> Fake {
+        let (tap, written) = mpsc::channel();
+        let (open, silent) = mpsc::channel();
+        let connection = Connection::new(Box::new(Silent(silent)), Box::new(Tap(tap))).unwrap();
+        let program = PathBuf::from("none");
+        let options = Options::new(program, |text| Ok(text.to_string()));
+        let mut browser = FullBrowser::with(
+            options,
+            connection,
+            Process::gone(),
+            PathBuf::new(),
+            (100, 33),
+        );
+        browser.started = true;
+        browser.tabs.push(Tab {
+            target: "one".into(),
+            session: Some("first".into()),
+            ..Tab::default()
+        });
+        Fake {
+            browser,
+            written,
+            _open: open,
+        }
+    }
+
+    impl Fake {
+        /// The commands written since the last time.
+        fn said(&mut self) -> Vec<Value> {
+            self.browser.connection.send(None, "Test.mark", json!({}));
+            let mut said = Vec::new();
+            loop {
+                let bytes = self.written.recv_timeout(Duration::from_secs(10)).unwrap();
+                let command: Value = serde_json::from_slice(&bytes[..bytes.len() - 1]).unwrap();
+                if command["method"] == "Test.mark" {
+                    return said;
+                }
+                said.push(command);
+            }
+        }
+
+        fn event(&mut self, session: Option<&str>, method: &str, params: Value) {
+            self.browser.message_in(Incoming::Event {
+                session: session.map(str::to_string),
+                method: method.into(),
+                params,
+            });
+        }
+    }
+
+    /// Where among `said` the command is that goes to `session`.
+    fn at(said: &[Value], method: &str, session: &str) -> usize {
+        said.iter()
+            .position(|c| c["method"] == method && c["sessionId"] == session)
+            .unwrap_or_else(|| panic!("no {method} for {session} in {said:#?}"))
+    }
+
+    fn page(target: &str, opener: Option<&str>) -> Value {
+        let mut info = json!({ "targetId": target, "type": "page", "url": "" });
+        if let Some(opener) = opener {
+            info["openerId"] = opener.into();
+        }
+        info
+    }
+
+    #[test]
+    fn a_page_a_page_opens_is_listened_to_before_it_runs() {
+        let mut fake = fake();
+        fake.event(
+            None,
+            "Target.attachedToTarget",
+            json!({ "sessionId": "second", "targetInfo": page("two", Some("one")) }),
+        );
+        let said = fake.said();
+        assert!(
+            at(&said, "Page.enable", "second")
+                < at(&said, "Runtime.runIfWaitingForDebugger", "second")
+        );
+        assert_eq!(fake.browser.tabs.len(), 2);
+        assert_eq!(fake.browser.active, 1);
+    }
+
+    #[test]
+    fn a_new_tab_is_set_up_whichever_comes_first_its_name_or_its_page() {
+        for name_first in [false, true] {
+            let mut fake = fake();
+            fake.browser.new_tab();
+            let id = fake.said()[0]["id"].as_u64().unwrap();
+            let name = |fake: &mut Fake| {
+                fake.browser.answer(id, Ok(json!({ "targetId": "two" })));
+            };
+            let reach = |fake: &mut Fake| {
+                fake.event(
+                    None,
+                    "Target.attachedToTarget",
+                    json!({ "sessionId": "second", "targetInfo": page("two", None) }),
+                );
+            };
+            if name_first {
+                name(&mut fake);
+                reach(&mut fake);
+            } else {
+                reach(&mut fake);
+                name(&mut fake);
+            }
+            let said = fake.said();
+            at(&said, "Runtime.runIfWaitingForDebugger", "second");
+            at(&said, "Page.startScreencast", "second");
+            assert_eq!(fake.browser.tabs[1].session.as_deref(), Some("second"));
+        }
+    }
+
+    #[test]
+    fn a_page_is_set_up_again_after_a_crash() {
+        let mut fake = fake();
+        fake.browser.tabs[0].too_large = true;
+        fake.event(None, "Target.targetCrashed", json!({ "targetId": "one" }));
+        assert!(!fake.browser.tabs[0].too_large);
+        fake.said();
+        fake.event(
+            Some("first"),
+            "Inspector.targetReloadedAfterCrash",
+            json!({}),
+        );
+        let said = fake.said();
+        at(&said, "Page.enable", "first");
+        at(&said, "Emulation.setFocusEmulationEnabled", "first");
+        at(&said, "Page.startScreencast", "first");
+    }
+
+    #[test]
+    fn a_crashed_page_is_opened_again_at_its_whole_address() {
+        let mut fake = fake();
+        let address = format!("http://localhost/?q={}", "x".repeat(3 * TEXT));
+        fake.browser.open(&address);
+        assert_eq!(fake.browser.url().len(), TEXT);
+        fake.said();
+        fake.event(None, "Target.targetCrashed", json!({ "targetId": "one" }));
+        let said = fake.said();
+        assert_eq!(
+            said[at(&said, "Page.navigate", "first")]["params"]["url"],
+            address
+        );
+        // And by the user's asking, once it is left as it is.
+        fake.event(None, "Target.targetCrashed", json!({ "targetId": "one" }));
+        fake.said();
+        fake.browser.reload();
+        let said = fake.said();
+        assert_eq!(
+            said[at(&said, "Page.navigate", "first")]["params"]["url"],
+            address
+        );
+    }
+
+    #[test]
+    fn the_lines_of_a_message_stay_apart() {
+        let mut fake = fake();
+        fake.event(
+            Some("first"),
+            "Page.javascriptDialogOpening",
+            json!({ "type": "alert", "message": "first line\r\nsecond\tline" }),
+        );
+        assert_eq!(fake.browser.question(), Some("first line\nsecond line"));
+        let mut grid = CellGrid::new(100, 33);
+        fake.browser.draw(&mut grid);
+        let shown = te_gfx::raster::to_text(&grid);
+        let row = |words: &str| shown.lines().position(|l| l.contains(words)).unwrap();
+        assert_eq!(row("second line"), row("first line") + 1, "{shown}");
+        assert_eq!(clean("two\nlines"), "two lines");
+    }
+
+    #[test]
+    fn the_picture_is_looked_at_once_for_each_word_not_on_every_draw() {
+        let mut fake = fake();
+        let piece = TextBox {
+            x: 0.0,
+            y: 0.0,
+            width: 28.0,
+            height: 14.0,
+            text: "word".into(),
+            color: Rgba::BLACK,
+            kind: Kind::Text,
+        };
+        fake.browser.tabs[0].texts = Arc::new(vec![piece.clone()]);
+        fake.browser.tabs[0].frame = Some(Arc::new(Framebuffer::filled(200, 120, Rgba::WHITE)));
+        let mut grid = CellGrid::new(100, 33);
+        let looks = || crate::sharp::LOOKS.with(std::cell::Cell::get);
+        let before = looks();
+        fake.browser.draw(&mut grid);
+        fake.browser.draw(&mut grid);
+        assert_eq!(looks() - before, 1);
+        // New words are looked at.
+        fake.browser.tabs[0].texts = Arc::new(vec![piece]);
+        fake.browser.draw(&mut grid);
+        assert_eq!(looks() - before, 2);
     }
 }

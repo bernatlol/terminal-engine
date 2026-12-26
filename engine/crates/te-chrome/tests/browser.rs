@@ -133,6 +133,17 @@ const HUGE: &str = r##"<!doctype html><title>huge</title><h1>huge page</h1>
 const ASKING: &str = "<!doctype html><title>asking</title>\
 <script>setTimeout(()=>{for(;;)alert('again and again')},300)</script>";
 
+/// Two ways to open a page: one keeps a tie to this one, the other does not.
+const OPENING: &str = r##"<!doctype html><title>opening</title>
+<style>body{margin:0}button,a{position:absolute;left:0;width:300px;height:40px;display:block}
+a{top:60px;background:#ddd}button{top:0}</style>
+<button onclick="window.open('/at-once')">open</button>
+<a href="/at-once" target=_blank rel=noopener>open apart</a>"##;
+
+/// A page that asks as soon as it can.
+const AT_ONCE: &str = r"<!doctype html><title>at once</title>
+<script>alert('at once\nand again')</script>";
+
 /// Serves the pages of the tests, a thread for each connection.
 fn server() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
@@ -152,6 +163,10 @@ fn server() -> String {
                 let path = request.split(' ').nth(1).unwrap_or("/");
                 let (kind, body) = if path == "/" {
                     ("text/html", FORM.to_string())
+                } else if path == "/opening" {
+                    ("text/html", OPENING.to_string())
+                } else if path == "/at-once" {
+                    ("text/html", AT_ONCE.to_string())
                 } else if path == "/asking" {
                     ("text/html", ASKING.to_string())
                 } else if path == "/huge" {
@@ -427,7 +442,9 @@ fn a_video_plays_and_the_size_of_the_screen_is_followed() {
     let temp = folder("video");
     let video = temp.join("video.webm");
     let made = Command::new("ffmpeg")
-        .args(["-loglevel", "error", "-f", "lavfi", "-i"])
+        // Nothing to answer: it must not stop to ask.
+        .stdin(std::process::Stdio::null())
+        .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i"])
         .args(["testsrc2=size=320x240:rate=15", "-t", "3", "-c:v", "libvpx"])
         .arg(&video)
         .status();
@@ -680,6 +697,109 @@ fn a_page_that_never_stops_asking_can_be_closed() {
     until(&mut browser, "another page", |b| b.title() == "Other");
 }
 
+/// A page opened by another one asks before anything else could be said to it.
+#[test]
+fn a_page_that_asks_as_soon_as_it_is_opened_is_heard() {
+    let temp = folder("popup");
+    let Some(mut browser) = browser(&temp) else {
+        return;
+    };
+    let site = server();
+    browser.open(&format!("{site}/opening"));
+    until(&mut browser, "the page", |b| {
+        b.title() == "opening" && b.frame().is_some()
+    });
+    // With a tie to the page that opens it and without one, a few times each.
+    for y in [20, 80].repeat(3) {
+        click(&mut browser, 40, y);
+        until(&mut browser, "the question", |b| {
+            b.tabs() == 2 && b.question() == Some("at once\nand again")
+        });
+        press(&mut browser, Key::Enter);
+        until(&mut browser, "its answer", |b| b.question().is_none());
+        with(&mut browser, Key::Char('w'), true, false);
+        until(&mut browser, "the page again", |b| {
+            b.tabs() == 1 && b.title() == "opening" && b.frame().is_some()
+        });
+        thread::sleep(DOUBLE);
+    }
+}
+
+/// Every file in `folder` and below.
+#[cfg(target_os = "linux")]
+fn files(folder: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .flat_map(|e| match e.file_type() {
+            Ok(kind) if kind.is_dir() => files(&e.path()),
+            _ => vec![e.path()],
+        })
+        .collect()
+}
+
+/// A report of a crash names the pages that were open. None may stay in the user's folders.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_crash_leaves_no_report_in_the_user_s_folders() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = folder("reports");
+    let named = std::env::var_os("TE_BROWSER").map(PathBuf::from);
+    let Some(real) = named.or_else(te_chrome::find) else {
+        assert!(!required(), "no browser, and TE_REQUIRE_BROWSER is set");
+        say("skipped: no Edge, Chrome or Chromium here (TE_BROWSER names one)");
+        return;
+    };
+    // The browser, started with a home of its own to look through afterwards.
+    let home = temp.join("home");
+    std::fs::create_dir(&home).expect("a home");
+    let program = temp.join("browser-at-home");
+    std::fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\nexport HOME='{}'\nunset XDG_CONFIG_HOME\nexec '{}' \"$@\"\n",
+            home.display(),
+            real.display()
+        ),
+    )
+    .expect("written");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).expect("runnable");
+    let mut browser = loop {
+        let mut options = Options::new(program.clone(), as_written);
+        options.temp_dir = temp.clone();
+        match FullBrowser::launch(options, COLS, ROWS) {
+            // Another test was starting a program while this one was being written.
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {}
+            Err(e) if e.to_string().contains("sandbox") && !required() => {
+                say(&format!("skipped: the browser cannot start here: {e}"));
+                return;
+            }
+            Err(e) => panic!("the browser does not start: {e}"),
+            Ok(browser) => break browser,
+        }
+    };
+    let site = server();
+    browser.open(&format!("{site}/"));
+    until(&mut browser, "the page", |b| {
+        b.title() == "Form" && b.frame().is_some() && !b.is_loading()
+    });
+    browser.open("chrome://crash");
+    let start = Instant::now();
+    while !screen(&mut browser).contains("The page crashed") {
+        assert!(start.elapsed() < PATIENCE, "{}", screen(&mut browser));
+        thread::sleep(Duration::from_millis(50));
+    }
+    drop(browser);
+    let reports: Vec<PathBuf> = files(&home)
+        .into_iter()
+        .filter(|f| f.extension().is_some_and(|e| e == "dmp"))
+        .collect();
+    assert!(reports.is_empty(), "{reports:?}");
+}
+
 /// A stand-in for a browser that never answers: it leaves something in its temporary folder and says
 /// where that is.
 #[cfg(unix)]
@@ -697,8 +817,9 @@ fn starting_can_be_given_up_and_leaves_nothing_behind() {
     std::fs::write(
         &program,
         format!(
-            "#!/bin/sh\nmkdir \"$TMPDIR/left\"\necho \"$TMPDIR\" > '{0}.new'\nmv '{0}.new' '{0}'\n\
-             exec sleep 100\n",
+            "#!/bin/sh\nmkdir \"$TMPDIR/left\"\n\
+             printf '%s\\n' \"$TMPDIR\" \"$BREAKPAD_DUMP_LOCATION\" \"$CHROME_CONFIG_HOME\" > '{0}.new'\n\
+             mv '{0}.new' '{0}'\nexec sleep 100\n",
             said.display()
         ),
     )
@@ -721,8 +842,12 @@ fn starting_can_be_given_up_and_leaves_nothing_behind() {
     };
     assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
     assert!(start.elapsed() < Duration::from_secs(10));
+    // Its temporary folder, and where it is to put reports of crashes and its settings.
     let used = std::fs::read_to_string(&said).expect("where it was");
-    assert!(Path::new(used.trim()).starts_with(&temp), "{used}");
+    assert_eq!(used.lines().count(), 3, "{used}");
+    for folder in used.lines() {
+        assert!(Path::new(folder).starts_with(&temp), "{used}");
+    }
     assert_eq!(std::fs::read_dir(&temp).expect("the folder").count(), 0);
     std::fs::remove_dir(&temp).expect("empty");
 }

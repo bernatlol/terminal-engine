@@ -26,8 +26,18 @@ rules for a program that runs whatever a site sends.
   handles are named with `--remote-debugging-io-pipes` and also given as descriptors 3 and 4 of the C runtime,
   and only they and `NUL` are inherited.
 - **A new profile for each run**, `tern-browser-<process>-<random>` in the temporary folder, readable only by
-  its owner, and deleted at the end. The user's profile is never used, and nothing is kept between runs: no
-  history, bookmarks, cookies or passwords.
+  its owner, and deleted at the end. The user's profile is never used, and nothing is carried from one run to
+  the next: no history, bookmarks, cookies or passwords. If the folder cannot be deleted in 10 seconds (another
+  program holds a file of it), it is left and the next run deletes it.
+- **Reports of crashes go with the profile.** What a browser keeps about a crash holds the addresses of the
+  pages open then, and it puts it in the user's own folders, not in the profile, `--disable-breakpad` or not.
+  It is told to keep it inside the profile (`BREAKPAD_DUMP_LOCATION`, and `CHROME_CONFIG_HOME` for what Chrome
+  and Chromium on Linux keep beside the profile they are given). This has been checked with Chrome on Linux;
+  on Windows and macOS it has not.
+- **What can remain.** On Linux the browser uses, and makes if it is not there, the user's store of
+  certificates (`~/.pki/nssdb` or `~/.local/share/pki/nssdb`), which says nothing of what was visited. The
+  system may keep reports of its own of a program that crashed (Windows Error Reporting, the crash reporter of
+  macOS, core dumps on Linux), which the program does not turn off.
 - **Addresses never reach the command line of the browser**: it starts on an empty page and everything is
   opened over the pipe, so an address cannot pass for a switch. What is typed, in the address bar or after
   `tern web`, becomes an address by the rules of the light browser (ADR 015): words are searched at
@@ -40,15 +50,18 @@ rules for a program that runs whatever a site sends.
   Where the profile's path is short enough, the browser's temporary folder is inside it, so that what it leaves
   there when killed goes too.
 - **Its sandbox stays on.** `--no-sandbox` is never added. Where the sandbox cannot start (as root on Linux,
-  or where the system forbids it), the browser does not start and the program says why.
+  or where the system forbids it), the browser does not start. On Linux and macOS the program says why, from
+  what the browser wrote; on Windows it only says that the browser ended or did not answer.
 - **Only the command line.** `te-api` and the widgets do not use `te-chrome`: scripts cannot start it. A full
   browser reaches this computer and the local network as any browser does, without the limits of ADR 015, so
   `te.web.open(url, full=True)` and a full web view need the `browser` permission of DESIGN §5.14 first.
 
 ### The page on the screen
 
-- The browser sends a JPEG picture of the page when it changes (`Page.startScreencast`), and the next one only
-  after the last has been taken, so a slow terminal slows the browser down and nothing piles up.
+- The browser sends a JPEG picture of the page when it changes (`Page.startScreencast`). Each is acknowledged
+  as soon as it is read, and only the newest one waits to be drawn: a slow terminal misses pictures in between,
+  never the last, and nothing piles up. (Acknowledged only when drawn, the browser drops the ones it cannot
+  send and does not send the last one again.)
 - Where the terminal shows **real pictures**, they are used, at the size of the terminal's cells. Elsewhere the
   picture is drawn with characters (`--mode`, `mosaic` if not said).
 - **Sharp text.** Drawn with characters, the words of a page are too small to read, so they are read from the
@@ -62,6 +75,8 @@ rules for a program that runs whatever a site sends.
   in other ways, such as under a picture, may still show through. This is on unless `--no-sharp-text` or Alt+S
   turn it off. Only the page itself is read, not its frames. A page that holds more than one message of the
   protocol may carry (64 MiB) is shown without it: the answer is dropped as it comes and the browser goes on.
+  So that no page holds the screen, only what is on it is written, at most 20,000 boxes in view are looked at
+  and 1,000 things that cover others, those painted last.
 - **One column is 7 page pixels** and a row 14, about a letter of body text, so that lines of sharp text fit.
   Alt+= and Alt+- change it.
 - Keys and the mouse go to the page. The browser's own keys use Ctrl, Alt or function keys.
@@ -69,6 +84,8 @@ rules for a program that runs whatever a site sends.
 - A question of a page (`alert`, `confirm`, `prompt`) is shown marked as the page's, so that it cannot pass for
   the browser's. The keys that open, close and change tabs
   still work then, so a page that asks for ever can be closed. A link that asks for a new tab gets one; there are at most 20.
+  Every new page is held before it runs (`Target.setAutoAttach` with `waitForDebuggerOnStart`) until the
+  program listens to it, so that one that asks something at once is heard.
 
 ## Consequences
 

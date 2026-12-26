@@ -19,6 +19,10 @@ const LONGEST: usize = 1000;
 const SAMPLES: u32 = 48;
 /// Most things over a page that are remembered as hiding what is under them.
 const COVERS: usize = 1000;
+/// Most boxes in view that are looked at to know whether they are seen, of text and, apart, of fields
+/// and of things that may cover others. A page can hold any number of hidden ones, and looking at each
+/// takes time the screen waits for.
+const EXAMINED: usize = 5 * MOST;
 /// Elements looked at above one, to know whether it is seen.
 const DEPTH: usize = 256;
 /// The most the parts of a color may differ where nothing is drawn.
@@ -179,11 +183,12 @@ struct Snapshot<'a> {
     scroll: (f64, f64),
     /// Where the layout of each node is.
     places: HashMap<usize, usize>,
+    /// From left to right.
     covers: Vec<Cover>,
 }
 
 impl<'a> Snapshot<'a> {
-    fn new(snapshot: &'a Value) -> Self {
+    fn new(snapshot: &'a Value, view: (u32, u32)) -> Self {
         let document = &snapshot["documents"][0];
         let layout = &document["layout"];
         let places = layout["nodeIndex"]
@@ -207,7 +212,7 @@ impl<'a> Snapshot<'a> {
             places,
             covers: Vec::new(),
         };
-        page.covers = page.covers();
+        page.covers = page.covers(view);
         page
     }
 
@@ -296,50 +301,58 @@ impl<'a> Snapshot<'a> {
         (opacity >= 0.1).then_some(window)
     }
 
-    /// The boxes with a background of their own that are placed over the page.
-    fn covers(&self) -> Vec<Cover> {
-        let mut found = Vec::new();
+    /// The boxes with a background of their own that are placed over the page, in view. If there are
+    /// too many, the ones painted last are kept, which are over the most.
+    fn covers(&self, view: (u32, u32)) -> Vec<Cover> {
         let orders = &self.layout["paintOrders"];
-        for (&node, &place) in &self.places {
-            if found.len() == COVERS {
-                break;
-            }
-            let Some(order) = orders[place].as_i64() else {
-                continue;
-            };
-            let background = self.style(place, BACKGROUND);
-            if background.is_empty()
-                || alpha(background) < 0.9
-                || self.style(place, VISIBILITY) != "visible"
-                // The bounds of one that goes over several lines hold more than it covers.
-                || self.style(place, DISPLAY) == "inline"
-                || matches!(self.name(node), "HTML" | "BODY" | "#document")
-            {
-                continue;
-            }
-            // Only what is taken out of the flow of the page, or is inside of something that is.
-            let lifted = self.up(node).any(|n| {
-                self.places
-                    .get(&n)
-                    .is_some_and(|&p| !matches!(self.style(p, POSITION), "" | "static"))
-            });
-            if !lifted {
-                continue;
-            }
-            let Some(window) = self.window(node, false) else {
-                continue;
-            };
-            let (x, y, width, height) = self.bounds(place);
-            let area = Rect {
-                left: x.max(window.left),
-                top: y.max(window.top),
-                right: (x + width).min(window.right),
-                bottom: (y + height).min(window.bottom),
-            };
-            if area.left < area.right && area.top < area.bottom {
-                found.push(Cover { area, order, node });
-            }
-        }
+        // The cheap questions first, of every box.
+        let mut boxes: Vec<(i64, usize, usize)> = self
+            .places
+            .iter()
+            .filter_map(|(&node, &place)| {
+                let order = orders[place].as_i64()?;
+                let background = self.style(place, BACKGROUND);
+                let (x, y, width, height) = self.bounds(place);
+                let opaque = !background.is_empty()
+                    && alpha(background) >= 0.9
+                    && self.style(place, VISIBILITY) == "visible"
+                    // The bounds of one that goes over several lines hold more than it covers.
+                    && self.style(place, DISPLAY) != "inline"
+                    && !matches!(self.name(node), "HTML" | "BODY" | "#document");
+                (opaque && in_view(view, x, y, width, height)).then_some((order, node, place))
+            })
+            .collect();
+        boxes.sort_unstable_by(|a, b| b.cmp(a));
+        let mut found: Vec<Cover> = boxes
+            .into_iter()
+            .take(EXAMINED)
+            .filter_map(|(order, node, place)| {
+                // Only what is taken out of the flow of the page, or is inside of something that is.
+                let lifted = self.up(node).any(|n| {
+                    self.places
+                        .get(&n)
+                        .is_some_and(|&p| !matches!(self.style(p, POSITION), "" | "static"))
+                });
+                if !lifted {
+                    return None;
+                }
+                let window = self.window(node, false)?;
+                let (x, y, width, height) = self.bounds(place);
+                let area = Rect {
+                    left: x.max(window.left),
+                    top: y.max(window.top),
+                    right: (x + width).min(window.right),
+                    bottom: (y + height).min(window.bottom),
+                };
+                (area.left < area.right && area.top < area.bottom).then_some(Cover {
+                    area,
+                    order,
+                    node,
+                })
+            })
+            .take(COVERS)
+            .collect();
+        found.sort_by(|a, b| a.area.left.total_cmp(&b.area.left));
         found
     }
 
@@ -363,8 +376,9 @@ impl<'a> Snapshot<'a> {
                 || middle < window.top
                 || middle >= window.bottom
                 || self
-                    .holes(node, place, middle)
-                    .any(|(left, right)| center >= left && center < right)
+                    .holes(node, place, (center, center), middle)
+                    .iter()
+                    .any(|&(left, right)| center >= left && center < right)
             {
                 return;
             }
@@ -374,7 +388,10 @@ impl<'a> Snapshot<'a> {
         if middle < window.top || middle >= window.bottom {
             return;
         }
-        let holes: Vec<(f64, f64)> = self.holes(node, place, middle).collect();
+        let across = (piece.x, piece.x + piece.width);
+        let holes = self.holes(node, place, across, middle);
+        // The first hole that does not end before the character looked at: they only go right.
+        let mut next = 0;
         let total: u32 = piece.text.chars().map(|c| u32::from(char_width(c))).sum();
         let part = |columns: u32| f64::from(columns) / f64::from(total.max(1)) * piece.width;
         // Runs of characters that are seen: where each starts, in columns, and its text.
@@ -383,9 +400,12 @@ impl<'a> Snapshot<'a> {
         for c in piece.text.chars() {
             let size = u32::from(char_width(c));
             let at = piece.x + part(before) + part(size) / 2.0;
+            while holes.get(next).is_some_and(|&(_, right)| right <= at) {
+                next += 1;
+            }
             let shown = at >= window.left
                 && at < window.right
-                && !holes.iter().any(|&(left, right)| at >= left && at < right);
+                && holes.get(next).is_none_or(|&(left, _)| at < left);
             if !shown {
                 (open, hidden) = (false, true);
             } else if let Some((_, end, run)) = runs.last_mut().filter(|_| open) {
@@ -413,18 +433,44 @@ impl<'a> Snapshot<'a> {
         );
     }
 
-    /// The stretches of the row at height `y` that something covers, over what `node` writes.
-    fn holes(&self, node: usize, place: usize, y: f64) -> impl Iterator<Item = (f64, f64)> + '_ {
-        let order = self.layout["paintOrders"][place].as_i64();
-        self.covers
-            .iter()
-            .filter(move |cover| {
-                order.is_some_and(|order| cover.order > order)
-                    && y >= cover.area.top
-                    && y < cover.area.bottom
-                    && !self.up(node).any(|n| n == cover.node)
-            })
-            .map(|cover| (cover.area.left, cover.area.right))
+    /// The stretches of the row at height `y` that something covers, over what `node` writes between
+    /// `from` and `to`: from left to right, and apart from one another.
+    fn holes(&self, node: usize, place: usize, (from, to): (f64, f64), y: f64) -> Vec<(f64, f64)> {
+        let mut holes: Vec<(f64, f64)> = Vec::new();
+        let Some(order) = self.layout["paintOrders"][place].as_i64() else {
+            return holes;
+        };
+        // What the node is inside of, found once and only if something is where it is.
+        let mut around: Option<Vec<usize>> = None;
+        for cover in &self.covers {
+            let area = cover.area;
+            if area.left > to {
+                break;
+            }
+            if area.right <= from || cover.order <= order || y < area.top || y >= area.bottom {
+                continue;
+            }
+            let around = around.get_or_insert_with(|| {
+                let mut all: Vec<usize> = self.up(node).collect();
+                all.sort_unstable();
+                all
+            });
+            if around.binary_search(&cover.node).is_ok() {
+                continue;
+            }
+            match holes.last_mut() {
+                Some(last) if area.left <= last.1 => last.1 = last.1.max(area.right),
+                _ => holes.push((area.left, area.right)),
+            }
+            // Nothing of it is left to see.
+            if holes
+                .last()
+                .is_some_and(|&(left, right)| left <= from && right > to)
+            {
+                break;
+            }
+        }
+        holes
     }
 
     /// Whether the characters of what is at `place` are to be hidden, as those of a password are.
@@ -461,18 +507,21 @@ fn shown(written: impl Iterator<Item = char>, secret: bool, lines: bool) -> Stri
         .collect()
 }
 
+/// Whether any of a box is in a view of this size.
+fn in_view(view: (u32, u32), x: f64, y: f64, width: f64, height: f64) -> bool {
+    x + width > 0.0 && y + height > 0.0 && x < f64::from(view.0) && y < f64::from(view.1)
+}
+
 /// The pieces of text in the answer to `DOMSnapshot.captureSnapshot` that are seen in a view of this
 /// size. Only the page itself is read, not its frames.
 pub(crate) fn read(snapshot: &Value, view: (u32, u32)) -> Vec<TextBox> {
-    let page = Snapshot::new(snapshot);
+    let page = Snapshot::new(snapshot, view);
     let boxes = &snapshot["documents"][0]["textBoxes"];
     let count = boxes["layoutIndex"].as_array().map_or(0, Vec::len);
-    let in_view = |x: f64, y: f64, width: f64, height: f64| {
-        x + width > 0.0 && y + height > 0.0 && x < f64::from(view.0) && y < f64::from(view.1)
-    };
     // The text of a box is given as a place in that of its element, counted in UTF-16.
     let mut element: (u64, Vec<u16>) = (u64::MAX, Vec::new());
     let mut found = Vec::new();
+    let mut examined = 0;
     for i in 0..count {
         let Some(at) = boxes["layoutIndex"][i].as_u64() else {
             continue;
@@ -483,7 +532,7 @@ pub(crate) fn read(snapshot: &Value, view: (u32, u32)) -> Vec<TextBox> {
             number(bounds, 1) - page.scroll.1,
         );
         let (width, height) = (number(bounds, 2), number(bounds, 3));
-        if !in_view(x, y, width, height) {
+        if !in_view(view, x, y, width, height) {
             continue;
         }
         let place = at as usize;
@@ -523,7 +572,8 @@ pub(crate) fn read(snapshot: &Value, view: (u32, u32)) -> Vec<TextBox> {
             Some(node) => page.seen(piece, node, place, &mut found),
             None => found.push(piece),
         }
-        if found.len() >= MOST {
+        examined += 1;
+        if found.len() >= MOST || examined >= EXAMINED {
             break;
         }
     }
@@ -547,16 +597,20 @@ fn fields(page: &Snapshot, view: (u32, u32), found: &mut Vec<TextBox>) {
                 Some((usize::try_from(node.as_u64()?).ok()?, &data["value"][at]))
             })
     };
+    let mut examined = 0;
     let mut add = |node: usize, written: String, kind: Kind| {
         let Some(&place) = page.places.get(&node) else {
             return;
         };
         let (x, y, width, height) = page.bounds(place);
-        let seen =
-            x + width > 0.0 && y + height > 0.0 && x < f64::from(view.0) && y < f64::from(view.1);
-        if !seen || written.is_empty() || found.len() >= text_pieces + MOST {
+        if !in_view(view, x, y, width, height)
+            || written.is_empty()
+            || found.len() >= text_pieces + MOST
+            || examined >= EXAMINED
+        {
             return;
         }
+        examined += 1;
         // The label of a button is often among the text already.
         let there = found[..text_pieces]
             .iter()
@@ -646,7 +700,7 @@ fn fields(page: &Snapshot, view: (u32, u32), found: &mut Vec<TextBox>) {
             label.push_str(page.string(&page.nodes["nodeValue"][node]));
         }
     }
-    for option in chosen {
+    for option in chosen.into_iter().take(EXAMINED) {
         let Some(list) = page.up(option).find(|&n| page.name(n) == "SELECT") else {
             continue;
         };
@@ -663,9 +717,17 @@ fn fields(page: &Snapshot, view: (u32, u32), found: &mut Vec<TextBox>) {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times [`blank`] has been asked, to test that it is not on every draw.
+    pub(crate) static LOOKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// Whether the picture shows nothing where a piece of text is: then the text is not to be seen there,
 /// whatever the page says of it.
 pub(crate) fn blank(image: &Framebuffer, view: (u32, u32), piece: &TextBox) -> bool {
+    #[cfg(test)]
+    LOOKS.with(|looks| looks.set(looks.get() + 1));
     let across = f64::from(image.width()) / f64::from(view.0.max(1));
     let down = f64::from(image.height()) / f64::from(view.1.max(1));
     let left = (piece.x * across).floor().max(0.0) as i32;
@@ -692,18 +754,34 @@ pub(crate) fn blank(image: &Framebuffer, view: (u32, u32), piece: &TextBox) -> b
     range.is_some()
 }
 
-/// The lines of an area of several lines that are in sight, one piece for each row of the screen it
-/// takes, as wide as the area so that nothing of the small letters of the picture is left.
-fn area_lines(area: &TextBox, (skip, end): (usize, bool), across: f64, down: f64) -> Vec<TextBox> {
-    let width = (area.width / across).floor().max(1.0) as usize;
-    let rows = ((area.height / down).floor() as usize).clamp(1, 500);
+/// The lines of an area of several lines that are on a screen of `cols` by `rows` cells, one piece for
+/// each row it takes there, as wide as the area so that nothing of the small letters of the picture is
+/// left. An area may be any size: only what is on the screen is made.
+fn area_lines(
+    area: &TextBox,
+    (skip, end): (usize, bool),
+    (across, down): (f64, f64),
+    (cols, rows): (u16, u16),
+) -> Vec<TextBox> {
+    // Its width and height in cells, how many of them are left of and above the screen, and how many
+    // are on it.
+    let wide = (area.width / across).floor().max(1.0);
+    let off = (-area.x / across).floor().clamp(0.0, wide);
+    let width = (wide - off).min(f64::from(cols) + 1.0) as usize;
+    let tall = (area.height / down).floor().max(1.0);
+    let above = (-area.y / down).floor().clamp(0.0, tall);
+    let here = (tall - above).min(f64::from(rows) + 1.0) as usize;
+    if width == 0 || here == 0 {
+        return Vec::new();
+    }
+    let (wide, off_columns) = (wide as usize, off as usize);
     let mut lines = Vec::new();
     for written in area.text.split('\n') {
         let mut line = String::new();
         let mut used = 0;
         for c in written.chars() {
             let size = usize::from(char_width(c));
-            if used + size > width && used > 0 {
+            if used + size > wide && used > 0 {
                 // At the last space, if there is one.
                 let kept = line.rfind(' ').map(|space| line.split_off(space + 1));
                 lines.push(std::mem::replace(&mut line, kept.unwrap_or_default()));
@@ -714,17 +792,34 @@ fn area_lines(area: &TextBox, (skip, end): (usize, bool), across: f64, down: f64
         }
         lines.push(line);
     }
-    let most = lines.len().saturating_sub(rows);
+    let most = lines.len().saturating_sub(tall as usize);
     let first = if end { most } else { skip.min(most) };
-    let mut lines = lines.into_iter().skip(first);
-    (0..rows)
+    let mut lines = lines.into_iter().skip(first.saturating_add(above as usize));
+    (0..here)
         .map(|row| {
-            let mut text = lines.next().unwrap_or_default();
-            let used: usize = text.chars().map(|c| usize::from(char_width(c))).sum();
+            let line = lines.next().unwrap_or_default();
+            // The part of the line that is on the screen, filled with spaces to the area's edge.
+            let mut text = String::new();
+            let (mut at, mut used) = (0, 0);
+            for c in line.chars() {
+                let size = usize::from(char_width(c));
+                if at >= off_columns {
+                    if used + size > width {
+                        break;
+                    }
+                    text.push(c);
+                    used += size;
+                } else if at + size > off_columns {
+                    // A wide character half off the screen.
+                    text.push(' ');
+                    used += 1;
+                }
+                at += size;
+            }
             text.extend(std::iter::repeat_n(' ', width.saturating_sub(used)));
             TextBox {
-                x: area.x,
-                y: area.y + row as f64 * down,
+                x: area.x + off * across,
+                y: area.y + (above + row as f64) * down,
                 width: width as f64 * across,
                 height: down,
                 text,
@@ -807,10 +902,14 @@ pub(crate) fn draw(
     let areas: Vec<TextBox> = texts
         .iter()
         .filter_map(|t| match t.kind {
-            Kind::Area { skip, end } => Some(area_lines(t, (skip, end), across, down)),
+            Kind::Area { skip, end } => {
+                let screen = (shape.cols, shape.rows);
+                Some(area_lines(t, (skip, end), (across, down), screen))
+            }
             _ => None,
         })
         .flatten()
+        .take(MOST)
         .collect();
     let lines = texts
         .iter()
@@ -831,9 +930,10 @@ pub(crate) fn draw(
             let end = ((from + length) / size + 0.5).floor().max(0.0) as u16;
             first..end.min(most)
         };
+        let style = style(piece.color, back, depth);
         for row in cells(piece.y, piece.height, down, shape.rows) {
             for col in cells(piece.x, piece.width, across, shape.cols) {
-                write(grid, (col, shape.top + row), ' ', piece.color, back, depth);
+                write(grid, (col, shape.top + row), ' ', style);
             }
         }
     }
@@ -857,6 +957,7 @@ pub(crate) fn draw(
                 }
             }
             let total: u32 = piece.text.chars().map(|c| u32::from(char_width(c))).sum();
+            let style = style(piece.color, back, depth);
             let mut before = 0;
             for c in piece.text.chars() {
                 let size = i64::from(char_width(c));
@@ -875,14 +976,7 @@ pub(crate) fn draw(
                     for cell in col..col + size {
                         places.insert((cell as u16, shape.top + row), at);
                     }
-                    write(
-                        grid,
-                        (col as u16, shape.top + row),
-                        c,
-                        piece.color,
-                        back,
-                        depth,
-                    );
+                    write(grid, (col as u16, shape.top + row), c, style);
                 }
                 col += size;
                 before += size as u32;
@@ -895,15 +989,8 @@ pub(crate) fn draw(
     places
 }
 
-/// One character of a page, in its color over what is behind.
-fn write(
-    grid: &mut CellGrid,
-    (col, row): (u16, u16),
-    c: char,
-    color: Rgba,
-    behind: Rgba,
-    depth: ColorDepth,
-) {
+/// How the characters of a page are written, in their color over what is behind.
+fn style(color: Rgba, behind: Rgba, depth: ColorDepth) -> Style {
     let mut ink = color;
     // Ink too close to what is behind would not be read.
     if brightness(ink).abs_diff(brightness(behind)) < 90 {
@@ -913,11 +1000,15 @@ fn write(
             Rgba::WHITE
         };
     }
-    let style = Style {
+    Style {
         fg: cell_color(ink, depth),
         bg: cell_color(behind, depth),
         attrs: Attrs::NONE,
-    };
+    }
+}
+
+/// One character of a page.
+fn write(grid: &mut CellGrid, (col, row): (u16, u16), c: char, style: Style) {
     grid.set(col, row, Cell { ch: c, style });
     if char_width(c) == 2 {
         let ch = CONTINUATION;
@@ -1068,5 +1159,108 @@ mod tests {
         assert!(read(&json!({}), (800, 600)).is_empty());
         assert_eq!(color("rgba(4, 5, 6, 0.5)"), Some(Rgba::rgb(4, 5, 6)));
         assert_eq!(color("red"), None);
+    }
+
+    #[test]
+    fn a_huge_area_makes_only_what_is_on_the_screen() {
+        let area = |x, y, width, height, text: &str| TextBox {
+            x,
+            y,
+            width,
+            height,
+            text: text.into(),
+            color: Rgba::BLACK,
+            kind: Kind::Area {
+                skip: 0,
+                end: false,
+            },
+        };
+        // Cells of 7 by 14 pixels on a screen of 20 by 4.
+        let lines = |a: &TextBox| area_lines(a, (0, false), (7.0, 14.0), (20, 4));
+        let huge = lines(&area(0.0, 0.0, 70_000.0, 7_000.0, "hello"));
+        assert_eq!(huge.len(), 5);
+        assert_eq!(huge[0].text, format!("{:21}", "hello"));
+        assert!(huge.iter().all(|l| l.text.len() == 21));
+        // Scrolled far left and up: the rows and columns that are on the screen are still right.
+        let text = "0\n1\n2\n3\n4\nabcdefgh";
+        let moved = lines(&area(-21.0, -70.0, 70_000.0, 140_000.0, text));
+        assert_eq!(moved[0].text.trim_end(), "defgh");
+        assert_eq!((moved[0].x, moved[0].y), (0.0, 0.0));
+        // And one wholly off it makes nothing.
+        assert!(lines(&area(-700.0, 0.0, 70.0, 14.0, "gone")).is_empty());
+    }
+
+    /// A page of positioned boxes, each given as its bounds and its place in the order of painting,
+    /// and of lines of text under them.
+    fn covered(covers: &[([u32; 4], i64)], texts: &[[u32; 4]]) -> Value {
+        // One text node for all the lines, then a box for each cover.
+        let mut styles = vec![json!([1, 2, 3, 3, 4, 3, 3, 5])];
+        let mut bounds = vec![json!([0, 0, 700, 420])];
+        let mut orders = vec![json!(1)];
+        for (area, order) in covers {
+            styles.push(json!([1, 2, 3, 3, 6, 3, 3, 7]));
+            bounds.push(json!(area));
+            orders.push(json!(order));
+        }
+        let nodes: Vec<usize> = (0..styles.len()).collect();
+        let text = vec![0; styles.len()];
+        let all = vec![0; texts.len()];
+        let length = vec![4; texts.len()];
+        json!({
+            "strings": [
+                "word", "rgb(0, 0, 0)", "visible", "", "rgba(0, 0, 0, 0)", "static",
+                "rgb(255, 255, 255)", "absolute"
+            ],
+            "documents": [{
+                "layout": {
+                    "nodeIndex": nodes, "text": text, "styles": styles, "bounds": bounds,
+                    "paintOrders": orders,
+                },
+                "textBoxes": {
+                    "layoutIndex": all.clone(), "bounds": texts, "start": all, "length": length,
+                },
+            }],
+        })
+    }
+
+    #[test]
+    fn only_so_many_boxes_are_looked_at() {
+        // As many lines under a cover as are looked at, then one that would be seen.
+        let mut texts = vec![[0, 0, 28, 14]; EXAMINED];
+        texts.push([0, 100, 28, 14]);
+        let page = covered(&[([0, 0, 100, 20], 2)], &texts);
+        assert!(read(&page, (700, 420)).is_empty());
+        texts.remove(0);
+        let page = covered(&[([0, 0, 100, 20], 2)], &texts);
+        assert_eq!(read(&page, (700, 420)).len(), 1);
+    }
+
+    #[test]
+    fn of_too_many_covers_those_painted_last_are_kept() {
+        // Far more than are kept: the one over the text is painted after all the others.
+        let mut covers = vec![([300, 300, 10, 10], 2); 3 * COVERS];
+        // Out of view, so not counted, though painted later still.
+        covers.extend(vec![([0, 5000, 10, 10], 9); COVERS]);
+        covers.insert(COVERS, ([0, 0, 100, 20], 3));
+        let page = covered(&covers, &[[0, 0, 28, 14], [0, 100, 28, 14]]);
+        let seen = read(&page, (700, 420));
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].y, 100.0);
+    }
+
+    #[test]
+    fn covers_that_overlap_hide_all_that_is_under_any_of_them() {
+        // "word" in 40 pixels, with a middle for each letter at 5, 15, 25 and 35.
+        let covers = [
+            ([20, 0, 8, 20], 2),
+            ([0, 0, 2, 20], 2),
+            ([22, 0, 15, 20], 2),
+        ];
+        let page = covered(&covers, &[[0, 0, 40, 14]]);
+        let seen: Vec<String> = read(&page, (700, 420))
+            .into_iter()
+            .map(|t| t.text)
+            .collect();
+        assert_eq!(seen, ["wo"]);
     }
 }
