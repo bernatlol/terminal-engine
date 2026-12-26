@@ -115,7 +115,9 @@ The whole package is refused, and nothing written, for: a symbolic link; a submo
 `..`, a backslash, a colon or another character or device name that Windows does not allow, one ending in a dot
 or space, one with characters that are not seen; a `.git` (or `git~1`) anywhere; two names that differ at most
 in capital letters; more than 30 folders deep, more than 2000 files, a file over 16 MB or more than 64 MB in
-all; or more than 128 MB to download. A tree made to expand without end is stopped by these counts and by
+all; more than 128 MB to download; or a commit, tree or file of more than 128 MB to read, which is what git
+may load in one piece (`GIT_ALLOC_LIMIT`, with one thread and a small cache: it bounds each piece that git
+holds, not their sum, which the system does not let `tern` limit in the same way everywhere). A tree made to expand without end is stopped by these counts and by
 time limits, and git is ended with the programs it started. Ctrl+C ends it so, and on Unix SIGTERM, SIGHUP
 (a closed terminal) and SIGQUIT do too, and the temporary folder is removed; SIGKILL leaves both behind.
 

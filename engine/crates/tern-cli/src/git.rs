@@ -22,6 +22,10 @@ pub const MOST_DOWNLOADED: u64 = 128 << 20;
 const LONGEST: Duration = Duration::from_secs(600);
 /// Longest that git may take to read what it already has: a tree made to expand without end.
 const LONGEST_LOCAL: Duration = Duration::from_secs(60);
+/// Largest single piece of memory that git may take: the whole of a commit, a tree or a file. A
+/// commit with an endless message is a few hundred kilobytes to download and hundreds of
+/// megabytes to read.
+const MOST_ALLOCATED: &str = "128m";
 /// How much of what git complains of is kept.
 const KEPT_ERRORS: usize = 4096;
 
@@ -252,6 +256,7 @@ impl Git {
             .env("GIT_ALLOW_PROTOCOL", "https:ssh")
             .env("GIT_PROTOCOL_FROM_USER", "0")
             .env("GIT_NO_REPLACE_OBJECTS", "1")
+            .env("GIT_ALLOC_LIMIT", MOST_ALLOCATED)
             // Nothing is asked: not by git, not by ssh, not in a window of a password manager.
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_ASKPASS", "")
@@ -276,6 +281,9 @@ impl Git {
             // Kept as the pack it came in, which only grows as it arrives.
             "fetch.unpackLimit=1",
             "core.bigFileThreshold=16m",
+            // Each thread, and each object kept to apply a delta to, may take its own memory.
+            "pack.threads=1",
+            "core.deltaBaseCacheLimit=32m",
             "http.lowSpeedLimit=1000",
             "http.lowSpeedTime=60",
         ] {
@@ -305,7 +313,10 @@ impl Git {
         }
         let complaint = String::from_utf8_lossy(&done.errors);
         let complaint = complaint.trim();
-        Err(if complaint.is_empty() {
+        Err(if complaint.contains("over limit") {
+            "the repository has a commit, a tree or a file too large to read (more than 128 MB)"
+                .to_string()
+        } else if complaint.is_empty() {
             format!("git failed ({})", done.status)
         } else {
             format!("git failed:\n{}", crate::packages::clean(complaint))

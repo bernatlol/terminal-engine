@@ -10,6 +10,8 @@ use std::process::{Command, Output, Stdio};
 const SSH: &str = r#"#!/bin/sh
 for last; do :; done
 echo "$last" >> "$TERN_TEST_REPOS/asked.log"
+# The server is another machine: what `tern` tells its own git does not reach it.
+unset GIT_ALLOC_LIMIT
 path=${last#git-upload-pack \'}
 path=${path%\'}
 exec git upload-pack "$TERN_TEST_REPOS$path"
@@ -659,6 +661,23 @@ fn a_repository_that_is_too_large_is_refused() {
     fails(
         &world.tern(&project, &["add", &url("bomb.git")]),
         "too many files",
+    );
+    nothing_added(&project);
+}
+
+/// A commit message is a few hundred kilobytes to download and as long as it likes to read.
+#[test]
+fn a_commit_too_large_to_read_is_refused() {
+    let world = World::new("memory");
+    world.package("p.git", "p", "first");
+    let tree = world.git("p.git", &["rev-parse", "HEAD^{tree}"]);
+    let message = "a".repeat(140 << 20);
+    let commit = world.git_with("p.git", &["commit-tree", &tree, "-F", "-"], &message);
+    world.git("p.git", &["update-ref", "refs/heads/main", &commit]);
+    let project = world.project("game", "", "");
+    fails(
+        &world.tern(&project, &["add", &url("p.git")]),
+        "too large to read",
     );
     nothing_added(&project);
 }
