@@ -7,7 +7,7 @@
 
 use super::Vm;
 use super::error::{VmResult, type_error};
-use super::hash::{Cut, HashError, hash_slice, hash_tuple};
+use super::hash::{Cut, HashError};
 use super::object::Object;
 use super::ops::{DEPTH_LIMIT, too_deep};
 use super::set::{Probe, Step};
@@ -66,9 +66,9 @@ impl Vm {
         Ok(
             hashes?.map(|hashes| match (slice, self.heap.object(value)) {
                 (false, Some(Object::Tuple(tuple))) => {
-                    self.heap.keep_hash(tuple, hash_tuple(hashes))
+                    self.heap.keep_hash(tuple, self.heap.hash_tuple(hashes))
                 }
-                _ => hash_slice(hashes),
+                _ => self.heap.hash_slice(hashes),
             }),
         )
     }
@@ -87,7 +87,7 @@ impl Vm {
         let hashes = self.hash_items(items);
         self.hash_depth -= 1;
         self.roots.truncate(roots);
-        Ok(hashes?.map(hash_tuple))
+        Ok(hashes?.map(|hashes| self.heap.hash_tuple(hashes)))
     }
 
     fn hash_items(&mut self, items: Vec<Value>) -> VmResult<Result<Vec<u64>, HashError>> {

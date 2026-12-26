@@ -9,7 +9,7 @@
 
 use hashbrown::HashTable;
 
-use super::hash::Cut;
+use super::hash::{Cut, mix_with, process_secret};
 use super::heap::Heap;
 use super::value::Value;
 
@@ -50,9 +50,11 @@ pub struct Dict {
     pub(crate) version: u64,
 }
 
-/// Python hashes of small integers are the integers themselves; the table needs them spread out.
+/// Where the table keeps a hash. The hashes of small integers are the integers themselves, which
+/// need spreading out, and anyone can choose them: the place is mixed with a secret of the process.
+/// Nothing sees it, since a dictionary is walked in the order of its insertions.
 fn spread(hash: u64) -> u64 {
-    hash.wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(26)
+    mix_with(hash, process_secret())
 }
 
 impl Dict {
@@ -261,5 +263,24 @@ mod tests {
         }
         assert_eq!(dict.len(), 10);
         assert!(dict.entries.len() <= 42, "{} entries", dict.entries.len());
+    }
+
+    #[test]
+    fn numbers_chosen_to_share_a_place_in_the_table_do_not() {
+        // The table takes the place from the low bits and a tag from the top seven. These integers
+        // agree in both under a multiplication that anyone can undo.
+        const GOLDEN: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut inverse: u64 = 1;
+        for _ in 0..6 {
+            inverse = inverse.wrapping_mul(2u64.wrapping_sub(GOLDEN.wrapping_mul(inverse)));
+        }
+        let chosen: Vec<u64> = (0u64..)
+            .map(|i| (i << 20).rotate_right(26).wrapping_mul(inverse))
+            .filter(|&hash| hash < (1 << 61))
+            .take(1000)
+            .collect();
+        let places: std::collections::HashSet<u64> =
+            chosen.iter().map(|&hash| spread(hash) & 0xfffff).collect();
+        assert!(places.len() > 900, "{} places", places.len());
     }
 }

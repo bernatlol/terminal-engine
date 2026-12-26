@@ -49,6 +49,13 @@ Tern **is a subset of Python 3**, with the same behavior, plus a game runtime.
 
 The engine types (`vec2`, `vec3`, `color`, nodes…) live in the `te` module; they are not built-ins.
 
+As in CPython, the hash of a `str` is keyed with a number that each process draws for itself, so that nobody
+can choose keys that all collide: the order of a set of strings differs from run to run. A run that has to be
+repeatable (headless, or with `--seed`, of a program whose `tern.toml` does not ask for the network) uses a
+fixed key instead. Numbers, tuples and frozensets hash as in CPython, except in a program that asks for the
+network: there tuples, slices and frozensets are mixed with a secret too, since what is in them may come from
+somebody else.
+
 Two more differences from CPython, both in corners:
 
 - A NaN is a value and not an object of its own: `float("nan") is float("nan")` is `True`, so sets,

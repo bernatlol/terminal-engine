@@ -48,7 +48,7 @@ pub struct RunArgs {
     /// Keys of a headless run, as "10:space,20:+right,60:-right,65:ctrl+s,70:click@12,8"
     #[arg(long, value_name = "SPEC")]
     keys: Option<String>,
-    /// The seed of `random` (0 in headless runs)
+    /// The seed of `random`, and of the hash of text without the network (0 in headless runs)
     #[arg(long, value_name = "N")]
     seed: Option<u64>,
     /// Do not reload files that change

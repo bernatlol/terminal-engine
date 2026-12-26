@@ -1,8 +1,11 @@
 //! `hash()` and the equality used by dictionaries and sets. Numbers and tuples hash as in CPython, which
-//! fixes the order of the sets that hold them.
+//! fixes the order of the sets that hold them. Text hashes with a key, as in CPython: keys that come
+//! from somebody else could otherwise all be given one hash, and every look-up would walk them all.
 
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::hash::{BuildHasher, RandomState};
+use std::sync::OnceLock;
 
 use super::dict::DictKind;
 use super::heap::Heap;
@@ -76,18 +79,83 @@ pub fn hash_float(value: f64) -> u64 {
     }
 }
 
-pub fn hash_str(text: &str) -> u64 {
-    const K: u64 = 0x51_7c_c1_b7_27_22_0a_95;
-    let mut hash = text.len() as u64;
+/// Two words that nobody outside the process knows, the same for as long as it lives.
+pub(super) fn process_secret() -> [u64; 2] {
+    static SECRET: OnceLock<[u64; 2]> = OnceLock::new();
+    *SECRET.get_or_init(|| {
+        let state = RandomState::new();
+        [state.hash_one(1_u8), state.hash_one(2_u8)]
+    })
+}
+
+/// Mixes a word with a secret: who does not know it cannot tell which words come out alike.
+pub(super) fn mix_with(word: u64, secret: [u64; 2]) -> u64 {
+    let product = u128::from(word ^ secret[0]) * u128::from(secret[1] | 1);
+    product as u64 ^ (product >> 64) as u64
+}
+
+/// What the hashes of a machine depend on besides the values.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Secrets {
+    /// The key of the hash of text.
+    text: [u64; 2],
+    /// What the hashes of the items of tuples, slices and frozensets are mixed with, if they are.
+    items: Option<[u64; 2]>,
+}
+
+impl Secrets {
+    pub(super) fn of_process() -> Secrets {
+        Secrets {
+            text: process_secret(),
+            items: None,
+        }
+    }
+}
+
+/// SipHash-1-3 of the bytes, which CPython uses for text too. The empty text hashes to 0, as there.
+pub fn hash_str(key: [u64; 2], text: &str) -> u64 {
+    if text.is_empty() {
+        return 0;
+    }
+    let mut v = [
+        key[0] ^ 0x736f_6d65_7073_6575,
+        key[1] ^ 0x646f_7261_6e64_6f6d,
+        key[0] ^ 0x6c79_6765_6e65_7261,
+        key[1] ^ 0x7465_6462_7974_6573,
+    ];
+    let round = |v: &mut [u64; 4]| {
+        v[0] = v[0].wrapping_add(v[1]);
+        v[1] = v[1].rotate_left(13) ^ v[0];
+        v[0] = v[0].rotate_left(32);
+        v[2] = v[2].wrapping_add(v[3]);
+        v[3] = v[3].rotate_left(16) ^ v[2];
+        v[0] = v[0].wrapping_add(v[3]);
+        v[3] = v[3].rotate_left(21) ^ v[0];
+        v[2] = v[2].wrapping_add(v[1]);
+        v[1] = v[1].rotate_left(17) ^ v[2];
+        v[2] = v[2].rotate_left(32);
+    };
+    let take = |v: &mut [u64; 4], word: u64| {
+        v[3] ^= word;
+        round(v);
+        v[0] ^= word;
+    };
     let mut chunks = text.as_bytes().chunks_exact(8);
     for chunk in &mut chunks {
-        let word = u64::from_le_bytes(chunk.try_into().expect("8 bytes"));
-        hash = (hash.rotate_left(5) ^ word).wrapping_mul(K);
+        take(
+            &mut v,
+            u64::from_le_bytes(chunk.try_into().expect("8 bytes")),
+        );
     }
-    for &byte in chunks.remainder() {
-        hash = (hash.rotate_left(5) ^ u64::from(byte)).wrapping_mul(K);
+    let mut last = [0; 8];
+    last[..chunks.remainder().len()].copy_from_slice(chunks.remainder());
+    last[7] = text.len() as u8;
+    take(&mut v, u64::from_le_bytes(last));
+    v[2] ^= 0xff;
+    for _ in 0..3 {
+        round(&mut v);
     }
-    hash
+    not_minus_one(v[0] ^ v[1] ^ v[2] ^ v[3], -2_i64 as u64)
 }
 
 const PRIME_1: u64 = 11_400_714_785_074_694_791;
@@ -129,16 +197,6 @@ fn combine_unordered(hashes: impl ExactSizeIterator<Item = u64>) -> u64 {
 
 const NONE_HASH: u64 = 0xfca8_6420;
 
-/// The hash of a tuple from those of its items.
-pub fn hash_tuple(items: Vec<u64>) -> u64 {
-    combine(items.into_iter())
-}
-
-/// The hash of a slice from those of its parts.
-pub fn hash_slice(parts: Vec<u64>) -> u64 {
-    not_minus_one(mix(parts.into_iter()), 1_546_275_796)
-}
-
 /// The hash kept in `cache`, computed the first time.
 fn cached(cache: &Cell<u64>, compute: impl FnOnce() -> u64) -> u64 {
     let mut hash = cache.get();
@@ -171,7 +229,41 @@ pub fn int_equals_float(i: i64, f: f64) -> bool {
     f.fract() == 0.0 && f >= -(2f64.powi(63)) && f < 2f64.powi(63) && f as i64 == i
 }
 
+impl super::Vm {
+    /// Makes text hash the same in every run, so that a set of strings has one order: a host that
+    /// records or tests games does. Without it the key is one that each process draws for itself.
+    /// Call it before the machine runs anything.
+    pub fn set_hash_seed(&mut self, seed: u64) {
+        self.heap.secrets.text = [seed, 0];
+    }
+
+    /// For a program that takes data from others: tuples, slices and frozensets then hash with a
+    /// secret of the process too, and so not as in CPython. Call it before the machine runs
+    /// anything.
+    pub fn salt_tuple_hashes(&mut self) {
+        self.heap.secrets.items = Some(process_secret());
+    }
+}
+
 impl Heap {
+    fn salted(&self, hash: u64) -> u64 {
+        match self.secrets.items {
+            Some(secret) => mix_with(hash, secret),
+            None => hash,
+        }
+    }
+
+    /// The hash of a tuple from those of its items.
+    pub(super) fn hash_tuple(&self, items: Vec<u64>) -> u64 {
+        combine(items.into_iter().map(|hash| self.salted(hash)))
+    }
+
+    /// The hash of a slice from those of its parts.
+    pub(super) fn hash_slice(&self, parts: Vec<u64>) -> u64 {
+        let parts = parts.into_iter().map(|hash| self.salted(hash));
+        not_minus_one(mix(parts), 1_546_275_796)
+    }
+
     /// `hash(value)`, or why there is none.
     pub fn hash(&self, value: Value) -> Result<u64, HashError> {
         self.hash_at(value, 0)
@@ -189,7 +281,7 @@ impl Heap {
             Value::Undefined => 0,
             Value::Native(native) => std::ptr::from_ref(native) as u64 >> 4,
             Value::Obj(r) => match self.get(r) {
-                Object::Str(s) => cached(&s.hash, || hash_str(&s.text())),
+                Object::Str(s) => cached(&s.hash, || hash_str(self.secrets.text, &s.text())),
                 // Kept once computed, as CPython does: a tuple that holds the same tuple twice,
                 // many levels deep, would take for ever otherwise.
                 Object::Tuple(tuple) if self.keys_by_class(tuple) => {
@@ -199,7 +291,7 @@ impl Heap {
                     0 => {
                         let hashes: Result<Vec<u64>, _> =
                             tuple.iter().map(|&v| self.hash_at(v, depth + 1)).collect();
-                        self.keep_hash(tuple, hash_tuple(hashes?))
+                        self.keep_hash(tuple, self.hash_tuple(hashes?))
                     }
                     _ if depth + tuple.height.get() > DEPTH_LIMIT => {
                         return Err(HashError::TooDeep);
@@ -222,7 +314,8 @@ impl Heap {
                     combine([hash_int(length as i64), start, step].into_iter())
                 }
                 Object::Set(set) if set.frozen => cached(&set.hash, || {
-                    combine_unordered(set.hashed_keys().into_iter().map(|(hash, _)| hash))
+                    let members = set.hashed_keys().into_iter();
+                    combine_unordered(members.map(|(hash, _)| self.salted(hash)))
                 }),
                 Object::List(_) => return Err(HashError::Unhashable("list".into())),
                 Object::Dict(dict) => {
@@ -260,7 +353,7 @@ impl Heap {
                 Object::Slice(parts) => {
                     let hashes: Result<Vec<u64>, _> =
                         parts.iter().map(|&v| self.hash_at(v, depth + 1)).collect();
-                    hash_slice(hashes?)
+                    self.hash_slice(hashes?)
                 }
                 Object::Instance(_) => return Err(HashError::NeedsMachine),
                 // Two of these are equal when they are the same method of the same object, so
@@ -442,5 +535,29 @@ impl Heap {
             }
         }
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hash_str;
+
+    #[test]
+    fn text_hashes_as_cpython_does_with_the_key_of_zeros() {
+        // `PYTHONHASHSEED=0 python3 -c "print(hash('a'.encode()))"`, and so on
+        for (text, hash) in [
+            ("a", 4644417185603328019),
+            ("abc", -4594863902769663758),
+            ("1234567", -6684075128579576191),
+            ("12345678", 3785724242978802311),
+            ("123456789", 1133797698992234447),
+            (
+                "hello, world, this is longer than two words",
+                7953833494617412682,
+            ),
+            ("é€𝄞", -1845345334068271710),
+        ] {
+            assert_eq!(hash_str([0, 0], text) as i64, hash, "{text:?}");
+        }
     }
 }
