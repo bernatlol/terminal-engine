@@ -1,7 +1,7 @@
 //! `tern build`: packs a project into a `.ternpak` and into a standalone program, which is this
 //! runtime with the pak at its end (`docs/decisions/025-standalone-builds.md`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 use std::fs::File;
 use std::io::{self, Cursor, Read, Write};
@@ -57,11 +57,16 @@ const NOT_THE_GAME: &[(&str, &str)] = &[
     ("saves", "saved games"),
     ("target", "build output"),
 ];
+/// Those of them that a game may write into: they go in without what they hold.
+const KEPT_EMPTY: &[&str] = &["out", "logs", "saves"];
 
 /// What goes in and what stays out.
 struct Contents {
     /// By the name in the pak.
     files: BTreeMap<String, PathBuf>,
+    /// The folders that hold none of those files and are to be in the game all the same: one that a
+    /// game writes into must be there.
+    empty: BTreeSet<String>,
     /// Names (folders end in `/`) and why.
     left_out: Vec<(String, &'static str)>,
 }
@@ -254,6 +259,9 @@ impl Walk<'_> {
                 name.clone()
             };
             if let Some(why) = why_left_out(&name, &path, is_dir, self.exclude) {
+                if is_dir && KEPT_EMPTY.iter().any(|f| f.eq_ignore_ascii_case(&name)) {
+                    self.empty_folder(&name)?;
+                }
                 self.found.left_out.push((label, why));
                 continue;
             }
@@ -282,9 +290,14 @@ impl Walk<'_> {
                         .left_out
                         .push((label, "a link to a folder above"));
                 } else {
+                    let into = self.out != self.root && real.starts_with(&self.out);
+                    let before = (self.found.files.len(), self.found.empty.len());
                     self.open.push(real);
                     self.folder(&path, &format!("{name}/"))?;
                     self.open.pop();
+                    if !into && before == (self.found.files.len(), self.found.empty.len()) {
+                        self.empty_folder(&name)?;
+                    }
                 }
             } else if metadata.is_file() {
                 self.file(name, path, &real, metadata.len())?;
@@ -338,13 +351,31 @@ impl Walk<'_> {
         if self.total > MAX_TOTAL {
             return Err("the files take more than 2 GB".to_string());
         }
-        self.names += name.len();
+        let length = name.len();
+        self.found.files.insert(name, path);
+        self.count(length)
+    }
+
+    /// A folder to be in the game with nothing in it. One whose name a pak cannot have is let go:
+    /// no file of the game is lost with it.
+    fn empty_folder(&mut self, name: &str) -> Result<(), String> {
+        if check_name(name).is_err() || !self.found.empty.insert(name.to_string()) {
+            return Ok(());
+        }
+        // In the pak it ends in `/`.
+        self.count(name.len() + 1)
+    }
+
+    /// Holds what was added to the limits of a pak, which has the note of the build besides.
+    fn count(&mut self, name: usize) -> Result<(), String> {
+        self.names += name;
         if self.names > MAX_NAMES - BUILD_INFO.len() {
             return Err("the names of the files take more than 2 MB (--exclude some)".to_string());
         }
-        self.found.files.insert(name, path);
-        if self.found.files.len() >= MAX_FILES {
-            return Err(format!("more than {MAX_FILES} files (--exclude some)"));
+        if self.found.files.len() + self.found.empty.len() >= MAX_FILES {
+            return Err(format!(
+                "more than {MAX_FILES} files and empty folders (--exclude some)"
+            ));
         }
         Ok(())
     }
@@ -363,7 +394,7 @@ fn twins<'a>(names: impl Iterator<Item = &'a String>) -> Option<(&'a str, &'a st
 
 /// A name for the files to write, from the name of the game.
 fn file_name(name: &str) -> String {
-    let clean: String = name
+    let mut clean: String = name
         .chars()
         .map(|c| {
             if c.is_control() || r#"/\<>:"|?*"#.contains(c) {
@@ -374,13 +405,20 @@ fn file_name(name: &str) -> String {
         })
         .take(100)
         .collect();
+    // Systems count the bytes of a file name, and take some 250: room is left for what is added.
+    while clean.len() > 200 {
+        clean.pop();
+    }
     let clean = clean.trim_matches([' ', '.']);
     if clean.is_empty() {
         "game".to_string()
-    } else if check_name(clean).is_err() {
+    } else if check_name(clean).is_ok() {
+        clean.to_string()
+    } else if check_name(&format!("{clean}_")).is_ok() {
         format!("{clean}_")
     } else {
-        clean.to_string()
+        // A device with an ending, as `con.old`, is one whatever follows.
+        format!("_{clean}")
     }
 }
 
@@ -518,6 +556,7 @@ fn build(args: &BuildArgs) -> Result<(), String> {
         open: vec![root.clone()],
         found: Contents {
             files: BTreeMap::new(),
+            empty: BTreeSet::new(),
             left_out: Vec::new(),
         },
         total: 0,
@@ -609,6 +648,9 @@ fn build(args: &BuildArgs) -> Result<(), String> {
     pak.add(BUILD_INFO, build_info(&name).as_bytes())
         .map_err(fail)?;
     out_line(format_args!("Packing {name}"));
+    for name in &found.empty {
+        pak.add_folder(name).map_err(fail)?;
+    }
     let mut unpacked = 0;
     for (name, path) in &found.files {
         let bytes =
@@ -747,6 +789,8 @@ mod tests {
         assert_eq!(file_name("../a:b?"), "_a_b_");
         assert_eq!(file_name(" . "), "game");
         assert_eq!(file_name("con"), "con_");
+        assert_eq!(file_name("con.old"), "_con.old");
+        assert_eq!(file_name(&"界".repeat(100)), "界".repeat(66));
         assert_eq!(file_name("Niño"), "Niño");
     }
 }

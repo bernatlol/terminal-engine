@@ -42,6 +42,9 @@ Every file of the project, except:
 - links that lead outside the project, and links to something left out. The rules apply to where a file
   really is, through links to folders too.
 
+A folder with nothing to pack is in the game all the same, empty, and so are `saves`, `logs` and `out`
+without what they hold: a game can write into them as it does in the project.
+
 Capital letters do not matter in any of this, on any system. More is left out with `--exclude` or in
 `tern.toml`:
 
