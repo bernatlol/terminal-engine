@@ -237,6 +237,8 @@ pub struct Vm {
     apart: Vec<(&'static str, Value)>,
     /// Where the files of the program that scripts import are.
     import_roots: Vec<std::path::PathBuf>,
+    /// The `packages` folder of the project, looked in after the standard library.
+    packages_root: Option<std::path::PathBuf>,
     /// `sys.stdin`, `stdout` and `stderr` as they were made.
     standard_streams: [Value; 3],
     /// `sys.argv`, when the host or [`Vm::run`] set it.
@@ -313,6 +315,7 @@ impl Vm {
             sys_modules: Value::None,
             apart: Vec::new(),
             import_roots: Vec::new(),
+            packages_root: None,
             standard_streams: [Value::None; 3],
             argv: None,
             random_seed: None,

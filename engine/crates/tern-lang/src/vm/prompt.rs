@@ -80,7 +80,7 @@ impl Vm {
         if importing {
             let mut names: Vec<String> = stdlib::names().map(str::to_string).collect();
             names.extend(self.native_modules.iter().map(|(n, _)| n.to_string()));
-            for folder in &self.import_roots {
+            for folder in self.import_roots.iter().chain(&self.packages_root) {
                 let folder = if folder.as_os_str().is_empty() {
                     std::path::Path::new(".")
                 } else {

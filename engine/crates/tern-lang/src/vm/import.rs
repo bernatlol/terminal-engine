@@ -57,17 +57,19 @@ fn module_file(folder: &Path, name: &str) -> Option<SourceModule> {
 }
 
 impl Vm {
-    /// Sets where the files that scripts import are looked for, in this order: the folder of the
-    /// script, the folder of the project and its `packages` folder. Without this a script can only
-    /// import the standard library and the native modules. An empty path is the current folder.
+    /// Sets where the files that scripts import are looked for: the folder of the script and the
+    /// folder of the project, before the standard library, and the `packages` folder of the
+    /// project, after it and after the native modules, so that code added to a project never takes
+    /// the place of a module that was there. Without this a script can only import the standard
+    /// library and the native modules. An empty path is the current folder.
     pub fn set_import_roots(&mut self, script: Option<&Path>, project: Option<&Path>) {
         self.import_roots.clear();
-        let packages = project.map(|p| p.join("packages"));
-        for folder in [script, project, packages.as_deref()].into_iter().flatten() {
+        for folder in [script, project].into_iter().flatten() {
             if !self.import_roots.iter().any(|known| known == folder) {
                 self.import_roots.push(folder.to_path_buf());
             }
         }
+        self.packages_root = project.map(|p| p.join("packages"));
     }
 
     /// The module of this full name in `sys.modules`.
@@ -293,6 +295,10 @@ impl Vm {
                 if let Some(module) = self.native_module(name) {
                     self.register_loaded(name, module);
                     return Ok(module);
+                }
+                let packages = self.packages_root.as_deref();
+                if let Some(file) = packages.and_then(|folder| module_file(folder, name)) {
+                    return self.load_source(name, &file);
                 }
                 Err(self.not_found(name, ""))
             }
