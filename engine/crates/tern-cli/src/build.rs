@@ -201,9 +201,35 @@ fn holds_private_key(file: &Path) -> bool {
     read.is_ok() && holds(b"-----BEGIN ") && holds(b"PRIVATE KEY")
 }
 
+/// Whether `name` is the folder of one of the packages that `tern add` installed, or in one. What
+/// is there is what `tern.lock` says, and the game is not whole without it: nothing is left out of
+/// it for its name or for what it looks like, only what is hidden, which is not of the package, and
+/// what the user says to exclude.
+fn installed(name: &str, packages: &BTreeSet<String>) -> bool {
+    let mut parts = name.split('/');
+    matches!(
+        (parts.next(), parts.next()),
+        (Some(folder), Some(package))
+            if folder.eq_ignore_ascii_case(crate::packages::FOLDER) && packages.contains(package)
+    )
+}
+
 /// [`reason`], and what only a look inside tells: an environment of Python under any name, and a
 /// private key in a file whose name may as well be that of a certificate or of data.
-fn why_left_out(name: &str, at: &Path, is_dir: bool, exclude: &[String]) -> Option<&'static str> {
+fn why_left_out(
+    name: &str,
+    at: &Path,
+    is_dir: bool,
+    exclude: &[String],
+    packages: &BTreeSet<String>,
+) -> Option<&'static str> {
+    if installed(name, packages) {
+        if name.rsplit('/').next().is_some_and(|last| last.starts_with('.')) {
+            return Some("hidden");
+        }
+        let excluded = exclude.iter().any(|p| excluded(p, name, is_dir));
+        return excluded.then_some("excluded");
+    }
     if let Some(why) = reason(name, is_dir, exclude) {
         return Some(why);
     }
@@ -226,6 +252,8 @@ struct Walk<'a> {
     /// game, unless it is the project folder itself.
     out: PathBuf,
     exclude: &'a [String],
+    /// The names of the installed packages.
+    packages: BTreeSet<String>,
     /// The folders being walked, canonical, so that a link does not go round.
     open: Vec<PathBuf>,
     found: Contents,
@@ -258,7 +286,7 @@ impl Walk<'_> {
             } else {
                 name.clone()
             };
-            if let Some(why) = why_left_out(&name, &path, is_dir, self.exclude) {
+            if let Some(why) = why_left_out(&name, &path, is_dir, self.exclude, &self.packages) {
                 if is_dir && KEPT_EMPTY.iter().any(|f| f.eq_ignore_ascii_case(&name)) {
                     self.empty_folder(&name)?;
                 }
@@ -317,7 +345,8 @@ impl Walk<'_> {
             // Part by part: a canonical path of Windows takes no `/`.
             at.push(part);
             name.push_str(&part.as_os_str().to_string_lossy());
-            let left_out = why_left_out(&name, &at, at.is_dir(), self.exclude).is_some();
+            let left_out =
+                why_left_out(&name, &at, at.is_dir(), self.exclude, &self.packages).is_some();
             name.push('/');
             left_out
         })
@@ -326,6 +355,7 @@ impl Walk<'_> {
     fn file(&mut self, name: String, path: PathBuf, real: &Path, len: u64) -> Result<(), String> {
         match exe::find(&path) {
             Ok(Payload::None) => {}
+            Ok(_) if installed(&name, &self.packages) => {}
             Ok(_) => {
                 self.found.left_out.push((name, "a built game"));
                 return Ok(());
@@ -553,6 +583,7 @@ fn build(args: &BuildArgs) -> Result<(), String> {
         // Writing into the project folder itself leaves out only the files that are written.
         out: real_out.clone(),
         exclude: &exclude,
+        packages: crate::packages::listed(&project.root)?,
         open: vec![root.clone()],
         found: Contents {
             files: BTreeMap::new(),

@@ -877,6 +877,57 @@ fn a_built_game_carries_its_packages() {
     assert_eq!(succeeds(&ran), "carried\n");
 }
 
+/// What a build leaves out of a project by itself is not left out of a package: the game would not
+/// have what `tern.lock` says.
+#[test]
+fn a_built_game_has_the_whole_of_a_package_whatever_its_names() {
+    let world = World::new("whole");
+    let manifest = "[package]\nname = \"venv\"\n";
+    let init = "from .node_modules import a\nfrom .__pycache__ import b\nWHAT = a.A + b.B\n";
+    world.commit(
+        "venv.git",
+        &[
+            ("tern-package.toml", manifest),
+            ("__init__.tern", init),
+            ("node_modules/__init__.tern", ""),
+            ("node_modules/a.tern", "A = 'whole'\n"),
+            ("__pycache__/__init__.tern", ""),
+            ("__pycache__/b.tern", "B = '!'\n"),
+            ("pyvenv.cfg", ""),
+            ("data/x.pyc", "x"),
+            ("data/id_rsa", "not a key"),
+            ("data/old.ternpak", "x"),
+            ("data/test.pem", "-----BEGIN PRIVATE KEY-----\n"),
+        ],
+    );
+    let project = world.project(
+        "game",
+        "[project]\nname = \"g\"\nid = \"1\"\n",
+        "import venv\nprint(venv.WHAT)\n",
+    );
+    succeeds(&world.tern(&project, &["add", &url("venv.git")]));
+    let dist = world.0.join("dist");
+    let out = dist.to_str().expect("text");
+    let built = succeeds(&world.tern(&project, &["build", ".", "--pak-only", "--out", out]));
+    for file in [
+        "pyvenv.cfg",
+        "node_modules/a.tern",
+        "__pycache__/b.tern",
+        "data/x.pyc",
+        "data/id_rsa",
+        "data/old.ternpak",
+        "data/test.pem",
+    ] {
+        assert!(
+            built.contains(&format!("packages/venv/{file}")),
+            "no {file} in: {built}"
+        );
+    }
+    std::fs::remove_dir_all(&project).expect("removed");
+    let ran = world.tern(&dist, &["run", "--headless", "g.ternpak"]);
+    assert_eq!(succeeds(&ran), "whole!\n");
+}
+
 #[test]
 fn a_lock_that_does_not_fit_its_repository_writes_nothing() {
     let world = World::new("lock");

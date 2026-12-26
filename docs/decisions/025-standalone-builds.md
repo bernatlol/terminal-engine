@@ -30,7 +30,7 @@ the project may hold no file of the game, which would be left out of the build w
 
 ### What goes in
 
-Every file of the project, except:
+Every file of the project, except (but in an installed package only hidden files, [ADR 026](026-packages.md)):
 
 - hidden files and folders (`.git`, `.env`);
 - the folders `dist`, `out`, `logs`, `saves` and `target` at the top of the project;

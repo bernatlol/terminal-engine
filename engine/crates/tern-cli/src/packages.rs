@@ -5,7 +5,7 @@
 //! and everything that comes from it (names, texts, addresses of a `tern.lock`) is checked before
 //! it is used or shown.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -460,9 +460,9 @@ pub fn verify(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether the project in `root` lists a package. `true` for a lock that cannot be read.
-pub fn has_packages(root: &Path) -> bool {
-    Lock::read(root).map_or(true, |lock| !lock.0.is_empty())
+/// The names of the packages that the project in `root` lists.
+pub fn listed(root: &Path) -> Result<BTreeSet<String>, String> {
+    Ok(Lock::read(root)?.0.into_keys().collect())
 }
 
 /// Checks the packages that the script at `path`, or in the folder `path`, can import.
@@ -537,7 +537,9 @@ fn sort_tree(entries: Vec<Entry>) -> Result<Files, String> {
                 "{shown}: the name has characters that are not seen"
             ));
         }
-        te_pak::check_name(&path).map_err(|why| format!("{shown}: {why}"))?;
+        // As it will be in the project, two folders down, so that a game can be built with it.
+        te_pak::check_name(&format!("{FOLDER}/p/{path}"))
+            .map_err(|why| format!("{shown}: {why}"))?;
         if path.split('/').any(is_git) {
             return Err(format!("{shown}: git keeps that name for itself"));
         }

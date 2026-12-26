@@ -40,7 +40,7 @@ pub fn run_repl(args: &ReplArgs) -> ExitCode {
             return ExitCode::FAILURE;
         }
         // Nothing here is limited, so what `tern add` says of the program does not hold.
-        if packages::has_packages(&root) {
+        if packages::listed(&root).is_ok_and(|names| !names.is_empty()) {
             say(
                 "note: the prompt limits nothing: a package imported here may use any file that \
                  you can, whatever tern.toml says",

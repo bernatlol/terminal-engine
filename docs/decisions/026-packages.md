@@ -114,7 +114,7 @@ in the absolute folders of `PATH`, so a `git` lying in a downloaded project is n
 The whole package is refused, and nothing written, for: a symbolic link; a submodule; a name with `.` or
 `..`, a backslash, a colon or another character or device name that Windows does not allow, one ending in a dot
 or space, one with characters that are not seen; a `.git` (or `git~1`) anywhere; two names that differ at most
-in capital letters; more than 32 folders deep, more than 2000 files, a file over 16 MB or more than 64 MB in
+in capital letters; more than 30 folders deep, more than 2000 files, a file over 16 MB or more than 64 MB in
 all; or more than 128 MB to download. A tree made to expand without end is stopped by these counts and by
 time limits, and git is ended with the programs it started.
 
@@ -154,7 +154,10 @@ your shell or your system runs.
 ### Builds, offline, and without git
 
 `tern build` checks the lock, and packs `packages/` and `tern.lock` with the rest of the project; a built game
-imports its packages from inside itself. Only `tern add` uses the network or git. Running, checking, building
+imports its packages from inside itself. What a build leaves out by itself in a project (a `venv` or
+`node_modules` folder, `.pyc` files, what looks like a private key, ADR 025) it does not leave out of an
+installed package, whose files are the ones the lock names: only hidden files, and what `exclude` or
+`--exclude` say. Only `tern add` uses the network or git. Running, checking, building
 and removing work offline and without git installed. Without git, `tern add` says where to get it (a `tern
 add` that has nothing to fetch works without it).
 
