@@ -3,9 +3,11 @@
 mod common;
 
 use std::cell::RefCell;
+use std::io::Read;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use common::{Folder, golden};
 use te_api::config::{ColorChoice, ModeChoice, RunArgs};
@@ -22,8 +24,14 @@ use te_api::{
 use te_gfx::encode::{ColorDepth, Mode};
 use te_term::{CellGrid, Color};
 
-/// What a test does at a frame: it sees the frame just drawn and gives the events for the next.
-type Script = Box<dyn FnMut(u64, &CellGrid) -> Vec<Event>>;
+/// What a test does at a frame: it sees the frame just drawn and gives the events for the next, or
+/// nothing to close the window.
+type Script = Box<dyn FnMut(u64, &CellGrid) -> Option<Vec<Event>>>;
+
+/// For a test that waits: more frames than it can use.
+const ENDLESS: u64 = u64::MAX;
+/// How long it waits before it gives up, far more than the slowest machine needs.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Default)]
 struct Driver {
@@ -38,9 +46,10 @@ impl RunHooks for Driver {
             .script
             .borrow_mut()
             .as_mut()
-            .map_or_else(Vec::new, |script| script(frame, grid));
+            .map_or_else(|| Some(Vec::new()), |script| script(frame, grid));
         HookActions {
-            events,
+            quit: events.is_none(),
+            events: events.unwrap_or_default(),
             ..HookActions::default()
         }
     }
@@ -128,8 +137,26 @@ impl World {
         }
     }
 
-    fn script(&self, script: impl FnMut(u64, &CellGrid) -> Vec<Event> + 'static) {
-        *self.driver.script.borrow_mut() = Some(Box::new(script));
+    fn script(&self, mut script: impl FnMut(u64, &CellGrid) -> Vec<Event> + 'static) {
+        *self.driver.script.borrow_mut() =
+            Some(Box::new(move |frame, grid| Some(script(frame, grid))));
+    }
+
+    /// Runs until the script gives nothing. It is for what happens in the background, such as a page
+    /// that loads: headless frames do not wait, and how many go by meanwhile depends on the machine,
+    /// so the script waits for what it needs and the test fails only if that never comes.
+    fn run_until(&mut self, mut script: impl FnMut(&CellGrid) -> Option<Vec<Event>> + 'static) {
+        let started = Instant::now();
+        *self.driver.script.borrow_mut() = Some(Box::new(move |_, grid| {
+            assert!(
+                started.elapsed() < PATIENCE,
+                "what the test waits for never came:\n{}",
+                te_gfx::raster::to_text(grid)
+            );
+            std::thread::sleep(Duration::from_millis(5));
+            script(grid)
+        }));
+        self.run();
     }
 
     /// Sends events after the frames given.
@@ -206,6 +233,20 @@ impl World {
     fn run(&mut self) {
         let object = self.root_object.clone();
         session::run_app(&self.shared, &mut self.host, self.app, object).unwrap();
+    }
+
+    /// Runs until a web view is done with its address, and a few frames more, so that what arrived
+    /// is drawn.
+    fn run_until_loaded(&mut self, view: &W) {
+        let shared = self.shared.clone();
+        let node = view.node.clone();
+        let mut after = 0;
+        self.run_until(move |_| {
+            if ui::get(&shared, node.id(), P::Loading).unwrap() == V::Bool(false) {
+                after += 1;
+            }
+            (after < 3).then(Vec::new)
+        });
     }
 
     fn calls(&self) -> Vec<String> {
@@ -925,40 +966,43 @@ fn a_web_view_browses_only_with_the_network_permission() {
     let folder = Folder::new("web-view");
     folder.write("tern.toml", "[permissions]\nnetwork = true\n");
     let project = Project::in_folder(folder.path()).unwrap();
-    let mut world = World::sized(project, 40, (60, 20), None);
+    let mut world = World::sized(project, ENDLESS, (60, 20), None);
     let view = world.widget(C::WebView, "web", &[(P::Url, s("about:help"))]);
     world.set(&view, P::Grow, V::Int(1));
     world.show(&view);
-    world.script(|_, _| {
-        // The page is loaded in the background, and headless frames do not wait.
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        Vec::new()
-    });
-    world.run();
+    world.run_until_loaded(&view);
     assert_eq!(world.get(&view, P::Url), s("about:help"));
     assert_eq!(world.get(&view, P::Loading), V::Bool(false));
     let text = world.text();
-    assert!(
-        text.to_lowercase().contains("help") || text.contains("Keys"),
-        "{text}"
-    );
+    assert!(text.contains("Moving"), "{text}");
 
     // Following a link of the page changes the address, and the view says so.
     let project = Project::in_folder(folder.path()).unwrap();
-    let mut world = World::sized(project, 60, (60, 20), None);
+    let mut world = World::sized(project, ENDLESS, (60, 20), None);
     let view = world.widget(C::WebView, "web", &[(P::Url, s("about:home"))]);
     world.set(&view, P::Grow, V::Int(1));
     world.show(&view);
     world.on(&view, Callback::Change);
-    world.script(|frame, _| {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        match frame {
-            10 => key(Key::Tab),
-            12 => key(Key::Enter),
-            _ => Vec::new(),
+    let calls = world.calls.clone();
+    let shared = world.shared.clone();
+    let node = view.node.clone();
+    let (mut ready, mut frames) = (false, 0);
+    let (mut arrived, mut after) = (false, 0);
+    world.run_until(move |grid| {
+        let text = te_gfx::raster::to_text(grid);
+        let loading = ui::get(&shared, node.id(), P::Loading).unwrap() == V::Bool(true);
+        // The link can be chosen only once its page is there.
+        ready = ready || (!loading && text.contains("Choose a link"));
+        frames += u64::from(ready);
+        // A few frames more once it is there, for a call that should not be made.
+        arrived = arrived || (!loading && text.contains("Moving") && !calls.borrow().is_empty());
+        after += u64::from(arrived);
+        match frames {
+            2 => Some(key(Key::Tab)),
+            4 => Some(key(Key::Enter)),
+            _ => (after < 3).then(Vec::new),
         }
     });
-    world.run();
     assert_eq!(world.calls(), ["web.on_change(\"about:help\")"]);
     assert_eq!(world.get(&view, P::Url), s("about:help"));
 
@@ -967,15 +1011,11 @@ fn a_web_view_browses_only_with_the_network_permission() {
     let written = secret.display().to_string();
     for address in [format!("file://{written}"), written] {
         let project = Project::in_folder(folder.path()).unwrap();
-        let mut world = World::sized(project, 20, (80, 20), None);
+        let mut world = World::sized(project, ENDLESS, (80, 20), None);
         let view = world.widget(C::WebView, "web", &[(P::Url, s(&address))]);
         world.set(&view, P::Grow, V::Int(1));
         world.show(&view);
-        world.script(|_, _| {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            Vec::new()
-        });
-        world.run();
+        world.run_until_loaded(&view);
         let text = world.text();
         assert!(
             !text.contains("a-word-that-stays-on-disk"),
@@ -1087,36 +1127,39 @@ fn a_button_taken_away_or_turned_off_gets_no_second_click() {
 #[test]
 fn an_address_from_a_program_reaches_this_computer_only_if_the_project_says_so() {
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}/status", server.local_addr().unwrap());
+    let local = server.local_addr().unwrap();
+    let address = format!("http://{local}/status");
     // Counted on a thread of its own, which is left waiting at the end: the test never waits for a
     // connection that is not to come.
     let came = Arc::new(AtomicUsize::new(0));
     let count = came.clone();
     std::thread::spawn(move || {
         for connection in server.incoming() {
-            drop(connection);
+            // Counted before it is closed: whoever sees it closed finds it counted.
             count.fetch_add(1, Ordering::SeqCst);
+            drop(connection);
         }
     });
-    let knocks = move |frames: u64, permissions: &str| {
+    // Opens the address and runs until the view is done with it, whatever that came to.
+    let knocks = move |permissions: &str| {
         let before = came.load(Ordering::SeqCst);
         let folder = Folder::new("web-local");
         folder.write("tern.toml", permissions);
         let project = Project::in_folder(folder.path()).unwrap();
-        let mut world = World::sized(project, frames, (60, 20), None);
+        let mut world = World::sized(project, ENDLESS, (60, 20), None);
         let view = world.widget(C::WebView, "web", &[(P::Url, s(&address))]);
         world.set(&view, P::Grow, V::Int(1));
         world.show(&view);
-        world.script(move |_, _| {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            Vec::new()
-        });
-        world.run();
-        came.load(Ordering::SeqCst) - before
+        world.run_until_loaded(&view);
+        // Connections are taken in the order they came, so once the server has closed one made now,
+        // it has counted all those of the view.
+        let mut last = std::net::TcpStream::connect(local).unwrap();
+        let _ = last.read(&mut [0]);
+        came.load(Ordering::SeqCst) - before - 1
     };
-    assert_eq!(knocks(30, "[permissions]\nnetwork = true\n"), 0);
+    assert_eq!(knocks("[permissions]\nnetwork = true\n"), 0);
     let allowed = "[permissions]\nnetwork = true\nlocal_network = true\n";
-    assert!(knocks(60, allowed) > 0);
+    assert!(knocks(allowed) > 0);
 }
 
 #[test]
