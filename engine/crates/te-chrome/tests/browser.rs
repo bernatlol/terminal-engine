@@ -76,7 +76,8 @@ a,#c,#d{position:absolute;left:0;width:300px;height:40px;display:block;backgroun
 <button id=c onclick="document.title=confirm('Sure?')?'yes':'no'">ask</button>
 <a id=d href="/file" download="got.bin">download</a>
 <script>document.title='Form';
-addEventListener('scroll',()=>{if(scrollY>50)document.title='scrolled'});</script>"#;
+addEventListener('scroll',()=>{if(scrollY>50)document.title='scrolled';
+else if(!scrollY&&document.title=='scrolled')document.title='back'});</script>"#;
 
 /// Links one after another in a font narrower than the cells: their words are pushed right.
 const LINKS: &str = r##"<!doctype html><meta charset=utf-8><title>links</title>
@@ -309,7 +310,8 @@ fn a_page_with_scripts_is_clicked_scrolled_and_searched_from() {
     for _ in 0..5 {
         mouse(&mut browser, 60, 20, MouseKind::WheelUp);
     }
-    thread::sleep(Duration::from_millis(600));
+    // Back at the top before anything there is clicked: a scroll takes a while.
+    until(&mut browser, "the top", |b| b.title() == "back");
 
     // The search box, written in and sent with Enter.
     click(&mut browser, 40, 140);

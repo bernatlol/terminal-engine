@@ -20,6 +20,10 @@ fn folder(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("web-full-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("tmp")).expect("the folder is made");
+    // A browser on Windows looks for these in the home it is given.
+    for data in ["home/AppData/Local", "home/AppData/Roaming"] {
+        std::fs::create_dir_all(dir.join(data)).expect("the folder is made");
+    }
     dir
 }
 
