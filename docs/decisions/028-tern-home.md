@@ -50,7 +50,8 @@ user goes there and reads a file when the user opens it in the editor. Nothing o
   always, and no answer is saved on its behalf.
 - **One thing is granted, and only when asked for.** M on a song or a folder opens it in the music player,
   which may then read that path, this once: the same as dropping it on `Music player.bat`, without leave to
-  write. For this `tern run --allow` also takes `read=PATH` besides `files=PATH`.
+  write. On anything else, Home first asks whether to play the folder shown, and says that the player may
+  read all of it. For this `tern run --allow` also takes `read=PATH` besides `files=PATH`.
 - **A program that no `tern.toml` limits is asked about first.** It reaches whatever its user does, so Home
   says so before it runs one, from Files, from My projects or from the editor, once for each path while Home
   runs. Whether it is limited is decided by the code that `tern run` uses, not by the folder having a
@@ -74,8 +75,11 @@ characters, so Rust keeps the file as it was read:
 - A file that changed on the disk since it was read is not written over without asking.
 - Only UTF-8 text files up to 1 MB are opened.
 
-There is no syntax highlighting: a field is drawn in one style. There are no line numbers either, and Tab
-moves to the next control as everywhere in the interface.
+In the text, Tab indents (`tab_indents`, [ADR 014](014-ui-widgets.md)), so that pasted code, which arrives
+as keys where the terminal does not mark a paste, presses no button. Shift+Tab leaves the text for the
+buttons and Esc closes the file; a line under the buttons says so.
+
+There is no syntax highlighting: a field is drawn in one style. There are no line numbers either.
 
 ### The terminal
 
