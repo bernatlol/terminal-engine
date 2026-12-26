@@ -320,7 +320,7 @@ is disabled.
 | `Label` | `text`, `wrap`, `text_align` (`"left"`, `"center"`, `"right"`). |
 | `Button` | `text`, `shortcut`, `on_click()`. |
 | `TextInput` | `value` (also `text`), `placeholder`, `password`, `on_change(value)`, `on_submit(value)`. |
-| `TextArea` | `value` (also `text`), `placeholder`, `wrap`, `on_change(value)`. |
+| `TextArea` | `value` (also `text`), `placeholder`, `wrap`, `tab_indents`, `on_change(value)`. |
 | `Checkbox` | `text`, `checked` (also `value`), `shortcut`, `on_change(value)`. |
 | `Slider` | `value`, `min` (0), `max` (100), `step`, `on_change(value)`. Making one with `max` below `min` is a `ValueError`. |
 | `ProgressBar` | `value`, from 0 to 1. |
@@ -345,7 +345,9 @@ unless the user chose something in between.
 arrows.
 
 Widgets more than 48 deep inside one another are not shown. Sizes are in cells, and wide characters (CJK, most emoji) take two. Tab, Shift+Tab and the arrows move the
-focus; Enter and Space press the focused control; the mouse hovers, clicks, drags and scrolls with the wheel;
+focus (in a `TextArea` with
+`tab_indents = True`, `False` unless set, Tab writes spaces up to the next multiple of four columns, or indents
+the selected lines, and Shift+Tab still moves on); Enter and Space press the focused control; the mouse hovers, clicks, drags and scrolls with the wheel;
 Esc closes a dialog (its `visible` becomes `false`), which takes all input while it is visible (ADR 014).
 
 ## 11. Networking, web and multimedia
@@ -473,7 +475,8 @@ What surrounds `te` is not the same, because CPython is not the engine's to chan
 ([ADR 022](decisions/022-python-package.md)):
 
 - **Permissions** (`tern.toml`) cover what goes through `te`. In Tern they also cover the script's own `open`
-  and `os`; in Python those are not limited.
+  and `os`; in Python those are not limited. Whether a Tern program is limited is decided when `tern run`
+  starts it: F5 does not look for `tern.toml` again.
 - **Threads.** A Python program may start its own, and `te` belongs to the thread that used it first: from
   another one it raises `RuntimeError`.
 - **Processes.** A process forked after `te` was used (`os.fork`, or `multiprocessing` with `"fork"`) cannot
@@ -487,3 +490,26 @@ What surrounds `te` is not the same, because CPython is not the engine's to chan
 - **Starting it.** `python game.py` opens the window. `python -m te run game.py` takes the options of
   `tern run` (all but `--memory-limit`), such as `--headless --frames 120 --snapshot out`; without it,
   `random` is not seeded in a headless run.
+
+## 15. Tern Home (`te_home`)
+
+The module of the script of `tern home` ([ADR 028](decisions/028-tern-home.md)), which is a part of `tern`.
+No other script has it: `import te_home` raises `ModuleNotFoundError`, and nothing in `tern.toml` gives it.
+It is not part of `te`, and Python does not have it.
+
+| Name | Description |
+|---|---|
+| `state()`, `message()` | What `open` kept the last time (`""` at first), and what to say about what was opened then, or `None`. |
+| `open(action, path="", *, title="", state="")` | Asks for `"run"`, `"view"`, `"web"`, `"music"` or `"doctor"` to be opened once the window has closed. `ValueError` for another action, `OSError` with the reason if it cannot be opened. |
+| `examples()`, `start()` | The folder of the examples and the folder named on the command line, or `None`. |
+| `places()` | `(name, path)` of folders to jump to. |
+| `list(folder, hidden=False)` | `(folder, parent, entries, left_out, hidden)`: links followed, the parent or `None`, `(name, shown, kind, size)` for each entry (`kind` being `"project"`, `"folder"` or `"file"`), how many are not shown, and how many hidden ones were not asked for. |
+| `kind(path)` | `"project"`, `"folder"`, `"file"`, or `None` if there is nothing there. |
+| `limited(path)` | Whether running a script or a project folder is limited to what a `tern.toml` says, decided as `tern run` does. |
+| `shown(text)` | A name with the characters that could disguise it replaced. |
+| `projects()`, `add_project(folder)`, `remove_project(folder)` | The user's projects, kept in `~/.tern/home.toml`. |
+| `load(path)` | The text of a file, to edit it. `OSError` with the reason if it cannot be. |
+| `save(text, *, overwrite=False)` | Writes the loaded file: `"saved"`, or `"changed"`, writing nothing, if it changed on disk and `overwrite` is false. `OSError` with the reason; the old file stays. |
+| `file()` | The path of the loaded file, links followed. |
+| `create(folder, name)` | Makes an empty file and gives its path. It never writes over one. |
+| `ffmpeg()` | Whether videos can be played. |

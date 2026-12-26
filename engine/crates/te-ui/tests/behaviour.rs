@@ -179,6 +179,35 @@ fn a_text_area_scrolls_and_takes_the_arrows() {
 }
 
 #[test]
+fn a_text_area_that_indents_keeps_tab_and_shift_tab_leaves_it() {
+    let mut s = Screen::new(20, 8);
+    let root = s.ui.root();
+    let area =
+        s.ui.add(root, Widget::text_area("").tab_indents(true).height(3));
+    let save = s.ui.add(root, Widget::button("Save"));
+    let other = s.ui.add(root, Widget::text_area("").height(2));
+    s.draw();
+    // A pasted line, as keys: its tabs and Enter stay in the text and press nothing.
+    s.typed("if x:");
+    s.key(Key::Enter);
+    assert!(s.key(Key::Tab));
+    assert!(s.key(Key::Tab));
+    s.typed("y()");
+    s.key(Key::Enter);
+    assert_eq!(s.ui.focus(), Some(area));
+    assert_eq!(s.ui.text(area), Some("if x:\n        y()\n"));
+    assert!(s.events().iter().all(|e| *e == UiEvent::Change(area)));
+    assert!(s.shift(Key::Tab));
+    assert_eq!(s.ui.focus(), Some(other), "back round to the last one");
+    // Other text areas are as they were: Tab moves on.
+    assert!(s.key(Key::Tab));
+    assert_eq!(s.ui.focus(), Some(area));
+    s.ui.set_tab_indents(area, false);
+    assert!(s.key(Key::Tab));
+    assert_eq!(s.ui.focus(), Some(save));
+}
+
+#[test]
 fn a_list_selects_scrolls_and_activates() {
     let mut s = Screen::new(20, 8);
     let root = s.ui.root();

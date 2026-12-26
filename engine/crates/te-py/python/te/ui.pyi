@@ -141,6 +141,8 @@ class TextArea(_Widget):
     """Shown while it is empty."""
     wrap: bool
     """Whether long lines are broken."""
+    tab_indents: bool
+    """Whether Tab indents instead of moving the focus; off unless set."""
     on_change: Callable[[Any], object] | None
     """Called when the text changes."""
 

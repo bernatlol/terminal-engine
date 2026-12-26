@@ -5,6 +5,12 @@ one day to the next.
 
 ## Not released yet · December 2026
 
+- **Tern Home.** `tern home` (and `play\Terminal Engine.bat`, which now opens it) is a desktop inside the
+  terminal, written in Tern: the example games and apps, a file explorer, your own projects, the picture,
+  video and model viewers, the web browser, the music player and a small editor that keeps a file as it was
+  where you did not edit it and never leaves it half written. Close anything and you are back where you
+  were. The terminal diagnostic is one of its apps. `tern run --allow read=PATH` allows reading only, and a
+  `ui.TextArea` with `tab_indents = True` indents with Tab, as the editor of Home does.
 - **Games in Tern.** `import te` gives a script the engine: drawing, text, images, sprites, keys and mouse,
   timers and coroutines, a node tree, 3D, sound, files and saving. `tern run game.tern` opens the window, and
   `--headless --snapshot out` runs it without a terminal and writes what it would show. Scripts have the 2D
@@ -64,6 +70,8 @@ one day to the next.
 - **Pasting.** On Linux, text pasted into the terminal comes as one `"paste"` event and presses no keys: a text
   field takes it, and the Tabs and line breaks in it move nowhere and send nothing. On Windows it still arrives
   as keys.
+- **A limited program stays limited.** A script of a project with a `tern.toml` that removed that file, or
+  moved it, is no longer free to use any file after F5.
 - **Annotations with the classes themselves.** `int | None` and `list[int]` in annotations and type aliases are
   evaluated as in Python; `deque`, `defaultdict`, `Counter` and `OrderedDict` take the brackets too.
 - **`te.clamp` of three ints** gives an int.

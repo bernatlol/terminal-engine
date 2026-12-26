@@ -210,11 +210,12 @@ class TextArea(_Widget):
     _te_builtin = True
     _te_class = "TextArea"
     _te_positional = ("value",)
-    _te_own = ("value", "text", "placeholder", "wrap", "on_change")
+    _te_own = ("value", "text", "placeholder", "wrap", "tab_indents", "on_change")
     value = _value("value")
     text = _value("text")
     placeholder = _value("placeholder")
     wrap = _value("wrap")
+    tab_indents = _value("tab_indents")
     on_change = _called("on_change")
 
 

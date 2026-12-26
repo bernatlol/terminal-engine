@@ -60,6 +60,10 @@ Tern is the engine's own language, and it reads like Python. `tern run` runs scr
 
 <br>
 
+## A desktop in the terminal
+
+`tern home`, or `play\Terminal Engine.bat`, opens a screen with the games and apps written in Tern, a file explorer, your own projects (folders with a `tern.toml` that you add) and an editor for scripts and text files. Pictures, videos, songs, 3D models and web pages open from the explorer, each closes back to where you were, and it works with the keyboard and the mouse. It is itself written in Tern. The editor keeps your line endings and never leaves a half-written file, but it has no syntax colors or line numbers. A program opened from Home has the permissions it would have on its own, and Home asks before running a program that no `tern.toml` limits, since such a program can do what you can ([how](docs/decisions/028-tern-home.md)).
+
 ## How to start
 
 On Windows 10 or 11, with [Windows Terminal](https://aka.ms/terminal):
@@ -68,6 +72,7 @@ On Windows 10 or 11, with [Windows Terminal](https://aka.ms/terminal):
 2. Get the code: `git clone https://github.com/bernatlol/terminal-engine.git`
 3. Open its [`play`](play) folder and double-click one of these. The first time, it builds the engine, which takes a minute or two.
 
+- **`Terminal Engine.bat`**: Tern Home, a desktop inside the terminal. Everything below that is written in Tern opens from it, and so do your own files and projects; what you close leads back to it.
 - **`Walk in 3D.bat`**: the hall with pillars.
 - **`Maze.bat`**: a new maze every time.
 - **`Platformer.bat`**: jump on enemies, dodge the spikes, reach the flag.
@@ -102,6 +107,7 @@ To run a Tern script, or make a project of your own, type this in a terminal ope
 cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- run scripts/readme/mandelbrot.tern
 cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- new my-game
 cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- run my-game
+cargo run --release --manifest-path engine/Cargo.toml -p tern-cli -- home
 ```
 
 <br>

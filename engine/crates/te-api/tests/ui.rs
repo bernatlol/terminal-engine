@@ -395,6 +395,25 @@ fn text_is_typed_and_submitted() {
 }
 
 #[test]
+fn a_text_area_may_keep_tab_to_indent() {
+    let mut world = World::new(12);
+    let column = world.widget(C::VBox, "column", &[]);
+    let code = world.widget(C::TextArea, "code", &[(P::TabIndents, V::Bool(true))]);
+    let notes = world.widget(C::TextArea, "notes", &[]);
+    world.put(&column, &code);
+    world.put(&column, &notes);
+    world.show(&column);
+    assert_eq!(world.get(&code, P::TabIndents), V::Bool(true));
+    assert_eq!(world.get(&notes, P::TabIndents), V::Bool(false));
+    ui::focus(&world.shared, code.node.id()).unwrap();
+    let mut first = key(Key::Tab);
+    first.extend(typed("x"));
+    world.send(vec![(0, first)]);
+    world.run();
+    assert_eq!(world.get(&code, P::Value), s("    x"));
+}
+
+#[test]
 fn a_paste_goes_to_the_field_or_to_the_program() {
     let mut world = World::new(8);
     let column = world.widget(C::VBox, "column", &[]);

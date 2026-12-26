@@ -519,6 +519,7 @@ ui.TextArea.value -> str :: The text.
 ui.TextArea.text -> str :: The text, the same as value.
 ui.TextArea.placeholder -> str :: Shown while it is empty.
 ui.TextArea.wrap -> bool :: Whether long lines are broken.
+ui.TextArea.tab_indents -> bool :: Whether Tab indents instead of moving the focus; off unless set.
 ui.TextArea.on_change(value) :: Called when the text changes.
 class te.ui.Checkbox(text="", **properties) < Widget :: A box to tick.
 ui.Checkbox.text -> str :: Its label.

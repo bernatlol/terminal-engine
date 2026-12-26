@@ -27,3 +27,4 @@ and its consequences. Numbers 012 and 024 are not used.
 - [023 · The full browser](023-full-browser.md)
 - [025 · Standalone builds](025-standalone-builds.md)
 - [026 · Packages](026-packages.md)
+- [028 · Tern Home](028-tern-home.md)

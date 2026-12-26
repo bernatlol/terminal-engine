@@ -579,3 +579,418 @@ fn ctrl_c_at_the_permission_question_stops_the_program() {
         assert!(!terminal.wrote(b"went on"), "{file} {typed}");
     }
 }
+
+// `tern home`: what it opens runs in the same terminal, and Home is shown again when that ends.
+
+/// Sent when a window takes the screen; the question about the keyboard follows.
+const KEYBOARD_ASKED: &[u8] = b"\x1b[?u\x1b[c";
+
+impl Terminal {
+    /// Forgets what was written, so that the next thing waited for is a new one.
+    fn forget(&mut self) {
+        self.output.clear();
+    }
+
+    /// The characters on the screen, after all that was written: the engine moves the cursor over
+    /// cells that do not change, so what is read on the screen is not one run of bytes.
+    fn screen(&self) -> String {
+        let text = String::from_utf8_lossy(&self.output);
+        let mut rows = vec![vec![' '; 90]; 30];
+        let (mut row, mut col) = (0usize, 0usize);
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\x1b' => match chars.next() {
+                    Some('[') => {
+                        let mut numbers = String::new();
+                        let end = chars.by_ref().find(|&c| {
+                            let ends = ('@'..='~').contains(&c);
+                            if !ends {
+                                numbers.push(c);
+                            }
+                            ends
+                        });
+                        let mut parts = numbers.split(';').map(|n| n.parse().unwrap_or(1usize));
+                        match end {
+                            Some('H') => {
+                                row = parts.next().unwrap_or(1).saturating_sub(1);
+                                col = parts.next().unwrap_or(1).saturating_sub(1);
+                            }
+                            Some('J') => rows = vec![vec![' '; 90]; 30],
+                            _ => {}
+                        }
+                    }
+                    Some(']') => {
+                        chars.by_ref().find(|&c| c == '\x07' || c == '\\');
+                    }
+                    _ => {}
+                },
+                '\r' => col = 0,
+                '\n' => row += 1,
+                c => {
+                    if let Some(cell) = rows.get_mut(row).and_then(|r| r.get_mut(col)) {
+                        *cell = c;
+                    }
+                    col += 1;
+                }
+            }
+        }
+        rows.iter()
+            .map(|r| r.iter().collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Waits for `words` to be on the screen.
+    fn reads(&mut self, words: &str) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !self.screen().contains(words) {
+            assert!(
+                Instant::now() < end,
+                "{words:?} is not on the screen:\n{}",
+                self.screen()
+            );
+            self.read(Duration::from_millis(20), None);
+        }
+    }
+
+    /// Waits for `words` to have left the screen.
+    fn no_longer_reads(&mut self, words: &str) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while self.screen().contains(words) {
+            assert!(Instant::now() < end, "{words:?} is still on the screen");
+            self.read(Duration::from_millis(20), None);
+        }
+    }
+
+    /// Waits for a window to take the screen, then for `what` to be on it.
+    fn shows(&mut self, what: &str) {
+        self.expect(KEYBOARD_ASKED);
+        self.send(b"\x1b[?62c");
+        self.reads(what);
+    }
+
+    /// Sends a key and waits for the window that it leads to. The key is sent once the program reads
+    /// keys, which a window that has drawn does.
+    fn press_for_window(&mut self, key: &[u8], what: &str) {
+        self.forget();
+        self.send(key);
+        self.shows(what);
+    }
+
+    /// The process that the program is running for itself.
+    fn running(&self) -> libc::pid_t {
+        let id = self.child.id();
+        let children = std::fs::read_to_string(format!("/proc/{id}/task/{id}/children"))
+            .expect("the children are listed");
+        children
+            .split_whitespace()
+            .next()
+            .expect("a program is running")
+            .parse()
+            .expect("a number")
+    }
+
+    /// Leaves Home from the sections with `q` and the question that follows.
+    fn leave_home(mut self) {
+        self.forget();
+        self.send(b"q");
+        self.reads("Leave Tern Home?");
+        self.send(b"\r");
+        let status = self.wait().expect("Home ends");
+        assert!(status.success(), "{status}");
+        assert_eq!(modes(&self.slave), self.modes_at_start);
+        assert!(self.wrote(b"\x1b[?1049l"));
+    }
+}
+
+/// A folder to start Home in: a project that fails, one that loops, one that only prints and one that
+/// fails once its window is open.
+fn home_folder(name: &str) -> PathBuf {
+    let dir = folder(name);
+    let _ = std::fs::remove_file(dir.join("pic.png"));
+    for (project, source) in [
+        ("fails", "print('BEFORE-THE-END')\nboom()\n"),
+        ("says", "print('PRINTED-BY-IT')\n"),
+        (
+            "window",
+            "import te\ndef draw():\n    boom()\nte.run(draw=draw)\n",
+        ),
+        (
+            "loops",
+            "import te\ndef draw():\n    te.text(1, 1, 'LOOPING')\nte.run(draw=draw)\n",
+        ),
+    ] {
+        let project = dir.join("projects").join(project);
+        std::fs::create_dir_all(&project).expect("a folder");
+        std::fs::write(project.join("tern.toml"), "").expect("a project file");
+        std::fs::write(project.join("main.tern"), source).expect("a script");
+    }
+    dir
+}
+
+/// The first of Home's windows, showing Files at `projects`: `..`, `fails`, `loops`, `says`, `window`,
+/// with the first project selected.
+fn home_in_files(dir: &std::path::Path) -> Terminal {
+    let mut terminal = Terminal::start(dir, &["home", "projects"]);
+    terminal.shows("parent folder");
+    terminal
+}
+
+const DOWN: &[u8] = b"\x1b[B";
+
+#[test]
+fn home_opens_a_game_and_is_back_where_it_was() {
+    let dir = folder("home-game");
+    let mut terminal = Terminal::start(&dir, &["home"]);
+    terminal.shows("Slime Hopper");
+    // The second game of the list.
+    terminal.send(DOWN);
+    terminal.reads("Against the computer");
+    terminal.press_for_window(b"\r", "one player");
+    terminal.press_for_window(b"q", "Against the computer");
+    // And again: it is still the selected one.
+    terminal.press_for_window(b"\r", "one player");
+    terminal.press_for_window(b"q", "Slime Hopper");
+    terminal.leave_home();
+}
+
+#[test]
+fn home_waits_after_a_program_that_failed_or_only_printed() {
+    let dir = home_folder("home-fails");
+    let mut terminal = home_in_files(&dir);
+    terminal.forget();
+    terminal.send(b"r");
+    terminal.expect(b"Press Enter to go back to Tern Home.");
+    assert!(terminal.wrote(b"BEFORE-THE-END"));
+    assert!(terminal.wrote(b"NameError: name 'boom' is not defined"));
+    assert!(terminal.wrote(b"fails ended with an error (exit code 1)."));
+    // It waits: nothing takes the screen until Enter.
+    terminal.read(Duration::from_millis(300), None);
+    assert!(!terminal.wrote(ENTERED));
+    terminal.press_for_window(b"\r", "fails ended with an error");
+
+    terminal.send(DOWN);
+    terminal.send(DOWN);
+    terminal.forget();
+    terminal.send(b"r");
+    terminal.expect(b"Press Enter to go back to Tern Home.");
+    assert!(terminal.wrote(b"PRINTED-BY-IT"));
+    assert!(terminal.wrote(b"The program ended."));
+    terminal.press_for_window(b"\r", "parent folder");
+
+    // The error screen of a game, left with Esc: the traceback is read before Home comes back.
+    terminal.send(DOWN);
+    terminal.send(DOWN);
+    terminal.send(DOWN);
+    terminal.press_for_window(b"r", "Script error");
+    terminal.forget();
+    terminal.send(b"\x1b");
+    terminal.expect(b"window ended with an error (exit code 1).");
+    terminal.expect(b"Press Enter");
+    assert!(terminal.wrote(b"NameError: name 'boom' is not defined"));
+    terminal.press_for_window(b"\r", "window ended with an error");
+    terminal.leave_home();
+}
+
+#[test]
+fn home_is_back_after_ctrl_c_and_after_a_program_is_killed() {
+    let dir = home_folder("home-ctrl-c");
+    let mut terminal = home_in_files(&dir);
+    terminal.send(DOWN);
+    terminal.press_for_window(b"r", "LOOPING");
+    // Ctrl+C ends what runs, not Home, and nothing is said about it.
+    terminal.press_for_window(b"\x03", "parent folder");
+
+    // A signal to all of them, as Ctrl+C is before a program has the keyboard.
+    terminal.press_for_window(b"r", "LOOPING");
+    terminal.forget();
+    // SAFETY: the group that the program started by this test leads.
+    unsafe { libc::kill(-(terminal.child.id() as libc::pid_t), libc::SIGINT) };
+    terminal.shows("parent folder");
+
+    // One that cannot give the terminal back: Home does.
+    terminal.press_for_window(b"r", "LOOPING");
+    let running = terminal.running();
+    terminal.forget();
+    // SAFETY: the program that Home, started by this test, is running.
+    unsafe { libc::kill(running, libc::SIGKILL) };
+    terminal.expect(b"loops stopped unexpectedly (signal 9).");
+    terminal.expect(b"Press Enter");
+    assert!(terminal.wrote(b"\x1b[?1049l"), "the screen was left");
+    assert!(
+        terminal.wrote(b"\x1b[?2004l"),
+        "bracketed paste was left on"
+    );
+    assert_eq!(modes(&terminal.slave), terminal.modes_at_start);
+    terminal.press_for_window(b"\r", "stopped unexpectedly");
+    terminal.leave_home();
+}
+
+#[test]
+fn ctrl_c_in_the_editor_keeps_what_was_written() {
+    let dir = home_folder("home-editor");
+    std::fs::write(dir.join("projects/a.txt"), "old\n").expect("a file");
+    let mut terminal = home_in_files(&dir);
+    // Past the four projects, the file.
+    for _ in 0..4 {
+        terminal.send(DOWN);
+    }
+    terminal.send(b"e");
+    terminal.reads("Close Esc");
+    terminal.send(b"NEW");
+    terminal.reads("(not saved)");
+    // The window closes and opens again, with the text still there.
+    terminal.press_for_window(b"\x03", "Ctrl+C does not copy here");
+    terminal.reads("NEWold");
+    // Ctrl+S.
+    terminal.forget();
+    terminal.send(b"\x13");
+    terminal.reads("Saved.");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("projects/a.txt")).expect("the file"),
+        "NEWold\n"
+    );
+    // Something else writes the file meanwhile. Leaving asks to save, and saving asks again before it
+    // writes over what is there now; the button that has the focus does not.
+    std::fs::write(dir.join("projects/a.txt"), "theirs\n").expect("the file");
+    terminal.send(b"!");
+    terminal.reads("(not saved)");
+    terminal.send(b"\x1b");
+    terminal.reads("Discard changes");
+    terminal.send(b"\r");
+    terminal.reads("Changed on disk");
+    terminal.send(b"\r");
+    terminal.no_longer_reads("Changed on disk");
+    terminal.send(b"\x1b");
+    terminal.reads("Discard changes");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("projects/a.txt")).expect("the file"),
+        "theirs\n"
+    );
+    terminal.send(b"\r");
+    terminal.reads("Changed on disk");
+    // To "Save over it", which closes the file once it is written.
+    terminal.send(b"\x1b[C");
+    terminal.send(b"\r");
+    terminal.no_longer_reads("Close Esc");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("projects/a.txt")).expect("the file"),
+        "NEW!old\n"
+    );
+    terminal.leave_home();
+}
+
+#[test]
+fn a_script_run_from_the_editor_leads_back_to_the_editor() {
+    let dir = home_folder("home-run");
+    let mut terminal = home_in_files(&dir);
+    // Into `loops`, which holds `main.tern` and `tern.toml`.
+    terminal.send(DOWN);
+    terminal.send(b"\r");
+    terminal.reads("main.tern");
+    terminal.send(b"e");
+    terminal.reads("Run F5");
+    // F5.
+    terminal.press_for_window(b"\x1b[15~", "LOOPING");
+    terminal.press_for_window(b"\x03", "Run F5");
+    terminal.reads("main.tern");
+    terminal.send(b"\x1b");
+    terminal.no_longer_reads("Run F5");
+    terminal.leave_home();
+}
+
+/// Without bracketed paste a paste arrives as keys, its Tabs and line ends among them.
+#[test]
+fn a_paste_into_the_editor_presses_no_button() {
+    let dir = home_folder("home-paste");
+    let file = dir.join("projects/a.tern");
+    std::fs::write(&file, "old\n").expect("a file");
+    let mut terminal = home_in_files(&dir);
+    // Past the four projects, the file.
+    for _ in 0..4 {
+        terminal.send(DOWN);
+    }
+    terminal.send(b"e");
+    terminal.reads("Close Esc");
+    terminal.send(b"def f():\r\t\tprint(1)\rEND");
+    terminal.reads("ENDold");
+    assert!(
+        !terminal.screen().contains("Run a script"),
+        "{}",
+        terminal.screen()
+    );
+    assert_eq!(std::fs::read_to_string(&file).expect("the file"), "old\n");
+    // Ctrl+S.
+    terminal.send(b"\x13");
+    terminal.reads("Saved.");
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("the file"),
+        "def f():\n        print(1)\nENDold\n"
+    );
+    terminal.send(b"\x1b");
+    terminal.no_longer_reads("Close Esc");
+    terminal.leave_home();
+}
+
+/// Between the marks of bracketed paste the text is one paste: it goes into the text as it is, and on a
+/// button it presses nothing.
+#[test]
+fn a_marked_paste_goes_into_the_editor_and_presses_no_button() {
+    let dir = home_folder("home-marked-paste");
+    let file = dir.join("projects/a.tern");
+    std::fs::write(&file, "if 1:\n\told()\n").expect("a file");
+    let mut terminal = home_in_files(&dir);
+    // Past the four projects, the file.
+    for _ in 0..4 {
+        terminal.send(DOWN);
+    }
+    terminal.send(b"e");
+    terminal.reads("Close Esc");
+    assert!(terminal.wrote(b"\x1b[?2004h"), "bracketed paste is on");
+    terminal.send(b"\x1b[200~def f():\r\tprint(1)\r\x1b[201~");
+    terminal.reads("print(1)");
+    assert!(
+        !terminal.screen().contains("Run a script"),
+        "{}",
+        terminal.screen()
+    );
+    // Ctrl+S.
+    terminal.send(b"\x13");
+    terminal.reads("Saved.");
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("the file"),
+        "def f():\n\tprint(1)\nif 1:\n\told()\n"
+    );
+    // With the focus on a button, the last one, which closes: neither Enter nor Space presses it, and
+    // Tab stays where it is. Three times Shift+Tab on from there would be elsewhere if it had moved.
+    terminal.send(b"\x1b[Z");
+    terminal.send(b"\x1b[200~ \r\t \r\x1b[201~");
+    // Back to the text.
+    terminal.send(b"\x1b[Z\x1b[Z\x1b[Z");
+    terminal.send(b"Q");
+    terminal.reads("Qif 1:");
+    terminal.send(b"\x1b");
+    terminal.reads("Discard changes");
+    // To "Discard changes".
+    terminal.send(b"\x1b[C");
+    terminal.send(b"\r");
+    terminal.no_longer_reads("Close Esc");
+    terminal.leave_home();
+}
+
+#[test]
+fn home_leaves_no_log_in_the_folder_it_is_started_from() {
+    let dir = folder("home-logs");
+    let mut terminal = Terminal::start(&dir, &["home"]);
+    terminal.shows("Slime Hopper");
+    // An example, which runs where Home was started.
+    terminal.send(DOWN);
+    terminal.reads("Against the computer");
+    terminal.press_for_window(b"\r", "one player");
+    terminal.press_for_window(b"q", "Against the computer");
+    terminal.leave_home();
+    assert!(!dir.join("logs").exists());
+    // The home folder of the test is `dir`: the log is with the rest of what the user keeps.
+    assert!(dir.join(".tern/logs/tern.log").is_file());
+}
