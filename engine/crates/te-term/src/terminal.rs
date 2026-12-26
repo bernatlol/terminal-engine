@@ -254,6 +254,9 @@ impl CrosstermBackend {
         if let Some(console) = self.console.as_mut() {
             return console.poll(timeout);
         }
+        // Until the event is out, so that a paste on its way stops nothing.
+        #[cfg(target_os = "linux")]
+        let _input = signals::UnblockedInput::new();
         let start = Instant::now();
         loop {
             if !event::poll(timeout.saturating_sub(start.elapsed()))? {
@@ -290,7 +293,7 @@ fn enable_reports(mouse: bool) {
     // Not on Windows, where the console input is read record by record. And only if reading the input does
     // not block, or a paste on its way would stop the whole program.
     #[cfg(target_os = "linux")]
-    if signals::unblock_input() {
+    if signals::can_unblock_input() {
         let _ = execute!(out, EnableBracketedPaste);
     }
     if mouse && execute!(out, EnableMouseCapture).is_ok() {

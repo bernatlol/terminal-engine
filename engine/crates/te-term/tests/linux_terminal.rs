@@ -53,8 +53,25 @@ impl App for Program {
     }
 
     fn frame(&mut self, grid: &mut CellGrid, info: &FrameInfo) -> Control {
-        if self.scenario == "twice" && info.frame % 5 == 4 {
-            println!("TICK;");
+        if self.scenario == "twice" {
+            if info.frame % 5 == 4 {
+                println!("TICK;");
+            }
+            // What the program starts from here gets this standard input: it has to be the one it was
+            // given, though a backend is reading it without blocking between frames.
+            let mut child = Command::new("sh");
+            child.args(["-c", "grep ^flags: /proc/self/fdinfo/0"]);
+            if info.frame == 1 {
+                let said = child.stdin(Stdio::inherit()).output().unwrap().stdout;
+                let said = String::from_utf8_lossy(&said);
+                let octal = said.split_whitespace().nth(1).unwrap();
+                let flags = i32::from_str_radix(octal, 8).unwrap();
+                let blocking = flags & libc::O_NONBLOCK == 0;
+                println!(
+                    "CHILD-INPUT-{};",
+                    if blocking { "BLOCKS" } else { "DOES-NOT-BLOCK" }
+                );
+            }
         }
         if ["busy", "abort-busy"].contains(&self.scenario.as_str()) {
             for y in 0..grid.rows() {
@@ -1054,7 +1071,10 @@ fn a_paste_on_its_way_stops_nothing() {
     pty.wait_exit_code(0);
     pty.assert_restored();
     assert_eq!(pty.flags(), shared);
-    assert!(!pty.text().contains("INPUT-LEFT-NOT-BLOCKING"));
+    let text = pty.text();
+    assert!(!text.contains("INPUT-LEFT-NOT-BLOCKING"), "{text:?}");
+    assert!(text.contains("CHILD-INPUT-BLOCKS;"), "{text:?}");
+    assert!(!text.contains("CHILD-INPUT-DOES-NOT-BLOCK;"), "{text:?}");
 }
 
 /// Without the end of a paste the keys are lost, but the program can still be ended.

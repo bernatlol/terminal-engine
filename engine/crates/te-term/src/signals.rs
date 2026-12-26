@@ -410,42 +410,67 @@ pub(crate) fn open_output() {
     }
 }
 
-/// Puts in the place of standard input an open file of our own of the same terminal, which does not block.
+/// While it lives, standard input is an open file of our own of the same terminal, which does not block.
 /// crossterm reads until it has a whole event, and a paste is one: from an input that blocks, the whole
 /// program would wait for the end of a paste that is still on its way. Making the standard input itself
 /// not block would change it for the shell and, being usually the same open file, for writing too.
 ///
-/// `false` if standard input is not a terminal, or one that cannot be opened again (after `su`): reading
-/// it may then block, so pastes must not be asked for. Call it in engine mode, holding standard output.
+/// Only for the time of a read: what the program does between two, and the programs it starts, get the
+/// standard input it was given. It does nothing where [`can_unblock_input`] answers `false`.
 #[cfg(target_os = "linux")]
-pub(crate) fn unblock_input() -> bool {
-    if SHARED_INPUT.load(Ordering::SeqCst) >= 0 {
-        return true;
+pub(crate) struct UnblockedInput;
+
+#[cfg(target_os = "linux")]
+impl UnblockedInput {
+    pub(crate) fn new() -> Self {
+        unblock_input();
+        Self
     }
-    // SAFETY: no pointers.
-    if unsafe { libc::isatty(libc::STDIN_FILENO) } != 1 {
-        return false;
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for UnblockedInput {
+    fn drop(&mut self) {
+        give_back_input();
+    }
+}
+
+/// `false` if standard input is not a terminal, or one that cannot be opened again (after `su`): reading
+/// it may then block, so pastes must not be asked for.
+#[cfg(target_os = "linux")]
+pub(crate) fn can_unblock_input() -> bool {
+    own_input().is_some()
+}
+
+#[cfg(target_os = "linux")]
+fn unblock_input() {
+    // In place already: keeping it as "the one it was" would lose the real one.
+    if SHARED_INPUT.load(Ordering::SeqCst) >= 0 {
+        return;
     }
     let Some(own) = own_input() else {
-        return false;
+        return;
     };
     // SAFETY: no pointers, here and below. Above the standard descriptors, and not passed on to programs
     // that are started.
     let shared = unsafe { libc::fcntl(libc::STDIN_FILENO, libc::F_DUPFD_CLOEXEC, 3) };
     if shared < 0 {
-        return false;
+        return;
     }
     if unsafe { libc::dup2(own, libc::STDIN_FILENO) } < 0 {
         unsafe { libc::close(shared) };
-        return false;
+        return;
     }
     SHARED_INPUT.store(shared, Ordering::SeqCst);
-    true
 }
 
 /// The descriptor of [`OWN_INPUT`], opened now if there is none for the terminal of standard input.
 #[cfg(target_os = "linux")]
 fn own_input() -> Option<i32> {
+    // SAFETY: no pointers.
+    if unsafe { libc::isatty(libc::STDIN_FILENO) } != 1 {
+        return None;
+    }
     let device = |fd| {
         // SAFETY: `stat` is plain data, filled by the call.
         let mut found: libc::stat = unsafe { std::mem::zeroed() };
