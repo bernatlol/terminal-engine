@@ -4,7 +4,6 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use te_api::project::Project;
 use tern_lang::{Args, ExcKind, HostValue, ModuleSpec, Native, PyError, Value, Vm, VmResult};
 
 use super::document::{self, Document, Saved};
@@ -239,16 +238,14 @@ fn kind(vm: &mut Vm, args: Args) -> VmResult<Value> {
     )
 }
 
-/// `te_home.limited(script)`: whether running it is limited to what a `tern.toml` says. A script in no
-/// project reaches what its user does.
+/// `te_home.limited(path)`: whether running a script or a project folder is limited to what a
+/// `tern.toml` says. A script in no project reaches what its user does.
 fn limited(vm: &mut Vm, args: Args) -> VmResult<Value> {
-    let values = args.bind("te_home.limited", 0, &["script"], 1, &[])?;
-    let script = string(vm, values[0], "te_home.limited: script")?;
-    let script = absolute(&script)?;
-    // As `tern run` finds it.
-    let limited =
-        Project::of_script(&script).is_ok_and(|project| project.root.join("tern.toml").is_file());
-    Ok(Value::Bool(limited))
+    let values = args.bind("te_home.limited", 0, &["path"], 1, &[])?;
+    let path = string(vm, values[0], "te_home.limited: path")?;
+    let path = absolute(&path)?;
+    // As `tern run` decides it.
+    Ok(Value::Bool(tern_bind::runs_limited(&path)))
 }
 
 /// `te_home.shown(text)`.

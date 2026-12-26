@@ -37,7 +37,7 @@ mod video;
 use te_api::Shared;
 use tern_lang::{ModuleSpec, Vm};
 
-pub use run::{Machine, RunRequest, run_script, run_script_with};
+pub use run::{Machine, RunRequest, run_script, run_script_with, runs_limited};
 
 static TE: ModuleSpec = ModuleSpec {
     name: "te",

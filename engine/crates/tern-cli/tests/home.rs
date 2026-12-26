@@ -18,8 +18,12 @@ fn repository() -> PathBuf {
 
 /// `tern home --headless` on an 80 x 24 screen, with `keys`, keeping what it saves in `work`.
 fn home(work: &Path, keys: &str, args: &[&std::ffi::OsStr]) -> Output {
+    home_sized("80x24", work, keys, args)
+}
+
+fn home_sized(size: &str, work: &Path, keys: &str, args: &[&std::ffi::OsStr]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_tern"))
-        .args(["home", "--headless", "--size", "80x24", "--frames", "60"])
+        .args(["home", "--headless", "--size", size, "--frames", "60"])
         .args(["--keys", keys, "--snapshot"])
         .arg(work.join("shot"))
         .args(args)
@@ -252,9 +256,193 @@ fn the_editor_saves_what_was_typed_and_keeps_the_rest() {
         std::fs::read(&file).expect("the file"),
         b"xone\r\n\ttwo\r\n"
     );
-    // q is only a letter there.
-    said(&home(&work, "5:e,10:tab,15:q", &[files.as_os_str()]));
-    assert!(screen(&work).contains("Close Esc"), "{}", screen(&work));
+    // q is only a letter there, and on the buttons nothing.
+    for keys in ["5:e,10:tab,15:q", "5:e,10:shift+tab,15:q"] {
+        said(&home(&work, keys, &[files.as_os_str()]));
+        assert!(screen(&work).contains("Close Esc"), "{}", screen(&work));
+    }
+}
+
+#[test]
+fn tab_in_the_editor_indents_and_presses_no_button() {
+    let work = folder("tab");
+    let files = work.join("files");
+    std::fs::create_dir_all(&files).expect("a folder");
+    let file = files.join("a.tern");
+    std::fs::write(&file, "keep\n").expect("a file");
+    // Once with the focus on "Save", Space saved.
+    said(&home(
+        &work,
+        "5:e,10:x,15:tab,20:space",
+        &[files.as_os_str()],
+    ));
+    assert_eq!(std::fs::read(&file).expect("the file"), b"keep\n");
+    // Column 1 goes to column 4, and the space follows.
+    assert!(screen(&work).contains("x    keep"), "{}", screen(&work));
+    assert!(
+        screen(&work).contains("Shift+Tab: buttons") && screen(&work).contains("(not saved)"),
+        "{}",
+        screen(&work)
+    );
+    // Shift+Tab leaves the text: the last button closes, which asks.
+    said(&home(
+        &work,
+        "5:e,10:x,15:shift+tab,20:enter",
+        &[files.as_os_str()],
+    ));
+    assert!(
+        screen(&work).contains("Discard changes"),
+        "{}",
+        screen(&work)
+    );
+}
+
+/// Lays out, in `work`, project folders whose program no `tern.toml` limits, each alone with the folder
+/// that holds it: what is returned is the folder to start in.
+fn unlimited(work: &Path, how: &str) -> PathBuf {
+    let start = work.join(how).join("start");
+    let project = start.join("project");
+    let other = work.join(how).join("other");
+    std::fs::create_dir_all(&project).expect("a folder");
+    std::fs::create_dir_all(&other).expect("a folder");
+    let write = |path: PathBuf, text: &str| std::fs::write(path, text).expect("a file");
+    match how {
+        "a main outside" => {
+            write(
+                project.join("tern.toml"),
+                "[project]\nmain = \"../../other/start.tern\"\n",
+            );
+            write(other.join("start.tern"), "print(1)\n");
+        }
+        #[cfg(unix)]
+        "a dangling tern.toml" => {
+            std::os::unix::fs::symlink("nowhere", project.join("tern.toml")).expect("a link");
+            write(project.join("main.tern"), "print(1)\n");
+        }
+        #[cfg(unix)]
+        "a main that is a link" => {
+            write(project.join("tern.toml"), "");
+            write(other.join("main.tern"), "print(1)\n");
+            std::os::unix::fs::symlink("../../other/main.tern", project.join("main.tern"))
+                .expect("a link");
+        }
+        _ => unreachable!("{how}"),
+    }
+    start
+}
+
+#[test]
+fn a_project_that_no_tern_toml_limits_is_asked_about() {
+    let work = folder("unlimited");
+    let cases: &[&str] = if cfg!(unix) {
+        &[
+            "a main outside",
+            "a dangling tern.toml",
+            "a main that is a link",
+        ]
+    } else {
+        &["a main outside"]
+    };
+    for how in cases {
+        let start = unlimited(&work, how);
+        let start = [start.as_os_str()];
+        // R, the Run button, and My projects after adding it.
+        for keys in [
+            "5:r",
+            "5:tab,7:tab,9:tab,11:tab,13:enter",
+            "5:a,10:3,15:enter",
+        ] {
+            let printed = said(&home(&work, keys, &start));
+            assert_eq!(printed, "", "{how}, {keys}");
+            assert!(
+                screen(&work).contains("Run a script"),
+                "{how}, {keys}: {}",
+                screen(&work)
+            );
+        }
+        // It runs once that is said.
+        let printed = said(&home(&work, "5:r,10:right,15:enter", &start));
+        assert!(command(&printed).starts_with("run "), "{how}: {printed}");
+    }
+}
+
+#[test]
+fn music_asks_before_it_reads_the_folder_shown() {
+    let work = folder("music");
+    let files = work.join("files");
+    std::fs::create_dir_all(&files).expect("a folder");
+    std::fs::write(files.join("a.txt"), "").expect("a file");
+    // On a file that is no song, and on "..".
+    for keys in ["5:m", "5:up,10:m"] {
+        let printed = said(&home(&work, keys, &[files.as_os_str()]));
+        assert_eq!(printed, "", "{keys}");
+        assert!(
+            screen(&work).contains("able to read everything in"),
+            "{}",
+            screen(&work)
+        );
+    }
+    let printed = said(&home(&work, "5:m,10:right,15:enter", &[files.as_os_str()]));
+    let command = command(&printed);
+    assert!(
+        command.starts_with("run --allow read=") && command.ends_with("/files"),
+        "{command}"
+    );
+}
+
+#[test]
+fn an_error_goes_when_the_selection_moves() {
+    let work = folder("stale");
+    let files = work.join("files");
+    std::fs::create_dir_all(&files).expect("a folder");
+    std::fs::write(files.join("a.bin"), [0u8, 1, 2]).expect("a file");
+    std::fs::write(files.join("b.txt"), "").expect("a file");
+    said(&home(&work, "5:enter", &[files.as_os_str()]));
+    assert!(
+        screen(&work).contains("not a text file"),
+        "{}",
+        screen(&work)
+    );
+    for keys in ["5:enter,15:down", "5:enter,15:1"] {
+        said(&home(&work, keys, &[files.as_os_str()]));
+        assert!(
+            !screen(&work).contains("not a text file"),
+            "{keys}: {}",
+            screen(&work)
+        );
+    }
+}
+
+#[test]
+fn keys_and_buttons_fit_narrow_and_wide_screens() {
+    let work = folder("sizes");
+    let project = work.join("files").join("game");
+    std::fs::create_dir_all(&project).expect("a folder");
+    std::fs::write(project.join("tern.toml"), "").expect("a project file");
+    let files = work.join("files");
+    for size in ["60x18", "80x24", "120x30", "150x40"] {
+        said(&home_sized(size, &work, "3:4", &[files.as_os_str()]));
+        let shown = screen(&work);
+        for button in ["Open", "Run", "Add project", "Music", "Places", "Up"] {
+            assert!(shown.contains(&format!("[ {button} ]")), "{size}: {shown}");
+        }
+        assert!(
+            shown.contains("Q: leave") || shown.contains("Q quit"),
+            "{size}: {shown}"
+        );
+        for section in ["3:1", "3:2"] {
+            said(&home_sized(size, &work, section, &[]));
+            let shown = screen(&work);
+            assert!(shown.contains("Q or Esc: leave"), "{size}: {shown}");
+        }
+        // The project that the first size adds stays listed.
+        said(&home_sized(size, &work, "5:a,10:3", &[files.as_os_str()]));
+        let shown = screen(&work);
+        for button in ["Run", "Edit", "Folder", "Remove"] {
+            assert!(shown.contains(&format!("[ {button} ]")), "{size}: {shown}");
+        }
+        assert!(shown.contains("Q: leave"), "{size}: {shown}");
+    }
 }
 
 #[test]

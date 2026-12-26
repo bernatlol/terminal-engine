@@ -11,7 +11,8 @@ use te_api::permissions::{self, Access};
 use te_api::project::Project;
 use te_api::session::AfterError;
 use te_api::{
-    ErrorFrame, ErrorKind, Interrupt, Launch, ScriptError, ScriptHost, Shared, ledger, session,
+    ApiResult, ErrorFrame, ErrorKind, Interrupt, Launch, ScriptError, ScriptHost, Shared, ledger,
+    session,
 };
 use tern_lang::{ErrorClass, Permission, Program, Vm};
 
@@ -95,8 +96,8 @@ fn report(text: &str) {
     let _ = write!(io::stderr(), "{text}");
 }
 
-/// The script to run when a folder, or nothing, is named.
-fn script_path(path: &Path) -> Result<PathBuf, u8> {
+/// The script to run when a script, a folder, or nothing, is named.
+fn script_of(path: &Path) -> ApiResult<PathBuf> {
     let folder = if path.as_os_str().is_empty() {
         Path::new(".")
     } else {
@@ -105,10 +106,7 @@ fn script_path(path: &Path) -> Result<PathBuf, u8> {
     if !folder.is_dir() {
         return Ok(path.to_path_buf());
     }
-    let project = Project::in_folder(folder).map_err(|e| {
-        say(format_args!("error: {}", e.message));
-        2
-    })?;
+    let project = Project::in_folder(folder)?;
     let main = project.main_script();
     // Shown as it was named, not with the whole path of the disk.
     Ok(match main.strip_prefix(&project.root) {
@@ -116,6 +114,20 @@ fn script_path(path: &Path) -> Result<PathBuf, u8> {
         Ok(inside) => folder.join(inside),
         Err(_) => main,
     })
+}
+
+/// Whether the files that a program of this project reaches are limited to what a `tern.toml` says.
+fn limits_files(project: &Project) -> bool {
+    project.root.join("tern.toml").is_file()
+}
+
+/// Whether what `tern run` starts for `path`, a script or a project folder, is limited to what a
+/// `tern.toml` says about files; if not, it reaches what its user does. Also `true` for what
+/// `tern run` refuses to start because of its project, since nothing runs then.
+pub fn runs_limited(path: &Path) -> bool {
+    script_of(path)
+        .and_then(Project::of_script)
+        .map_or(true, |project| limits_files(&project))
 }
 
 /// Opens the terminal, refusing what is not one.
@@ -152,7 +164,7 @@ fn guard(vm: &mut Vm, shared: &Shared, ctrl_c: Rc<dyn Fn() -> bool>, stopped: Rc
     );
     // A project with a `tern.toml` says there what its files are; a script on its own reaches
     // what its user does, as with Python.
-    let limited = shared.project().root.join("tern.toml").is_file();
+    let limited = limits_files(&shared.project());
     let engine = shared.clone();
     vm.set_file_hook(Box::new(move |path, access| {
         let access = match access {
@@ -198,9 +210,12 @@ pub fn run_script_with(request: RunRequest, adjust: impl FnOnce(&mut Launch)) ->
         stdout,
         on_window,
     } = request;
-    let path = match script_path(&script) {
+    let path = match script_of(&script) {
         Ok(path) => path,
-        Err(code) => return code,
+        Err(e) => {
+            say(format_args!("error: {}", e.message));
+            return 2;
+        }
     };
     let script = match read(&path) {
         Ok(script) => script,

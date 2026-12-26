@@ -433,7 +433,7 @@ It is not part of `te`, and Python does not have it.
 | `places()` | `(name, path)` of folders to jump to. |
 | `list(folder, hidden=False)` | `(folder, parent, entries, left_out, hidden)`: links followed, the parent or `None`, `(name, shown, kind, size)` for each entry (`kind` being `"project"`, `"folder"` or `"file"`), how many are not shown, and how many hidden ones were not asked for. |
 | `kind(path)` | `"project"`, `"folder"`, `"file"`, or `None` if there is nothing there. |
-| `limited(script)` | Whether running the script is limited to what a `tern.toml` says. |
+| `limited(path)` | Whether running a script or a project folder is limited to what a `tern.toml` says, decided as `tern run` does. |
 | `shown(text)` | A name with the characters that could disguise it replaced. |
 | `projects()`, `add_project(folder)`, `remove_project(folder)` | The user's projects, kept in `~/.tern/home.toml`. |
 | `load(path)` | The text of a file, to edit it. `OSError` with the reason if it cannot be. |

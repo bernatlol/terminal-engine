@@ -86,6 +86,7 @@ projects = []
 original = ""               # the text of the editor as it is on the disk
 editing = ""                # the file in the editor, or "" when it is closed
 after_save = None           # what to do once a save that had to ask is done
+failed = False              # the status line holds an error
 
 
 def kind_name(name, kind):
@@ -121,6 +122,8 @@ def shorten(text, width, keep="end"):
 
 
 def say(words, tint=SOFT):
+    global failed
+    failed = False
     status.text = words
     status.color = tint
     editor_status.text = words
@@ -128,7 +131,15 @@ def say(words, tint=SOFT):
 
 
 def complain(words):
+    global failed
     say(words, BAD)
+    failed = True
+
+
+def forget_error():
+    """The user moved on: an error about what was chosen before goes away."""
+    if failed:
+        say("")
 
 
 def keep():
@@ -207,26 +218,34 @@ def describe(table, items, box, about, keys):
     keys.text = hint
 
 
-def on_game(_index=None):
+def on_game(index=None):
+    if index is not None:
+        forget_error()
     describe(GAMES, game_list, game_panel, game_about, game_keys)
 
 
-def on_app(_index=None):
+def on_app(index=None):
+    if index is not None:
+        forget_error()
     describe(APPS, app_list, app_panel, app_about, app_keys)
 
 
-def run_script_file(path, name):
-    """Runs a .tern script. One that is in no project is asked about first, once while Home runs."""
+def run_program(path, name):
+    """Runs a script or a project folder. What no tern.toml limits, as `tern run` sees it, is asked about
+    first, once while Home runs."""
     def trust():
         state["trusted"].append(path)
         launch("run", path, name)
 
     if te_home.limited(path) or path in state["trusted"]:
         launch("run", path, name)
+        return
+    if te_home.kind(path) == "file":
+        words = f"{name} is not in a project (it has no tern.toml)"
     else:
-        ask(f"{name} is not in a project (it has no tern.toml), so it can read and write your "
-            "files. Run only scripts you trust.",
-            [("Cancel", None), ("Run it", trust)], "Run a script")
+        words = f"What {name} runs is in no project (no tern.toml limits it)"
+    ask(f"{words}, so it can read and write your files. Run only scripts you trust.",
+        [("Cancel", None), ("Run it", trust)], "Run a script")
 
 
 # ---- Projects ----
@@ -244,10 +263,13 @@ def refresh_projects(wanted=None):
     if projects:
         project_list.selected = min(at or 0, len(projects) - 1)
     project_buttons.visible = bool(projects)
+    fit_buttons()
     on_project()
 
 
-def on_project(_index=None):
+def on_project(index=None):
+    if index is not None:
+        forget_error()
     index = project_list.selected
     if not projects or index is None:
         project_panel.title = "No projects yet"
@@ -273,7 +295,7 @@ def run_project(_index=None):
     if te_home.kind(path) != "project":
         complain("That folder is not there any more, or it has no tern.toml now.")
         return
-    launch("run", path, project_name(path))
+    run_program(path, project_name(path))
 
 
 def edit_project():
@@ -366,7 +388,9 @@ def selected_name():
     return entry[0] if isinstance(entry, tuple) else ""
 
 
-def on_entry(_index=None):
+def on_entry(index=None):
+    if index is not None:
+        forget_error()
     entry = selected_entry()
     name_label.text = shorten(entry[1], room(), "middle") if isinstance(entry, tuple) else ""
 
@@ -426,16 +450,14 @@ def run_selected():
     if not isinstance(entry, tuple):
         # The folder shown, if it is a project.
         if te_home.kind(folder) == "project":
-            launch("run", folder, te_home.shown(os.path.basename(folder)))
+            run_program(folder, te_home.shown(os.path.basename(folder)))
         else:
             say("Select a project folder or a .tern script to run.", GOLD)
         return
     name, shown, kind, _ = entry
     path = os.path.join(folder, name)
-    if kind == "project":
-        launch("run", path, shown)
-    elif kind == "file" and name.lower().endswith(".tern"):
-        run_script_file(path, shown)
+    if kind == "project" or kind == "file" and name.lower().endswith(".tern"):
+        run_program(path, shown)
     else:
         say("Only project folders and .tern scripts can be run.", GOLD)
 
@@ -459,15 +481,19 @@ def add_selected():
 
 
 def play_music():
+    """Plays the selected song or folder. On anything else it offers the folder shown, which is more than
+    was pointed at: the player may read all of it, so that is said first."""
     entry = selected_entry()
-    path = folder
     if isinstance(entry, tuple):
         name, _, kind, _ = entry
-        if kind != "file":
-            path = os.path.join(folder, name)
-        elif os.path.splitext(name)[1].lower() in SONGS + OTHER_SONGS:
-            path = os.path.join(folder, name)
-    launch("music", path, "Music player")
+        if kind != "file" or os.path.splitext(name)[1].lower() in SONGS + OTHER_SONGS:
+            launch("music", os.path.join(folder, name), "Music player")
+            return
+    there = folder
+    ask("Play the folder shown? The music player will be able to read everything in "
+        f"{shorten(te_home.shown(there), 44, 'middle')}",
+        [("Cancel", None), ("Play", lambda: launch("music", there, "Music player"))],
+        "Music player")
 
 
 def toggle_hidden():
@@ -602,9 +628,9 @@ def run_editing():
     path = editing
     name = te_home.shown(os.path.basename(path))
     if dirty():
-        save(then=lambda: run_script_file(path, name))
+        save(then=lambda: run_program(path, name))
     else:
-        run_script_file(path, name)
+        run_program(path, name)
 
 
 # ---- Questions, leaving ----
@@ -669,6 +695,7 @@ def escape():
 
 def open_section():
     """What a section needs when it is shown."""
+    forget_error()
     if tabs.selected == 2:
         refresh_projects()
     elif tabs.selected == 3 and not folder:
@@ -684,8 +711,25 @@ def focus_section():
     widget.focus()
 
 
+def split(narrow, first, second, late):
+    """Puts the last buttons of a row in a second one where one row does not hold them all."""
+    row, other = (second, first) if narrow else (first, second)
+    second.visible = narrow and first.visible
+    for button in late:
+        if button in other.children:
+            other.remove(button)
+        if button not in row.children:
+            row.add(button)
+
+
+def fit_buttons():
+    split(te.screen.cols < 80, first_buttons, second_buttons, late_buttons)
+    split(te.screen.cols < 76, project_buttons, more_project_buttons, late_project_buttons)
+
+
 def fit_screen(*_):
     """What depends on the size of the window."""
+    fit_buttons()
     if folder:
         fit_path()
         on_entry()
@@ -693,22 +737,34 @@ def fit_screen(*_):
 
 
 def fit_help():
-    wide = te.screen.cols >= 100
+    """Says the keys of the section, in the longest wording that fits."""
     if editing:
         help_line.text = ""
         return
     section = tabs.selected
     if section == 3:
-        help_line.text = (
-            "Enter: open   Backspace: up   E: edit   N: new file   R: run   A: add project   "
-            "M: music   G: places   H: hidden files   Q: leave" if te.screen.cols >= 120 else
-            "Enter open  Bksp up  E edit  N new  R run  A add  M music  G go  H all  Q quit")
+        wordings = [
+            "Enter: open  Backspace: up  E: edit  N: new file  R: run  A: add project  M: music  "
+            "G: places  H: hidden  Q: leave",
+            "Enter open  Bksp up  E edit  N new  R run  A add  M music  G go  H all  Q quit",
+            "Enter open  E edit  N new  R run  A add  M music  Q quit",
+        ]
     elif section == 2:
-        help_line.text = ("Enter: run   E: edit   Delete: remove from the list   1-4: sections   "
-                          "Q: leave" if wide else
-                          "Enter: run  E: edit  Del: remove  1-4: sections  Q: leave")
+        wordings = [
+            "Enter: run   E: edit   Delete: remove from the list   1-4: sections   Q: leave",
+            "Enter: run  E: edit  Del: remove  1-4: sections  Q: leave",
+            "Enter run  E edit  Del remove  Q quit",
+        ]
     else:
-        help_line.text = ("Enter: open   Tab and arrows: move   1-4: sections   Q or Esc: leave")
+        wordings = [
+            "Enter: open   Tab and arrows: move   1-4: sections   Q or Esc: leave",
+            "Enter: open  1-4: sections  Q or Esc: leave",
+        ]
+    for words in wordings:
+        # The line has a cell of padding on each side.
+        if te.text_width(words) <= min(te.screen.cols, 120) - 2:
+            break
+    help_line.text = words
 
 
 def on_section(_index=None):
@@ -837,12 +893,13 @@ edit_project_button = ui.Button("Edit", on_click=edit_project)
 show_project_button = ui.Button("Folder", on_click=show_project)
 remove_project_button = ui.Button("Remove", on_click=remove_project)
 browse_button = ui.Button("Find one in Files", on_click=lambda: go_section(3), align_self="start")
-project_buttons = ui.HBox(gap=1, children=[run_project_button, edit_project_button,
-                                           show_project_button, remove_project_button])
+project_buttons = ui.HBox(gap=1, children=[run_project_button, edit_project_button])
+late_project_buttons = [show_project_button, remove_project_button]
+more_project_buttons = ui.HBox(gap=1)
 project_panel = ui.Panel(title="", border="round", grow=1, padding=(0, 1), children=[
     ui.VBox(gap=1, grow=1, children=[
         project_about,
-        project_buttons,
+        ui.VBox(children=[project_buttons, more_project_buttons]),
         browse_button,
     ])])
 projects_page = ui.HBox(grow=1, gap=1, children=[
@@ -854,20 +911,25 @@ path_label = ui.Label("", wrap=False, height=1, color=GOLD)
 files_table = ui.Table(["Name", "Size", "Kind"], [], grow=1, on_select=on_entry,
                        on_activate=activate)
 name_label = ui.Label("", wrap=False, height=1, color=SOFT)
+first_buttons = ui.HBox(gap=1, children=[
+    ui.Button("Open", on_click=activate),
+    ui.Button("Edit", on_click=edit_selected),
+    ui.Button("New", on_click=new_file),
+    ui.Button("Run", on_click=run_selected),
+])
+late_buttons = [
+    ui.Button("Add project", on_click=add_selected),
+    ui.Button("Music", on_click=play_music),
+    ui.Button("Places", on_click=show_places),
+    ui.Button("Up", on_click=go_up),
+]
+second_buttons = ui.HBox(gap=1)
 files_page = ui.VBox(grow=1, children=[
     path_label,
     files_table,
     name_label,
-    ui.HBox(gap=1, children=[
-        ui.Button("Open", on_click=activate),
-        ui.Button("Edit", on_click=edit_selected),
-        ui.Button("New", on_click=new_file),
-        ui.Button("Run", on_click=run_selected),
-        ui.Button("Add project", on_click=add_selected),
-        ui.Button("Music", on_click=play_music),
-        ui.Button("Places", on_click=show_places),
-        ui.Button("Up", on_click=go_up),
-    ]),
+    first_buttons,
+    second_buttons,
 ])
 
 tabs = ui.Tabs(grow=1, on_change=on_section)
@@ -884,7 +946,7 @@ main_view = ui.HBox(width="100%", height="100%", justify="center", children=[
     ]),
 ])
 
-area = ui.TextArea(grow=1, wrap=False, on_change=mark)
+area = ui.TextArea(grow=1, wrap=False, tab_indents=True, on_change=mark)
 editor_panel = ui.Panel(title="", border="round", grow=1, children=[area])
 run_button = ui.Button("Run F5", on_click=run_editing)
 editor_status = ui.Label("", wrap=True, max_height=2, min_height=1, grow=1)
@@ -896,6 +958,8 @@ editor_view = ui.VBox(width="100%", height="100%", visible=False, children=[
         ui.Button("Close Esc", on_click=ask_close),
         editor_status,
     ]),
+    ui.Label("Tab: indent  Shift+Tab: buttons  Ctrl+S: save  Esc: close", wrap=False, height=1,
+             color=SOFT, padding=(0, 1)),
 ])
 
 question = ui.Label("", wrap=True)
@@ -926,12 +990,15 @@ for widget in (Header(), main_view, editor_view, confirm, new_dialog, places_dia
 
 def start_folder():
     """The folder that Files shows first: the one kept, the one asked for, or the home folder."""
-    tried = [state["folder"], te_home.start()]
+    def show(path):
+        return path and te_home.kind(path) in ("folder", "project") and go_folder(path, state["entry"])
+
+    for path in (state["folder"], te_home.start()):
+        if show(path):
+            return
     found = dict(te_home.places())
-    tried.append(found.get("Home folder"))
-    tried.extend(found.values())
-    for path in tried:
-        if path and te_home.kind(path) in ("folder", "project") and go_folder(path, state["entry"]):
+    for path in [found.get("Home folder"), *found.values()]:
+        if show(path):
             return
 
 
@@ -947,6 +1014,7 @@ def restore():
         section = 3
     tabs.selected = section
     say("")
+    fit_buttons()
     open_section()
     if state["editing"]:
         open_editor(state["editing"])
@@ -970,4 +1038,4 @@ while True:
         confirm.visible = False
         new_dialog.visible = False
         area.focus()
-        say("Ctrl+C does not copy here: Ctrl+X cuts and Ctrl+V pastes. Esc closes the file.", GOLD)
+        say("Ctrl+C does not copy here, and your text is safe. Esc closes the file.", GOLD)

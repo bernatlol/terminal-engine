@@ -51,8 +51,11 @@ user goes there and reads a file when the user opens it in the editor. Nothing o
 - **One thing is granted, and only when asked for.** M on a song or a folder opens it in the music player,
   which may then read that path, this once: the same as dropping it on `Music player.bat`, without leave to
   write. For this `tern run --allow` also takes `read=PATH` besides `files=PATH`.
-- **A script in no project is asked about first.** It reaches whatever its user does, so Home says so before
-  it runs it from Files or from the editor, once for each file while Home runs.
+- **A program that no `tern.toml` limits is asked about first.** It reaches whatever its user does, so Home
+  says so before it runs one, from Files, from My projects or from the editor, once for each path while Home
+  runs. Whether it is limited is decided by the code that `tern run` uses, not by the folder having a
+  `tern.toml`: a `main` outside the project, a script that is a link to elsewhere or a `tern.toml` that
+  leads nowhere leave it unlimited.
 - A link that leads to another computer is not followed, as in scripts
   ([ADR 017](017-engine-api.md)).
 
