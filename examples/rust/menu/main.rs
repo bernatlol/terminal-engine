@@ -86,6 +86,15 @@ fn build(ui: &mut Ui) -> Ids {
             Widget::button("Menu").name("open"),
         ]),
     );
+    // What there is to do and how to leave, at the bottom of the screen.
+    ui.add(root, Widget::label("").grow(1.0));
+    ui.add(
+        root,
+        Widget::label("Arrows or WASD: catch the coin   Esc: menu, with Quit in it")
+            .color(white)
+            .text_align(Align::Center)
+            .name("keys"),
+    );
     ui.add(
         root,
         Widget::dialog("Options")
@@ -564,5 +573,22 @@ mod tests {
     #[test]
     fn the_headless_script_plays_and_uses_the_menu() {
         headless(None, 0).unwrap();
+    }
+
+    #[test]
+    fn the_game_says_its_keys_and_how_to_leave() {
+        let mut backend = HeadlessBackend::new(80, 24);
+        play(
+            &mut Game::new(true),
+            &mut backend,
+            vec![(1, press(Key::Right))],
+        )
+        .unwrap();
+        let last: String = backend.screen().cells()[80 * 23..]
+            .iter()
+            .map(|cell| cell.ch)
+            .collect();
+        assert!(last.contains("catch the coin"), "{last:?}");
+        assert!(last.contains("Quit"), "{last:?}");
     }
 }
