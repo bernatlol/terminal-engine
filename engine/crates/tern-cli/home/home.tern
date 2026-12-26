@@ -67,7 +67,7 @@ SECTIONS = ["Games", "Apps", "My projects", "Files"]
 def read_state():
     """What the last showing kept, or the start."""
     usual = {"section": 0, "game": 0, "app": 0, "project": 0, "folder": "", "entry": "",
-             "editing": "", "trusted": []}
+             "editing": "", "trusted": [], "hidden": False}
     try:
         kept = json.loads(te_home.state() or "{}")
     except ValueError:
@@ -312,7 +312,7 @@ def go_folder(path, entry=""):
     """Shows a folder, with `entry` selected. Says why if it cannot, and keeps the one shown."""
     global folder, parent, shown_entries
     try:
-        real, above, entries, left_out = te_home.list(path)
+        real, above, entries, left_out, hidden = te_home.list(path, state["hidden"])
     except (OSError, ValueError) as error:
         complain(str(error))
         return False
@@ -334,7 +334,7 @@ def go_folder(path, entry=""):
     if left_out:
         say(f"{left_out} more are not shown.", GOLD)
     elif not entries:
-        say("This folder is empty.")
+        say("Only hidden files here: H shows them." if hidden else "This folder is empty.")
     else:
         say("")
     return True
@@ -468,6 +468,12 @@ def play_music():
         elif os.path.splitext(name)[1].lower() in SONGS + OTHER_SONGS:
             path = os.path.join(folder, name)
     launch("music", path, "Music player")
+
+
+def toggle_hidden():
+    state["hidden"] = not state["hidden"]
+    if go_folder(folder, selected_name()):
+        say("Hidden files are shown." if state["hidden"] else "Hidden files are not shown.")
 
 
 def show_places():
@@ -695,8 +701,8 @@ def fit_help():
     if section == 3:
         help_line.text = (
             "Enter: open   Backspace: up   E: edit   N: new file   R: run   A: add project   "
-            "M: music   G: places   Q: leave" if te.screen.cols >= 120 else
-            "Enter open  Bksp up  E edit  N new  R run  A add  M music  G places  Q leave")
+            "M: music   G: places   H: hidden files   Q: leave" if te.screen.cols >= 120 else
+            "Enter open  Bksp up  E edit  N new  R run  A add  M music  G go  H all  Q quit")
     elif section == 2:
         help_line.text = ("Enter: run   E: edit   Delete: remove from the list   1-4: sections   "
                           "Q: leave" if wide else
@@ -741,6 +747,7 @@ def add_shortcuts():
     ui.shortcut("a", when_in(3, add_selected))
     ui.shortcut("m", when_in(3, play_music))
     ui.shortcut("g", when_in(3, show_places))
+    ui.shortcut("h", when_in(3, toggle_hidden))
     ui.shortcut("delete", when_in(2, remove_project))
 
 

@@ -181,12 +181,13 @@ fn places(vm: &mut Vm, args: Args) -> VmResult<Value> {
     give(vm, list)
 }
 
-/// `te_home.list(folder)`: `(folder, parent, entries, left_out)`.
+/// `te_home.list(folder, hidden=False)`: `(folder, parent, entries, left_out, hidden)`.
 fn list(vm: &mut Vm, args: Args) -> VmResult<Value> {
-    let values = args.bind("te_home.list", 0, &["folder"], 1, &[])?;
+    let values = args.bind("te_home.list", 0, &["folder", "hidden"], 1, &[])?;
     let folder = string(vm, values[0], "te_home.list: folder")?;
+    let hidden_too = matches!(values[1], Value::Bool(true));
     let folder = absolute(&folder)?;
-    let listing = files::list(&folder).map_err(|e| {
+    let listing = files::list(&folder, hidden_too).map_err(|e| {
         let why = match e.kind() {
             std::io::ErrorKind::NotFound => "it is not there".to_string(),
             std::io::ErrorKind::PermissionDenied => "the system does not allow it".to_string(),
@@ -211,6 +212,7 @@ fn list(vm: &mut Vm, args: Args) -> VmResult<Value> {
         path_text(listing.folder.parent()),
         entries,
         HostValue::Int(listing.left_out as i64),
+        HostValue::Int(listing.hidden as i64),
     ];
     let answer = vm.new_tuple(&parts);
     give(vm, answer)
@@ -226,7 +228,7 @@ fn kind(vm: &mut Vm, args: Args) -> VmResult<Value> {
         .and_then(|path| {
             let found = std::fs::metadata(&path).ok()?;
             Some(match found.is_dir() {
-                true if path.join("tern.toml").is_file() => Kind::Project,
+                true if files::is_project(&path) => Kind::Project,
                 true => Kind::Folder,
                 false => Kind::File,
             })

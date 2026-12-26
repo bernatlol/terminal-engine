@@ -77,8 +77,16 @@ pub fn launch(request: &Request, examples: Option<&Path>) -> Result<Launch, Stri
         if path.to_string_lossy().chars().any(char::is_control) {
             return Err("Its name has control characters: rename it first.".to_string());
         }
-        if !path.exists() {
-            return Err("It is not there any more.".to_string());
+        // Before anything is asked of it: a link may lead to another computer.
+        let gone = || "It is not there any more.".to_string();
+        let real = te_api::permissions::real_place(path).map_err(|e| match e.kind() {
+            io::ErrorKind::PermissionDenied if e.raw_os_error().is_none() => {
+                "It leads to another computer, which is not opened.".to_string()
+            }
+            _ => gone(),
+        })?;
+        if !real.exists() {
+            return Err(gone());
         }
     }
     let needed = || path.ok_or_else(|| "Nothing was chosen.".to_string());
@@ -449,6 +457,13 @@ mod tests {
         ] {
             let error = launch(&request(action, path.as_deref()), None).unwrap_err();
             assert!(error.contains(why), "{action:?}: {error}");
+        }
+        #[cfg(unix)]
+        {
+            let away = dir.join("away.png");
+            std::os::unix::fs::symlink("//host.invalid/share/x.png", &away).unwrap();
+            let error = launch(&request(Action::View, Some(&away)), None).unwrap_err();
+            assert!(error.contains("another computer"), "{error}");
         }
         assert!(Action::parse("shell").is_none());
         std::fs::remove_dir_all(dir).unwrap();

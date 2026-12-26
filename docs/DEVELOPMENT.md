@@ -273,7 +273,7 @@ the new one brings it back.
 | `Tern shooter.bat` | A small first-person shooter, in Tern | W S or up and down arrows, A D (sideways), side arrows or mouse (turn), Space, F, Enter or click (shoot), M map, R, Q or Esc |
 | `Tern options menu.bat` | A small game with an options menu, in Tern | arrows, W A S D or mouse, Space, Esc (menu), Q. In the menu: up and down (choose), left and right (change), Tab, Enter |
 | `Tern notes.bat` | Notes with a list and an editor, in Tern. They are saved in `%USERPROFILE%\.tern\saves` | Tab, arrows, Enter, mouse, Ctrl+N, Ctrl+D, Ctrl+S, Esc (list, then quit), Ctrl+Q |
-| `Terminal Engine.bat` | Tern Home: games, apps, your projects and files and an editor; what your terminal can show is in Apps. Drag a folder onto it to start there | 1-4 (sections), Enter, Tab, arrows, mouse; in Files Backspace, E, N, R, A, M, G; in the editor Ctrl+S, F5, Esc; Q leaves |
+| `Terminal Engine.bat` | Tern Home: games, apps, your projects and files and an editor; what your terminal can show is in Apps. Drag a folder onto it to start there | 1-4 (sections), Enter, Tab, arrows, mouse; in Files Backspace, E, N, R, A, M, G, H (hidden files); in the editor Ctrl+S, F5, Esc; Q leaves |
 | `Check it all.bat` | A guided check of what only eyes can judge. It saves the answers to `out\screen-check.txt` | |
 | `Noise demo.bat` | 20 seconds of full-screen color at 60 frames per second. It saves the numbers to `out\` | |
 | `Install VS Code extension.bat` | The Tern extension for VS Code. Close VS Code first | |

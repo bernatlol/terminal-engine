@@ -50,6 +50,8 @@ pub struct Listing {
     pub entries: Vec<Entry>,
     /// Entries that are not shown: names that are not text, and those over the limit.
     pub left_out: usize,
+    /// Hidden entries that were not asked for.
+    pub hidden: usize,
 }
 
 /// A character that would disguise a name or move what is written after it.
@@ -74,6 +76,27 @@ pub fn shown(name: &str) -> String {
     }
 }
 
+/// Whether a folder has a `tern.toml`. A link counts and is not followed: it may lead anywhere.
+pub fn is_project(folder: &Path) -> bool {
+    std::fs::symlink_metadata(folder.join("tern.toml")).is_ok_and(|m| m.is_file() || m.is_symlink())
+}
+
+/// Whether the system hides an entry: a name that starts with a dot, or on Windows the attribute.
+fn is_hidden(entry: &std::fs::DirEntry) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const HIDDEN: u32 = 0x2;
+        if entry
+            .metadata()
+            .is_ok_and(|m| m.file_attributes() & HIDDEN != 0)
+        {
+            return true;
+        }
+    }
+    entry.file_name().as_encoded_bytes().starts_with(b".")
+}
+
 /// The entry of one name. A link is what it leads to, unless that is another computer: then nothing is
 /// asked of it, and it is shown as a file of no size.
 fn entry(folder: &Path, name: String, is_folder: Option<bool>) -> Entry {
@@ -86,9 +109,12 @@ fn entry(folder: &Path, name: String, is_folder: Option<bool>) -> Entry {
     };
     let (kind, size) = match found {
         Ok(found) if found.is_dir() => {
-            let project = std::fs::symlink_metadata(path.join("tern.toml"))
-                .is_ok_and(|m| m.is_file() || m.is_symlink());
-            (if project { Kind::Project } else { Kind::Folder }, 0)
+            let kind = if is_project(&path) {
+                Kind::Project
+            } else {
+                Kind::Folder
+            };
+            (kind, 0)
         }
         Ok(found) => (Kind::File, found.len()),
         Err(_) => (Kind::File, 0),
@@ -101,8 +127,9 @@ fn entry(folder: &Path, name: String, is_folder: Option<bool>) -> Entry {
     }
 }
 
-/// Lists a folder: projects and folders first, then files, each by name without regard to case.
-pub fn list(folder: &Path) -> io::Result<Listing> {
+/// Lists a folder: projects and folders first, then files, each by name without regard to case. Hidden
+/// entries are listed only if `hidden_too`.
+pub fn list(folder: &Path, hidden_too: bool) -> io::Result<Listing> {
     let folder = te_api::permissions::real_place(folder)?;
     if !folder.is_dir() {
         return Err(io::Error::new(
@@ -111,6 +138,7 @@ pub fn list(folder: &Path) -> io::Result<Listing> {
         ));
     }
     let mut left_out = 0;
+    let mut hidden = 0;
     // The kind of each, without looking at it: `None` for a link.
     let mut names: Vec<(String, Option<bool>)> = Vec::new();
     for found in std::fs::read_dir(&folder)? {
@@ -118,6 +146,10 @@ pub fn list(folder: &Path) -> io::Result<Listing> {
             left_out += 1;
             continue;
         };
+        if !hidden_too && is_hidden(&found) {
+            hidden += 1;
+            continue;
+        }
         let is_folder = match found.file_type() {
             Ok(kind) if kind.is_symlink() => None,
             Ok(kind) => Some(kind.is_dir()),
@@ -145,6 +177,7 @@ pub fn list(folder: &Path) -> io::Result<Listing> {
         folder,
         entries,
         left_out,
+        hidden,
     })
 }
 
@@ -268,7 +301,7 @@ impl Projects {
 
     /// Adds a folder that has a `tern.toml`. A list that cannot be read is not written over.
     pub fn add(&self, folder: &Path) -> Result<(), String> {
-        if !folder.join("tern.toml").is_file() {
+        if !is_project(folder) {
             return Err("That folder has no tern.toml: it is not a project.".to_string());
         }
         let folder = te_api::permissions::real_place(folder)
@@ -316,7 +349,7 @@ mod tests {
         std::fs::create_dir(dir.join("zoo")).unwrap();
         std::fs::create_dir(dir.join("game")).unwrap();
         std::fs::write(dir.join("game/tern.toml"), "").unwrap();
-        let listing = list(&dir).unwrap();
+        let listing = list(&dir, false).unwrap();
         let found: Vec<(&str, Kind, u64)> = listing
             .entries
             .iter()
@@ -332,8 +365,13 @@ mod tests {
             ]
         );
         assert_eq!(listing.left_out, 0);
-        assert!(list(&dir.join("b.txt")).is_err());
-        assert!(list(&dir.join("missing")).is_err());
+        assert!(list(&dir.join("b.txt"), false).is_err());
+        assert!(list(&dir.join("missing"), false).is_err());
+        std::fs::write(dir.join(".secret"), "").unwrap();
+        let listing = list(&dir, false).unwrap();
+        assert_eq!((listing.entries.len(), listing.hidden), (4, 1));
+        let listing = list(&dir, true).unwrap();
+        assert_eq!((listing.entries.len(), listing.hidden), (5, 0));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -350,7 +388,7 @@ mod tests {
         std::os::unix::fs::symlink("nowhere", dir.join("broken")).unwrap();
         // A link to another computer is not looked at.
         std::os::unix::fs::symlink("//host.invalid/share", dir.join("away")).unwrap();
-        let listing = list(&dir).unwrap();
+        let listing = list(&dir, false).unwrap();
         assert_eq!(listing.left_out, 1);
         let find = |name: &str| listing.entries.iter().find(|e| e.name == name).unwrap();
         assert_eq!(find(evil).shown, "a?[2J??gpj.exe");

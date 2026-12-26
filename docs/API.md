@@ -429,7 +429,7 @@ It is not part of `te`, and Python does not have it.
 | `open(action, path="", *, title="", state="")` | Asks for `"run"`, `"view"`, `"web"`, `"music"` or `"doctor"` to be opened once the window has closed. `ValueError` for another action, `OSError` with the reason if it cannot be opened. |
 | `examples()`, `start()` | The folder of the examples and the folder named on the command line, or `None`. |
 | `places()` | `(name, path)` of folders to jump to. |
-| `list(folder)` | `(folder, parent, entries, left_out)`: links followed, the parent or `None`, and `(name, shown, kind, size)` for each entry, `kind` being `"project"`, `"folder"` or `"file"`. |
+| `list(folder, hidden=False)` | `(folder, parent, entries, left_out, hidden)`: links followed, the parent or `None`, `(name, shown, kind, size)` for each entry (`kind` being `"project"`, `"folder"` or `"file"`), how many are not shown, and how many hidden ones were not asked for. |
 | `kind(path)` | `"project"`, `"folder"`, `"file"`, or `None` if there is nothing there. |
 | `limited(script)` | Whether running the script is limited to what a `tern.toml` says. |
 | `shown(text)` | A name with the characters that could disguise it replaced. |
