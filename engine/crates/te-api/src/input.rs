@@ -83,6 +83,8 @@ pub enum EventKind {
     Text,
     /// The screen changed size.
     Resize,
+    /// Text was pasted.
+    Paste,
 }
 
 impl EventKind {
@@ -94,6 +96,7 @@ impl EventKind {
             EventKind::Wheel => "wheel",
             EventKind::Text => "text",
             EventKind::Resize => "resize",
+            EventKind::Paste => "paste",
         }
     }
 }
@@ -122,7 +125,7 @@ pub struct InputEvent {
     pub row: Option<u16>,
     /// `ev.wheel`: 1 away from the user, -1 towards.
     pub wheel: Option<i64>,
-    /// `ev.text`: the character typed.
+    /// `ev.text`: the character typed, or the text pasted.
     pub text: Option<String>,
     consumed: Cell<bool>,
 }
@@ -203,6 +206,11 @@ impl InputEvent {
                 vec![out]
             }
             Event::FocusGained | Event::FocusLost => Vec::new(),
+            Event::Paste(pasted) => {
+                let mut out = InputEvent::new(EventKind::Paste);
+                out.text = Some(pasted.to_string());
+                vec![out]
+            }
         }
     }
 }
@@ -555,6 +563,30 @@ mod tests {
     use crate::engine::Launch;
     use crate::error::ErrorKind;
     use crate::project::Project;
+
+    #[test]
+    fn a_paste_is_one_event_of_its_own_and_typed_text() {
+        let events = InputEvent::of(&Event::Paste("a\tb\nc".into()), (1, 1));
+        let [paste] = events.as_slice() else {
+            panic!("{events:?}");
+        };
+        assert_eq!(
+            (
+                paste.kind.name(),
+                paste.text.as_deref(),
+                paste.key.as_deref()
+            ),
+            ("paste", Some("a\tb\nc"), None)
+        );
+        let shared = Shared::new(Launch::headless(Project::bare(".")));
+        handle(
+            &shared,
+            &Event::Paste("a\tb\nc\u{1b}".into()),
+            Instant::now(),
+        );
+        assert_eq!(text_input(&shared), "a b c");
+        assert!(!key_down(&shared, "tab").unwrap() && !key_pressed(&shared, "enter").unwrap());
+    }
 
     #[test]
     fn base64_as_the_standard_writes_it() {

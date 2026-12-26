@@ -338,7 +338,7 @@ def mark_rows():
         label.color = color("#171232") if lit else WHITE
         label.background = GOLD if lit else PANEL
         if isinstance(widget, ui.Slider):
-            # The knob of a slider with the keyboard is dark, so it needs a lighter track to be seen.
+            # A lighter track shows which row has the keyboard.
             widget.background = color("#7d83b4") if lit else PANEL
 
 

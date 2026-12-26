@@ -1,0 +1,68 @@
+# `int | None` and `list[int]`: what annotations write with the classes themselves.
+from collections import Counter, OrderedDict, defaultdict, deque
+from dataclasses import dataclass, field, fields
+from typing import Any, ClassVar, List, Optional, Union
+
+
+def check(make):
+    try:
+        print(make())
+    except TypeError as error:
+        print("TypeError:", error)
+
+
+class Node:
+    value: int | None = None
+    children: list["Node"]
+    names: dict[str, int] | None = None
+
+
+MaybeInt = int | None
+print(Node.__annotations__)
+print(MaybeInt, None | int, int | str | None, int | int, (int | str) | int)
+print(Node | None, ValueError | Node)
+print(int | None == Optional[int], (int | str) == Union[str, int], int | str != int | None)
+print(int | Optional[str], Optional[str] | int, Any | None)
+print((int | None).__args__, hash(int | str) == hash(str | int), {int | None: 1}[Optional[int]])
+check(lambda: int | 1)
+check(lambda: int | "str")
+check(lambda: None | None)
+print(isinstance(3, int | None), isinstance(None, int | None), isinstance("a", int | None))
+print(isinstance("a", (float, int | str)), isinstance(3, Union[int, str]), isinstance(3, Optional[str]))
+print(issubclass(bool, int | str), issubclass(float, int | str))
+print(list[int], dict[str, int], set[str], type[Node], tuple[int, str], list[None], tuple[()])
+print(list[int] | None, dict[str, list[int] | None])
+print(list[int] == list[int], list[int] == list[str], list[int] == list, list[int] == List[int])
+print(list[int](), dict[str, int](a=1), list[str]("ab"), list[int].__origin__ is list, list[int].__args__)
+print(frozenset[int], deque[int], defaultdict[str, int], Counter[str], OrderedDict[str, int] | None)
+print(deque[int]([1, 2]), defaultdict[str, int](int)["a"], Counter[str]("aab"), OrderedDict[str, int](a=1)["a"])
+print(deque[int].__origin__ is deque, Counter[str].__args__, deque[int] == deque[int], deque[int] == list[int])
+for attempt in [lambda: isinstance([], list[int]), lambda: isinstance(1, int | list[int] | str)]:
+    try:
+        attempt()
+    except TypeError:
+        print("refused")
+
+
+@dataclass
+class Point:
+    x: int | None = None
+    tags: list[str] = field(default_factory=list)
+    unit: ClassVar[str | None] = None
+
+
+print(Point(), Point(1, ["a"]))
+print([(f.name, f.type) for f in fields(Point)])
+
+
+def add(a: int | None, b: list[int] | None = None) -> int | None:
+    seen: dict[str, int | None] = {}
+    seen["a"] = a
+    return a
+
+
+# Many of them, for the collector.
+for n in range(50):
+    union = int | None
+    generic = list[int]
+print(add(2), union, generic)

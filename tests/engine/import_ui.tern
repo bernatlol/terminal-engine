@@ -1,0 +1,6 @@
+# `import te.ui` on its own binds `te`, without `import te` before it.
+import te.ui
+
+button = te.ui.Button("Go")
+print(type(button).__name__, button.text)
+print(te.ui.theme)

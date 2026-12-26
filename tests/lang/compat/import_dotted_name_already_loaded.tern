@@ -1,0 +1,10 @@
+# `import a.b` binds `a`, which is imported even when `a.b` was in `sys.modules` already.
+import sys
+sys.modules["math.extra"] = sys
+import math.extra
+print(math.pi > 3, hasattr(math, "extra"))
+sys.modules["ghost.child"] = sys
+try:
+    import ghost.child
+except ImportError as e:
+    print(type(e).__name__, e, e.name)

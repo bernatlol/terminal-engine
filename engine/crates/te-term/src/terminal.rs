@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 use crossterm::cursor::Hide;
 #[cfg(not(unix))]
 use crossterm::cursor::Show;
+#[cfg(target_os = "linux")]
+use crossterm::event::EnableBracketedPaste;
 use crossterm::event::{
     self, EnableFocusChange, EnableMouseCapture, Event as CtEvent, KeyCode, KeyEventKind,
     KeyModifiers, KeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
@@ -252,13 +254,16 @@ impl CrosstermBackend {
         if let Some(console) = self.console.as_mut() {
             return console.poll(timeout);
         }
+        // Until the event is out, so that a paste on its way stops nothing.
+        #[cfg(target_os = "linux")]
+        let _input = signals::UnblockedInput::new();
         let start = Instant::now();
         loop {
             if !event::poll(timeout.saturating_sub(start.elapsed()))? {
                 return Ok(None);
             }
-            // Events the engine does not use (paste) are consumed here, so they never pile up in front
-            // of the next key.
+            // What the engine has no use for is consumed here, so that it never piles up in front of
+            // the next key.
             if let Some(mut ev) = convert(event::read()?) {
                 // The answer of a terminal that was too slow to be asked.
                 if crate::probe::is_late_reply(&ev) {
@@ -281,10 +286,16 @@ fn enter_screen(out: &mut impl Write) -> io::Result<()> {
     execute!(out, EnterAlternateScreen, Hide, Clear(ClearType::All))
 }
 
-/// Focus and, if wanted, mouse events sent by the terminal.
+/// Focus and, if wanted, mouse events sent by the terminal, and pasted text told apart from typing.
 fn enable_reports(mouse: bool) {
     let mut out = io::stdout();
     let _ = execute!(out, EnableFocusChange);
+    // Not on Windows, where the console input is read record by record. And only if reading the input does
+    // not block, or a paste on its way would stop the whole program.
+    #[cfg(target_os = "linux")]
+    if signals::can_unblock_input() {
+        let _ = execute!(out, EnableBracketedPaste);
+    }
     if mouse && execute!(out, EnableMouseCapture).is_ok() {
         MOUSE_CAPTURED.store(true, Ordering::SeqCst);
     }
@@ -449,7 +460,10 @@ pub(crate) fn restore() {
     let mut out = io::stdout().lock();
     leave(&mut out, OFF);
     #[cfg(unix)]
-    signals::disengage();
+    {
+        signals::give_back_input();
+        signals::disengage();
+    }
 }
 
 /// Unix: gives the terminal back before the program stops, to be set up again by [`resume`]. `false` if
@@ -565,13 +579,14 @@ fn leaving_sequences() -> [&'static [u8]; 5] {
     };
     // First the end of a string (ST): a picture cut short would otherwise take in what follows. A
     // synchronized frame that may have been left open is closed and the colors reset; then the Kitty
-    // pictures, which would stay, are removed; then focus events off, cursor on, main screen.
+    // pictures, which would stay, are removed; then bracketed paste and focus events off, cursor on,
+    // main screen.
     [
         b"\x1b\\\x1b[?2026l\x1b[0m",
         crate::graphics::take_removal(),
         mouse,
         keys,
-        b"\x1b[?1004l\x1b[?25h\x1b[?1049l",
+        b"\x1b[?2004l\x1b[?1004l\x1b[?25h\x1b[?1049l",
     ]
 }
 
@@ -750,7 +765,10 @@ fn convert(ev: CtEvent) -> Option<Event> {
         CtEvent::Resize(cols, rows) => Some(Event::Resize { cols, rows }),
         CtEvent::FocusGained => Some(Event::FocusGained),
         CtEvent::FocusLost => Some(Event::FocusLost),
-        CtEvent::Paste(_) => None,
+        // Terminals send the line breaks of what is pasted as carriage returns.
+        CtEvent::Paste(text) => Some(Event::Paste(
+            text.replace("\r\n", "\n").replace('\r', "\n").into(),
+        )),
     }
 }
 

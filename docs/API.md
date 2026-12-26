@@ -156,6 +156,12 @@ Nodes: method `input(self, ev)` with `ev.type` (`"key"`, `"mouse"`, `"wheel"`, `
 `"paste"`), `ev.key`, `ev.pressed`, `ev.x`, `ev.y`, `ev.col`, `ev.row`, `ev.button`, `ev.wheel`, `ev.text` and
 `ev.consume()`.
 
+Text pasted into the terminal comes all at once, as one `"paste"` event whose `ev.text` holds it, with `\n`
+between its lines. It presses no keys: a Tab or Enter in it moves no focus and sends nothing. A text field of
+`te.ui` that has the keyboard takes it (in a field of one line the line breaks become spaces); otherwise the
+program gets it, also through `te.text_input()`, where its tabs and line breaks are spaces. On Windows, and in a
+terminal that does not tell a paste apart from typing, what is pasted still arrives as keys.
+
 ## 6. Time and coroutines
 
 `te.time` (seconds since start), `te.dt`, `te.frame`, `te.fps`,
@@ -180,6 +186,7 @@ attribute that holds a whole number and takes no other, such as a widget's `widt
   `mat4.perspective(...)`, `mat4.translation(v)`, `mat4.rotation(q)`, `.inverse()`.
 - Functions: `lerp`, `clamp`, `remap`, `smoothstep`, `deg`, `rad`, `sign`, `approach`,
   `noise(x, y=0, z=0)` (Perlin/simplex), `fbm(...)`, `ease(name, t)`.
+  `clamp` of three ints gives an int; with a float among them, a float.
 
 ## 8. Nodes
 

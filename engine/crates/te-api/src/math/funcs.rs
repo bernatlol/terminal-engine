@@ -38,13 +38,25 @@ pub fn lerp(a: f64, b: f64, t: f64) -> f64 {
 /// `te.clamp(x, low, high)`.
 pub fn clamp(x: f64, low: f64, high: f64) -> ApiResult<f64> {
     if low > high || low.is_nan() || high.is_nan() {
-        return Err(ApiError::value(format!(
-            "te.clamp: low ({}) must not be above high ({})",
-            float_repr(low),
-            float_repr(high)
-        )));
+        return Err(empty_range(low, high));
     }
     Ok(x.clamp(low, high))
+}
+
+/// `te.clamp` of three ints, which gives an int.
+pub fn clamp_int(x: i64, low: i64, high: i64) -> ApiResult<i64> {
+    if low > high {
+        return Err(empty_range(low as f64, high as f64));
+    }
+    Ok(x.clamp(low, high))
+}
+
+fn empty_range(low: f64, high: f64) -> ApiError {
+    ApiError::value(format!(
+        "te.clamp: low ({}) must not be above high ({})",
+        float_repr(low),
+        float_repr(high)
+    ))
 }
 
 /// `te.remap(x, a, b, c, d)`: where `x` is between `a` and `b`, taken to the same place between `c`
