@@ -16,6 +16,11 @@
 //! Paths are compared after following links and `..` as the system would, and what is checked is what
 //! is then opened.
 //!
+//! In a project with packages (`tern.lock`), no program writes what is in its `packages`, nor a
+//! `tern.toml`, a `tern.lock` or a `.git` anywhere in it, whatever `files` lists: code from someone else runs with what the
+//! project may do, and must not be able to give itself more, or to stay after it is removed from
+//! `packages`.
+//!
 //! A place on the network (`\\server\share`) is refused before it is looked at, on every system: on
 //! Windows, only asking whether a file is there sends the user's sign-in to that server. The shares
 //! that the user chose (the project, `--allow`, the data folder) can be used.
@@ -34,6 +39,9 @@ use crate::config::CliOptions;
 use crate::engine::Shared;
 use crate::error::{ApiError, ApiResult};
 use crate::project::{MANIFEST, Project};
+
+/// The file of a project that lists its packages, which `tern add` writes.
+const LOCK: &str = "tern.lock";
 
 /// The file of remembered answers, in the user's data folder.
 const STORE: &str = "permissions.toml";
@@ -381,6 +389,8 @@ pub(crate) fn resolve(path: &Path, trusted: &[String]) -> io::Result<PathBuf> {
 pub(crate) struct State {
     /// The project folder, resolved.
     pub root: PathBuf,
+    /// Whether the project has packages: see [`State::keeps`].
+    packages: bool,
     /// What the user knows the program by: the project folder, or for a packed game the file it
     /// came in.
     known_as: PathBuf,
@@ -483,7 +493,10 @@ impl State {
         // A share is found by its name and again by where the name led: once is enough.
         networks.sort();
         networks.dedup();
+        // A packed game reads its code and its `tern.toml` from the pak, which nothing writes.
+        let packages = packed.is_none() && root.join(LOCK).is_file();
         let mut state = State {
+            packages,
             root,
             known_as,
             packed,
@@ -538,10 +551,37 @@ impl State {
         path.starts_with(&self.root)
     }
 
+    /// Whether `path`, resolved, is one of the places of a project with packages that its program
+    /// does not write: they say what the project may do and what code it runs.
+    fn keeps(&self, path: &Path) -> bool {
+        if !self.packages {
+            return false;
+        }
+        let Ok(inside) = path.strip_prefix(&self.root) else {
+            return false;
+        };
+        inside.components().enumerate().any(|(depth, part)| {
+            let mut name = part.as_os_str().to_string_lossy().to_lowercase();
+            // As Windows reads a name of a file that is not there yet.
+            if cfg!(windows) {
+                let stream = name.find(':').unwrap_or(name.len());
+                name.truncate(stream);
+                name.truncate(name.trim_end_matches([' ', '.']).len());
+            }
+            match name.as_str() {
+                "packages" => depth == 0,
+                // Anywhere: a `tern.toml` next to a script makes that folder its project, with
+                // permissions of its own.
+                MANIFEST | LOCK | ".git" => true,
+                _ => false,
+            }
+        })
+    }
+
     fn decide(&self, path: &Path, access: Access) -> Decision {
         let write = matches!(access, Access::Write | Access::Snapshot);
         // The answers file is never the program's to write.
-        if write && self.store.as_deref() == Some(path) {
+        if write && (self.store.as_deref() == Some(path) || self.keeps(path)) {
             return Decision::Deny;
         }
         let free = match access {
@@ -766,6 +806,15 @@ pub fn check(shared: &Shared, function: &str, path: &str, access: Access) -> Api
         io::ErrorKind::PermissionDenied if e.raw_os_error().is_none() => away(),
         _ => ApiError::os(format!("{function}: cannot use {path}: {e}")),
     })?;
+    let writes = matches!(access, Access::Write | Access::Snapshot);
+    if writes && shared.with(|e| e.permissions.keeps(&resolved)) {
+        // Said apart from other refusals: listing it in `files` would not help.
+        return Err(ApiError::permission(format!(
+            "{function}: {} cannot be written: in a project with packages, packages/ and any \
+             {MANIFEST}, {LOCK} or .git are not the program's to change",
+            shown(&resolved)
+        )));
+    }
     let decision = shared.with(|e| e.permissions.decide(&resolved, access));
     let window_open = shared.with(|e| e.session.window_open());
     let refused =
@@ -857,6 +906,49 @@ mod tests {
         ] {
             assert_eq!(shown(Path::new(canonical)), ordinary);
         }
+    }
+
+    #[test]
+    fn a_project_with_packages_keeps_what_says_which_code_runs() {
+        let folder = std::env::temp_dir().join(format!("te-api-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(folder.join("packages/p")).unwrap();
+        std::fs::write(folder.join(MANIFEST), "[permissions]\nfiles = [\".\"]\n").unwrap();
+        let state = || {
+            let project = Project::in_folder(&folder).unwrap();
+            State::new(&project, &CliOptions::default(), None, Box::new(Deny))
+        };
+        let allowed = |state: &State, name: &str, access| {
+            let path = resolve(&state.root.join(name), &[]).unwrap();
+            matches!(state.decide(&path, access), Decision::Allow)
+        };
+        let kept = [
+            MANIFEST,
+            LOCK,
+            "packages",
+            "packages/p/__init__.tern",
+            "packages/new.tern",
+            "Packages/p/x",
+            "TERN.TOML",
+            ".git/hooks/pre-commit",
+            "src/tern.toml",
+            "src/deeper/tern.lock",
+        ];
+        // Without a tern.lock these are files as any other.
+        let before = state();
+        for name in kept {
+            assert!(allowed(&before, name, Access::Write), "{name}");
+        }
+        std::fs::write(folder.join(LOCK), "version = 1\n").unwrap();
+        let with = state();
+        for name in kept {
+            assert!(!allowed(&with, name, Access::Write), "{name}");
+            assert!(allowed(&with, name, Access::Read), "{name}");
+        }
+        for name in ["data/packages/x", "notes.txt", "tern.toml.bak"] {
+            assert!(allowed(&with, name, Access::Write), "{name}");
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

@@ -17,7 +17,7 @@ use rustyline::validate::Validator;
 use rustyline::{CompletionType, Config, Context, DefaultEditor, Editor, Helper};
 use tern_lang::{InputReader, ModuleId, SCRIPT_STACK_SIZE, Vm, needs_more};
 
-use crate::script;
+use crate::{packages, script};
 
 /// Where the entries come from in the tracebacks.
 const FILENAME: &str = "<stdin>";
@@ -32,6 +32,11 @@ pub struct ReplArgs {
 
 pub fn run_repl(args: &ReplArgs) -> ExitCode {
     let memory_limit = args.memory_limit;
+    // What the prompt imports is held to tern.lock as what a script imports is.
+    if let Err(message) = packages::verify_for(Path::new("")) {
+        say(&format!("error: {message}"));
+        return ExitCode::FAILURE;
+    }
     script::catch_ctrl_c();
     let worker = std::thread::Builder::new()
         .name("tern-repl".into())

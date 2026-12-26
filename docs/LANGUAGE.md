@@ -129,7 +129,8 @@ open ord pow print range repr reversed round set setattr slice sorted str sum su
 Planned, not built yet: `dir`. In a project with a `tern.toml`, `tern run` lets `open` and `os` reach only
 what its `files` permission lists, `--allow files=PATH`, or what the user allows when asked (ADR 017). A
 script on its own reaches whatever the user who runs it can. A game made with `tern build` is always held to
-its permissions (ADR 025).
+its permissions (ADR 025). In a project with packages, the program does not write into `packages/`, nor
+a `tern.toml`, `tern.lock` or `.git` anywhere in the project (ADR 026).
 
 `open` works with text files in UTF-8. There are no binary files (Tern has no `bytes`) and no other
 encodings: asking for one raises `NotImplementedError`.
@@ -163,10 +164,15 @@ raises `RuntimeError`.
 ## 9. Modules and importing
 
 - Search order: script folder → project root (the closest folder with a `tern.toml`, from the script's
-  folder upwards) → its `packages/` → stdlib → native modules (`te`). `sys`, `math`, `time`,
-  `itertools` and `__future__` are built in, as in CPython: no file takes their place. A file may take
-  the name of another module of the stdlib, and the program then imports it; the modules of the stdlib
-  still import their own. A game made with `tern build` imports only the files that are inside it (ADR 025).
+  folder upwards) → stdlib → native modules (`te`) → the `packages/` of the project. `sys`, `math`,
+  `time`, `itertools` and `__future__` are built in, as in CPython: no file takes their place. A file of the
+  script folder or the project root may take the name of another module of the stdlib, and the program then
+  imports it; the modules of the stdlib still import their own. Nothing in `packages/` takes the name of a
+  module of the stdlib or of `te`. A game made with `tern build` imports only the files that are inside it
+  (ADR 025).
+- `tern add` puts packages from git repositories in `packages/` and `tern remove` takes them out. `tern.lock`
+  records them, and `tern run`, `tern repl` and `tern build` refuse to start when one is not what was added
+  ([ADR 026](decisions/026-packages.md)). A package imports its own modules with relative imports.
 - A module is a file `name.tern`; a package is a folder with `__init__.tern`. A folder without it is not
   a package. Capital letters count, also on systems whose file names ignore them.
 - `import a.b`, `import a as b`, `from a import b`, and relative imports inside a package.

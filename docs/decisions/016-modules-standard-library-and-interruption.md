@@ -8,8 +8,9 @@ one that does not end and keep it from taking all the memory.
 
 ## Decision
 
-**Modules.** A name is looked for in the folders that the host sets (the script's, the project's and its
-`packages/`), then in the standard library, then among the native modules of the host. `sys`, `math`,
+**Modules.** A name is looked for in the folders that the host sets (the script's and the project's), then in
+the standard library, then among the native modules of the host, then in the `packages/` of the project
+([ADR 026](026-packages.md) moved it from before the standard library to last). `sys`, `math`,
 `time`, `itertools` and `__future__` are never taken from a file, as CPython builds them in. Names of files
 must match letter for letter, so that a project that works on Windows works elsewhere. There are no
 namespace packages and no `sys.path`: the host decides the folders. For the same reason the folder of a

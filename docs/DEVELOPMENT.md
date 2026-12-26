@@ -10,7 +10,7 @@ and [DESIGN.md](DESIGN.md) for how it all fits together.
 
 ## Requirements
 
-- **Git**, to get the code.
+- **Git**, to get the code. `tern add` also uses it, and so do the tests of packages, which need no network.
 - **Rust 1.88 or newer** (edition 2024), installed with [rustup](https://rustup.rs).
 - **Windows 10/11**, with Windows Terminal recommended: the **Visual Studio 2022 Build Tools** with the C++
   tools (the MSVC linker).
@@ -129,6 +129,8 @@ again from that reference.
 | `tern run --headless --frames 60 --snapshot out game.tern` | Runs a game without a terminal and writes the last frame as `out/frame.png`, `.txt` and `.ans`. `--keys`, `--size`, `--mode`, `--colors` and `--seed` also go before the script; `tern run --help` lists them. `--keys` takes modifiers too, as `ctrl+s`, or held with `+ctrl` and `-ctrl`. With no script, or a folder, it runs `main.tern`. While a game runs, saving one of its files applies the change and keeps its state ([how](decisions/019-hot-reload.md)); F5 on an error screen or in the console (F2) starts it again, and `--no-reload` turns reloading off. |
 | `tern new NAME` | Makes the project `NAME/` to start from: `tern.toml`, `main.tern` and `assets/`. `--template` is `2d` (the usual one), `3d` or `app`. It writes nothing over. |
 | `tern build [PROJECT]` | Packs a project into `dist/NAME.ternpak` and into a standalone program, `dist/NAME` (`NAME.exe` on Windows), which runs with no `tern` installed. `--out DIR`, `--pak-only`, `--exclude PATTERN` and `--runtime FILE` ([below](#standalone-builds)). |
+| `tern add [GIT-URL]` | Adds a package from a git repository to the project's `packages/`, or with no address fetches what `tern.lock` lists. `--ref NAME` picks a tag, a branch or a commit, `--project DIR` the project ([how](API.md#packages)). |
+| `tern remove NAME` | Removes a package that `tern add` put there. |
 | `tern repl` | A prompt to type Tern at, with history and completion. It does not have `te`. |
 | `tern web [ADDRESS]` | The light web browser: an address, a host name, a file or words to search. |
 | `tern web ADDRESS --size 100x40 --snapshot out/page.png` | Loads a page and saves what would be shown, without a terminal. `--text` and `--ansi` save the characters, `--scroll N` skips rows. |

@@ -25,3 +25,4 @@ and its consequences. Numbers 012, 023 and 024 are not used.
 - [021 · What `tern fmt` may write, and where the help of `te` comes from](021-developer-tools.md)
 - [022 · The Python package](022-python-package.md)
 - [025 · Standalone builds](025-standalone-builds.md)
+- [026 · Packages](026-packages.md)

@@ -1,7 +1,7 @@
 //! The `tern` binary: command-line interface of Terminal Engine.
 //!
-//! There are `tern doctor`, `tern view`, `tern web`, `tern run`, `tern new`, `tern build`, `tern repl`,
-//! `tern check`, `tern fmt`, `tern doc` and `tern lsp`. A copy of the binary with a game at its end,
+//! There are `tern doctor`, `tern view`, `tern web`, `tern run`, `tern new`, `tern build`, `tern add`,
+//! `tern remove`, `tern repl`, `tern check`, `tern fmt`, `tern doc` and `tern lsp`. A copy of the binary with a game at its end,
 //! as `tern build` makes it, is that game and has no commands.
 //! The other commands are not built yet (see `docs/DESIGN.md` §5.15).
 
@@ -10,8 +10,10 @@ mod check;
 mod doc;
 mod fmt;
 mod game;
+mod git;
 mod new;
 mod output;
+mod packages;
 mod repl;
 mod run;
 mod script;
@@ -61,6 +63,11 @@ enum Commands {
     New(new::NewArgs),
     /// Pack a project into a .ternpak and a standalone program that needs no `tern` to be played
     Build(build::BuildArgs),
+    /// Add a package, a git repository of Tern code, to a project; without an address, fetch what
+    /// tern.lock lists
+    Add(packages::AddArgs),
+    /// Remove a package that `tern add` put in a project
+    Remove(packages::RemoveArgs),
     /// Type Tern at a prompt, which runs each entry and shows its value
     Repl(repl::ReplArgs),
     /// Find the errors of Tern files without running them: syntax, undefined names and annotated types
@@ -82,6 +89,8 @@ fn main() -> ExitCode {
         Commands::Run(args) => return run::run_script(args),
         Commands::New(args) => return new::run_new(args),
         Commands::Build(args) => return build::run_build(args),
+        Commands::Add(args) => return packages::run_add(args),
+        Commands::Remove(args) => return packages::run_remove(args),
         Commands::Repl(args) => return repl::run_repl(args),
         Commands::Check(args) => return check::run_check(args),
         Commands::Fmt(args) => return fmt::run_fmt(args),
@@ -103,6 +112,8 @@ fn main() -> ExitCode {
         | Commands::Run(_)
         | Commands::New(_)
         | Commands::Build(_)
+        | Commands::Add(_)
+        | Commands::Remove(_)
         | Commands::Repl(_)
         | Commands::Check(_)
         | Commands::Fmt(_)

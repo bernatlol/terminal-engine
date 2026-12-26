@@ -11,7 +11,7 @@ use te_api::config::{CliOptions, ColorChoice, ModeChoice, check_size};
 use tern_bind::RunRequest;
 use tern_lang::SCRIPT_STACK_SIZE;
 
-use crate::{game, script};
+use crate::{game, packages, script};
 
 /// Arguments of `tern run`.
 #[derive(clap::Args)]
@@ -131,6 +131,11 @@ pub fn run_script(args: &RunArgs) -> ExitCode {
     }
     if game::is_pak(&path) {
         return game::run_pak(&path, args);
+    }
+    // Code of a package that is not what was added does not run.
+    if let Err(message) = packages::verify_for(&path) {
+        say(format_args!("error: {message}"));
+        return ExitCode::FAILURE;
     }
     ExitCode::from(start(
         path,

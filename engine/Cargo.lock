@@ -2769,6 +2769,7 @@ dependencies = [
  "clap",
  "ctrlc",
  "libc",
+ "ring",
  "rustyline",
  "te-3d",
  "te-api",
@@ -2782,6 +2783,7 @@ dependencies = [
  "tern-bind",
  "tern-lang",
  "tern-lsp",
+ "toml",
  "tracing",
  "windows-sys 0.101.0",
 ]

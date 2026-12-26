@@ -41,6 +41,10 @@ These work and pass the automated tests, but are not complete or have not been t
 - **Standalone builds**: `tern build` makes a `.ternpak` and a single program of a Tern game, which runs
   copied alone into an empty folder with no `tern` installed
   ([ADR 025](docs/decisions/025-standalone-builds.md)). Tried on Linux; not yet by hand on Windows.
+- **Packages**: `tern add <git-url>` and `tern remove` put Tern code from a git repository in a project's
+  `packages/`, locked to a commit and a digest of its files in `tern.lock`
+  ([ADR 026](docs/decisions/026-packages.md)). Tried on Linux, with test repositories over ssh and a local
+  https server; not yet by hand on Windows or with a hosting service. It needs git.
 - **Light web browser**: `tern web`, and the web view of the widgets from Rust. Pages with their text, links,
   tables, forms and pictures; tabs, history, bookmarks, find and a reader mode. No JavaScript, no downloads or
   file uploads, and real pictures only one at a time on the whole screen.
@@ -56,7 +60,7 @@ These work and pass the automated tests, but are not complete or have not been t
 - The Python package on PyPI, with wheels for each system (today it is built from the source: see
   [DEVELOPMENT.md](docs/DEVELOPMENT.md#the-python-package)).
 - Networking and multiplayer.
-- Packages and native plugins, with permissions for scripts.
+- Native plugins, and more permissions for scripts. No registry of packages is planned.
 - Tern Home, a desktop inside the terminal.
 
 Possible after that, in no order: a GPU renderer, a voxel renderer, skeletal animation, JavaScript in the
@@ -90,6 +94,9 @@ projects.
 - Some drawing modes need a font that has their characters.
 - Permissions for Tern scripts are only partly there: in a project with a `tern.toml` the files a script uses
   are checked, but a script on its own can read and write whatever you can. Run only scripts you trust.
+- A package has no permissions of its own: its code may do whatever your project may, and there is no sandbox
+  between it and the rest of the program. Its `tern.lock` is no signature. A package brings no packages of its
+  own.
 - Tern files are UTF-8 text only (there is no `bytes`), and `re` has no backreferences or lookaround.
 - Tern differs from Python in a few places: integers are 64-bit, tracebacks have no `^^^^` marker lines, and
   there are no asynchronous generators. The details are in [docs/LANGUAGE.md](docs/LANGUAGE.md) and

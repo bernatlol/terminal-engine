@@ -15,6 +15,12 @@ one day to the next.
   which `tern run` plays. A Windows game needs nothing installed; a Linux one needs the glibc of the system
   `tern` was built on or a newer one, `libasound.so.2` and `libudev.so.1`. `tern new` gives each project an
   `id`, which keeps its saves apart from those of another game of the same name.
+- **Packages.** `tern add <git-url>` puts Tern code from a git repository in your project's `packages/`, and
+  `tern remove` takes it out. `tern.lock` records the commit and what the files are, and the program does not
+  start with a package that was changed. Nothing of a package runs when it is added; when your program imports
+  it, it may do whatever your program may. It needs git. There is no registry.
+- **`import` looks in `packages/` last**, after the standard library and `te`, so that nothing there takes
+  their place. A module of yours in `packages/` with the name of a standard one no longer replaces it.
 - **Reload on save.** Edit a game while it runs: the new code and the new values apply when you save, and the
   score, the positions and the rest of the game stay. A mistake shows on screen until you save it right.
   3D models are loaded again when their files change.

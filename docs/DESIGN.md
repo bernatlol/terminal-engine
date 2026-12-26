@@ -351,7 +351,7 @@ script, `tern run` and `tern repl` stop on Ctrl+C, and the memory of a script is
 
 Planned:
 
-1. **Tern scripts** and packages (`tern add <git-url>`).
+1. **Tern scripts** and packages (`tern add <git-url>`, [ADR 026](decisions/026-packages.md)).
 2. **Python** with the same API, and with it the whole Python ecosystem.
 3. **Native plugins** with a C ABI (`tern_plugin_init`), off unless permitted.
 4. **The engine as a Rust library** (`te-api`).

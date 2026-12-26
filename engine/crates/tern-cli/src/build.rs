@@ -384,7 +384,7 @@ fn file_name(name: &str) -> String {
     }
 }
 
-fn size(bytes: u64) -> String {
+pub(crate) fn size(bytes: u64) -> String {
     match bytes {
         0..1024 => format!("{bytes} B"),
         1024..1_048_576 => format!("{:.1} KB", bytes as f64 / 1024.0),
@@ -489,6 +489,8 @@ fn build(args: &BuildArgs) -> Result<(), String> {
         say(format_args!("warning: {warning}"));
     }
     let root = project.root.canonicalize().map_err(|e| e.to_string())?;
+    // What goes to the players is what tern.lock says.
+    crate::packages::verify(&project.root)?;
     let name = project.manifest.name.clone().unwrap_or_else(|| {
         let folder = project.root.file_name().unwrap_or_default();
         folder.to_string_lossy().into_owned()

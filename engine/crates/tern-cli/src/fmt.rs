@@ -7,11 +7,13 @@ use std::process::ExitCode;
 
 use tern_lang::FormatError;
 
+use crate::packages;
+
 /// Arguments of `tern fmt`.
 #[derive(clap::Args)]
 pub struct FmtArgs {
-    /// Files, or folders whose `.tern` files are all formatted, but those in hidden folders and in
-    /// `target`, `node_modules`, `logs` and `out`
+    /// Files, or folders whose `.tern` files are all formatted, but those in hidden folders, in
+    /// `target`, `node_modules`, `logs` and `out`, and in packages that `tern add` installed
     #[arg(required = true)]
     paths: Vec<PathBuf>,
     /// Change nothing: list the files that would change and exit with 1 if there is one
@@ -71,6 +73,12 @@ pub(crate) fn search(folder: &Path, files: &mut Vec<PathBuf>) -> u8 {
                         path.display()
                     ));
                 }
+            } else if packages::is_installed(&path) {
+                // Changed, they would no longer be what tern.lock says.
+                complain(format_args!(
+                    "note: {} was not searched: `tern add` installed it",
+                    path.display()
+                ));
             } else if !name.starts_with('.') {
                 code = code.max(search(&path, files));
             }

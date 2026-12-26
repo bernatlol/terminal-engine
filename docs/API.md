@@ -414,6 +414,38 @@ your game apart from those of another game of the same name. It does not protect
 made to take them: whoever has your game can read its `id`, and nothing is signed. Without an `id` the name
 alone counts, and `tern build` warns. `exclude` says what to leave out of the build.
 
+### Packages
+
+A package is a git repository of Tern code with a `tern-package.toml` and an `__init__.tern` at its top. It
+is added to a project (a folder with `tern.toml`), and imported by its name
+([ADR 026](decisions/026-packages.md)). Tern only: the Python package does not import Tern code.
+
+```
+tern add https://example.com/particles.git            # into packages/particles
+tern add git@example.com:me/particles.git --ref v1.0  # a tag, a branch or a whole commit id
+tern add                                              # fetch what tern.lock lists and is not there
+tern remove particles
+```
+
+```toml
+# tern-package.toml, in the repository of the package
+[package]
+name = "particles"              # small letters, digits and _
+version = "1.0"                 # optional
+description = "Sparks, smoke"   # optional
+```
+
+- `tern.lock` holds the address, the commit and a digest of the files of each. Keep it with the project.
+  `tern run`, `tern repl` and `tern build` refuse to start when a package is missing or was changed.
+- Nothing of a package runs when it is added. When the program imports it, its code **runs with everything the
+  project may do**: its `files`, `network` and what you answered "always" to. A package cannot add
+  permissions. Add only packages you trust.
+- A program in a project with packages cannot write into `packages/`, nor write a `tern.toml`, `tern.lock` or
+  `.git` anywhere in the project.
+- Only `tern add` needs git and the network. Addresses are `https://`, `ssh://` or `user@host:path`, with no
+  password in them; nothing is asked at the keyboard, so a private repository needs ssh-agent or a stored
+  password.
+
 ## 13. Debugging
 
 `te.debug.overlay(True)`, `te.debug.log(*args)`, `te.debug.draw_line3d(a, b, c)`,

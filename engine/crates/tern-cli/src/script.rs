@@ -66,7 +66,7 @@ pub fn forget_ctrl_c() {
 }
 
 /// The folder with a `tern.toml` that the folder is in, itself included.
-fn project_root(folder: &Path) -> Option<PathBuf> {
+pub fn project_root(folder: &Path) -> Option<PathBuf> {
     // A packed game is its own project: nothing above its folder is looked at.
     if let Some(game) = te_pak::game().filter(|game| game.name_of(&folder.join(".")).is_some()) {
         return Some(game.root().to_path_buf());
