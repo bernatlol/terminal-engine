@@ -414,6 +414,43 @@ fn a_signal_closes_a_window_with_no_script_to_stop() {
     }
 }
 
+/// The kitty keyboard protocol never reports that Enter, Tab or Backspace are let go.
+#[test]
+fn enter_tab_and_backspace_can_be_pressed_again_with_the_kitty_keyboard() {
+    let game = "import te\n\
+        names = ['enter', 'tab', 'backspace']\n\
+        presses = [0, 0, 0]\n\
+        def update(dt):\n\
+        \x20   for i, name in enumerate(names):\n\
+        \x20       if te.key_pressed(name):\n\
+        \x20           presses[i] += 1\n\
+        \x20   if min(presses) >= 2:\n\
+        \x20       te.quit()\n\
+        def draw():\n\
+        \x20   te.text(1, 1, 'PLAYING')\n\
+        \x20   for i, name in enumerate(names):\n\
+        \x20       if presses[i]:\n\
+        \x20           te.text(1, 2 + i, name + '-seen')\n\
+        te.run(update, draw)\n";
+    let dir = scripts("run-kitty-keys", &[("keys.tern", game)]);
+    let mut terminal = Terminal::start(&dir, &["run", "keys.tern"]);
+    terminal.expect(b"\x1b[?u\x1b[c");
+    terminal.send(b"\x1b[?0u\x1b[?62c");
+    // The flags are pushed: from here on the engine expects releases.
+    terminal.expect(b"\x1b[>3u");
+    terminal.expect(b"PLAYING");
+    let keys: [(&[u8], &str); 3] = [(b"\r", "enter"), (b"\t", "tab"), (b"\x7f", "backspace")];
+    for (bytes, name) in keys {
+        terminal.send(bytes);
+        terminal.expect(format!("{name}-seen").as_bytes());
+    }
+    for (bytes, _) in keys {
+        terminal.send(bytes);
+    }
+    let status = terminal.wait().expect("the second presses are seen");
+    assert!(status.success(), "{status}");
+}
+
 #[test]
 fn ctrl_c_on_the_error_screen_reports_the_error_and_leaves() {
     let broken = "import te\n\

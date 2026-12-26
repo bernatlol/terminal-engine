@@ -154,6 +154,8 @@ pub struct CrosstermBackend {
     #[cfg(windows)]
     console: Option<ConsoleInput>,
     releases: bool,
+    /// A release the terminal will not report, to be given after its press.
+    owed: Option<Event>,
     /// The screen was set up again and has to be drawn whole.
     redraw: bool,
     _utf8: Utf8Console,
@@ -240,6 +242,7 @@ impl CrosstermBackend {
             #[cfg(windows)]
             console,
             releases,
+            owed: None,
             redraw: false,
             _utf8: utf8,
         })
@@ -247,7 +250,11 @@ impl CrosstermBackend {
 
     /// The next input event, from the Windows console or through crossterm.
     fn read_event(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
+        if let Some(release) = self.owed.take() {
+            return Ok(Some(release));
+        }
         if let Some(typed) = crate::probe::take_typed() {
+            self.owed = self.unreported_release(&typed);
             return Ok(Some(typed));
         }
         #[cfg(windows)]
@@ -275,10 +282,35 @@ impl CrosstermBackend {
                 {
                     (*cols, *rows) = size;
                 }
+                self.owed = self.unreported_release(&ev);
                 return Ok(Some(ev));
             }
         }
     }
+
+    /// The release to give after `event`, for a terminal that reports releases through the kitty
+    /// keyboard protocol.
+    fn unreported_release(&self, event: &Event) -> Option<Event> {
+        KEYS_ENHANCED
+            .load(Ordering::SeqCst)
+            .then(|| release_of_text_key(event))
+            .flatten()
+    }
+}
+
+/// The kitty keyboard protocol sends Enter, Tab and Backspace as a plain terminal does and never reports
+/// their release. Without one, the key would count as held for good and could not be pressed again.
+fn release_of_text_key(event: &Event) -> Option<Event> {
+    let Event::Key(key) = event else {
+        return None;
+    };
+    (key.kind == KeyKind::Press && matches!(key.key, Key::Enter | Key::Tab | Key::Backspace)).then(|| {
+        Event::Key(KeyEvent {
+            kind: KeyKind::Release,
+            text: None,
+            ..*key
+        })
+    })
 }
 
 /// Alternate screen, empty and with no cursor.
