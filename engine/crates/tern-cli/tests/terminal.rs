@@ -654,6 +654,15 @@ impl Terminal {
         }
     }
 
+    /// Waits for `words` to have left the screen.
+    fn no_longer_reads(&mut self, words: &str) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while self.screen().contains(words) {
+            assert!(Instant::now() < end, "{words:?} is still on the screen");
+            self.read(Duration::from_millis(20), None);
+        }
+    }
+
     /// Waits for a window to take the screen, then for `what` to be on it.
     fn shows(&mut self, what: &str) {
         self.expect(KEYBOARD_ASKED);
@@ -821,8 +830,32 @@ fn ctrl_c_in_the_editor_keeps_what_was_written() {
         std::fs::read_to_string(dir.join("projects/a.txt")).expect("the file"),
         "NEWold\n"
     );
-    terminal.forget();
+    // Something else writes the file meanwhile. Leaving asks to save, and saving asks again before it
+    // writes over what is there now; the button that has the focus does not.
+    std::fs::write(dir.join("projects/a.txt"), "theirs\n").expect("the file");
+    terminal.send(b"!");
+    terminal.reads("(not saved)");
     terminal.send(b"\x1b");
-    terminal.reads("parent folder");
+    terminal.reads("Discard changes");
+    terminal.send(b"\r");
+    terminal.reads("Changed on disk");
+    terminal.send(b"\r");
+    terminal.no_longer_reads("Changed on disk");
+    terminal.send(b"\x1b");
+    terminal.reads("Discard changes");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("projects/a.txt")).expect("the file"),
+        "theirs\n"
+    );
+    terminal.send(b"\r");
+    terminal.reads("Changed on disk");
+    // To "Save over it", which closes the file once it is written.
+    terminal.send(b"\x1b[C");
+    terminal.send(b"\r");
+    terminal.no_longer_reads("Close Esc");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("projects/a.txt")).expect("the file"),
+        "NEW!old\n"
+    );
     terminal.leave_home();
 }

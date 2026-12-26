@@ -1,6 +1,14 @@
 @echo off
 chcp 65001 >nul
-rem Terminal Engine launcher. Runs the terminal diagnostic (tern doctor).
+rem Terminal Engine launcher. Opens Tern Home, a desktop in the terminal: the example games and apps,
+rem your files and projects, and an editor. The terminal diagnostic (tern doctor) is in its Apps
+rem section, as "Terminal check". Drag a folder onto this file to start in that folder.
+set "FOLDER="
+if "%~1"=="" goto build
+set "FOLDER=%~f1"
+rem A backslash before a closing quote counts as part of the name, so a drive such as D:\ takes two.
+if "%FOLDER:~-1%"=="\" set "FOLDER=%FOLDER%\"
+:build
 cd /d "%~dp0.."
 echo Preparing Terminal Engine...
 set "CARGO=%USERPROFILE%\.cargo\bin\cargo.exe"
@@ -19,5 +27,10 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-"engine\target\release\tern.exe" doctor
-pause
+if not defined FOLDER goto plain
+"engine\target\release\tern.exe" home "%FOLDER%"
+goto done
+:plain
+"engine\target\release\tern.exe" home
+:done
+if errorlevel 1 pause

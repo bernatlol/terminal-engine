@@ -9,11 +9,12 @@ mod files;
 mod launch;
 mod module;
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use te_api::config::CliOptions;
+use te_api::engine::TerminalFactory;
 use te_api::project::Project;
 use te_api::session;
 use te_api::{Interrupt, Launch, Shared};
@@ -105,7 +106,7 @@ fn script_run(options: CliOptions, mut home: module::Home) -> Shown {
         project.manifest.watchdog_ms = Some(0);
         let mut launch = Launch::new(project);
         launch.options = options.clone();
-        launch.open_terminal = terminal(launch.open_terminal);
+        launch.open_terminal = logged(launch.open_terminal);
         let shared = Shared::new(launch);
         session::on_ctrl_c_signal(&shared, script::take_ctrl_c);
 
@@ -162,15 +163,9 @@ fn script_run(options: CliOptions, mut home: module::Home) -> Shown {
     }
 }
 
-/// Opens the terminal, refusing what is not one.
-fn terminal(mut open: te_api::engine::TerminalFactory) -> te_api::engine::TerminalFactory {
+/// Opens the terminal, with the log started first.
+fn logged(mut open: TerminalFactory) -> TerminalFactory {
     Box::new(move || {
-        use std::io::IsTerminal;
-        if !(io::stdout().is_terminal() && io::stdin().is_terminal()) {
-            return Err(io::Error::other(
-                "standard input and output are not a terminal (--headless runs without one)",
-            ));
-        }
         crate::init_log();
         open()
     })
@@ -267,6 +262,13 @@ pub fn run_home(args: &HomeArgs) -> ExitCode {
             }
         },
     };
+    if !(args.headless() || io::stdout().is_terminal() && io::stdin().is_terminal()) {
+        say(
+            "error: tern home needs a terminal: standard input and output are not one \
+             (--headless runs without one)",
+        );
+        return ExitCode::from(2);
+    }
     if args.examples.as_ref().is_some_and(|path| !path.is_dir()) {
         say("error: --examples must name a folder");
         return ExitCode::from(2);

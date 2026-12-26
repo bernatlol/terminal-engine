@@ -67,7 +67,7 @@ SECTIONS = ["Games", "Apps", "My projects", "Files"]
 def read_state():
     """What the last showing kept, or the start."""
     usual = {"section": 0, "game": 0, "app": 0, "project": 0, "folder": "", "entry": "",
-             "editing": ""}
+             "editing": "", "trusted": []}
     try:
         kept = json.loads(te_home.state() or "{}")
     except ValueError:
@@ -137,8 +137,9 @@ def keep():
     state["game"] = game_list.selected or 0
     state["app"] = app_list.selected or 0
     state["project"] = project_list.selected or 0
-    state["folder"] = folder
-    state["entry"] = selected_name()
+    if folder:
+        state["folder"] = folder
+        state["entry"] = selected_name()
     state["editing"] = editing
     return json.dumps(state)
 
@@ -212,6 +213,20 @@ def on_game(_index=None):
 
 def on_app(_index=None):
     describe(APPS, app_list, app_panel, app_about, app_keys)
+
+
+def run_script_file(path, name):
+    """Runs a .tern script. One that is in no project is asked about first, once while Home runs."""
+    def trust():
+        state["trusted"].append(path)
+        launch("run", path, name)
+
+    if te_home.limited(path) or path in state["trusted"]:
+        launch("run", path, name)
+    else:
+        ask(f"{name} is not in a project (it has no tern.toml), so it can read and write your "
+            "files. Run only scripts you trust.",
+            [("Cancel", None), ("Run it", trust)], "Run a script")
 
 
 # ---- Projects ----
@@ -420,12 +435,7 @@ def run_selected():
     if kind == "project":
         launch("run", path, shown)
     elif kind == "file" and name.lower().endswith(".tern"):
-        if te_home.limited(path):
-            launch("run", path, shown)
-        else:
-            ask(f"{shown} is not in a project (it has no tern.toml), so it can read and write "
-                "your files. Run only scripts you trust.",
-                [("Cancel", None), ("Run it", lambda: launch("run", path, shown))], "Run a script")
+        run_script_file(path, shown)
     else:
         say("Only project folders and .tern scripts can be run.", GOLD)
 
@@ -492,6 +502,7 @@ def create_file(_value=None):
     new_dialog.visible = False
     go_folder(folder, os.path.basename(path))
     open_editor(path)
+    state["trusted"].append(editing)
 
 
 # ---- Editor ----
@@ -538,7 +549,7 @@ def save(overwrite=False, then=None):
     if result == "changed":
         after_save = then
         ask("The file changed on the disk since you opened it. Save over it?",
-            [("Save over it", lambda: save(True, after_save)), ("Cancel", None)], "Changed on disk")
+            [("Cancel", None), ("Save over it", lambda: save(True, after_save))], "Changed on disk")
         return
     original = text
     mark()
@@ -585,9 +596,9 @@ def run_editing():
     path = editing
     name = te_home.shown(os.path.basename(path))
     if dirty():
-        save(then=lambda: launch("run", path, name))
+        save(then=lambda: run_script_file(path, name))
     else:
-        launch("run", path, name)
+        run_script_file(path, name)
 
 
 # ---- Questions, leaving ----
@@ -636,6 +647,11 @@ def leave():
         ask("Leave Tern Home?", [("Leave", te.quit), ("Stay", None)], "Tern Home")
 
 
+def quit_key():
+    if not editing:
+        leave()
+
+
 def escape():
     if editing:
         ask_close()
@@ -644,6 +660,16 @@ def escape():
 
 
 # ---- Sections ----
+
+def open_section():
+    """What a section needs when it is shown."""
+    if tabs.selected == 2:
+        refresh_projects()
+    elif tabs.selected == 3 and not folder:
+        start_folder()
+    fit_help()
+    focus_section()
+
 
 def focus_section():
     widget = (game_list, app_list, project_list, files_table)[tabs.selected]
@@ -680,20 +706,14 @@ def fit_help():
 
 
 def on_section(_index=None):
-    if tabs.selected == 2:
-        refresh_projects()
-    fit_help()
-    focus_section()
+    open_section()
 
 
 def go_section(index):
     if editing:
         return
     tabs.selected = index
-    if index == 2:
-        refresh_projects()
-    fit_help()
-    focus_section()
+    open_section()
 
 
 def when_in(section, action):
@@ -708,7 +728,7 @@ def add_shortcuts():
     # A window that closes forgets them.
     for number in range(4):
         ui.shortcut(str(number + 1), section_key(number))
-    ui.shortcut("q", leave)
+    ui.shortcut("q", quit_key)
     ui.shortcut("esc", escape)
     ui.shortcut("ctrl+q", leave)
     ui.shortcut("ctrl+s", save)
@@ -910,7 +930,6 @@ def start_folder():
 
 def restore():
     """Puts Home back as it was before something was opened."""
-    start_folder()
     refresh_projects(state["project"])
     game_list.selected = min(state["game"], len(GAMES) - 1)
     app_list.selected = min(state["app"], len(APPS) - 1)
@@ -921,8 +940,7 @@ def restore():
         section = 3
     tabs.selected = section
     say("")
-    fit_help()
-    focus_section()
+    open_section()
     if state["editing"]:
         open_editor(state["editing"])
     message = te_home.message()
