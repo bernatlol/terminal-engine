@@ -4,9 +4,9 @@
 use std::cell::Cell;
 
 use pyo3::basic::CompareOp;
-use pyo3::exceptions::{PyAttributeError, PyIndexError};
+use pyo3::exceptions::{PyAttributeError, PyIndexError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple};
+use pyo3::types::{PyDict, PyInt, PyTuple};
 use te_api::math::color::{CONSTANTS, color_from_components, color_lerp};
 use te_api::math::vec::VecRef;
 use te_api::math::{Op, Operand, Ray, Rect, Vector, color_from_name, color_repr, funcs, mat, quat};
@@ -995,6 +995,24 @@ fn clamp<'py>(
     if let (Some(x), Some(low), Some(high)) = (int(0), int(1), int(2)) {
         let out = funcs::clamp_int(x, low, high).map_err(raise)?;
         return Ok(out.into_pyobject(py)?.into_any());
+    }
+    // Ints too large for that are compared as the ints they are: as floats they would lose digits.
+    if let [Some(x), Some(low), Some(high)] = [0, 1, 2].map(|i| values[i].as_ref())
+        && [x, low, high].iter().all(|v| v.is_instance_of::<PyInt>())
+    {
+        if low.gt(high)? {
+            return Err(PyValueError::new_err(format!(
+                "te.clamp: low ({low}) must not be above high ({high})"
+            )));
+        }
+        let out = if x.lt(low)? {
+            low
+        } else if x.gt(high)? {
+            high
+        } else {
+            x
+        };
+        return Ok(out.clone());
     }
     let [x, low, high] = numbers(args, kwargs, "te.clamp", names)?;
     let out = funcs::clamp(x, low, high).map_err(raise)?;
