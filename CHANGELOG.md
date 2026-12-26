@@ -58,7 +58,7 @@ one day to the next.
 - **Pasting.** On Linux, text pasted into the terminal comes as one `"paste"` event and presses no keys: a text
   field takes it, and the Tabs and line breaks in it move nowhere and send nothing. On Windows it still arrives
   as keys.
-- **A limited program stays limited.** A script of a project with a `tern.toml` that removed that file, or
+- **F5 keeps the limits.** A script of a project with a `tern.toml` that removed that file, or
   moved it, is no longer free to use any file after F5.
 - **Annotations with the classes themselves.** `int | None` and `list[int]` in annotations and type aliases are
   evaluated as in Python; `deque`, `defaultdict`, `Counter` and `OrderedDict` take the brackets too.
