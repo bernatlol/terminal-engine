@@ -505,6 +505,55 @@ fn what_a_built_game_writes_stays_in_its_own_folder() {
     assert!(!folder.join("data/shipped.txt").exists());
 }
 
+const KEEPS: &str = r#"
+import os
+
+for folder in ["data/kept", "levels", "saves", "out"]:
+    with open(folder + "/new.txt", "w") as f:
+        f.write(folder)
+    print(sorted(os.listdir(folder)))
+print(os.path.exists("saves/old.json"), os.path.exists("target"))
+"#;
+
+#[test]
+fn a_built_game_can_write_into_the_empty_folders_of_its_project() {
+    let work = scratch("empty-folders");
+    let project = work.join("project");
+    write(
+        &project,
+        &[
+            (
+                "tern.toml",
+                b"[project]\nname = \"keeps\"\n[permissions]\nfiles = [\".\"]\n",
+            ),
+            ("main.tern", KEEPS.as_bytes()),
+            // Folders that are in the repository of a project only by a hidden file.
+            ("data/kept/.gitkeep", b""),
+            ("saves/old.json", b"1"),
+            ("out/frame.txt", b"frame"),
+            ("target/x", b"x"),
+        ],
+    );
+    std::fs::create_dir_all(project.join("levels")).expect("a folder");
+    let program = build_alone(&work, &project);
+    let pak = Pak::open(&work.join("dist/keeps.ternpak")).expect("a pak");
+    assert!(pak.is_folder("data/kept") && pak.is_folder("saves") && !pak.is_folder("target"));
+    let output = run(command(&program, &work, &work).arg("--headless"));
+    assert_eq!(
+        succeeds(&output),
+        "['new.txt']\n['new.txt']\n['new.txt']\n['new.txt']\nFalse False\n"
+    );
+    // The folder that is built into is not a folder of the game, the second time either.
+    for _ in 0..2 {
+        succeeds(&tern(
+            &work,
+            &["build", "project", "--pak-only", "--out", "project/build"],
+        ));
+        let pak = Pak::open(&project.join("build/keeps.ternpak")).expect("a pak");
+        assert!(!pak.is_folder("build"));
+    }
+}
+
 const IMPORTS: &str = r#"
 import shipped
 import root_module

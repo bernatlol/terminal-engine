@@ -396,6 +396,14 @@ impl<W: Write + Seek> Writer<W> {
         self.zip.write_all(bytes).map_err(PakError::new)
     }
 
+    /// Adds a folder that holds no file. Those of the files need not be added.
+    pub fn add_folder(&mut self, name: &str) -> Result<(), PakError> {
+        let options = SimpleFileOptions::default()
+            .last_modified_time(DateTime::default())
+            .unix_permissions(0o755);
+        self.zip.add_directory(name, options).map_err(PakError::new)
+    }
+
     /// Writes the list of files that ends the pak.
     pub fn finish(self) -> Result<W, PakError> {
         self.zip.finish().map_err(PakError::new)
