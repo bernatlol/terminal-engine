@@ -143,9 +143,16 @@ fn terminal(mut open: TerminalFactory, mut on_window: Box<dyn FnMut()>) -> Termi
     })
 }
 
-/// Sets what a script may reach and when it has to stop. `stopped` is raised by a Ctrl+C that
-/// ended a question about a permission where no exception can say so.
-fn guard(vm: &mut Vm, shared: &Shared, ctrl_c: Rc<dyn Fn() -> bool>, stopped: Rc<Cell<bool>>) {
+/// Sets what a script may reach and when it has to stop. `limited` says whether its files are
+/// limited, and `stopped` is raised by a Ctrl+C that ended a question about a permission where no
+/// exception can say so.
+fn guard(
+    vm: &mut Vm,
+    shared: &Shared,
+    limited: bool,
+    ctrl_c: Rc<dyn Fn() -> bool>,
+    stopped: Rc<Cell<bool>>,
+) {
     let watchdog = te_api::watchdog::watchdog(shared);
     let engine = shared.clone();
     let asked = stopped.clone();
@@ -162,9 +169,6 @@ fn guard(vm: &mut Vm, shared: &Shared, ctrl_c: Rc<dyn Fn() -> bool>, stopped: Rc
             Some(interrupt.code())
         }),
     );
-    // A project with a `tern.toml` says there what its files are; a script on its own reaches
-    // what its user does, as with Python.
-    let limited = limits_files(&shared.project());
     let engine = shared.clone();
     vm.set_file_hook(Box::new(move |path, access| {
         let access = match access {
@@ -249,6 +253,10 @@ pub fn run_script_with(request: RunRequest, adjust: impl FnOnce(&mut Launch)) ->
     let signal = ctrl_c.clone();
     session::on_ctrl_c_signal(&shared, move || signal());
     let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
+    // A project with a `tern.toml` says there what its files are; a script on its own reaches
+    // what its user does, as with Python. Looked at once, before the program runs: one that was
+    // limited stays so after F5, whatever it did to its `tern.toml` meanwhile.
+    let limited = limits_files(&shared.project());
     let mut script = Ok(script);
     let code = loop {
         let out = Stream::out(shared.clone(), failure.clone());
@@ -263,7 +271,7 @@ pub fn run_script_with(request: RunRequest, adjust: impl FnOnce(&mut Launch)) ->
             reload::enable(&mut vm, &path);
         }
         let stopped = Rc::new(Cell::new(false));
-        guard(&mut vm, &shared, ctrl_c.clone(), stopped.clone());
+        guard(&mut vm, &shared, limited, ctrl_c.clone(), stopped.clone());
         // After F5 the terminal is still the game's.
         if session::window_open(&shared) {
             TernHost::new(&mut vm).terminal_owned(true);

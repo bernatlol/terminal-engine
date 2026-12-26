@@ -2832,3 +2832,57 @@ app.run()
         },
     );
 }
+
+// ----- Permissions across F5 -----
+
+#[test]
+fn a_limited_program_stays_limited_after_f5() {
+    const PROJECT: &str = "[permissions]\nfiles = [\".\"]\n";
+    // The first run removes the project file, which `files` allows, and F5 starts it again.
+    const MAIN: &str = "\
+import os
+import te
+if not os.path.exists('{dir}/removed'):
+    open('{dir}/removed', 'w').close()
+    os.remove('{dir}/tern.toml')
+    te.run(lambda dt: None)
+else:
+    try:
+        open('{dir}.outside', 'w').close()
+        found = 'written'
+    except PermissionError:
+        found = 'refused'
+    with open('{dir}/found', 'w') as out:
+        out.write(found)
+";
+    fn hook() -> Hook {
+        let press = |key| HookActions {
+            events: vec![Event::Key(KeyEvent::press(key))],
+            ..HookActions::default()
+        };
+        // F2 opens the console, from which F5 starts the program again.
+        Box::new(move |frame, _, _| match frame {
+            2 => press(Key::F(2)),
+            4 => press(Key::F(5)),
+            _ => {
+                assert!(frame < 1000, "F5 did not start the program again");
+                HookActions::default()
+            }
+        })
+    }
+    play(
+        "limited-after-f5",
+        &[("tern.toml", PROJECT), ("main.tern", MAIN)],
+        ON_TERMINAL,
+        hook,
+        |_, folder| {
+            let outside = PathBuf::from(format!("{}.outside", folder.0.display()));
+            let written = outside.exists();
+            let _ = std::fs::remove_file(&outside);
+            let found = std::fs::read_to_string(folder.0.join("found"));
+            assert_eq!(found.ok().as_deref(), Some("refused"));
+            assert!(!written);
+            assert!(!folder.0.join("tern.toml").exists());
+        },
+    );
+}
