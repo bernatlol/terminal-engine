@@ -26,12 +26,20 @@ pub const MAX_TOTAL: u64 = 2 * 1024 * 1024 * 1024;
 pub const MAX_FILES: usize = 20_000;
 /// Longest name of a file of a pak, in bytes.
 const MAX_NAME: usize = 1024;
+/// Most folders and file that a name goes through: `a/b/c.png` is three.
+const MAX_DEPTH: usize = 32;
+/// Most that the names of all the entries of a pak take together, in bytes. With [`MAX_DEPTH`] it
+/// bounds the memory that the list of files and folders takes, which the size of the pak does not.
+pub const MAX_NAMES: usize = 2 * 1024 * 1024;
 
 /// Whether `name`, with `/` between folders, can be the name of a file of a pak: one that stays
 /// inside the folder of the game and means the same on Windows and Linux. The error says why not.
 pub fn check_name(name: &str) -> Result<(), &'static str> {
     if name.is_empty() || name.len() > MAX_NAME {
         return Err("the name is empty or too long");
+    }
+    if name.split('/').count() > MAX_DEPTH {
+        return Err("it is more than 32 folders deep");
     }
     for part in name.split('/') {
         if part.is_empty() {
@@ -59,11 +67,16 @@ pub fn check_name(name: &str) -> Result<(), &'static str> {
 /// Whether Windows reads the name as a device, whatever its extension.
 fn is_device(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or("").trim_end();
-    let numbered = stem.len() == 4
-        && stem.get(..3).is_some_and(|start| {
-            start.eq_ignore_ascii_case("com") || start.eq_ignore_ascii_case("lpt")
-        })
-        && stem.ends_with(|c: char| c.is_ascii_digit());
+    let numbered = stem.get(..3).is_some_and(|start| {
+        start.eq_ignore_ascii_case("com") || start.eq_ignore_ascii_case("lpt")
+    }) && {
+        // The superscript digits of Latin-1 are numbers of a port too.
+        let mut number = stem.chars().skip(3);
+        matches!(
+            (number.next(), number.next()),
+            (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
+        )
+    };
     numbered
         || ["con", "prn", "aux", "nul", "conin$", "conout$"]
             .iter()
@@ -166,6 +179,7 @@ impl Pak {
         let mut folders = BTreeSet::from([String::new()]);
         let mut lower = HashMap::new();
         let mut total = 0u64;
+        let mut names = 0usize;
         for index in 0..archive.len() {
             // This reads the header of the entry, so a file that was cut short shows here.
             let entry = archive.by_index_raw(index).map_err(damaged)?;
@@ -173,6 +187,10 @@ impl Pak {
                 .name()
                 .map_err(|_| PakError::new("a name in it is not text"))?
                 .into_owned();
+            names = names.saturating_add(name.len());
+            if names > MAX_NAMES {
+                return Err(PakError::new("the names of its files take more than 2 MB"));
+            }
             let is_folder = name.ends_with('/');
             let name = name.strip_suffix('/').unwrap_or(&name).to_string();
             check_name(&name)
@@ -439,6 +457,9 @@ mod tests {
             "nul",
             "sub/CON.txt",
             "com1.png",
+            "com\u{b9}",
+            "LPT\u{b3}.txt",
+            "sub/Com\u{b2}",
             "trailing.",
             "what?",
         ] {
@@ -450,6 +471,8 @@ mod tests {
             "música/ñ.ogg",
             ".hidden",
             "console.txt",
+            "com\u{2074}",
+            "com\u{b9}0",
         ] {
             assert_eq!(check_name(name), Ok(()), "{name:?}");
         }
@@ -459,6 +482,28 @@ mod tests {
             let error = open("unsafe", &bytes).unwrap_err().to_string();
             assert!(error.contains("not safe"), "{name}: {error}");
         }
+    }
+
+    #[test]
+    fn names_that_would_take_much_memory_refuse_the_pak() {
+        let deep = "a/".repeat(MAX_DEPTH) + "f";
+        assert!(check_name(&deep).is_err());
+        assert_eq!(check_name(&deep[2..]), Ok(()));
+        let error = open("deep", &write(&[(&deep, b"")]))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("folders deep"), "{error}");
+
+        // Many names of the most that one can be: a small file, and every folder of every name
+        // would be kept.
+        let long = format!("/{}", "a".repeat(30)).repeat(30);
+        let names: Vec<String> = (0..MAX_NAMES / long.len() + 1)
+            .map(|at| format!("d{at}{long}"))
+            .collect();
+        let entries: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b""[..])).collect();
+        let error = open("names", &write(&entries)).unwrap_err().to_string();
+        assert!(error.contains("names of its files"), "{error}");
+        assert!(open("some", &write(&entries[..100])).is_ok());
     }
 
     #[test]

@@ -65,11 +65,15 @@ pub fn game() -> Option<&'static Game> {
     GAME.get()
 }
 
-/// `path` without the prefix that Windows puts on canonical paths.
+/// `path` without the prefix that Windows puts on canonical paths, so that a path is spelled as
+/// the game folder is, on a share of the network too.
 fn plain(path: PathBuf) -> PathBuf {
-    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
-        Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
-        _ => path,
+    let Some(rest) = path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) else {
+        return path;
+    };
+    match rest.strip_prefix(r"UNC\") {
+        Some(share) => PathBuf::from(format!(r"\\{share}")),
+        None => PathBuf::from(rest),
     }
 }
 
@@ -363,6 +367,44 @@ mod tests {
 
     use super::*;
     use crate::Writer;
+
+    #[test]
+    fn canonical_paths_of_windows_are_spelled_as_the_game_folder_is() {
+        for (canonical, ordinary) in [
+            (r"\\?\C:\a\b", r"C:\a\b"),
+            (r"\\?\UNC\host\share\a", r"\\host\share\a"),
+            (r"\\host\share\a", r"\\host\share\a"),
+            ("/a/b", "/a/b"),
+        ] {
+            assert_eq!(plain(PathBuf::from(canonical)).to_str(), Some(ordinary));
+        }
+    }
+
+    /// Only the text of the paths is looked at: no server is asked for.
+    #[cfg(windows)]
+    #[test]
+    fn a_game_folder_on_a_share_is_found_by_its_canonical_paths() {
+        let file = std::env::temp_dir().join(format!("te-pak-share-{}", std::process::id()));
+        let mut writer = Writer::new(Cursor::new(Vec::new()));
+        writer.add("data/a.txt", b"a").unwrap();
+        fs::write(&file, writer.finish().unwrap().into_inner()).unwrap();
+        let root = PathBuf::from(r"\\host.invalid\share\game");
+        let game = Game::new(root, Pak::open(&file).unwrap(), file.clone());
+        for path in [
+            r"\\?\UNC\host.invalid\share\game\data\a.txt",
+            r"\\host.invalid\share\game\data\a.txt",
+            r"\\HOST.invalid\Share\game/data/a.txt",
+        ] {
+            let name = game.name_of(Path::new(path));
+            assert_eq!(name.as_deref(), Some("data/a.txt"), "{path}");
+        }
+        assert_eq!(
+            game.name_of(Path::new(r"\\?\UNC\host.invalid\other\game")),
+            None
+        );
+        drop(game);
+        fs::remove_file(file).unwrap();
+    }
 
     #[test]
     fn the_folder_shows_the_pak_and_what_was_written_wins() {

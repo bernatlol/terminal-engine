@@ -15,7 +15,7 @@ pub use mount::{
     Game, Metadata, code_is_file, code_read, exists, game, is_dir, is_file, is_packed, list,
     metadata, mount, only_packed, prepare_parent, prepare_write, read, real,
 };
-pub use pak::{BUILD_INFO, MAX_FILE, MAX_FILES, MAX_TOTAL, Pak, Writer, check_name};
+pub use pak::{BUILD_INFO, MAX_FILE, MAX_FILES, MAX_NAMES, MAX_TOTAL, Pak, Writer, check_name};
 
 /// What is wrong with a pak or a standalone program.
 #[derive(Debug, Clone, PartialEq, Eq)]
