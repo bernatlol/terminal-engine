@@ -80,7 +80,8 @@ tables of `docs/API.md` also leave many details open.
   files are limited may not write. (A script with no `tern.toml` has no limits: it can write that file, as it
   can any other of the user's.) If that file cannot be read it is left as it is. A refusal is not asked again in the same run.
   Headless runs ask nothing. The time the user takes to answer does not count for the watchdog. Ctrl+C at
-  the question is a no, and stops the program with `KeyboardInterrupt`.
+  the question is a no, and stops the program with `KeyboardInterrupt`: in a Tern script no `except`,
+  `finally` or `with` sees it; in the Python package the call raises it as Python's own.
 - The program that causes a question had the terminal just before, so every question is asked in one way
   (`te-term/src/question.rs`). What the program may have left on that could hide it is ended or put back
   (a sequence cut short, output sent to a printer, synchronized output, attributes, character sets, colors,

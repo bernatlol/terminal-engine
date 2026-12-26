@@ -385,7 +385,7 @@ pub fn plugin(shared: &Shared, function: &str, name: &str) -> ApiResult<PluginFi
         // The question is left on a line of its own.
         let _ = writeln!(io::stderr());
         shared.with(|e| e.permissions.plugins.refused.push(entry));
-        return Err(ApiError::keyboard_interrupt());
+        return Err(ApiError::stopped_at_question());
     }
     let file = match answer {
         Some(Answer::Once) => still()?,

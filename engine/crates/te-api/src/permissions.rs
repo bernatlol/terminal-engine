@@ -1023,7 +1023,7 @@ pub fn check(shared: &Shared, function: &str, path: &str, access: Access) -> Api
     if interrupted {
         // The question is left on a line of its own.
         let _ = writeln!(io::stderr());
-        return Err(ApiError::keyboard_interrupt());
+        return Err(ApiError::stopped_at_question());
     }
     match answer {
         Some(Answer::Once | Answer::Always) => Ok(resolved),

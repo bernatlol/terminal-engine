@@ -5,7 +5,6 @@
 //! `tern-plugin`'s; this turns values of scripts into those of plugins and back.
 
 use te_api::permissions;
-use te_api::{ApiError, ErrorKind as Failed, Interrupt};
 use tern_lang::{
     Args, ClassSpec, ExcKind, HostValue, ModuleSpec, Native, PyError, Value, Vm, VmResult,
 };
@@ -74,7 +73,7 @@ fn load_plugin(vm: &mut Vm, args: Args) -> VmResult<Value> {
     let name = string(vm, values[0], "te_tern.load_plugin: name")?;
     // What the program has printed comes before a question about the plugin.
     vm.flush()?;
-    let file = permissions::plugin(&ctx(vm).shared, LOAD, &name).map_err(refusal)?;
+    let file = permissions::plugin(&ctx(vm).shared, LOAD, &name).map_err(raise)?;
     // SAFETY: `permissions::plugin` gives a file only once the user has allowed it as it is, and
     // holds it until the library is loaded.
     let plugin = unsafe { tern_plugin::load(&file.load_path(), &file.sha256) }.map_err(|why| {
@@ -100,14 +99,6 @@ fn load_plugin(vm: &mut Vm, args: Args) -> VmResult<Value> {
             .map_err(|e| vm.reraise(&e))?;
     }
     Ok(vm.to_value(&loaded))
-}
-
-/// Ctrl+C at the question stops the program as Ctrl+C does anywhere else: no `except` catches it.
-fn refusal(error: ApiError) -> Box<PyError> {
-    match error.kind {
-        Failed::KeyboardInterrupt => PyError::interrupt(Interrupt::CtrlC.code()),
-        _ => raise(error),
-    }
 }
 
 fn plugin_repr(vm: &mut Vm, args: Args) -> VmResult<Value> {

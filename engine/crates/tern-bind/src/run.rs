@@ -151,15 +151,11 @@ fn terminal(mut open: TerminalFactory, mut on_window: Box<dyn FnMut()>) -> Termi
 }
 
 /// Sets what a script may reach and when it has to stop. `limited` says whether its files are
-/// limited, and `stopped` is raised by a Ctrl+C that ended a question about a permission where no
-/// exception can say so.
-fn guard(
-    vm: &mut Vm,
-    shared: &Shared,
-    limited: bool,
-    ctrl_c: Rc<dyn Fn() -> bool>,
-    stopped: Rc<Cell<bool>>,
-) {
+/// limited.
+fn guard(vm: &mut Vm, shared: &Shared, limited: bool, ctrl_c: Rc<dyn Fn() -> bool>) {
+    // Raised by a Ctrl+C that ended a question about a file: the file hook can only say no, and
+    // the interrupt hook, asked right after a no, stops the program.
+    let stopped = Rc::new(Cell::new(false));
     let watchdog = te_api::watchdog::watchdog(shared);
     let engine = shared.clone();
     let asked = stopped.clone();
@@ -290,8 +286,7 @@ pub fn run_script_with(request: RunRequest, adjust: impl FnOnce(&mut Launch)) ->
         if reload {
             reload::enable(&mut vm, &path);
         }
-        let stopped = Rc::new(Cell::new(false));
-        guard(&mut vm, &shared, limited, ctrl_c.clone(), stopped.clone());
+        guard(&mut vm, &shared, limited, ctrl_c.clone());
         // After F5 the terminal is still the game's.
         if session::window_open(&shared) {
             TernHost::new(&mut vm).terminal_owned(true);
@@ -301,11 +296,6 @@ pub fn run_script_with(request: RunRequest, adjust: impl FnOnce(&mut Launch)) ->
             Err(unreadable) => unreadable_outcome(&mut vm, &shared, &path, unreadable),
         };
         match outcome {
-            // The script ended before it could be stopped.
-            Outcome::Ended(0) if stopped.get() => {
-                say("KeyboardInterrupt");
-                break 130;
-            }
             Outcome::Ended(code) => break code,
             Outcome::Failed(code, text) => {
                 session::close(&shared);

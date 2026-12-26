@@ -581,39 +581,55 @@ fn a_key_tapped_twice_is_pressed_twice() {
 }
 
 /// Ctrl+C at the question about a permission is a no, and the program stops: typed, or sent from
-/// outside, asked by `te.fs` or by `open`.
+/// outside, asked by `te.fs`, by `open` or by `os`. No statement of the script runs after it.
 #[test]
 fn ctrl_c_at_the_permission_question_stops_the_program() {
-    let by_te = "import te\n\
-        try:\n\
-        \x20   te.fs.read_text('../secret.txt')\n\
-        except PermissionError:\n\
-        \x20   pass\n\
-        print('went on')\n";
-    let by_open = "try:\n\
-        \x20   open('../secret.txt')\n\
-        except PermissionError:\n\
-        \x20   pass\n\
-        for i in range(100000):\n\
-        \x20   pass\n\
-        print('went on')\n";
+    // Whatever the script puts around the question, none of it sees the Ctrl+C.
+    let guarded = |imports: &str, asks: &str| {
+        format!(
+            "{imports}\n\
+             try:\n\
+             \x20   try:\n\
+             \x20       {asks}\n\
+             \x20       print('went', 'on')\n\
+             \x20   except PermissionError:\n\
+             \x20       print('went', 'on')\n\
+             \x20   finally:\n\
+             \x20       print('went', 'on')\n\
+             except BaseException:\n\
+             \x20   print('went', 'on')\n\
+             print('went', 'on')\n"
+        )
+    };
+    let cases = [
+        (
+            "reads.tern",
+            guarded("import te", "te.fs.read_text('../secret.txt')"),
+        ),
+        ("opens.tern", guarded("", "open('../secret.txt')")),
+        (
+            "looks.tern",
+            guarded("import os", "os.path.exists('../secret.txt')"),
+        ),
+        // With nothing around it, the last statement there is.
+        ("bare.tern", "open('../secret.txt')\n".to_string()),
+    ];
     let dir = scripts("run-ask", &[("secret.txt", "hidden\n")]);
     std::fs::create_dir_all(dir.join("game")).expect("a folder");
-    for (name, source) in [
-        ("tern.toml", ""),
-        ("reads.tern", by_te),
-        ("opens.tern", by_open),
-    ] {
-        std::fs::write(dir.join("game").join(name), source).expect("a file");
+    std::fs::write(dir.join("game/tern.toml"), "").expect("a file");
+    for (name, source) in &cases {
+        std::fs::write(dir.join("game").join(name), source).expect("a script");
     }
     for (file, typed) in [
         ("reads.tern", true),
         ("reads.tern", false),
         ("opens.tern", true),
+        ("opens.tern", false),
+        ("looks.tern", true),
+        ("bare.tern", true),
     ] {
         let mut terminal = Terminal::start(&dir.join("game"), &["run", file]);
-        terminal.expect(b"Allow?");
-        terminal.read(Duration::from_millis(200), None);
+        terminal.asked_to_allow();
         if typed {
             terminal.send(b"\x03");
         } else {
@@ -623,6 +639,7 @@ fn ctrl_c_at_the_permission_question_stops_the_program() {
         assert_eq!(status.code(), Some(130), "{file} {typed}: {status}");
         assert!(terminal.wrote(b"KeyboardInterrupt"), "{file} {typed}");
         assert!(!terminal.wrote(b"went on"), "{file} {typed}");
+        assert!(!terminal.wrote(b"PermissionError:"), "{file} {typed}");
     }
 }
 

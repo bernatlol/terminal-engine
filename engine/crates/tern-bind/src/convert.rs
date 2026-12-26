@@ -2,7 +2,7 @@
 
 use te_api::math::Vector;
 use te_api::math::vec::VecRef;
-use te_api::{ApiError, DVec2, DVec3, Error, ErrorClass, ErrorKind, Rgba};
+use te_api::{ApiError, DVec2, DVec3, Error, ErrorClass, ErrorKind, Interrupt, Rgba};
 use tern_lang::{ExcKind, HostValue, PyError, Value, Vm, VmResult};
 
 use crate::context::ctx;
@@ -23,8 +23,12 @@ fn exception(kind: ErrorKind) -> ExcKind {
     }
 }
 
-/// An error of the API as the exception of its kind.
+/// An error of the API as the exception of its kind. Ctrl+C at a question about a permission stops
+/// the program as Ctrl+C does anywhere else: no `except` catches it.
 pub(crate) fn raise(error: ApiError) -> Box<PyError> {
+    if error.stops_program {
+        return PyError::interrupt(Interrupt::CtrlC.code());
+    }
     PyError::new(exception(error.kind), error.message)
 }
 

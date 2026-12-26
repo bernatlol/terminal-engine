@@ -16,7 +16,8 @@ one day to the next.
   `Allow?` appears, and about ten in a terminal that does not say when the question is on its screen), and
   in terminals where that cannot be done, such as mintty (the window of Git Bash), nothing is asked: use
   Windows Terminal or `--allow`. Control characters in a `tern.toml` no longer reach the terminal through
-  what `tern` says about the file.
+  what `tern` says about the file. Ctrl+C at a question stops the program: no `except` or `finally` of a
+  Tern script runs.
 - **Tern Home.** `tern home` (and `play\Terminal Engine.bat`, which now opens it) is a desktop inside the
   terminal, written in Tern: the example games and apps, a file explorer, your own projects, the picture,
   video and model viewers, the web browser, the music player and a small editor that keeps a file as it was

@@ -79,6 +79,9 @@ impl Vm {
 
     /// As [`Vm::set_permission_hook`], with the answer that throws writes away. Only one of the
     /// two hooks is kept: the last one that was set.
+    ///
+    /// After a refusal the hook of [`Vm::set_interrupt_hook`] is asked at once: a host whose user
+    /// stopped the program when asked about the path stops it there.
     pub fn set_file_hook(&mut self, hook: FileHook) {
         self.permissions = Some(hook);
     }
@@ -146,24 +149,28 @@ impl Vm {
     }
 
     /// What the host answers about doing this with the path.
-    fn permission(&mut self, path: &str, access: Access) -> Permission {
+    fn permission(&mut self, path: &str, access: Access) -> VmResult<Permission> {
         // Everything that looks at a path asks here first.
         self.flush_written_files();
-        match &mut self.permissions {
+        let answer = match &mut self.permissions {
             Some(hook) => hook(Path::new(path), access),
             None => Permission::Allowed,
+        };
+        if answer == Permission::Denied {
+            self.check_interrupt()?;
         }
+        Ok(answer)
     }
 
     /// Whether the host lets scripts do this with the path.
-    pub(crate) fn permitted(&mut self, path: &str, access: Access) -> bool {
-        self.permission(path, access) != Permission::Denied
+    pub(crate) fn permitted(&mut self, path: &str, access: Access) -> VmResult<bool> {
+        Ok(self.permission(path, access)? != Permission::Denied)
     }
 
     /// The `PermissionError` of what the host refuses. True when the host wants it thrown away,
     /// which only what writes has to look at.
     pub(crate) fn check_permission(&mut self, path: &str, access: Access) -> VmResult<bool> {
-        match self.permission(path, access) {
+        match self.permission(path, access)? {
             Permission::Allowed => Ok(false),
             Permission::Discard => Ok(true),
             Permission::Denied => Err(self.os_error(13, "Permission denied", path, None)),

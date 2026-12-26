@@ -25,7 +25,7 @@ pub enum ErrorKind {
     Os,
     /// `NotImplementedError`.
     NotImplemented,
-    /// `KeyboardInterrupt`: Ctrl+C closed the window.
+    /// `KeyboardInterrupt`: Ctrl+C closed the window, or ended a question about a permission.
     KeyboardInterrupt,
 }
 
@@ -54,6 +54,9 @@ pub struct ApiError {
     pub kind: ErrorKind,
     /// The text of the exception, with the name of the function where that helps.
     pub message: String,
+    /// Ctrl+C at a question about a permission, which stops the program: a binding that can raise
+    /// what the script cannot catch does so.
+    pub stops_program: bool,
 }
 
 impl ApiError {
@@ -61,12 +64,21 @@ impl ApiError {
         Self {
             kind,
             message: message.into(),
+            stops_program: false,
         }
     }
 
     /// What `te.run` raises when Ctrl+C closed its window.
     pub fn keyboard_interrupt() -> Self {
         Self::new(ErrorKind::KeyboardInterrupt, "")
+    }
+
+    /// Ctrl+C at a question about a permission.
+    pub fn stopped_at_question() -> Self {
+        Self {
+            stops_program: true,
+            ..Self::keyboard_interrupt()
+        }
     }
 
     /// A `TypeError`.

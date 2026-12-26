@@ -353,7 +353,7 @@ fn abspath(vm: &mut Vm, mut args: Args) -> R {
 fn realpath(vm: &mut Vm, mut args: Args) -> R {
     let path = arguments(vm, &mut args, "realpath", &["filename", "strict"], 1)?.remove(0);
     let real = match fs::canonicalize(&path) {
-        Ok(real) if vm.permitted(&path, Access::Read) => {
+        Ok(real) if vm.permitted(&path, Access::Read)? => {
             let real = real.display().to_string();
             // Windows gives the long form of the path.
             real.strip_prefix(r"\\?\")
@@ -412,7 +412,7 @@ fn found(vm: &mut Vm, args: &mut Args, name: &str) -> VmResult<Option<te_pak::Me
         return Ok(None);
     }
     let path = vm.path_arg(value)?;
-    if !vm.permitted(&path, Access::Read) {
+    if !vm.permitted(&path, Access::Read)? {
         return Ok(None);
     }
     Ok(te_pak::metadata(path).ok())
@@ -445,7 +445,7 @@ fn islink(vm: &mut Vm, mut args: Args) -> R {
         return Ok(Value::Bool(false));
     }
     let path = one_path(vm, &mut args, "islink", "path")?;
-    let link = vm.permitted(&path, Access::Read)
+    let link = vm.permitted(&path, Access::Read)?
         && fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink());
     Ok(Value::Bool(link))
 }
