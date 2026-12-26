@@ -90,7 +90,7 @@ fn build(ui: &mut Ui) -> Ids {
     ui.add(root, Widget::label("").grow(1.0));
     ui.add(
         root,
-        Widget::label("Arrows or WASD: catch the coin   Esc: menu, with Quit in it")
+        Widget::label("Arrows: catch the coin  Esc: menu, Quit")
             .color(white)
             .text_align(Align::Center)
             .name("keys"),
@@ -224,7 +224,8 @@ impl Game {
         let dx = self.input.axis("left", "right") + self.input.axis("a", "d");
         let dy = self.input.axis("up", "down") + self.input.axis("w", "s");
         self.player.0 = (self.player.0 + dx.clamp(-1.0, 1.0) * speed * dt).clamp(0.02, 0.98);
-        self.player.1 = (self.player.1 + dy.clamp(-1.0, 1.0) * speed * dt).clamp(0.08, 0.95);
+        // The last row is the line of keys.
+        self.player.1 = (self.player.1 + dy.clamp(-1.0, 1.0) * speed * dt).clamp(0.08, 0.88);
         self.trail.push_back(self.player);
         let keep = if self.ui.checked(self.ids.trail) == Some(true) {
             30
@@ -585,6 +586,23 @@ mod tests {
         )
         .unwrap();
         let last: String = backend.screen().cells()[80 * 23..]
+            .iter()
+            .map(|cell| cell.ch)
+            .collect();
+        assert!(last.contains("catch the coin"), "{last:?}");
+        assert!(last.contains("Quit"), "{last:?}");
+    }
+
+    #[test]
+    fn the_keys_fit_in_40_columns() {
+        let mut backend = HeadlessBackend::new(40, 24);
+        play(
+            &mut Game::new(true),
+            &mut backend,
+            vec![(1, press(Key::Right))],
+        )
+        .unwrap();
+        let last: String = backend.screen().cells()[40 * 23..]
             .iter()
             .map(|cell| cell.ch)
             .collect();
