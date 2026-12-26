@@ -46,6 +46,12 @@ one day to the next.
   completion, hover, go to definition, formatting), and there is a VS Code extension. On Windows,
   `.tern` files can be set to run on a double click.
 - **`tern doctor`** tells you what your terminal can show.
+- **Pasting.** On Linux, text pasted into the terminal comes as one `"paste"` event and presses no keys: a text
+  field takes it, and the Tabs and line breaks in it move nowhere and send nothing. On Windows it still arrives
+  as keys.
+- **Annotations with the classes themselves.** `int | None` and `list[int]` in annotations and type aliases are
+  evaluated as in Python; `deque`, `defaultdict`, `Counter` and `OrderedDict` take the brackets too.
+- **`te.clamp` of three ints** gives an int.
 - **On Linux** the terminal is also given back when the program is ended by a signal or suspended.
 
 This is an early version: see the [known limits](ROADMAP.md#known-limits).
