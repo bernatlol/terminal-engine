@@ -122,7 +122,9 @@ fn size_of(folder: &Path) -> u64 {
         .into_iter()
         .flatten()
         .flatten()
-        .map(|entry| match entry.metadata() {
+        // Asked of the file itself: what the listing says of one that is being written to may be
+        // old on NTFS.
+        .map(|entry| match std::fs::symlink_metadata(entry.path()) {
             Ok(about) if about.is_dir() => size_of(&entry.path()),
             Ok(about) => about.len(),
             Err(_) => 0,
@@ -627,6 +629,20 @@ mod tests {
         };
         assert_eq!(set("GIT_ALLOW_PROTOCOL").as_deref(), Some("https:ssh"));
         assert_eq!(set("GIT_TERMINAL_PROMPT").as_deref(), Some("0"));
+    }
+
+    /// What is downloaded is counted while git holds it open, where Windows may list it as it was
+    /// when it was made.
+    #[test]
+    fn a_file_still_being_written_is_counted_as_it_is() {
+        let work = Work::new().expect("a folder");
+        std::fs::create_dir(work.0.join("pack")).expect("a folder");
+        let mut file = std::fs::File::create(work.0.join("pack/tmp")).expect("made");
+        for written in 1..=3 {
+            file.write_all(&[0; 1000]).expect("written");
+            assert_eq!(size_of(&work.0), written * 1000);
+        }
+        drop(file);
     }
 
     /// As the next test, with the programs of Windows.
