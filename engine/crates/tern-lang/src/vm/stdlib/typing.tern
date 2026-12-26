@@ -74,6 +74,10 @@ class _Alias(_Operand):
         self.__origin__ = origin
         self.__args__ = args
 
+    def __tern_classes__(self):
+        # What `isinstance` looks through: only a union stands for classes.
+        return self.__args__ if self.__origin__ is Union else None
+
     def __getitem__(self, item):
         return _Alias(self, item if isinstance(item, tuple) else (item,))
 
@@ -98,6 +102,29 @@ class _Alias(_Operand):
         name = self.__origin__._name
         args = ", ".join([_show(a) for a in self.__args__]) or "()"
         return f"typing.{name}[{args}]"
+
+
+class _GenericAlias(_Operand):
+    """A built-in class with what it holds, as `list[int]`."""
+
+    def __init__(self, origin, item):
+        self.__origin__ = origin
+        self.__args__ = item if isinstance(item, tuple) else (item,)
+
+    def __call__(self, *args, **kwargs):
+        return self.__origin__(*args, **kwargs)
+
+    def __eq__(self, other):
+        if not isinstance(other, _GenericAlias):
+            return NotImplemented
+        return self.__origin__ is other.__origin__ and self.__args__ == other.__args__
+
+    def __hash__(self):
+        return hash((self.__origin__, self.__args__))
+
+    def __repr__(self):
+        args = ", ".join(["None" if a is None else _show(a) for a in self.__args__]) or "()"
+        return f"{_show(self.__origin__)}[{args}]"
 
 
 class _Form(_Operand):

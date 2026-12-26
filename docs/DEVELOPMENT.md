@@ -17,6 +17,7 @@ and [DESIGN.md](DESIGN.md) for how it all fits together.
 - **Linux**: a C toolchain, `pkg-config`, and the development files of ALSA and udev. On Ubuntu:
   `build-essential pkg-config libasound2-dev libudev-dev`.
 - **CPython 3.14** to run the tests that compare Tern with Python.
+- **Edge, Chrome or Chromium** for the full browser and its tests; without one they are skipped, and say so.
 - **ffmpeg** (with `ffprobe`), to play videos: `winget install ffmpeg` on Windows, `apt install ffmpeg` on
   Ubuntu. Everything else works without it, and the tests that need it say that they are skipped.
 
@@ -44,7 +45,11 @@ scripts run on every push to `main` and on every pull request (`.github/workflow
 
 Speed checks run in release with `scripts\bench.ps1`.
 
-No test needs the internet: the tests of the browser serve their own pages from a small server on this machine.
+No test needs the internet: the tests of the browsers serve their own pages from a small server on this machine.
+Those of the full browser use the one installed in the usual place; `TE_BROWSER` gives the full path of another,
+and `TE_REQUIRE_BROWSER=1` makes a missing browser a failure. They never add `--no-sandbox`: where Chromium's
+sandbox cannot start (as root, for one), they are skipped unless `TE_BROWSER` names a script that passes it,
+for test pages only.
 The reference pictures and text grids in `tests/golden/` are written again with `TE_UPDATE_GOLDEN=1` in the
 environment; look at the pictures before committing them.
 
@@ -113,7 +118,8 @@ again from that reference.
   which are missing or do not match what a script finds.
 - A decoder that may panic on a damaged file runs inside `te_core::panic::contain` (ADR 009).
 - Everything a web page sends is untrusted: its size and time stay inside `te-web/src/limits.rs`, and its text
-  reaches the screen only through the cell grid (ADR 015).
+  reaches the screen only through the cell grid (ADR 015). The same holds for the titles, addresses, messages
+  and words that the full browser takes from a page (ADR 023).
 
 ## Commands
 
@@ -132,6 +138,7 @@ again from that reference.
 | `tern home [FOLDER]` | Tern Home, the desktop in the terminal: games, apps, projects, files and an editor. A folder starts it in Files. `--examples DIR` says where the examples are; `--headless`, `--keys`, `--size`, `--frames` and `--snapshot` work as for `tern run`, and print what would be opened instead of opening it ([how it works](decisions/028-tern-home.md)). |
 | `tern web [ADDRESS]` | The light web browser: an address, a host name, a file or words to search. |
 | `tern web ADDRESS --size 100x40 --snapshot out/page.png` | Loads a page and saves what would be shown, without a terminal. `--text` and `--ansi` save the characters, `--scroll N` skips rows. |
+| `tern web --full [ADDRESS]` | The full browser: Edge, Chrome or Chromium shown in the terminal. `--snapshot`, `--text`, `--ansi` and `--size` work as above. |
 | `tern check FILE.tern` | Finds errors without running the file: syntax, undefined names, modules that are not there, names that `te` does not have and annotated types. A folder checks every `.tern` file in it. |
 | `tern fmt FILE.tern` | Rewrites a file, or every `.tern` file of a folder, with four-space indentation and PEP 8 spacing. `--check` changes nothing and exits with 1 if a file would change. |
 | `tern doc [NAME]` | The reference of `te`: every name, or one, such as `tern doc ui.Button`. `--markdown FILE` writes it as Markdown. |
@@ -162,6 +169,31 @@ which otherwise are in `~/.tern/web/`).
 | `d`, `b`, `v` | Bookmark the page, list bookmarks, history |
 | `i`, `c` | A picture on the whole screen, colors of the page or of the terminal |
 | `?`, `q` or Ctrl+C | All the keys, quit |
+
+### Full web browser
+
+`tern web --full` runs the pages in Edge (on Windows the one tried first), Chrome or Chromium, without a window,
+with a new profile that is deleted on leaving ([ADR 023](decisions/023-full-browser.md)). It runs whatever the
+pages send and can reach this computer and the local network, as any browser does. It also takes `--browser`
+(the full path of another browser program), `--mode` (also `pixel`, a real picture, which is the default where
+the terminal shows them), `--colors`, `--mute` and `--no-sharp-text` (in character modes, do not write the
+page's words over its picture).
+
+Keys and the mouse go to the page. The browser's own:
+
+| Keys | What they do |
+|---|---|
+| Ctrl+L or F6, or a click on the address | Write an address or words to search |
+| Alt+Left, Alt+Right, or the arrows of the bar | Back and forward |
+| Ctrl+R or F5, Esc | Load again, stop |
+| Ctrl+T, Ctrl+W | New tab, close the tab |
+| Ctrl+PageUp, Ctrl+PageDown, Alt+1 to 9 | Change tab |
+| Alt+=, Alt+-, Alt+0 | Larger, smaller, as at the start |
+| Alt+S | Sharp text on or off |
+| F1 | These keys |
+| Ctrl+Q or Ctrl+C | Quit |
+
+Some terminals keep a few of these for themselves.
 
 Terminal capabilities are saved in `~/.tern/caps.toml`. The event log goes to `logs/tern.log`; the engine
 **never writes logs to the screen** while it draws.
@@ -262,6 +294,7 @@ the new one brings it back.
 | `Notes.bat` | A notes editor made of the widgets. The notes are saved in `out\notes\` | Tab, arrows, mouse, Ctrl+S, Ctrl+N, Ctrl+Q |
 | `Options menu.bat` | A small game with an options menu | W A S D or arrows, Esc (menu), Tab, Enter, Space, mouse |
 | `Web browser.bat` | The light web browser; drag an HTML file onto it to open it | o (address), f (links), ? (all keys), Q |
+| `Full web browser.bat` | Edge or Chrome inside the terminal; drag an HTML file onto it to open it | Ctrl+L (address), F1 (all keys), Ctrl+Q |
 | `Pong.bat` | Pong, in Tern | 1 or 2 (players), W S or up and down arrows, P, Q or Esc |
 | `Snake.bat` | Snake, in Tern | Space, arrows or W A S D, P, Q or Esc |
 | `Breakout.bat` | Breakout, in Tern | arrows, A D or mouse, Space or click, P, Q or Esc |

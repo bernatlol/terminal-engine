@@ -1463,6 +1463,24 @@ impl Vm {
                 }
                 Ok(false)
             }
+            // A union, such as `int | None`, says which classes it is of.
+            Some(Object::Instance(_)) if depth < 100 => {
+                let members = self
+                    .symbols
+                    .lookup("__tern_classes__")
+                    .zip(self.instance_class(classes))
+                    .and_then(|(symbol, class)| self.class_lookup(class, symbol));
+                let Some(method) = members else {
+                    return Err(type_error(refusal));
+                };
+                let roots = self.root_all(&[classes, method]);
+                let result = self.call_value(method, &[classes]).and_then(|members| {
+                    self.roots.push(members);
+                    self.is_one_of(actual, members, refusal, depth + 1)
+                });
+                self.roots.truncate(roots);
+                result
+            }
             _ => Err(type_error(refusal)),
         }
     }

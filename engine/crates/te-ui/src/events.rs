@@ -1,5 +1,6 @@
 //! What the user does: keys, mouse, focus and shortcuts.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use te_core::input::{Event, Key, KeyEvent, KeyKind, MouseButton, MouseEvent, MouseKind};
@@ -128,7 +129,36 @@ impl Ui {
                 false
             }
             Event::FocusGained => false,
+            Event::Paste(text) => self.paste(text),
         }
+    }
+
+    /// Pasted text goes into the field that has the keyboard. It presses no keys: a Tab or a line
+    /// break in it moves no focus, sends nothing and fires no shortcut.
+    fn paste(&mut self, text: &Arc<str>) -> bool {
+        self.update_layout();
+        if let Some(focus) = self.focus
+            && self.takes_focus(focus)
+        {
+            let used = match self.kind_mut(focus) {
+                Some(Kind::Input { editor, .. } | Kind::Area { editor, .. }) => {
+                    if editor.insert(text) {
+                        self.events.push(UiEvent::Change(focus));
+                    }
+                    true
+                }
+                Some(Kind::Web(_)) => self.browse(focus, &Event::Paste(Arc::clone(text)), true),
+                _ => false,
+            };
+            if used {
+                self.after_input(focus);
+                if self.in_scroll_view(focus) {
+                    (self.reveal_line, self.dirty) = (true, true);
+                }
+                return true;
+            }
+        }
+        self.modal.is_some()
     }
 
     /// Notes who took a key that went down, so that its release is for the same one.

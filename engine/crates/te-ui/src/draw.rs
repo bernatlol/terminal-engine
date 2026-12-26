@@ -327,18 +327,19 @@ impl Ui {
             }
             Kind::Slider(range) => {
                 let track = track_width(rect.w, range);
-                // Inverting a full block would make a hole of the knob: the number is inverted instead.
+                // Inverting the block would make a hole of the knob: the number is inverted instead.
+                // A colored focus lights the cell of the knob, with a line in it: a block in the
+                // text color of the focus would hardly show on the panel.
                 let inverting = theme.focus.attrs.contains(Attrs::REVERSE);
                 let knob = (range.fraction() * f64::from(track - 1)).round() as i32;
                 let last = (canvas.clip.right() - rect.x).clamp(0, track);
                 for x in 0..last {
                     let (ch, style) = if x == knob {
-                        let style = if focused && !disabled && !inverting {
-                            theme.focus
+                        if focused && !disabled && !inverting {
+                            ('┃', theme.focus)
                         } else {
-                            plain(theme.accent)
-                        };
-                        ('█', style)
+                            ('█', plain(theme.accent))
+                        }
                     } else if x < knob {
                         ('━', plain(theme.accent))
                     } else {

@@ -1036,8 +1036,12 @@ TRANSPARENT: color
 """Fully transparent."""
 def lerp(a: float, b: float, t: float) -> float:
     """The number between a and b at t."""
+@overload
+def clamp(x: int, low: int, high: int) -> int:
+    """x limited to a range: an int if all three are ints."""
+@overload
 def clamp(x: float, low: float, high: float) -> float:
-    """x limited to a range."""
+    """x limited to a range: an int if all three are ints."""
 def remap(x: float, a: float, b: float, c: float, d: float) -> float:
     """Moves x from the range a..b to the range c..d."""
 def smoothstep(edge0: float, edge1: float, x: float) -> float:

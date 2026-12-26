@@ -414,6 +414,58 @@ fn a_text_area_may_keep_tab_to_indent() {
 }
 
 #[test]
+fn a_paste_goes_to_the_field_or_to_the_program() {
+    let mut world = World::new(8);
+    let column = world.widget(C::VBox, "column", &[]);
+    let name = world.widget(C::TextInput, "name", &[]);
+    let ok = world.widget(C::Button, "ok", &[(P::Text, s("OK"))]);
+    world.put(&column, &name);
+    world.put(&column, &ok);
+    world.show(&column);
+    world.on(&name, Callback::Change);
+    world.on(&name, Callback::Submit);
+    ui::focus(&world.shared, name.node.id()).unwrap();
+    let paste = |text: &str| vec![Event::Paste(text.into())];
+    // Into the field, then, with the focus on the button, to the program.
+    let mut second = key(Key::Tab);
+    second.extend(paste("for\tthe\ngame"));
+    world.send(vec![(0, paste("a\tb\n")), (3, second)]);
+    // What a node of the program gets, and what polling says at that step.
+    let seen: Rc<RefCell<Vec<String>>> = Rc::default();
+    let object = MockHost::object("game");
+    let log = seen.clone();
+    MockHost::method(&object, Virtual::Input, move |_, args| {
+        if let [Arg::Event(event)] = args
+            && event.kind.name() != "key"
+        {
+            let kind = event.kind.name();
+            log.borrow_mut()
+                .push(format!("{kind} {:?}", event.text.as_deref().unwrap()));
+        }
+        Ok(Arg::None)
+    });
+    let (shared, log) = (world.shared.clone(), seen.clone());
+    MockHost::method(&object, Virtual::Update, move |_, _| {
+        let typed = input::text_input(&shared);
+        if !typed.is_empty() {
+            log.borrow_mut().push(format!("typed {typed:?}"));
+        }
+        Ok(Arg::None)
+    });
+    let game = world.host.node(&world.shared, &object, te_scene::Plain);
+    world
+        .host
+        .add(&world.shared, world.root.id(), game.id())
+        .unwrap();
+    world.run();
+    assert_eq!(world.calls(), ["name.on_change(\"a    b \")"]);
+    assert_eq!(
+        *seen.borrow(),
+        ["paste \"for\\tthe\\ngame\"", "typed \"for the game\""]
+    );
+}
+
+#[test]
 fn rows_tabs_menus_and_dialogs() {
     let mut world = World::sized(Project::bare(std::env::temp_dir()), 30, (48, 18), None);
     let tabs = world.widget(C::Tabs, "tabs", &[(P::Grow, V::Int(1))]);

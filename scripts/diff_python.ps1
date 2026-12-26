@@ -3,7 +3,7 @@
 #   python -I -X utf8 <script>      (CPython 3.14, isolated mode; warnings, which Tern has none of, off)
 # and the two runs are compared on stdout, exit code and the error line of stderr.
 # Every tests\lang\traceback\*.tern script runs the same way, with -X no_debug_ranges for CPython, and
-# there the whole of stderr is compared (docs\decisions\010-tern-f6c.md).
+# there the whole of stderr is compared (docs\decisions\010-classes-exceptions-and-coroutines.md).
 # Each difference is printed. Exit code 1 when any script differs, 0 when all match.
 # Without CPython 3.14 the script says so and exits 0 (nothing is compared), except when the variable
 # CI or TE_REQUIRE_CPYTHON is set: then it exits 1.
