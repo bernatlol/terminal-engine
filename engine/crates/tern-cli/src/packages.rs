@@ -470,25 +470,35 @@ pub fn listed(root: &Path) -> Result<BTreeSet<String>, String> {
     Ok(Lock::read(root)?.0.into_keys().collect())
 }
 
-/// Checks the packages that the script at `path`, or in the folder `path`, can import.
+/// Checks the packages that `tern run` lets the script at `path`, or in the folder `path`, import:
+/// that they are what was added, and that the script is limited by the `tern.toml` of their project.
 pub fn verify_for(path: &Path) -> Result<(), String> {
-    let path = if path.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        path
-    };
-    let script = match path.is_dir() {
-        // A project file that cannot be read is told of when the script is run.
-        true => match Project::in_folder(path) {
-            Ok(project) => project.main_script(),
-            Err(_) => return Ok(()),
-        },
-        false => path.to_path_buf(),
+    // Named as `tern run` names it: `import` goes by that name, and not by where its links lead.
+    // A project file that cannot be read is told of when the script is run.
+    let Ok(script) = tern_bind::script_of(path) else {
+        return Ok(());
     };
     let folder = script.parent().unwrap_or(Path::new(""));
-    match script::project_root(folder) {
-        Some(root) => verify(&root),
-        None => Ok(()),
+    let Some(root) = script::project_root(folder) else {
+        return Ok(());
+    };
+    verify(&root)?;
+    if listed(&root)?.is_empty() {
+        return Ok(());
+    }
+    // What limits a script goes by where it really is, and never looks up to the home folder: it
+    // must come to the same project, or the packages would run with no limit, or with that of
+    // another one.
+    match Project::of_script(&script) {
+        Ok(limits) if limits.root.canonicalize().ok() != root.canonicalize().ok() => Err(format!(
+            "{} would import the packages of {}, and is not limited by its {PROJECT_FILE}: it is \
+             reached through a link that leads out of that folder, or that folder is your home and \
+             the script is in a folder of it. Run a script that is really in the project",
+            clean(&script.display().to_string()),
+            clean(&root.display().to_string()),
+        )),
+        // What cannot be used is told of when the script is run.
+        _ => Ok(()),
     }
 }
 

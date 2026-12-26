@@ -840,6 +840,72 @@ fn a_program_cannot_put_another_project_file_in_place_by_moving_folders() {
     assert!(away.join("evil/tern.toml").exists());
 }
 
+/// A script that would import the packages of a project without being held to its `tern.toml`.
+const NOT_LIMITED: &str = "is not limited by its tern.toml";
+
+#[test]
+fn the_packages_of_a_home_folder_are_not_imported_from_a_folder_of_it() {
+    let world = World::new("home");
+    world.package("p.git", "p", "first");
+    let script = "import p\nprint(p.WHAT)\n";
+    let home = world.project("home", "", script);
+    succeeds(&world.tern(&home, &["add", &url("p.git")]));
+    write(&home, &[("sub/other.tern", script)]);
+    let run = |folder: &Path, script: &str| {
+        world
+            .command(env!("CARGO_BIN_EXE_tern"), folder)
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .args(["run", script])
+            .output()
+            .expect("tern runs")
+    };
+    assert_eq!(succeeds(&run(&home, "main.tern")), "first\n");
+    // No `tern.toml` in the home folder limits what is in its folders.
+    fails(&run(&home, "sub/other.tern"), NOT_LIMITED);
+    fails(&run(&home.join("sub"), "other.tern"), NOT_LIMITED);
+}
+
+#[test]
+#[cfg(unix)]
+fn a_link_out_of_a_project_does_not_run_its_packages_without_its_limits() {
+    use std::os::unix::fs::symlink;
+    let world = World::new("links");
+    world.package("p.git", "p", "first");
+    let script = "import p\nprint(p.WHAT)\n";
+    let project = world.project("game", "", script);
+    succeeds(&world.tern(&project, &["add", &url("p.git")]));
+    // A folder and a script of no project, and one of another project.
+    write(&world.0, &[("outside/main.tern", script)]);
+    let other = world.project("other", "", "");
+    write(&other, &[("tools/main.tern", script)]);
+    symlink(world.0.join("outside"), project.join("away")).expect("linked");
+    symlink(world.0.join("outside/main.tern"), project.join("linked.tern")).expect("linked");
+    symlink(other.join("tools"), project.join("theirs")).expect("linked");
+    // A link that stays in the project is as good as the folder it leads to.
+    write(&project, &[("src/inner.tern", script)]);
+    symlink("src", project.join("same")).expect("linked");
+    let run = |script: &str| world.tern(&project, &["run", script]);
+    assert_eq!(succeeds(&run("main.tern")), "first\n");
+    for script in [
+        "away/main.tern",
+        "away",
+        "linked.tern",
+        "theirs/main.tern",
+        "theirs",
+    ] {
+        fails(&run(script), NOT_LIMITED);
+    }
+    // `[project] main` may name a script out of the project too.
+    write(
+        &project,
+        &[("tern.toml", "[project]\nmain = \"../outside/main.tern\"\n")],
+    );
+    fails(&run("."), NOT_LIMITED);
+    write(&project, &[("tern.toml", "")]);
+    assert!(run("same/inner.tern").status.success());
+}
+
 #[test]
 fn the_prompt_checks_the_packages_of_its_project_and_says_that_it_limits_nothing() {
     let world = World::new("repl");

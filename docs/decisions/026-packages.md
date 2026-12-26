@@ -133,6 +133,12 @@ of `tern.toml`, `--allow`, what the user has answered "always" to for this proje
 no sandbox between a package and the rest of the program: it can read and change the program's objects and
 modules. Add only packages you trust.
 
+Which `tern.toml` limits a script goes by where the script really is, and never looks up to the home folder
+(`import` goes by the path as it was named). Where the two lead to different projects, and the one that
+`import` takes `packages/` from has packages, `tern run` refuses to start: the script would import them with no
+limit, or with the permissions of another project. That is a script reached through a link that leads out of
+the project, or one in a folder of a project that is the home folder.
+
 `tern repl` is not limited in any way, in a project or out of one (it has no permissions to check against and
 no `te`): what is typed there, and a package imported there, reaches whatever the user can, `tern.toml`,
 `tern.lock` and `packages/` included. It checks the packages of its project before it starts, as `tern run`

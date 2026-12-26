@@ -98,8 +98,9 @@ fn report(text: &str) {
     let _ = write!(io::stderr(), "{text}");
 }
 
-/// The script to run when a script, a folder, or nothing, is named.
-fn script_of(path: &Path) -> ApiResult<PathBuf> {
+/// The script that `tern run` starts when a script, a folder, or nothing, is named: named as it
+/// was, with no link followed.
+pub fn script_of(path: &Path) -> ApiResult<PathBuf> {
     let folder = if path.as_os_str().is_empty() {
         Path::new(".")
     } else {
