@@ -890,7 +890,7 @@ run_button = ui.Button("Run F5", on_click=run_editing)
 editor_status = ui.Label("", wrap=True, max_height=2, min_height=1, grow=1)
 editor_view = ui.VBox(width="100%", height="100%", visible=False, children=[
     editor_panel,
-    ui.HBox(gap=1, children=[
+    ui.HBox(gap=1, padding=(0, 1), children=[
         ui.Button("Save ^S", on_click=save),
         run_button,
         ui.Button("Close Esc", on_click=ask_close),
