@@ -117,9 +117,11 @@ fn split_indent(raw: &str) -> (&str, &str) {
     raw.split_at(at)
 }
 
-/// The runs of characters that two lines share, in order: where each starts in `a` and in `b`, and its
-/// length. The common ends first, then the longest run of what is between them, and so on around it.
-fn shared_runs(a: &[char], b: &[char]) -> Vec<(usize, usize, usize)> {
+/// Characters that two lines share: where they start in each, and how many.
+type Run = (usize, usize, usize);
+
+/// The runs of characters that two lines share, in order. The common ends first, then the longest run of what is between them, and so on around it.
+fn shared_runs(a: &[char], b: &[char]) -> Vec<Run> {
     let mut runs = Vec::new();
     let mut work = MOST_WORK;
     let mut parts = vec![(0..a.len(), 0..b.len())];
@@ -162,7 +164,7 @@ fn shared_runs(a: &[char], b: &[char]) -> Vec<(usize, usize, usize)> {
     runs.retain(|run| run.2 > 0);
     runs.sort_unstable();
     // Runs that touch on both sides are one: a tab may lie across the two.
-    let mut joined: Vec<(usize, usize, usize)> = Vec::with_capacity(runs.len());
+    let mut joined: Vec<Run> = Vec::with_capacity(runs.len());
     for (x, y, len) in runs {
         match joined.last_mut() {
             Some(last) if last.0 + last.2 == x && last.1 + last.2 == y => last.2 += len,
@@ -174,7 +176,7 @@ fn shared_runs(a: &[char], b: &[char]) -> Vec<(usize, usize, usize)> {
 
 /// Whether an edited line can be taken for what became of `old`: how much of it, after the indentation,
 /// they share (from 0 to 1), and where. `None` if that is less than half of the old one.
-fn likeness(old: &Line, new: &str) -> Option<(f64, Vec<(usize, usize, usize)>)> {
+fn likeness(old: &Line, new: &str) -> Option<(f64, Vec<Run>)> {
     let old: Vec<char> = old.shown.trim_start_matches(' ').chars().collect();
     let new: Vec<char> = new.trim_start_matches(' ').chars().collect();
     let runs = shared_runs(&old, &new);
@@ -186,7 +188,7 @@ fn likeness(old: &Line, new: &str) -> Option<(f64, Vec<(usize, usize, usize)>)> 
 /// The line to write for `new`, which was `old`: the indentation and the characters that were not changed
 /// as the file had them, with their tabs. `runs` are those of [`likeness`]; `tabs` says how the file
 /// indents, for a line that had no indentation of its own.
-fn rebuild(old: &Line, new: &str, runs: &[(usize, usize, usize)], tabs: bool) -> String {
+fn rebuild(old: &Line, new: &str, runs: &[Run], tabs: bool) -> String {
     let (indent, body) = split_indent(&old.raw);
     let (old_width, new_width) = (indent_of(&old.shown), indent_of(new));
     let mut out = if old_width == new_width {
@@ -382,7 +384,7 @@ impl Document {
             if kept[at].is_some() {
                 continue;
             }
-            let mut best: Option<(f64, usize, Vec<_>)> = None;
+            let mut best: Option<(f64, usize, Vec<Run>)> = None;
             for (i, was) in gone.iter().enumerate().skip(next).take(WINDOW) {
                 let Some((score, runs)) = likeness(was, new[at]) else {
                     continue;
