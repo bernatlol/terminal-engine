@@ -9,6 +9,10 @@
 //! Reading and writing are allowed or refused apart: a yes to reading a file does not let the program
 //! write it. An entry of `files` or `--allow` means both.
 //!
+//! "Always" is remembered under the project folder. For a packed game it is remembered under what
+//! is in its pak, so that another game put where it was does not get what was allowed to it; a
+//! new version of a game asks again.
+//!
 //! Paths are compared after following links and `..` as the system would, and what is checked is what
 //! is then opened.
 //!
@@ -16,10 +20,11 @@
 //! Windows, only asking whether a file is there sends the user's sign-in to that server. The shares
 //! that the user chose (the project, `--allow`, the data folder) can be used.
 
+use std::cell::OnceCell;
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fmt;
-use std::io::{self, BufRead, IsTerminal, Write};
+use std::io::{self, BufRead, IsTerminal, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -376,9 +381,14 @@ pub(crate) fn resolve(path: &Path, trusted: &[String]) -> io::Result<PathBuf> {
 pub(crate) struct State {
     /// The project folder, resolved.
     pub root: PathBuf,
-    /// What remembered answers are kept under: the project folder, or for a packed game the file
-    /// it came in, so that another file does not get what was allowed to this one.
-    remember_as: PathBuf,
+    /// What the user knows the program by: the project folder, or for a packed game the file it
+    /// came in.
+    known_as: PathBuf,
+    /// For a packed game, the file it came in.
+    packed: Option<PathBuf>,
+    /// What remembered answers are kept under, worked out when it is first needed: see
+    /// [`State::key`].
+    key: OnceCell<Option<String>>,
     /// The places on the network that the user chose, which may be looked at.
     pub(crate) networks: Vec<String>,
     /// What `tern.toml` lists, resolved.
@@ -448,11 +458,8 @@ impl State {
             .filter_map(|path| choose(path).ok())
             .collect();
         let store = data_dir.and_then(|dir| choose(&dir.join(STORE)).ok());
-        let remember_as = project
-            .built
-            .as_ref()
-            .and_then(|file| choose(file).ok())
-            .unwrap_or_else(|| root.clone());
+        let packed = project.built.as_ref().and_then(|file| choose(file).ok());
+        let known_as = packed.clone().unwrap_or_else(|| root.clone());
         let declared = project
             .manifest
             .permissions
@@ -468,24 +475,57 @@ impl State {
                     .ok()
             })
             .collect();
-        let mut granted = store
-            .as_ref()
-            .map(|store| remembered(store, &remember_as))
-            .unwrap_or_default();
-        granted.write.extend(allowed);
         // A share is found by its name and again by where the name led: once is enough.
         networks.sort();
         networks.dedup();
-        State {
+        let mut state = State {
             root,
-            remember_as,
+            known_as,
+            packed,
+            key: OnceCell::new(),
             networks,
             declared,
-            granted,
+            granted: Places::default(),
             refused: Places::default(),
             store,
             asker: Some(asker),
+        };
+        state.granted = state.remembered();
+        state.granted.write.extend(allowed);
+        state
+    }
+
+    /// The key of the remembered answers: the project folder, or for a packed game a digest of
+    /// its pak. `None` when there is none to be had, and then nothing is remembered.
+    fn key(&self) -> Option<&str> {
+        let key = self.key.get_or_init(|| match &self.packed {
+            Some(file) => pak_key(file)
+                .inspect_err(|e| tracing::warn!("{}: {e}", file.display()))
+                .ok(),
+            None => self.root.to_str().map(str::to_string),
+        });
+        key.as_deref()
+    }
+
+    /// What was allowed to this program for good.
+    fn remembered(&self) -> Places {
+        let Some(store) = &self.store else {
+            return Places::default();
+        };
+        let file = match read_store(store) {
+            Ok(file) => file,
+            Err(error) => {
+                tracing::warn!("{}: {error}", store.display());
+                return Places::default();
+            }
+        };
+        // The whole pak is read for its key: only when an answer may be kept under one.
+        if self.packed.is_some() && !file.keys().any(|key| key.starts_with(PAK_KEY)) {
+            return Places::default();
         }
+        self.key()
+            .map(|key| remembered(&file, key))
+            .unwrap_or_default()
     }
 
     /// Whether `path`, resolved, is inside the project folder.
@@ -517,8 +557,7 @@ impl State {
         }
         let question = |place: &Path, write, declared| {
             Decision::Ask(Question {
-                // What the user knows the program by: for a packed game, its file.
-                project: self.remember_as.clone(),
+                project: self.known_as.clone(),
                 path: place.to_path_buf(),
                 write,
                 declared,
@@ -544,7 +583,8 @@ impl State {
                 self.granted.add(place.clone(), question.write);
                 if answer == Answer::Always
                     && let Some(store) = &self.store
-                    && let Err(error) = remember(store, &self.remember_as, &place, question.write)
+                    && let Some(key) = self.key()
+                    && let Err(error) = remember(store, key, &place, question.write)
                 {
                     tracing::warn!("the permission could not be remembered: {error}");
                 }
@@ -589,20 +629,41 @@ impl State {
     }
 }
 
+/// What a key of the remembered answers of a packed game starts with.
+const PAK_KEY: &str = "pak:";
+
+/// The key of a packed game: the digest of its pak, which is the same in the `.ternpak` and in
+/// the standalone program made from it.
+fn pak_key(file: &Path) -> io::Result<String> {
+    let (start, len) = match te_pak::exe::find(file)? {
+        te_pak::exe::Payload::Pak { start, len } => (start, len),
+        _ => (0, u64::MAX),
+    };
+    let mut source = std::fs::File::open(file)?;
+    source.seek(SeekFrom::Start(start))?;
+    let mut source = source.take(len);
+    let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buffer = vec![0; 1 << 16];
+    loop {
+        match source.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(count) => digest.update(&buffer[..count]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let digest = digest.finish();
+    let hex: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    Ok(format!("{PAK_KEY}{hex}"))
+}
+
 /// The places remembered for a project: `files` for reading and writing, `read` for reading.
 ///
 /// They are compared as they are written, without following links: what was allowed is the place
 /// that was there, and a link put in its way later leads somewhere that was not.
-fn remembered(store: &Path, root: &Path) -> Places {
+fn remembered(file: &toml::Table, key: &str) -> Places {
     let mut places = Places::default();
-    let file = match read_store(store) {
-        Ok(file) => file,
-        Err(error) => {
-            tracing::warn!("{}: {error}", store.display());
-            return places;
-        }
-    };
-    let Some(project) = root.to_str().and_then(|key| file.get(key)) else {
+    let Some(project) = file.get(key) else {
         return places;
     };
     let entries = |key: &str| -> Vec<PathBuf> {
@@ -632,8 +693,8 @@ fn read_store(store: &Path) -> io::Result<toml::Table> {
 
 /// Adds a place to the remembered ones of a project. A file that cannot be read is not written over:
 /// it holds the answers of other projects too.
-fn remember(store: &Path, root: &Path, place: &Path, write: bool) -> io::Result<()> {
-    let (Some(key), Some(place)) = (root.to_str(), place.to_str()) else {
+fn remember(store: &Path, key: &str, place: &Path, write: bool) -> io::Result<()> {
+    let Some(place) = place.to_str() else {
         return Err(io::Error::other("the path is not valid text"));
     };
     let damaged = || io::Error::other("the file is damaged; it is left as it is");
@@ -794,12 +855,12 @@ mod tests {
     }
 
     #[test]
-    fn a_packed_game_is_remembered_and_named_by_its_file() {
+    fn a_packed_game_is_named_by_its_file_and_remembered_by_what_is_in_it() {
         let folder = std::env::temp_dir().join(format!("te-api-packed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(folder.join("game")).unwrap();
-        std::fs::write(folder.join("one.game"), "").unwrap();
-        std::fs::write(folder.join("two.game"), "").unwrap();
+        std::fs::write(folder.join("one.game"), "one").unwrap();
+        std::fs::write(folder.join("two.game"), "two").unwrap();
         let asked = folder.join("notes.txt");
         let options = CliOptions::default();
         let state = |file: &str| {
@@ -824,6 +885,27 @@ mod tests {
         assert!(matches!(
             state("two.game").decide(&asked, Access::Read),
             Decision::Ask(_)
+        ));
+
+        // A copy of the game is the same game; another one in the place of the first is not.
+        std::fs::copy(folder.join("one.game"), folder.join("copy.game")).unwrap();
+        assert!(matches!(
+            state("copy.game").decide(&asked, Access::Read),
+            Decision::Allow
+        ));
+        std::fs::copy(folder.join("two.game"), folder.join("one.game")).unwrap();
+        assert!(matches!(
+            state("one.game").decide(&asked, Access::Read),
+            Decision::Ask(_)
+        ));
+
+        // A standalone program and the pak in it are one game.
+        let mut program = Vec::new();
+        te_pak::exe::write(&mut program, b"a runtime", b"one").unwrap();
+        std::fs::write(folder.join("program.game"), program).unwrap();
+        assert!(matches!(
+            state("program.game").decide(&asked, Access::Read),
+            Decision::Allow
         ));
         std::fs::remove_dir_all(folder).unwrap();
     }

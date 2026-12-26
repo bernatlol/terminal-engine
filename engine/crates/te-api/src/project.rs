@@ -35,6 +35,9 @@ pub struct Declared {
 pub struct Manifest {
     /// `[project] name`.
     pub name: Option<String>,
+    /// `[project] id`: what tells this game from others of the same name, which `tern new`
+    /// draws at random. A packed game keeps its files and saves under its name and this.
+    pub id: Option<String>,
     /// `[project] version`.
     pub version: Option<String>,
     /// `[project] main`: the script that `tern run` starts.
@@ -130,6 +133,10 @@ impl Manifest {
 
         let mut project = Table::take(&mut file, "project")?;
         manifest.name = project.string("name")?;
+        manifest.id = project.string("id")?;
+        if manifest.id.as_deref() == Some("") {
+            return Err(wrong("project", "id", "a text that is not empty"));
+        }
         manifest.version = project.string("version")?;
         manifest.main = project.string("main")?;
         // Looked at by whoever starts the program, before anything asks the user.
@@ -246,6 +253,18 @@ impl Manifest {
         }
         Ok(manifest)
     }
+}
+
+/// A new `[project] id`: 32 hex digits drawn at random.
+pub fn new_id() -> String {
+    let mut bytes = [0u8; 16];
+    // A system that gives no random bytes is left with the time and this process.
+    if ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes).is_err() {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        let nanos = now.map(|since| since.as_nanos()).unwrap_or_default();
+        bytes = (nanos ^ (u128::from(std::process::id()) << 96)).to_le_bytes();
+    }
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// What `tern build` notes in a pak about the game.
@@ -477,7 +496,7 @@ mod tests {
     #[test]
     fn a_whole_project_file() {
         let manifest = Manifest::parse(
-            "[project]\nname = \"pong\"\nversion = \"0.1.0\"\nmain = \"game.tern\"\n\
+            "[project]\nname = \"pong\"\nid = \"4f2a\"\nversion = \"0.1.0\"\nmain = \"game.tern\"\n\
              [window]\ntitle = \"Pong\"\nmode = \"braille\"\nfps = 30\ncolors = \"256\"\n\
              size = [80, 30]\nfixed_hz = 120\n\
              [permissions]\nnetwork = true\nfiles = [\"./data\"]\nbrowser = false\n\
@@ -485,6 +504,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(manifest.name.as_deref(), Some("pong"));
+        assert_eq!(manifest.id.as_deref(), Some("4f2a"));
+        assert_ne!(new_id(), new_id());
+        assert_eq!(new_id().len(), 32);
         assert_eq!(manifest.main.as_deref(), Some("game.tern"));
         assert_eq!(manifest.mode, Some(ModeChoice::Fixed(Mode::Braille)));
         assert_eq!(manifest.fps, Some(30));
@@ -502,6 +524,8 @@ mod tests {
         let manifest = Manifest::parse("colour = 1\n[window]\nsise = 3\n[extra]\n").unwrap();
         assert_eq!(manifest.warnings.len(), 3, "{:?}", manifest.warnings);
         for wrong in [
+            "[project]\nid = 7",
+            "[project]\nid = \"\"",
             "[window]\nfps = \"fast\"",
             "[window]\nfps = -1",
             "[window]\nmode = \"hd\"",

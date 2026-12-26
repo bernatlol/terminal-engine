@@ -19,6 +19,7 @@ device = ["te-audio/device"]
 # are the same on every system.
 glam = { version = "0.34", default-features = false, features = ["std", "libm", "f64"] }
 libm = "0.2"
+ring = "0.17"
 serde = { version = "1.0.230", default-features = false, features = ["std"] }
 serde_json = "1"
 te-3d = { version = "0.0.1", path = "../te-3d" }
