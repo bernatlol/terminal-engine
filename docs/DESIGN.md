@@ -18,9 +18,9 @@ An engine that turns any terminal into a full platform:
 
 Today the engine draws pictures, 2D and 3D, plays sound and has widgets, all usable from Rust, and has the
 light browser (`tern web`), a full one that drives Edge or Chrome (`tern web --full`), and plays video and sound
-files (`tern view`); Tern runs as a language on its own. The API that joins the engine and Tern is being
-built in Rust (`te-api`, ADR 017), and Tern scripts use most of it as `import te`, and so does Python with a package
-built from the source; networking is not built.
+files (`tern view`); Tern runs as a language on its own. The API that joins the engine and Tern is built in
+Rust (`te-api`, ADR 017): Tern scripts use it as `import te`, and so does Python with a package built from the
+source. Networking is not built.
 
 ### Beyond ASCII
 
@@ -320,8 +320,7 @@ Planned: asynchronous HTTP for scripts, WebSocket, TCP and UDP, and multiplayer 
 
 ### 5.14 Security and permissions
 
-Planned (the `files` entry is already checked, ADR 017). Scripts may come from other people, so access is to be granted by capability, declared in
-`tern.toml`:
+Scripts may come from other people, so access is granted by capability, declared in `tern.toml`:
 
 ```toml
 [permissions]
@@ -333,14 +332,15 @@ process = false            # run programs (ffmpeg is handled separately)
 native_plugins = false
 ```
 
-A script that asks for something not declared gets a prompt that can be accepted once or always. A watchdog
-interrupts an `update` that takes too long and shows the traceback instead of hanging the terminal. `files`
+A script that asks for a file it was not given gets a question that can be accepted once or always. A watchdog
+interrupts a callback that takes too long and shows the traceback instead of hanging the terminal. `files`
 must also cover what a model names: `Mesh.load` follows absolute paths and `..` in its material and texture
-names (it already refuses network paths, ADR 006).
+names (it refuses network paths, ADR 006).
 
-**Today there are no permissions and no watchdog**: run only scripts you trust. What exists is what they
-will be built on: a program that embeds Tern can refuse the paths of `open` and `os` and interrupt a
-script, `tern run` and `tern repl` stop on Ctrl+C, and the memory of a script is limited.
+What is checked today: `files`, in a project with a `tern.toml` and in a built game; `network` and
+`local_network`, for the web view; and `native_plugins`, with a yes of the user for each file. `browser` and
+`process` are read, and nothing a script can do needs them yet. **A script with no `tern.toml` can read and write
+whatever you can: run only scripts you trust.**
 
 ### 5.15 Tools
 
@@ -348,15 +348,14 @@ script, `tern run` and `tern repl` stop on Ctrl+C, and the memory of a script is
   and a standalone program, ADR 025), `add`, `remove` (packages, ADR 026), `repl`, `web` (also `--full`),
   `check`, `fmt`, `doc` and `lsp` (diagnostics, completion, hover, go to definition and formatting), and the VS Code
   extension with its grammar.
-- Planned: `test`, `serve` and `home`.
+  `home` opens Tern Home (ADR 028).
+- Planned: `test` and `serve`.
 - `--snapshot` (in `tern view`, `tern web` and the examples) saves the screen as a PNG, with block characters drawn by
   their shape and text in a built-in bitmap font (ADR 004).
 - The F3 overlay shows frame rate, time per stage and bytes per frame.
-- Planned: an error overlay that pauses the game, shows the traceback and continues when the file is saved.
+- An error screen pauses the game, shows the traceback and continues when the file is saved (ADR 019).
 
 ### 5.16 Extensibility
-
-Planned:
 
 1. **Tern scripts** and packages (`tern add <git-url>`, [ADR 026](decisions/026-packages.md)).
 2. **Python** with the same API, and with it the whole Python ecosystem.

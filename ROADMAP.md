@@ -50,8 +50,8 @@ These work and pass the automated tests, but are not complete or have not been t
   file uploads, and real pictures only one at a time on the whole screen.
 - **Full web browser**: `tern web --full` drives Edge, Chrome or Chromium: pages with their scripts and
   videos, clicking, typing, tabs, back and forward, from a new empty profile each time
-  ([ADR 023](docs/decisions/023-full-browser.md)). Run on Linux with Chromium only. Missing: find, bookmarks,
-  uploads, and opening it from a script.
+  ([ADR 023](docs/decisions/023-full-browser.md)). Its automated tests pass on Linux and Windows; not yet tried by
+  hand on Windows. Missing: find, bookmarks, uploads, and opening it from a script.
 - **Video and sound files**: `tern view` plays them with pause, seek, speed and volume, `te.media.Video`
   in Tern, and a music player in `examples/tern/music/`. Videos need `ffmpeg`
   ([ADR 020](docs/decisions/020-multimedia.md)).
