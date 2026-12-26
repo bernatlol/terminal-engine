@@ -8,7 +8,8 @@ one day to the next.
 - **Native plugins.** A Tern script can call a library written in C, or any language that makes one, that is in
   the `plugins` folder of its project: `te_tern.load_plugin("name")`. A plugin can do anything you can, so the
   project must declare `native_plugins` and you are asked about each file, by its SHA-256, before it is loaded;
-  a yes is typed with digits that the question shows, and a file that changed is asked about again. Built games and the Python package have none. See
+  a yes is typed with digits that the question shows, and a file that changed is asked about again. Built games and the Python package have none.
+  A plugin may have any license ([NOTICE.md](NOTICE.md)). See
   `examples/plugin` and [ADR 027](docs/decisions/027-native-plugins.md).
 - **Safer permission questions.** A program could hide the question about a file (with colors or effects it
   left on), or have you type its answer before it was there. Now the terminal is put back and the screen

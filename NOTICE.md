@@ -29,7 +29,13 @@ These terms are added under section 7 of the GNU General Public License, version
 
 As an additional permission under section 7, the scripts, games, pictures, models, sounds and other content that you
 make and run with Terminal Engine are not covered by this license only because the engine runs them or is distributed
-together with them. You choose their license. The engine itself, changed or not, stays under the terms above.
+together with them. You choose their license.
+
+The same goes for native plugins. As another additional permission under section 7, a plugin that works with the engine
+only through the interface of `include/tern_plugin.h` may have any license you choose, also when it is loaded by the
+engine or distributed together with it, and it may include that header, as it is or changed.
+
+The engine itself, changed or not, stays under the terms above.
 
 ## Work of others
 
