@@ -313,7 +313,7 @@ is disabled.
 | `Label` | `text`, `wrap`, `text_align` (`"left"`, `"center"`, `"right"`). |
 | `Button` | `text`, `shortcut`, `on_click()`. |
 | `TextInput` | `value` (also `text`), `placeholder`, `password`, `on_change(value)`, `on_submit(value)`. |
-| `TextArea` | `value` (also `text`), `placeholder`, `wrap`, `on_change(value)`. |
+| `TextArea` | `value` (also `text`), `placeholder`, `wrap`, `tab_indents`, `on_change(value)`. |
 | `Checkbox` | `text`, `checked` (also `value`), `shortcut`, `on_change(value)`. |
 | `Slider` | `value`, `min` (0), `max` (100), `step`, `on_change(value)`. Making one with `max` below `min` is a `ValueError`. |
 | `ProgressBar` | `value`, from 0 to 1. |
@@ -338,7 +338,9 @@ unless the user chose something in between.
 arrows.
 
 Widgets more than 48 deep inside one another are not shown. Sizes are in cells, and wide characters (CJK, most emoji) take two. Tab, Shift+Tab and the arrows move the
-focus; Enter and Space press the focused control; the mouse hovers, clicks, drags and scrolls with the wheel;
+focus (in a `TextArea` with
+`tab_indents = True`, `False` unless set, Tab writes spaces up to the next multiple of four columns, or indents
+the selected lines, and Shift+Tab still moves on); Enter and Space press the focused control; the mouse hovers, clicks, drags and scrolls with the wheel;
 Esc closes a dialog (its `visible` becomes `false`), which takes all input while it is visible (ADR 014).
 
 ## 11. Networking, web and multimedia

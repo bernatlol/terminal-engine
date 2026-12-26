@@ -6,6 +6,7 @@ use te_core::input::{Event, Key, KeyEvent, KeyKind, MouseButton, MouseEvent, Mou
 
 use crate::canvas::Rect;
 use crate::draw::{tab_row, track_width};
+use crate::editor::KeyUse;
 use crate::text::text_width;
 use crate::tree::{Ui, WidgetId};
 use crate::widget::{Kind, Rows};
@@ -669,18 +670,31 @@ impl Ui {
         let mut clipboard = std::mem::take(&mut self.clipboard);
         let used = match self.kind_mut(id) {
             Some(kind @ (Kind::Input { .. } | Kind::Area { .. })) => {
-                let (editor, width, hidden) = match kind {
+                let (editor, width, hidden, indents) = match kind {
                     Kind::Input {
                         editor, password, ..
-                    } => (editor, 0, *password),
-                    Kind::Area { editor, wrap, .. } => {
+                    } => (editor, 0, *password, false),
+                    Kind::Area {
+                        editor,
+                        wrap,
+                        tab_indents,
+                        ..
+                    } => {
                         let width = if *wrap { (rect.w - 1).max(1) } else { 0 };
-                        (editor, width as usize, false)
+                        (editor, width as usize, false, *tab_indents)
                     }
                     _ => unreachable!("matched just above"),
                 };
                 let page = (rect.h - 1).max(1) as usize;
-                editor.key(event, width, page, hidden, &mut clipboard)
+                let plain = !(event.ctrl || event.alt || event.shift);
+                if indents && plain && event.key == Key::Tab {
+                    Some(KeyUse {
+                        changed: editor.indent(),
+                        submit: false,
+                    })
+                } else {
+                    editor.key(event, width, page, hidden, &mut clipboard)
+                }
             }
             _ => None,
         };

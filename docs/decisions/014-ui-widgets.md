@@ -27,6 +27,10 @@ made of several.
   widget in that direction. The first widget takes the focus by itself unless `set_auto_focus(false)`, which a
   game with a button on screen needs so that it keeps its arrows. With it off, a click on a cell without a
   widget, or Esc, takes the focus away again.
+- **Tab in a text area.** It moves the focus, as everywhere, so that a form is filled in with the keyboard. A
+  text area that holds code sets `tab_indents`: there Tab indents (spaces up to the next multiple of four
+  columns, or four more before each selected line) and Shift+Tab is the way out. It is opt-in, so that no
+  program changes behaviour. A program that uses it says on screen how to leave the area.
 - **Dialogs.** The one shown last is on top and takes all input. Closing a dialog gives the focus back to what
   had it when that dialog opened. A dialog with more than fits on the screen scrolls, like a scroll view: it
   follows the focus, the arrows and the wheel, and has a scroll bar on its right edge.

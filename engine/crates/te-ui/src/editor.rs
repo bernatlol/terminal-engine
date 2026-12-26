@@ -204,6 +204,46 @@ impl Editor {
         removed || !added.is_empty()
     }
 
+    /// Indents, as Tab does in a code editor. With a selection, four spaces go before every line it
+    /// touches, and the text stays selected; without one, spaces are written up to the next column that is
+    /// a multiple of four. Returns `true` if the text changed.
+    pub fn indent(&mut self) -> bool {
+        let Some(range) = self.selection() else {
+            let start = self.text[..self.cursor].rfind('\n').map_or(0, |at| at + 1);
+            let column = text_width(&self.text[start..self.cursor]);
+            return self.insert(&"    "[column % 4..]);
+        };
+        let first = self.text[..range.start].rfind('\n').map_or(0, |at| at + 1);
+        // A selection that ends at the start of a line does not reach into it.
+        let starts: Vec<usize> = std::iter::once(first)
+            .chain(
+                self.text[first..range.end]
+                    .match_indices('\n')
+                    .map(|(at, _)| first + at + 1),
+            )
+            .filter(|&at| {
+                at < range.end && !matches!(self.text[at..].bytes().next(), None | Some(b'\n'))
+            })
+            .collect();
+        if starts.is_empty() || self.text.len() + starts.len() * 4 > MAX_TEXT {
+            return false;
+        }
+        // Where a position ends up: the selection keeps covering the same characters, and one that
+        // starts at the start of a line takes the new spaces in.
+        let moved =
+            |position: usize| position + 4 * starts.iter().filter(|&&at| at < position).count();
+        let anchor = self.anchor.map(moved);
+        let cursor = moved(self.cursor);
+        for &at in starts.iter().rev() {
+            self.text.insert_str(at, "    ");
+        }
+        (self.anchor, self.cursor) = (anchor, cursor);
+        self.changed();
+        self.goal = None;
+        self.follow = true;
+        true
+    }
+
     /// Deletes the cluster (or word) before the cursor, or the selection.
     pub fn backspace(&mut self, word: bool) -> bool {
         self.erase(if word { Motion::WordLeft } else { Motion::Left })
@@ -492,6 +532,35 @@ mod tests {
         assert!(e.backspace(false));
         assert_eq!(e.text(), "");
         assert!(!e.backspace(false));
+    }
+
+    #[test]
+    fn indenting_goes_to_the_next_stop_or_moves_the_selected_lines() {
+        let mut e = Editor::new("ab\n漢x\n\nc", true);
+        e.motion(Motion::End, false, 0);
+        assert!(e.indent());
+        assert_eq!(e.text(), "ab  \n漢x\n\nc");
+        assert!(e.indent());
+        assert_eq!(e.text(), "ab      \n漢x\n\nc");
+        // Columns are cells: an ideograph takes two.
+        let mut e = Editor::new("漢x", true);
+        e.motion(Motion::Finish, false, 0);
+        e.indent();
+        assert_eq!(e.text(), "漢x ");
+        // Every line the selection touches, blank ones left alone, and nothing is lost.
+        let mut e = Editor::new("one\ntwo\n\nthree\nfour", true);
+        e.motion(Motion::Right, false, 0);
+        e.motion(Motion::Lines(3), true, 0);
+        assert_eq!(e.selected_text(), "ne\ntwo\n\nt");
+        assert!(e.indent());
+        assert_eq!(e.text(), "    one\n    two\n\n    three\nfour");
+        assert_eq!(e.selected_text(), "ne\n    two\n\n    t");
+        // One that ends where a line starts leaves that line.
+        let mut e = Editor::new("one\ntwo", true);
+        e.motion(Motion::Lines(1), true, 0);
+        assert!(e.indent());
+        assert_eq!(e.text(), "    one\ntwo");
+        assert_eq!(e.selected_text(), "    one\n");
     }
 
     #[test]

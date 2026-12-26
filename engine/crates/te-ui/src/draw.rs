@@ -382,6 +382,7 @@ impl Ui {
                 editor,
                 placeholder,
                 wrap: on,
+                ..
             } => {
                 canvas.fill(rect, field);
                 let width = (rect.w - 1).max(1);
