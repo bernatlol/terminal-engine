@@ -12,7 +12,9 @@ use te_term::{
     RunOptions, run,
 };
 
-use super::{Painter, Settings, ViewArgs, asked_mode, fit, save, settings_for, viewer_graphics};
+use super::{
+    Painter, Settings, ViewArgs, asked_mode, fit, save, settings_for, viewer_graphics, width_of,
+};
 
 /// Rows under the picture: the progress bar and the keys.
 const ROWS_BELOW: u16 = 2;
@@ -340,13 +342,6 @@ impl Screen {
         }
         Control::Continue
     }
-}
-
-/// Cells that a text takes.
-fn width_of(text: &str) -> usize {
-    text.chars()
-        .map(|c| usize::from(te_core::cell::char_width(c)))
-        .sum()
 }
 
 impl App for Screen {
