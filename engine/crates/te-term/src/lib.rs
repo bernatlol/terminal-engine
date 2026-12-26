@@ -30,3 +30,23 @@ pub use layer::Picture;
 pub use runner::{App, Control, FrameInfo, RunOptions, RunStats, run};
 pub use te_core::cell;
 pub use terminal::CrosstermBackend;
+
+/// Runs `hook` when a signal is about to end the program, after the terminal has been given back: for
+/// what no destructor would clean up then, such as other processes and temporary files. It runs on a
+/// thread of its own, not in a signal handler. On Windows it does nothing: see the console events.
+pub fn on_ending_signal(hook: fn()) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return signals::before_end(hook);
+    #[cfg(not(unix))]
+    {
+        let _ = hook;
+        Ok(())
+    }
+}
+
+/// If a signal is ending the program, waits here for it to do so, so that the program does not leave
+/// with a status of its own first.
+pub fn wait_if_ending() {
+    #[cfg(unix)]
+    signals::wait_if_terminating();
+}

@@ -12,7 +12,8 @@ use tern_lang::{
 
 use crate::context::{ctx, define_class, functions, held, object};
 use crate::convert::{
-    absent, color, integer_or, number, number_or, raise, rectangle, string, text_value, type_error,
+    absent, color, integer, integer_or, number, number_or, raise, rectangle, string, text_value,
+    type_error,
 };
 
 /// The payload of a `color`.
@@ -872,8 +873,22 @@ fn te_lerp(vm: &mut Vm, args: Args) -> VmResult<Value> {
 }
 
 fn te_clamp(vm: &mut Vm, args: Args) -> VmResult<Value> {
-    let [x, low, high] = numbers(vm, &args, "te.clamp", ["x", "low", "high"])?;
+    const NAMES: [&str; 3] = ["x", "low", "high"];
+    let values = args.bind("te.clamp", 0, &NAMES, 3, &[])?;
+    // Of three ints an int comes out, as `min` and `max` would give.
+    if let [Some(x), Some(low), Some(high)] = [0, 1, 2].map(|i| int_of(vm, values[i])) {
+        return Ok(Value::Int(funcs::clamp_int(x, low, high).map_err(raise)?));
+    }
+    let [x, low, high] = numbers(vm, &args, "te.clamp", NAMES)?;
     float(funcs::clamp(x, low, high).map_err(raise)?)
+}
+
+/// The value of an int, one of a subclass such as a member of an `IntEnum` included.
+fn int_of(vm: &mut Vm, value: Value) -> Option<i64> {
+    match value {
+        Value::Int(_) | Value::Bool(_) | Value::Obj(_) => integer(vm, value, "").ok(),
+        _ => None,
+    }
 }
 
 fn te_remap(vm: &mut Vm, args: Args) -> VmResult<Value> {

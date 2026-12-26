@@ -23,6 +23,7 @@ mod reader;
 mod store;
 mod style;
 
+pub use address::typed_address;
 pub use browser::{Browser, Config, Outcome, PictureView};
 pub use embed::{widget, widget_with};
 pub use limits::Limits;

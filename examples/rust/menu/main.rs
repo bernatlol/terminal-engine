@@ -303,16 +303,15 @@ impl App for Game {
     fn frame(&mut self, grid: &mut CellGrid, info: &FrameInfo) -> Control {
         // A scripted run advances by the same amount every frame.
         let scripted = !self.script.is_empty() || self.waited > 0;
-        if let Some(&(wait, event)) = self.script.front() {
+        if let Some(&(wait, _)) = self.script.front() {
             self.ui.layout(grid.cols(), grid.rows());
-            if self.waited >= wait {
-                self.script.pop_front();
+            if self.waited < wait {
+                self.waited += 1;
+            } else if let Some((_, event)) = self.script.pop_front() {
                 self.waited = 0;
                 if self.event(&event) == Control::Quit {
                     return Control::Quit;
                 }
-            } else {
-                self.waited += 1;
             }
         }
         if !self.paused() {

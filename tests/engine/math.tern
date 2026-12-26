@@ -39,4 +39,5 @@ print(r, r.x, r.y, r.w, r.h, r.contains(vec2(1, 2)), r.contains((11, 2)), r.inte
 print(r == te.rect(1, 2, 10, 5), len({r, te.rect(1, 2, 10, 5)}))
 print(te.lerp(0, 10, 0.25), te.clamp(15, 0, 10), te.remap(5, 0, 10, 100, 200), te.smoothstep(0, 1, 0.5))
 print(te.deg(te.rad(45)), te.sign(-2.5), te.sign(0), te.approach(0, 10, 3), te.ease("quad_in", 0.5))
+print(te.clamp(15, 0, 10), te.clamp(-3, 0, 10), te.clamp(True, 0, 10), te.clamp(15, 0, 10.0), te.clamp(2.5, 0, 10))
 print(te.noise(0.5, 0.25), te.noise(1.5), round(te.fbm(0.3, 0.7), 6), te.ease("linear", 0.3))

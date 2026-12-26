@@ -664,5 +664,26 @@ class Programs(Case):
             self.assertEqual(code, 2, err)
 
 
+class Numbers(Case):
+    def test_clamp_keeps_ints_that_do_not_fit_64_bits(self):
+        # Tern has no such ints, so this is not in `tests/conformance/`.
+        out = self.passes(
+            """
+            import te
+
+            big = 2**70 + 1
+            print(te.clamp(big, 0, 2**71), te.clamp(big, 0, 10), te.clamp(-big, -(2**71), 0))
+            try:
+                te.clamp(0, big, 0)
+            except ValueError as error:
+                print(error)
+            """
+        )
+        big = 2**70 + 1
+        self.assertEqual(
+            out, f"{big} 10 {-big}\nte.clamp: low ({big}) must not be above high (0)\n"
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

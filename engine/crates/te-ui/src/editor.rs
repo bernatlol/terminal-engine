@@ -65,6 +65,8 @@ pub struct Editor {
     goal: Option<usize>,
     /// Whether it may hold several lines.
     pub(crate) multiline: bool,
+    /// Most characters that writing may bring the text to, if it is bounded.
+    max_chars: Option<usize>,
     /// Columns scrolled to the right.
     pub(crate) scroll_x: usize,
     /// Lines scrolled down.
@@ -103,6 +105,16 @@ fn clean(text: &str, multiline: bool) -> String {
     out
 }
 
+/// The longest prefix of `text` of whole clusters and at most `max` characters.
+fn clusters(text: &str, max: usize) -> &str {
+    let mut chars = 0;
+    let end = text.grapheme_indices(true).find_map(|(at, cluster)| {
+        chars += cluster.chars().count();
+        (chars > max).then_some(at)
+    });
+    &text[..end.unwrap_or(text.len())]
+}
+
 /// The longest prefix of `text` of at most `max` bytes.
 fn prefix(text: &str, max: usize) -> &str {
     let mut end = max.min(text.len());
@@ -121,6 +133,12 @@ impl Editor {
         };
         editor.set_text(text);
         editor
+    }
+
+    /// Bounds what writing and pasting may bring the text to, in characters: what does not fit is left
+    /// out. A text given whole with [`Editor::set_text`] is not cut.
+    pub fn set_max_chars(&mut self, most: Option<usize>) {
+        self.max_chars = most;
     }
 
     /// The text.
@@ -194,7 +212,10 @@ impl Editor {
             return false;
         }
         let removed = self.delete_selection();
-        let added = prefix(&cleaned, MAX_TEXT.saturating_sub(self.text.len()));
+        let mut added = prefix(&cleaned, MAX_TEXT.saturating_sub(self.text.len()));
+        if let Some(most) = self.max_chars {
+            added = clusters(added, most.saturating_sub(self.text.chars().count()));
+        }
         self.text.insert_str(self.cursor, added);
         self.changed();
         self.cursor += added.len();
@@ -503,6 +524,30 @@ mod tests {
         m.motion(Motion::Finish, false, 0);
         m.insert("a\r\nb");
         assert_eq!(m.text(), "xa\nb");
+    }
+
+    #[test]
+    fn a_bounded_field_takes_what_fits() {
+        let mut e = Editor::new("abc", false);
+        e.set_max_chars(Some(5));
+        assert!(e.insert("defgh"));
+        assert_eq!(e.text(), "abcde");
+        assert!(!e.insert("x"));
+        // What is selected makes room.
+        e.motion(Motion::Left, true, 0);
+        e.motion(Motion::Left, true, 0);
+        assert!(e.insert("123"));
+        assert_eq!(e.text(), "abc12");
+        // A cluster is not cut in two.
+        e.set_text("abc");
+        assert!(e.insert("de\u{301}"));
+        assert_eq!(e.text(), "abcd");
+        // A text that is already too long stays, and only loses.
+        e.set_text("abcdefgh");
+        assert!(!e.insert("x"));
+        e.select_all();
+        assert!(e.insert("123456789"));
+        assert_eq!(e.text(), "12345");
     }
 
     #[test]

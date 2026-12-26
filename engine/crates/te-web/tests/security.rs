@@ -44,16 +44,18 @@ fn endless_refreshes_stop() {
 
 #[test]
 fn a_huge_body_is_cut() {
-    let server = Server::start(|request| {
+    // Some tens of kilobytes that unpack to 64 MB. Packed before the server starts: done while
+    // the browser waits for the answer, on a busy machine it takes longer than the browser does.
+    let mut zip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    let block = [b'a'; 1 << 16];
+    zip.write_all(b"<p>").unwrap();
+    for _ in 0..1024 {
+        zip.write_all(&block).unwrap();
+    }
+    let bomb = zip.finish().unwrap();
+    let server = Server::start(move |request| {
         if request.path == "/bomb" {
-            // Some tens of kilobytes that unpack to 64 MB.
-            let mut zip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
-            let block = [b'a'; 1 << 16];
-            zip.write_all(b"<p>").unwrap();
-            for _ in 0..1024 {
-                zip.write_all(&block).unwrap();
-            }
-            Reply::html(zip.finish().unwrap()).with("Content-Encoding", "gzip")
+            Reply::html(bomb.clone()).with("Content-Encoding", "gzip")
         } else {
             Reply::html(format!("<p>start{}<p>finish", " filler".repeat(100_000)))
         }

@@ -65,13 +65,19 @@ Known differences from CPython:
 
 - A module has only the names of the table in LANGUAGE.md §10. What is missing raises `AttributeError`.
 - Files are UTF-8 text. There is no `bytes`, so no binary files.
+- On Windows a failed call of `os` says `[Errno N]`, where CPython says `[WinError N]` and the words of
+  Windows, and an `OSError` has no `winerror`. For what is not found, denied, already there, a directory, not a
+  directory or a directory that is not empty, N and the words are those of the C library of Windows; any other
+  failure has the number of Windows in N and its message, ending in `(os error N)`.
 - What is written to a file that is not closed reaches the disk when the script next opens or looks at a
   path or imports a file, when it ends, or when the collector frees the file: not, as in CPython, at the
   moment its last reference goes.
 - `json` reads and writes only 64-bit integers (`OverflowError` beyond) and has no `cls=`.
 - Most of what `itertools` gives are generators, so their type and `repr` are not CPython's.
-- `|` makes a union of the forms of `typing` (`Optional[str] | None`), but not of two classes: `int | None`
-  and `list[int]` raise `TypeError` when an annotation that has them is evaluated.
+- `int | None` and `list[int]` are made by `typing`: their type is a class of that module, not
+  `types.UnionType` or `types.GenericAlias`. Of the built-in classes and those of `collections`, only `list`,
+  `dict`, `set`, `tuple`, `frozenset`, `type`, `deque`, `defaultdict`, `Counter` and `OrderedDict` can be
+  subscripted.
 - `deque`, `Counter`, `defaultdict` and `OrderedDict` cannot be subclassed.
 - Annotations are evaluated with the globals of their module: in a `dataclass` inside a function, a type
   or an alias of `ClassVar` that is local to the function is not seen.

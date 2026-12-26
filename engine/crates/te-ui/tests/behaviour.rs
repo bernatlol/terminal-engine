@@ -4,7 +4,7 @@ mod common;
 
 use common::Screen;
 use te_core::cell::{CONTINUATION, Color};
-use te_core::input::{Key, MouseButton, MouseKind};
+use te_core::input::{Event, Key, MouseButton, MouseKind};
 use te_ui::{Align, Theme, UiEvent, Value, Widget, WidgetId};
 
 /// The options menu of docs/API.md §10.
@@ -789,4 +789,34 @@ fn empty_space_beside_a_control_does_nothing() {
     s.click(28, 1);
     assert_eq!(s.ui.number(slider), Some(50.0), "on the number");
     assert!(!s.click(1, 2), "text over a game lets the click through");
+}
+
+#[test]
+fn pasted_text_goes_into_the_field_and_presses_no_keys() {
+    let paste = |s: &mut Screen, text: &str| s.ui.handle(&Event::Paste(text.into()));
+    let mut s = Screen::new(30, 12);
+    let ui = &mut s.ui;
+    let root = ui.root();
+    let line = ui.add(root, Widget::text_input(""));
+    let lines = ui.add(root, Widget::text_area("").height(4));
+    let ok = ui.add(root, Widget::button("OK").shortcut("o"));
+    s.draw();
+    assert_eq!(s.ui.focus(), Some(line));
+    // A Tab stays text, a line break sends nothing and a letter is no shortcut.
+    assert!(paste(&mut s, "o\tb\n"));
+    assert_eq!(s.ui.focus(), Some(line));
+    assert_eq!(s.ui.value(line), Some(Value::Text("o    b ".into())));
+    assert_eq!(s.events(), [UiEvent::Change(line)]);
+
+    s.key(Key::Tab);
+    assert!(paste(&mut s, "one\ntwo"));
+    assert_eq!(s.ui.value(lines), Some(Value::Text("one\ntwo".into())));
+    assert_eq!(s.events(), [UiEvent::Change(lines)]);
+
+    // What has no use for text leaves it to the program.
+    s.key(Key::Tab);
+    assert_eq!(s.ui.focus(), Some(ok));
+    assert!(!paste(&mut s, "o "));
+    assert_eq!(s.ui.focus(), Some(ok));
+    assert_eq!(s.events(), []);
 }

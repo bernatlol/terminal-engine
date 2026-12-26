@@ -364,6 +364,11 @@ impl Vm {
         {
             return Ok(result);
         }
+        if op == BinOp::BitOr
+            && let Some(union) = self.union_of_classes(a, b)?
+        {
+            return Ok(union);
+        }
         // The members of an `IntEnum` are integers in all that their class does not say.
         let (x, y) = (self.unwrap_int(a), self.unwrap_int(b));
         if !takes_anything && (!x.identical(a) || !y.identical(b)) {

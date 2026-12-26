@@ -1,5 +1,7 @@
 //! Input events, as the terminal backends deliver them. The state built from them lives in `te-input`.
 
+use std::sync::Arc;
+
 /// A key, identified by what it is rather than by what it types: with Shift held, the `a` key is still
 /// `Char('a')` (what it typed is in [`KeyEvent::text`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -214,7 +216,7 @@ pub struct MouseEvent {
 }
 
 /// An input event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     /// A key was pressed or released.
     Key(KeyEvent),
@@ -231,6 +233,9 @@ pub enum Event {
     FocusGained,
     /// The terminal lost the keyboard focus: keys released outside are not reported.
     FocusLost,
+    /// Text pasted into the terminal, all at once, with `\n` between its lines: what it holds is
+    /// not keys that were pressed. Terminals that do not tell a paste apart send it as typing.
+    Paste(Arc<str>),
 }
 
 #[cfg(test)]
