@@ -41,6 +41,10 @@ These work and pass the automated tests, but are not complete or have not been t
 - **Light web browser**: `tern web`, and the web view of the widgets from Rust. Pages with their text, links,
   tables, forms and pictures; tabs, history, bookmarks, find and a reader mode. No JavaScript, no downloads or
   file uploads, and real pictures only one at a time on the whole screen.
+- **Full web browser**: `tern web --full` drives Edge, Chrome or Chromium: pages with their scripts and
+  videos, clicking, typing, tabs, back and forward, from a new empty profile each time
+  ([ADR 023](docs/decisions/023-full-browser.md)). Run on Linux with Chromium only. Missing: find, bookmarks,
+  uploads, and opening it from a script.
 - **Video and sound files**: `tern view` plays them with pause, seek, speed and volume, `te.media.Video`
   in Tern, and a music player in `examples/tern/music/`. Videos need `ffmpeg`
   ([ADR 020](docs/decisions/020-multimedia.md)).
@@ -49,7 +53,6 @@ These work and pass the automated tests, but are not complete or have not been t
 
 ## Later
 
-- A full browser mode that drives Edge or Chrome.
 - The Python package on PyPI, with wheels for each system (today it is built from the source: see
   [DEVELOPMENT.md](docs/DEVELOPMENT.md#the-python-package)).
 - Networking and multiplayer.
@@ -75,8 +78,11 @@ projects.
   complete pictures are more than 20 s apart.
 - Windows cuts a name with `& = , ;` and no spaces into pieces when it is dropped on `Music player.bat` (and
   other launchers): rename the file, or drag the folder it is in.
-- The web browser shows pages that need JavaScript only as far as they go without it, and its layout is
+- The light web browser shows pages that need JavaScript only as far as they go without it, and its layout is
   approximate: it is made to read pages, not to look like them.
+- In the full browser drawn with characters, the words are written over the picture of the page where they are:
+  narrow columns and boxes over other text can come out mixed. Some sites may refuse a browser without a
+  window.
 - macOS has not been tried at all.
 - Flicker in large windows is still to be checked, and a slow terminal may stutter in full-screen 3D.
 - In a window 80 columns wide, the help line of the Rust examples `cube`, `walk`, `maze` and `noise` is cut
