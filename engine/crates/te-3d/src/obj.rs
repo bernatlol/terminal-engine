@@ -195,7 +195,7 @@ fn find_file(folder: &Path, name: &str) -> Option<PathBuf> {
         .iter()
         .filter(|n| !is_remote(n))
         .flat_map(|n| [folder.join(n), folder.join(n.replace('\\', "/"))])
-        .find(|path| !links_to_network(path) && path.is_file())
+        .find(|path| !links_to_network(path) && te_pak::is_file(path))
 }
 
 /// `true` when `path` goes through a link to a place on the network. Following such a link, even only
@@ -242,7 +242,8 @@ impl Bounded<File> {
     /// device or a pipe could be read forever; so could the files Linux makes up under `/proc`, which
     /// call themselves empty.
     fn open(path: &Path, limit: u64) -> Result<Self, String> {
-        let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
+        let path = te_pak::real(path).map_err(|e| e.to_string())?;
+        let metadata = std::fs::metadata(&path).map_err(|e| e.to_string())?;
         if !metadata.is_file() {
             return Err("not an ordinary file".to_string());
         }
@@ -424,7 +425,10 @@ impl Textures<'_> {
             );
             return None;
         }
-        match te_gfx::io::load(path) {
+        let loaded = te_pak::real(path)
+            .map_err(|e| e.to_string())
+            .and_then(|real| te_gfx::io::load(&real).map_err(|e| e.to_string()));
+        match loaded {
             Ok(image) => {
                 let image = fitted(image, self.room);
                 let used = u64::from(image.width()) * u64::from(image.height());

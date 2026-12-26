@@ -77,17 +77,17 @@ fn os(function: &str, path: &str, error: impl fmt::Display) -> ApiError {
 /// The text of a file that is there, is a file and is not too long.
 fn read_file(function: &str, shown: &str, file: &Path) -> ApiResult<String> {
     // Asked before opening: opening a pipe waits for someone to write to it.
-    let metadata = std::fs::metadata(file).map_err(|e| match e.kind() {
+    let metadata = te_pak::metadata(file).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => missing(function, shown),
         _ => os(function, shown, e),
     })?;
-    if !metadata.is_file() {
+    if !metadata.is_file {
         return Err(os(function, shown, "not a file"));
     }
-    if metadata.len() > READ_LIMIT {
+    if metadata.len > READ_LIMIT {
         return Err(os(function, shown, "larger than 256 MB"));
     }
-    let bytes = std::fs::read(file).map_err(|e| os(function, shown, e))?;
+    let bytes = te_pak::read(file).map_err(|e| os(function, shown, e))?;
     String::from_utf8(bytes)
         .map_err(|_| ApiError::value(format!("{function}: {shown} is not UTF-8 text")))
 }
@@ -106,10 +106,11 @@ pub fn write_text(shared: &Shared, path: &str, text: &str) -> ApiResult<()> {
     if shared.with(|e| e.ledger.discards_writes()) {
         return Ok(());
     }
-    if file.exists() && !file.is_file() {
+    if te_pak::exists(&file) && !te_pak::is_file(&file) {
         return Err(os(function, path, "not a file"));
     }
-    std::fs::write(&file, text).map_err(|e| match e.kind() {
+    let written = te_pak::prepare_parent(&file).and_then(|()| std::fs::write(&file, text));
+    written.map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => missing(function, path),
         _ => os(function, path, e),
     })
@@ -118,25 +119,22 @@ pub fn write_text(shared: &Shared, path: &str, text: &str) -> ApiResult<()> {
 /// `te.fs.exists(path)`.
 pub fn exists(shared: &Shared, path: &str) -> ApiResult<bool> {
     let file = permissions::check(shared, "te.fs.exists", path, Access::Read)?;
-    Ok(file.exists())
+    Ok(te_pak::exists(&file))
 }
 
 /// `te.fs.list(path)`: the names in a folder, sorted.
 pub fn list(shared: &Shared, path: &str) -> ApiResult<Vec<String>> {
     let function = "te.fs.list";
     let folder = permissions::check(shared, function, path, Access::Read)?;
-    let entries = std::fs::read_dir(&folder).map_err(|e| match e.kind() {
+    let entries = te_pak::list(&folder).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => missing(function, path),
         _ => os(function, path, e),
     })?;
-    let mut names = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|e| os(function, path, e))?;
-        // A name that is not text cannot be given to a script.
-        if let Ok(name) = entry.file_name().into_string() {
-            names.push(name);
-        }
-    }
+    // A name that is not text cannot be given to a script.
+    let mut names: Vec<String> = entries
+        .into_iter()
+        .filter_map(|name| name.into_string().ok())
+        .collect();
     names.sort();
     Ok(names)
 }

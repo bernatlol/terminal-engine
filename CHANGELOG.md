@@ -15,6 +15,12 @@ one day to the next.
   timers and coroutines, a node tree, 3D, sound, files and saving. `tern run game.tern` opens the window, and
   `--headless --snapshot out` runs it without a terminal and writes what it would show. Scripts have the 2D
   nodes, tile maps, physics and the widgets of `te.ui` too.
+- **Hand your game to anyone.** `tern build my-game` makes one program that is the whole game: it runs from
+  an empty folder with no `tern` installed, reads its pictures, sounds, models and scripts from inside itself,
+  writes only in a folder of its own and asks before it touches anything else. It also makes a `.ternpak`,
+  which `tern run` plays. A Windows game needs nothing installed; a Linux one needs the glibc of the system
+  `tern` was built on or a newer one, `libasound.so.2` and `libudev.so.1`. `tern new` gives each project an
+  `id`, which keeps its saves apart from those of another game of the same name.
 - **Reload on save.** Edit a game while it runs: the new code and the new values apply when you save, and the
   score, the positions and the rest of the game stay. A mistake shows on screen until you save it right.
   3D models are loaded again when their files change.
@@ -50,6 +56,8 @@ one day to the next.
 - **Tern modules and standard library.** `import` of your own files and packages, and `math`, `random`,
   `json`, `re`, `collections`, `itertools`, `dataclasses`, `os` and others as in Python. `tern repl` is a
   prompt with history and completion, Ctrl+C stops a script that loops, and its memory is limited.
+  Text sent by somebody else cannot be chosen to slow down a dictionary or a set: as in Python, the order
+  of a set of strings differs from run to run, but not in headless test runs without the network.
 - **Tools for Tern.** `tern check` finds mistakes without running a script, `tern fmt` tidies files without
   touching what they say, `tern doc` explains every name of `te`, `tern lsp` serves editors (errors,
   completion, hover, go to definition, formatting), and there is a VS Code extension. On Windows,

@@ -18,6 +18,7 @@ use std::rc::Rc;
 use super::ModuleData;
 use super::class::Symbol;
 use super::dict::DictKind;
+use super::hash::Secrets;
 use super::meter::Meter;
 use super::object::{Iter, Object, PyStr, Text};
 use super::value::{ObjRef, Value};
@@ -70,6 +71,8 @@ pub struct Heap {
     /// The names `__hash__` and `__eq__`: a class of named tuples that defines one of them decides
     /// how its objects work as keys.
     pub(super) key_names: Option<[Symbol; 2]>,
+    /// The keys of the hashes.
+    pub(super) secrets: Secrets,
 }
 
 /// How far over its limit of memory a script is.
@@ -112,6 +115,7 @@ impl Heap {
     pub fn new() -> Heap {
         Heap {
             threshold: MIN_THRESHOLD,
+            secrets: Secrets::of_process(),
             ..Heap::default()
         }
     }

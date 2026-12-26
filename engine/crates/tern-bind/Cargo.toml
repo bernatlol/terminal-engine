@@ -11,6 +11,7 @@ description = "Exposes te-api to the Tern language (module te)"
 [dependencies]
 te-api = { version = "0.0.1", path = "../te-api" }
 te-gfx = { version = "0.0.1", path = "../te-gfx" }
+te-pak = { version = "0.0.1", path = "../te-pak" }
 te-scene = { version = "0.0.1", path = "../te-scene" }
 te-term = { version = "0.0.1", path = "../te-term" }
 tern-lang = { version = "0.0.1", path = "../tern-lang" }

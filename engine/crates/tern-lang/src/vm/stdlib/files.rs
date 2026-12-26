@@ -875,7 +875,7 @@ pub(in crate::vm) fn open(vm: &mut Vm, mut args: Args) -> R {
         vm.check_permission(&path, Access::Read)?;
     }
     let discard = writable && vm.check_permission(&path, Access::Write)?;
-    if Path::new(&path).is_dir() {
+    if te_pak::is_dir(&path) {
         let (number, text) = if cfg!(windows) {
             (13, "Permission denied")
         } else {
@@ -891,8 +891,19 @@ pub(in crate::vm) fn open(vm: &mut Vm, mut args: Args) -> R {
         () if mode.contains('x') => options.write(true).create_new(true),
         () => options.append(true).create(true),
     };
+    // A file of a packed game is opened as a copy, and copied beside the game to be changed.
     let opened = match discard {
-        false => options.open(&path),
+        false if !writable => te_pak::real(&path).and_then(|real| options.open(real)),
+        false if mode.contains('x') && te_pak::only_packed(&path) => {
+            Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists))
+        }
+        false => {
+            let prepared = match mode.contains('w') {
+                true => te_pak::prepare_parent(&path),
+                false => te_pak::prepare_write(&path),
+            };
+            prepared.and_then(|()| options.open(&path))
+        }
         true => open_discarded(&path, &mode),
     };
     let file = match opened {

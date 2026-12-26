@@ -48,6 +48,14 @@ fn template(template: &str, keys: &str) -> PathBuf {
         let text = std::fs::read_to_string(project.join(file)).expect("written");
         assert!(!text.contains("{{") && text.contains("my-game"), "{file}");
     }
+    // Each project is drawn an identity of its own.
+    let id = |folder: &Path| {
+        let text = std::fs::read_to_string(folder.join("tern.toml")).expect("written");
+        let line = text.lines().find_map(|line| line.strip_prefix("id = "));
+        line.expect("an id").to_string()
+    };
+    succeeds(&work, &["new", "other/my-game", "--template", template]);
+    assert_ne!(id(&project), id(&work.join("other/my-game")));
     let run = [
         "run",
         "--headless",

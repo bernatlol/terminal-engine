@@ -134,6 +134,7 @@ again from that reference.
 | `tern run SCRIPT.tern [ARGS]` | Runs a Tern script. What follows the script is its `sys.argv`; options of `tern`, such as `--memory-limit 2G`, go before it. `--allow files=PATH` lets it read and write a place without asking, `--allow read=PATH` only read it. |
 | `tern run --headless --frames 60 --snapshot out game.tern` | Runs a game without a terminal and writes the last frame as `out/frame.png`, `.txt` and `.ans`. `--keys`, `--size`, `--mode`, `--colors` and `--seed` also go before the script; `tern run --help` lists them. `--keys` takes modifiers too, as `ctrl+s`, or held with `+ctrl` and `-ctrl`. With no script, or a folder, it runs `main.tern`. While a game runs, saving one of its files applies the change and keeps its state ([how](decisions/019-hot-reload.md)); F5 on an error screen or in the console (F2) starts it again, and `--no-reload` turns reloading off. |
 | `tern new NAME` | Makes the project `NAME/` to start from: `tern.toml`, `main.tern` and `assets/`. `--template` is `2d` (the usual one), `3d` or `app`. It writes nothing over. |
+| `tern build [PROJECT]` | Packs a project into `dist/NAME.ternpak` and into a standalone program, `dist/NAME` (`NAME.exe` on Windows), which runs with no `tern` installed. `--out DIR`, `--pak-only`, `--exclude PATTERN` and `--runtime FILE` ([below](#standalone-builds)). |
 | `tern repl` | A prompt to type Tern at, with history and completion. It does not have `te`. |
 | `tern home [FOLDER]` | Tern Home, the desktop in the terminal: games, apps, projects, files and an editor. A folder starts it in Files. `--examples DIR` says where the examples are; `--headless`, `--keys`, `--size`, `--frames` and `--snapshot` work as for `tern run`, and print what would be opened instead of opening it ([how it works](decisions/028-tern-home.md)). |
 | `tern web [ADDRESS]` | The light web browser: an address, a host name, a file or words to search. |
@@ -221,6 +222,53 @@ is one case) the file is left as it is.
 
 Given a folder, `tern fmt` and `tern check` leave out what is in hidden folders and in `target`, `node_modules`,
 `logs` and `out`, and say so for one of the last four that has scripts. Name such a folder to include it.
+
+### Standalone builds
+
+```
+cargo build --release --manifest-path engine/Cargo.toml -p tern-cli
+engine\target\release\tern.exe build my-game
+```
+
+`dist\my-game.exe` is the whole game: copy it anywhere and double-click it. It reads its files from inside
+itself and keeps what it writes (saves aside, its logs and files) in `%USERPROFILE%\.tern\games\`. On Linux
+the program is `dist/my-game`; whoever downloads it may have to make it runnable (`chmod +x my-game`). What
+goes in, where the game writes and what it may touch is in [ADR 025](decisions/025-standalone-builds.md).
+
+Read the list that the build prints: it names every file that went in. Hidden files, private keys, `venv`,
+`node_modules` and the folders that the engine writes are left out; anything else that should stay yours goes
+in `exclude`. Give the project an `id` before you give the game to anyone (`tern new` does): it keeps your
+game's saves apart from those of another game of the same name. It is not a secret and nothing is signed, so
+it does not protect them from a game made to take them.
+
+**What a Linux game needs** on the player's machine: the C library (glibc) of the system you built `tern` on,
+or a newer one (built on Ubuntu 24.04, that is glibc 2.39), and the libraries of ALSA and udev
+(`libasound.so.2`, `libudev.so.1`), which desktop systems have. To support older systems, build `tern` on the
+oldest one you mean to support. Videos need `ffmpeg`. A Windows game needs nothing installed.
+
+**Your user name is in the program.** `tern` holds the paths of the sources it was built from, such as
+`/home/you/.cargo/registry/...`, and every game made from it does too. To leave your folder out of them,
+build the `tern` you make games with like this (the setting replaces the one of the project on Windows, so it
+repeats it):
+
+```
+RUSTFLAGS="--remap-path-prefix=$HOME=~" cargo build --release --manifest-path engine/Cargo.toml -p tern-cli
+```
+
+```powershell
+$env:CARGO_ENCODED_RUSTFLAGS = "-Ctarget-feature=+crt-static$([char]0x1f)--remap-path-prefix=$env:USERPROFILE=~"
+cargo build --release --manifest-path engine\Cargo.toml -p tern-cli
+```
+
+The program is made from the `tern` that builds it, so it is for that system; `--runtime` takes the `tern` of
+another one (for a Windows game built on Linux, a `tern.exe`), built from the same version. Build `tern` with `--release`: a debug build
+makes a game several times as large.
+
+To test a built game, the options of `tern run` go first on its command line, and its own arguments after
+them: `dist/my-game --headless --frames 60 --snapshot out`.
+
+The game is yours. The engine inside the program stays under the GPL-3.0 with the terms of
+[NOTICE.md](../NOTICE.md), which apply to you when you hand the program out.
 
 ## VS Code
 

@@ -70,7 +70,7 @@ fn read(path: &Path) -> Result<Script, Unreadable> {
         report,
         line: None,
     };
-    let bytes = std::fs::read(path)
+    let bytes = te_pak::code_read(path)
         .map_err(|e| unreadable(2, format!("error: cannot read {name}: {e}\n")))?;
     let source = String::from_utf8(bytes).map_err(|e| {
         let at = e.utf8_error().valid_up_to();
@@ -93,6 +93,8 @@ fn read(path: &Path) -> Result<Script, Unreadable> {
 
 /// An error on standard error, which by now is not the screen of a game.
 fn report(text: &str) {
+    // For a packed game, whose window may close with it: the log keeps what went wrong.
+    tracing::error!("{}", text.trim_end());
     let _ = write!(io::stderr(), "{text}");
 }
 
@@ -118,7 +120,8 @@ fn script_of(path: &Path) -> ApiResult<PathBuf> {
 
 /// Whether the files that a program of this project reaches are limited to what a `tern.toml` says.
 fn limits_files(project: &Project) -> bool {
-    project.root.join("tern.toml").is_file()
+    // A packed game is always held to its `tern.toml`: who runs it did not write it.
+    project.built.is_some() || project.root.join("tern.toml").is_file()
 }
 
 /// Whether what `tern run` starts for `path`, a script or a project folder, is limited to what a
@@ -240,6 +243,9 @@ pub fn run_script_with(request: RunRequest, adjust: impl FnOnce(&mut Launch)) ->
     }
     let failure = Failure::default();
     let seed = options.seed.or(options.headless.then_some(0));
+    // A program with the network takes data from others, who must not be able to choose keys that
+    // collide: its runs are not reproducible anyway.
+    let network = project.manifest.permissions.network;
     let mut launch = Launch::new(project);
     launch.options = options;
     launch.stdout = Box::new(Real {
@@ -265,6 +271,11 @@ pub fn run_script_with(request: RunRequest, adjust: impl FnOnce(&mut Launch)) ->
         vm.set_argv(argv.clone());
         if let Some(seed) = seed {
             vm.set_random_seed(seed);
+        }
+        match (network, seed) {
+            (true, _) => vm.salt_tuple_hashes(),
+            (false, Some(seed)) => vm.set_hash_seed(seed),
+            (false, None) => {}
         }
         crate::register(&mut vm, shared.clone());
         if reload {

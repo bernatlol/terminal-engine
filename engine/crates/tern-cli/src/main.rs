@@ -1,12 +1,15 @@
 //! The `tern` binary: command-line interface of Terminal Engine.
 //!
-//! There are `tern doctor`, `tern view`, `tern web`, `tern run`, `tern new`, `tern repl`, `tern check`,
-//! `tern fmt`, `tern doc`, `tern lsp` and `tern home`.
+//! There are `tern doctor`, `tern view`, `tern web`, `tern run`, `tern new`, `tern build`, `tern repl`,
+//! `tern check`, `tern fmt`, `tern doc`, `tern lsp` and `tern home`. A copy of the binary with a game at
+//! its end, as `tern build` makes it, is that game and has no commands.
 //! The other commands are not built yet (see `docs/DESIGN.md` §5.15).
 
+mod build;
 mod check;
 mod doc;
 mod fmt;
+mod game;
 mod home;
 mod new;
 mod output;
@@ -59,6 +62,8 @@ enum Commands {
     Run(run::RunArgs),
     /// Make a new project: a 2D game, a 3D scene or a program with a list
     New(new::NewArgs),
+    /// Pack a project into a .ternpak and a standalone program that needs no `tern` to be played
+    Build(build::BuildArgs),
     /// Type Tern at a prompt, which runs each entry and shows its value
     Repl(repl::ReplArgs),
     /// Find the errors of Tern files without running them: syntax, undefined names and annotated types
@@ -74,10 +79,14 @@ enum Commands {
 }
 
 fn main() -> ExitCode {
+    if let Some(code) = game::run_if_packed() {
+        return code;
+    }
     let cli = Cli::parse();
     match &cli.command {
         Commands::Run(args) => return run::run_script(args),
         Commands::New(args) => return new::run_new(args),
+        Commands::Build(args) => return build::run_build(args),
         Commands::Repl(args) => return repl::run_repl(args),
         Commands::Check(args) => return check::run_check(args),
         Commands::Fmt(args) => return fmt::run_fmt(args),
@@ -99,6 +108,7 @@ fn main() -> ExitCode {
         Commands::Web(_)
         | Commands::Run(_)
         | Commands::New(_)
+        | Commands::Build(_)
         | Commands::Repl(_)
         | Commands::Check(_)
         | Commands::Fmt(_)

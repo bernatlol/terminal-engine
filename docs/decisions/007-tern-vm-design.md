@@ -41,6 +41,17 @@ compiler and the VM were written, that design had to be checked against what the
    such displays written in different orders, with members of equal hash, can differ. `dict` keeps insertion
    order (`vm/dict.rs`, on `hashbrown`), as Python does.
 
+   A program may make keys of what somebody else sends, so nobody outside must be able to tell which keys
+   collide. Text is hashed with SipHash-1-3, as CPython does, under a key that each process draws for itself
+   (`Vm::set_hash_seed` fixes it for runs that have to repeat: `tern run` headless or with `--seed`). The place
+   of a hash in the table of a `dict` is mixed with a secret as well, which changes no order. The hash of a
+   tuple has no secret in CPython and pairs that collide are easy to compute, but the order of sets of them
+   follows from it: it is mixed with a secret only where the host asks (`Vm::salt_tuple_hashes`), which
+   `tern` does for a project with `network = true`. Sets of integers keep CPython's layout: integers chosen
+   to collide lengthen a search by tens of slots, not by the size of the set. No secret parts values that
+   hash alike to begin with, such as `-1` and `-2`: the tuples that differ only in those share one hash, as
+   in CPython, and many of them as keys are slow. A program bounds what it makes into a tuple key.
+
 4. **What the first compiler handled.** Checked in `compile/codegen.rs`, not assumed:
    - Statements: expression statements, assignments (chained and augmented), annotated assignments, `return`,
      `del`, `pass`, `break`, `continue`, `if`/`elif`/`else`, `while` and `for` with `else`, `assert`, and

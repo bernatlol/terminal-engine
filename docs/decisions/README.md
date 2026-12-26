@@ -1,7 +1,7 @@
 # Decision records
 
 Why parts of the engine and the language are the way they are. Each record gives the context, the decision
-and its consequences. Number 012 is not used.
+and its consequences. Numbers 012, 024, 026 and 027 are not used.
 
 - [001 · Terminal capabilities from the environment](001-terminal-capabilities-by-env.md)
 - [002 · Windows Terminal is also recognised by its pseudo console](002-detect-windows-terminal-by-conpty.md)
@@ -25,4 +25,5 @@ and its consequences. Number 012 is not used.
 - [021 · What `tern fmt` may write, and where the help of `te` comes from](021-developer-tools.md)
 - [022 · The Python package](022-python-package.md)
 - [023 · The full browser](023-full-browser.md)
+- [025 · Standalone builds](025-standalone-builds.md)
 - [028 · Tern Home](028-tern-home.md)

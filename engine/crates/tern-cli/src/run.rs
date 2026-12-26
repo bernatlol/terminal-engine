@@ -13,13 +13,14 @@ use te_api::config::{CliOptions, ColorChoice, ModeChoice, check_size};
 use tern_bind::RunRequest;
 use tern_lang::SCRIPT_STACK_SIZE;
 
-use crate::script;
+use crate::{game, script};
 
 /// Arguments of `tern run`.
 #[derive(clap::Args)]
 pub struct RunArgs {
-    /// The script to run (or a folder: then its main.tern), then its own arguments, which it finds
-    /// in `sys.argv`. The options of `tern run` go before the script.
+    /// The script to run (or a folder: then its main.tern, or a .ternpak made by `tern build`),
+    /// then its own arguments, which it finds in `sys.argv`. The options of `tern run` go before
+    /// the script.
     // One list, so that everything after the script is its own, what looks like an option too.
     #[arg(trailing_var_arg = true, value_name = "FILE [ARGS]")]
     command: Vec<OsString>,
@@ -50,7 +51,7 @@ pub struct RunArgs {
     /// Keys of a headless run, as "10:space,20:+right,60:-right,65:ctrl+s,70:click@12,8"
     #[arg(long, value_name = "SPEC")]
     keys: Option<String>,
-    /// The seed of `random` (0 in headless runs)
+    /// The seed of `random`, and of the hash of text without the network (0 in headless runs)
     #[arg(long, value_name = "N")]
     seed: Option<u64>,
     /// Do not reload files that change
@@ -93,12 +94,21 @@ fn parse_allow(text: &str) -> Result<Allowed, String> {
 }
 
 impl RunArgs {
-    fn options(&self) -> CliOptions {
+    /// Whether no terminal is wanted.
+    pub(crate) fn headless(&self) -> bool {
+        self.headless || self.snapshot.is_some()
+    }
+
+    pub(crate) fn memory_limit(&self) -> usize {
+        self.memory_limit
+    }
+
+    pub(crate) fn options(&self) -> CliOptions {
         CliOptions {
             mode: self.mode,
             colors: self.colors,
             size: self.size,
-            headless: self.headless || self.snapshot.is_some(),
+            headless: self.headless(),
             frames: self.frames,
             snapshot: self.snapshot.clone(),
             every: self.every,
@@ -146,38 +156,59 @@ pub fn run_script(args: &RunArgs) -> ExitCode {
     if argv.is_empty() {
         argv.push("main.tern".to_string());
     }
-    let options = args.options();
-    if let Some(Err(e)) = options.keys.as_deref().map(te_api::headless::parse_keys) {
-        say(format_args!("error: {}", e.message));
-        return ExitCode::from(2);
+    if game::is_pak(&path) {
+        return game::run_pak(&path, args);
     }
-    let memory_limit = args.memory_limit;
-    script::catch_ctrl_c();
     let windowed = Arc::new(AtomicBool::new(false));
     let opened = windowed.clone();
+    let code = start(
+        path,
+        argv,
+        args.options(),
+        args.memory_limit,
+        Box::new(move || {
+            opened.store(true, Ordering::SeqCst);
+            crate::init_log();
+        }),
+    );
+    // Under `tern home`, which would cover at once what a program without a window printed.
+    // Home itself waits after one that failed.
+    if code == 0
+        && !windowed.load(Ordering::SeqCst)
+        && std::env::var_os(crate::home::WAIT_VARIABLE).is_some()
+    {
+        crate::home::wait_for_enter("The program ended.");
+    }
+    ExitCode::from(code)
+}
+
+/// Runs a script on a thread of its own, with a stack as large as the language needs, and gives the
+/// exit code.
+pub(crate) fn start(
+    path: PathBuf,
+    argv: Vec<String>,
+    options: CliOptions,
+    memory_limit: usize,
+    on_window: Box<dyn FnMut() + Send>,
+) -> u8 {
+    if let Some(Err(e)) = options.keys.as_deref().map(te_api::headless::parse_keys) {
+        say(format_args!("error: {}", e.message));
+        return 2;
+    }
+    script::catch_ctrl_c();
     let worker = std::thread::Builder::new()
         .name("tern-script".into())
         .stack_size(SCRIPT_STACK_SIZE)
-        .spawn(move || execute(path, argv, options, memory_limit, opened));
+        .spawn(move || execute(path, argv, options, memory_limit, on_window));
     match worker.map(|handle| handle.join()) {
-        Ok(Ok(code)) => {
-            // Under `tern home`, which would cover at once what a program without a window printed.
-            // Home itself waits after one that failed.
-            if code == 0
-                && !windowed.load(Ordering::SeqCst)
-                && std::env::var_os(crate::home::WAIT_VARIABLE).is_some()
-            {
-                crate::home::wait_for_enter("The program ended.");
-            }
-            ExitCode::from(code)
-        }
+        Ok(Ok(code)) => code,
         Ok(Err(_)) => {
             say("error: the script thread stopped unexpectedly");
-            ExitCode::from(70)
+            70
         }
         Err(e) => {
             say(format_args!("error: cannot start the script thread: {e}"));
-            ExitCode::from(70)
+            70
         }
     }
 }
@@ -193,7 +224,7 @@ fn execute(
     argv: Vec<String>,
     options: CliOptions,
     memory_limit: usize,
-    windowed: Arc<AtomicBool>,
+    on_window: Box<dyn FnMut()>,
 ) -> u8 {
     // On a terminal every line must show at once; in a pipe, big blocks are faster.
     let stdout = io::stdout();
@@ -209,9 +240,6 @@ fn execute(
         machine: Box::new(move |out, folder| script::machine(out, folder, memory_limit)),
         ctrl_c: Rc::new(script::take_ctrl_c),
         stdout,
-        on_window: Box::new(move || {
-            windowed.store(true, Ordering::SeqCst);
-            crate::init_log();
-        }),
+        on_window,
     })
 }

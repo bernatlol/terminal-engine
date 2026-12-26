@@ -2530,6 +2530,7 @@ dependencies = [
  "rayon",
  "te-core",
  "te-gfx",
+ "te-pak",
  "te-term",
  "tracing",
 ]
@@ -2540,6 +2541,7 @@ version = "0.0.1"
 dependencies = [
  "glam",
  "libm",
+ "ring",
  "serde",
  "serde_json",
  "te-3d",
@@ -2549,6 +2551,7 @@ dependencies = [
  "te-gfx",
  "te-input",
  "te-media",
+ "te-pak",
  "te-physics",
  "te-scene",
  "te-term",
@@ -2567,6 +2570,7 @@ dependencies = [
  "te-audio",
  "te-core",
  "te-gfx",
+ "te-pak",
  "tracing",
  "zip",
 ]
@@ -2656,6 +2660,13 @@ dependencies = [
 [[package]]
 name = "te-net"
 version = "0.0.1"
+
+[[package]]
+name = "te-pak"
+version = "0.0.1"
+dependencies = [
+ "zip",
+]
 
 [[package]]
 name = "te-physics"
@@ -2757,6 +2768,7 @@ version = "0.0.1"
 dependencies = [
  "te-api",
  "te-gfx",
+ "te-pak",
  "te-scene",
  "te-term",
  "tern-lang",
@@ -2778,6 +2790,7 @@ dependencies = [
  "te-core",
  "te-gfx",
  "te-media",
+ "te-pak",
  "te-term",
  "te-web",
  "tern-bind",
@@ -2794,6 +2807,7 @@ version = "0.0.1"
 dependencies = [
  "hashbrown",
  "regex-automata",
+ "te-pak",
  "unicode-ident",
  "unicode-normalization",
 ]

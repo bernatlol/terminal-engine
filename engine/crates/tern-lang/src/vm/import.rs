@@ -25,6 +25,10 @@ struct SourceModule {
 /// Whether the folder has a file or folder with exactly this name, capital letters included: a
 /// script that works on a system that ignores them must work on the others.
 fn has_entry(folder: &Path, name: &str) -> bool {
+    // The names of a packed game are looked up exactly.
+    if te_pak::is_packed(folder.join(name)) {
+        return true;
+    }
     let folder = if folder.as_os_str().is_empty() {
         Path::new(".")
     } else {
@@ -38,7 +42,7 @@ fn has_entry(folder: &Path, name: &str) -> bool {
 fn module_file(folder: &Path, name: &str) -> Option<SourceModule> {
     let package = folder.join(name);
     let init = package.join("__init__.tern");
-    if init.is_file() && has_entry(folder, name) {
+    if te_pak::code_is_file(&init) && has_entry(folder, name) {
         return Some(SourceModule {
             path: init,
             package: Some(package),
@@ -46,7 +50,7 @@ fn module_file(folder: &Path, name: &str) -> Option<SourceModule> {
     }
     let file = format!("{name}.tern");
     let path = folder.join(&file);
-    (path.is_file() && has_entry(folder, &file)).then_some(SourceModule {
+    (te_pak::code_is_file(&path) && has_entry(folder, &file)).then_some(SourceModule {
         path,
         package: None,
     })
@@ -336,7 +340,7 @@ impl Vm {
         let shown = file.path.display().to_string();
         // A module that the script has just written is read whole.
         self.flush_written_files();
-        let source = match std::fs::read(&file.path) {
+        let source = match te_pak::code_read(&file.path) {
             Ok(bytes) => String::from_utf8(bytes).map_err(|_| {
                 error(
                     ExcKind::SyntaxError,
