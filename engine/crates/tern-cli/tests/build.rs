@@ -913,7 +913,10 @@ fn a_damaged_game_fails_cleanly() {
         let mut file = std::fs::File::create(&damaged).expect("opened");
         file.write_all(bytes).expect("written");
         drop(file);
-        run(command(&damaged, &work, alone).args(args))
+        let output = run(command(&damaged, &work, alone).args(args));
+        // They are large. One that is still held is left for the end of the test.
+        let _ = std::fs::remove_file(&damaged);
+        output
     };
     // A download that stopped, with and without the end of the pak: never the commands of `tern`.
     for cut in [1, 30, 200] {
