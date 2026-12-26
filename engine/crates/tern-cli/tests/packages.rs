@@ -940,9 +940,8 @@ fn every_file_permission_is_shown_when_a_package_is_added() {
     let world = World::new("listed");
     world.package("p.git", "p", "first");
     let long = "a".repeat(300);
-    let toml = format!(
-        "[permissions]\nfiles = [\"./{long}\", \"x\\n  network  no\", \"./the-last\"]\n"
-    );
+    let toml =
+        format!("[permissions]\nfiles = [\"./{long}\", \"x\\n  network  no\", \"./the-last\"]\n");
     let project = world.project("game", &toml, "");
     let added = succeeds(&world.tern(&project, &["add", &url("p.git")]));
     for line in [
