@@ -829,3 +829,39 @@ fn pasted_text_goes_into_what_is_being_written() {
     let text = screen.press(Key::Enter);
     assert!(text.contains("asked for /pasted"), "{text}");
 }
+
+#[test]
+fn a_paste_longer_than_the_field_takes_is_cut() {
+    let server = Server::start(|_| Reply::html("<p><input maxlength=10> <input type=submit>"));
+    let mut screen = Screen::sized(Config::default(), 70, 12);
+    screen.open(&server.url("/"));
+    screen.press(Key::Tab);
+    let ctrl = |screen: &mut Screen, c: char| {
+        let mut key = KeyEvent::press(Key::Char(c));
+        key.ctrl = true;
+        screen.browser.handle(&Event::Key(key));
+        screen.settle()
+    };
+    let paste = |screen: &mut Screen, text: &str| {
+        screen.browser.handle(&Event::Paste(text.into()));
+        screen.settle()
+    };
+    let text = paste(&mut screen, "abcdefghijKLMNOP");
+    assert!(text.contains("[abcdefghij_"), "{text}");
+    // A full field takes no more.
+    let text = paste(&mut screen, "xyz");
+    assert!(text.contains("[abcdefghij_"), "{text}");
+    // What is selected makes room for as much.
+    ctrl(&mut screen, 'a');
+    let text = paste(&mut screen, "0123456789ABC");
+    assert!(text.contains("[0123456789_"), "{text}");
+    // Ctrl+V is cut the same way: twice four letters, then the two that fit.
+    ctrl(&mut screen, 'a');
+    paste(&mut screen, "wxyz");
+    ctrl(&mut screen, 'a');
+    ctrl(&mut screen, 'x');
+    ctrl(&mut screen, 'v');
+    ctrl(&mut screen, 'v');
+    let text = ctrl(&mut screen, 'v');
+    assert!(text.contains("[wxyzwxyzwx_"), "{text}");
+}

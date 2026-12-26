@@ -504,7 +504,7 @@ impl Browser {
         let Some(found) = entry.page.as_ref().and_then(|p| p.forms.control(control)) else {
             return false;
         };
-        let (maxlength, readonly) = (found.maxlength, found.readonly);
+        let readonly = found.readonly;
         let secret = found.kind == ControlKind::Password;
         if key.key == Key::Esc {
             shown.editor = None;
@@ -518,10 +518,7 @@ impl Browser {
             return matches!(key.key, Key::Char(_)) && !key.ctrl && !key.alt;
         };
         if used.changed {
-            let length = editor.text().chars().count();
-            let too_long = maxlength
-                .is_some_and(|most| length > most && length > before.text().chars().count());
-            if readonly || too_long {
+            if readonly {
                 *editor = before;
             } else {
                 let value = Value::Text(editor.text().to_string());
@@ -874,6 +871,7 @@ impl Browser {
         let area = found.kind == ControlKind::Area;
         let mut editor = Editor::new("", area);
         editor.set_text(page.forms.text(control, &entry.state));
+        editor.set_max_chars(found.maxlength);
         // Writing goes on where the text ends.
         editor.motion(Motion::Finish, false, 0);
         shown.focus = field_target(&shown.layout, control);
