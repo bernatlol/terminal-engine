@@ -15,6 +15,8 @@ use crate::view::Shape;
 const MOST: usize = 4000;
 /// Longest piece, in characters.
 const LONGEST: usize = 1000;
+/// Most characters of the areas of several lines in view, all of them together.
+const AREAS: usize = 100 * LONGEST;
 /// Places looked at along each edge of a piece to know the color behind it.
 const SAMPLES: u32 = 48;
 /// Most things over a page that are remembered as hiding what is under them.
@@ -493,8 +495,9 @@ impl<'a> Snapshot<'a> {
     }
 }
 
-/// The text to write for `written`, on one line or keeping its lines, with dots for a secret.
-fn shown(written: impl Iterator<Item = char>, secret: bool, lines: bool) -> String {
+/// The text to write for `written`, on one line or keeping its lines, with dots for a secret, and
+/// cut after `longest` characters.
+fn shown(written: impl Iterator<Item = char>, secret: bool, lines: bool, longest: usize) -> String {
     written
         .map(|c| match c {
             '\n' if lines => c,
@@ -502,7 +505,7 @@ fn shown(written: impl Iterator<Item = char>, secret: bool, lines: bool) -> Stri
             c => c,
         })
         .filter(|&c| c == '\n' || !c.is_control())
-        .take(LONGEST)
+        .take(longest)
         .map(|c| if secret && c != '\n' { '•' } else { c })
         .collect()
 }
@@ -552,7 +555,7 @@ pub(crate) fn read(snapshot: &Value, view: (u32, u32)) -> Vec<TextBox> {
         let start = start.min(element.1.len());
         let end = start.saturating_add(length).min(element.1.len());
         let written = String::from_utf16_lossy(&element.1[start..end]);
-        let text = shown(written.chars(), page.secret(place), false);
+        let text = shown(written.chars(), page.secret(place), false, LONGEST);
         if text.trim().is_empty() {
             continue;
         }
@@ -660,14 +663,27 @@ fn fields(page: &Snapshot, view: (u32, u32), found: &mut Vec<TextBox>) {
             continue;
         }
         let hidden = kind == "password" || secret(node);
-        let written = shown(page.string(value).chars(), hidden, false);
+        let written = shown(page.string(value).chars(), hidden, false, LONGEST);
         add(node, written, Kind::Field);
     }
+    let mut room = AREAS;
     for (node, value) in values("textValue") {
         let Some(&place) = page.places.get(&node) else {
             continue;
         };
-        let written = shown(page.string(value).chars(), secret(node), true);
+        let (x, y, width, height) = page.bounds(place);
+        if !in_view(view, x, y, width, height) {
+            continue;
+        }
+        // An area is written whole or not at all: a part of it would be shown in the place of what
+        // it is scrolled to.
+        let value = page.string(value);
+        let length = value.chars().take(room + 1).count();
+        if length > room {
+            continue;
+        }
+        room -= length;
+        let written = shown(value.chars(), secret(node), true, length);
         // How far it is scrolled, and how much there is to scroll over.
         let scroll = &page.layout["scrollRects"][place];
         let (top, whole) = (number(scroll, 1), number(scroll, 3));
@@ -712,7 +728,7 @@ fn fields(page: &Snapshot, view: (u32, u32), found: &mut Vec<TextBox>) {
             .attribute(option, "label")
             .or_else(|| labels.get(&option).map(String::as_str))
             .unwrap_or("");
-        let written = shown(label.trim().chars(), secret(list), false);
+        let written = shown(label.trim().chars(), secret(list), false, LONGEST);
         add(list, written, Kind::Field);
     }
 }
@@ -1262,5 +1278,46 @@ mod tests {
             .map(|t| t.text)
             .collect();
         assert_eq!(seen, ["wo"]);
+    }
+
+    /// A page of areas of several lines, each given its value and scrolled to its end.
+    fn areas(values: &[&str]) -> Value {
+        let mut strings = vec![json!("rgb(0, 0, 0)"), json!("visible"), json!("TEXTAREA")];
+        let style = json!([0, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]);
+        let all: Vec<usize> = (0..values.len()).collect();
+        let written: Vec<usize> = all.iter().map(|i| strings.len() + i).collect();
+        strings.extend(values.iter().map(|v| json!(v)));
+        let each = |value: Value| vec![value; values.len()];
+        json!({
+            "strings": strings,
+            "documents": [{
+                "nodes": {
+                    "parentIndex": each(json!(-1)), "nodeName": each(json!(2)),
+                    "textValue": { "index": all.clone(), "value": written },
+                },
+                "layout": {
+                    "nodeIndex": all, "styles": each(style), "paintOrders": each(json!(1)),
+                    "bounds": each(json!([0, 0, 350, 140])),
+                    "scrollRects": each(json!([0, 0, 350, 100_000])),
+                    "clientRects": each(json!([0, 0, 350, 140])),
+                },
+            }],
+        })
+    }
+
+    #[test]
+    fn a_long_area_scrolled_to_its_end_shows_its_last_words() {
+        let value: String = (0..500).map(|i| format!("row-{i}\n")).collect();
+        let found = read(&areas(&[&value]), (700, 420));
+        let lines = area_lines(&found[0], (0, true), (7.0, 14.0), (100, 30));
+        assert_eq!(lines[lines.len() - 2].text.trim_end(), "row-499");
+    }
+
+    #[test]
+    fn an_area_with_too_much_text_is_left_to_the_picture_not_written_in_part() {
+        let huge = "x".repeat(AREAS + 1);
+        let found = read(&areas(&[&huge, "after it"]), (700, 420));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].text, "after it");
     }
 }

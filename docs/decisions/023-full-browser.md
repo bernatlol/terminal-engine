@@ -61,7 +61,8 @@ rules for a program that runs whatever a site sends.
 - The browser sends a JPEG picture of the page when it changes (`Page.startScreencast`). Each is acknowledged
   as soon as it is read, and only the newest one waits to be drawn: a slow terminal misses pictures in between,
   never the last, and nothing piles up. (Acknowledged only when drawn, the browser drops the ones it cannot
-  send and does not send the last one again.)
+  send and does not send the last one again.) On a page that moves, the browser so makes pictures at its own
+  pace, which costs it some processor however slow the terminal is.
 - Where the terminal shows **real pictures**, they are used, at the size of the terminal's cells. Elsewhere the
   picture is drawn with characters (`--mode`, `mosaic` if not said).
 - **Sharp text.** Drawn with characters, the words of a page are too small to read, so they are read from the
@@ -69,21 +70,23 @@ rules for a program that runs whatever a site sends.
   color over the color behind them. The cells a piece covers are cleared, and a piece that needs more room than
   it has pushes what follows on its row; clicks and hover on a written word go to where that word is on the
   page, not to what is under its cell. The values of fields, the text of areas of several lines and the choice
-  of a list are written too, and passwords are written as dots. What the page does not show is left out, as far
-  as this can be told: invisible or transparent text, what is cut away by `overflow` or a simple `clip-path`,
-  what a positioned box with an opaque background covers, and words where the picture shows nothing. Text hidden
-  in other ways, such as under a picture, may still show through. This is on unless `--no-sharp-text` or Alt+S
-  turn it off. Only the page itself is read, not its frames. A page that holds more than one message of the
-  protocol may carry (64 MiB) is shown without it: the answer is dropped as it comes and the browser goes on.
-  So that no page holds the screen, only what is on it is written, at most 20,000 boxes in view are looked at
-  and 1,000 things that cover others, those painted last.
+  of a list are written too, and passwords are written as dots. An area whose text is too long to be written
+  whole (100,000 characters for all those in view) is left to the picture. What the page does not show is left
+  out, as far as this can be told: invisible or transparent text, what is cut away by `overflow` or a simple
+  `clip-path`, what a positioned box with an opaque background covers, and words where the picture shows
+  nothing. Text hidden in other ways, such as under a picture, may still show through. This is on unless
+  `--no-sharp-text` or Alt+S turn it off. Only the page itself is read, not its frames. A page that holds more
+  than one message of the protocol may carry (64 MiB) is shown without it: the answer is dropped as it comes
+  and the browser goes on. So that no page holds the screen, only what is on it is written, at most 20,000
+  boxes in view are looked at and 1,000 things that cover others, those painted last.
 - **One column is 7 page pixels** and a row 14, about a letter of body text, so that lines of sharp text fit.
   Alt+= and Alt+- change it.
 - Keys and the mouse go to the page. The browser's own keys use Ctrl, Alt or function keys.
 - A page that crashes is loaded again once; after a second crash it says so.
 - A question of a page (`alert`, `confirm`, `prompt`) is shown marked as the page's, so that it cannot pass for
   the browser's. The keys that open, close and change tabs
-  still work then, so a page that asks for ever can be closed. A link that asks for a new tab gets one; there are at most 20.
+  still work then, so a page that asks for ever can be closed. A link that asks for a new tab gets one, and so
+  does one clicked with the middle button, behind the page shown; there are at most 20.
   Every new page is held before it runs (`Target.setAutoAttach` with `waitForDebuggerOnStart`) until the
   program listens to it, so that one that asks something at once is heard.
 

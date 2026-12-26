@@ -595,26 +595,47 @@ impl FullBrowser {
         let internal = ["chrome", "devtools:", "edge:"]
             .iter()
             .any(|p| url.starts_with(p));
-        let opened = info["openerId"].is_string();
+        // A page got ready in case it is asked for, which is not yet one the user has opened.
+        let spare = info["subtype"].as_str().is_some_and(|s| !s.is_empty());
         // What the browser had before, and what is not a page of ours, is let go.
-        if !self.started || info["type"] != "page" || opened && internal {
+        if !self.started || info["type"] != "page" || internal || spare {
             self.release(session);
             self.tell_browser("Target.detachFromTarget", json!({ "sessionId": session }));
             return;
         }
-        if !opened {
+        if info["openerId"].is_string() {
+            // A tab a page opened: it is shown, as browsers do.
+            if let Some(index) = self.adopt(target, session, url) {
+                self.activate(index);
+            }
+        } else if self.creating() {
             // The tab being created for us: the answer that names it is still to come.
             self.reached.insert(target.to_string(), session.to_string());
             self.tell_session(session, "Page.enable", json!({}));
             self.release(session);
-            return;
+        } else {
+            // Opened with the middle button on a link: a tab behind the one shown.
+            self.adopt(target, session, url);
         }
-        // A tab a page opened: it is shown, as browsers do.
+    }
+
+    /// Whether a tab we asked for is still to be named by the browser.
+    fn creating(&self) -> bool {
+        // The first one is asked for before there is any.
+        self.tabs.is_empty()
+            || self
+                .waiting
+                .values()
+                .any(|w| matches!(w, Waiting::Created(_)))
+    }
+
+    /// Adds the tab of a page that the program did not ask for, unless there are too many.
+    fn adopt(&mut self, target: &str, session: &str, url: &str) -> Option<usize> {
         if self.tabs.len() >= TABS {
             self.tell_browser("Target.closeTarget", json!({ "targetId": target }));
             self.release(session);
             self.message = Some("Too many tabs: a new one was closed".into());
-            return;
+            return None;
         }
         let mut tab = Tab {
             target: target.to_string(),
@@ -625,7 +646,18 @@ impl FullBrowser {
         self.tabs.push(tab);
         let index = self.tabs.len() - 1;
         self.prepare(index);
-        self.activate(index);
+        Some(index)
+    }
+
+    /// Once every tab we asked for has its name, a page that is none of theirs is one the user
+    /// opened meanwhile.
+    fn adopt_reached(&mut self) {
+        if self.creating() {
+            return;
+        }
+        for (target, session) in std::mem::take(&mut self.reached) {
+            self.adopt(&target, &session, "");
+        }
     }
 
     /// Sets up the tab `index` if its page has been reached already.
@@ -807,10 +839,12 @@ impl FullBrowser {
                         self.tell_browser("Target.closeTarget", json!({ "targetId": target }));
                     }
                 }
+                self.adopt_reached();
             }
             (Waiting::Created(name), Err(why)) => {
                 self.message = Some(format!("No new tab: {}", clean(&why)));
                 self.forget(&name);
+                self.adopt_reached();
             }
             (Waiting::Navigate(target), Ok(result)) => {
                 let failed = result["errorText"].as_str().filter(|e| !e.is_empty());
@@ -1607,6 +1641,36 @@ mod tests {
         );
         assert_eq!(fake.browser.tabs.len(), 2);
         assert_eq!(fake.browser.active, 1);
+    }
+
+    /// The page of a link clicked with the middle button names no page that opened it.
+    #[test]
+    fn a_page_no_page_opened_is_a_tab_behind_the_one_shown() {
+        let mut fake = fake();
+        fake.event(
+            None,
+            "Target.attachedToTarget",
+            json!({ "sessionId": "second", "targetInfo": page("two", None) }),
+        );
+        let said = fake.said();
+        at(&said, "Page.enable", "second");
+        at(&said, "Runtime.runIfWaitingForDebugger", "second");
+        assert_eq!((fake.browser.tabs.len(), fake.browser.active), (2, 0));
+        // Also when it comes while a tab of ours has no name yet.
+        fake.browser.new_tab();
+        let id = fake.said()[0]["id"].as_u64().unwrap();
+        for (session, target) in [("third", "three"), ("fourth", "four")] {
+            fake.event(
+                None,
+                "Target.attachedToTarget",
+                json!({ "sessionId": session, "targetInfo": page(target, None) }),
+            );
+        }
+        fake.browser.answer(id, Ok(json!({ "targetId": "four" })));
+        let tabs: Vec<&str> = fake.browser.tabs.iter().map(|t| &t.target[..]).collect();
+        assert_eq!(tabs, ["one", "two", "four", "three"]);
+        assert_eq!(fake.browser.active, 2);
+        at(&fake.said(), "Runtime.runIfWaitingForDebugger", "third");
     }
 
     #[test]

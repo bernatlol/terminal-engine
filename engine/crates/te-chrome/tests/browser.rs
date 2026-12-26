@@ -725,6 +725,29 @@ fn a_page_that_asks_as_soon_as_it_is_opened_is_heard() {
     }
 }
 
+/// The browser opens a tab for such a click, with nothing that says which page it came from.
+#[test]
+fn a_link_clicked_with_the_middle_button_gets_a_tab_behind() {
+    let temp = folder("middle");
+    let Some(mut browser) = browser(&temp) else {
+        return;
+    };
+    let site = server();
+    browser.open(&format!("{site}/opening"));
+    until(&mut browser, "the page", |b| {
+        b.title() == "opening" && b.frame().is_some() && !b.is_loading()
+    });
+    let (col, row) = (40 / 7, 80 / 14 + 2);
+    mouse(&mut browser, col, row, MouseKind::Down(MouseButton::Middle));
+    mouse(&mut browser, col, row, MouseKind::Up(MouseButton::Middle));
+    until(&mut browser, "its tab", |b| b.tabs() == 2);
+    assert_eq!(browser.title(), "opening");
+    with(&mut browser, Key::Char('2'), false, true);
+    until(&mut browser, "its page", |b| {
+        b.question() == Some("at once\nand again")
+    });
+}
+
 /// Every file in `folder` and below.
 #[cfg(target_os = "linux")]
 fn files(folder: &Path) -> Vec<PathBuf> {
