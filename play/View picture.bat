@@ -16,13 +16,30 @@ if errorlevel 1 (
     echo https://rustup.rs with the Visual Studio 2022 Build Tools and their C++ tools, then
     echo double-click this file again.
     pause
-    exit /b 1
+    set "CODE=1"
+    goto end
 )
 "%CARGO%" build --release -q --manifest-path engine\Cargo.toml -p tern-cli
 if errorlevel 1 (
     echo The engine could not be built. Run scripts\check.ps1 to see why.
     pause
-    exit /b 1
+    set "CODE=1"
+    goto end
 )
 "engine\target\release\tern.exe" view "%PICTURE%"
-if errorlevel 1 pause
+set "CODE=%errorlevel%"
+rem Not "if errorlevel 1": a crash gives a negative code.
+if not "%CODE%"=="0" pause
+:end
+rem A dropped name with "&" and no space in it arrives without quotes, and cmd would run what
+rem follows the "&" as a command once this file ends. A cmd that was started for this file alone, as by a
+rem double click or a drop, is therefore ended here.
+setlocal enabledelayedexpansion
+set "STARTED=!cmdcmdline!"
+if not defined STARTED goto leave
+rem The quotes are dropped so that they cannot upset the comparisons below.
+set "STARTED=!STARTED:"=!"
+if "!STARTED:%~nx0=!"=="!STARTED!" goto leave
+if not "!STARTED:/c =!"=="!STARTED!" exit %CODE%
+:leave
+exit /b %CODE%

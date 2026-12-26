@@ -497,34 +497,49 @@ fn home_asks_for_a_terminal_and_a_folder_that_is_there() {
     }
 }
 
-/// What `cmd` does with the launcher cannot be run on every system: these are the lines that matter.
+/// What `cmd` does with a launcher cannot be run on every system: these are the lines that matter,
+/// in every launcher that takes what is dragged onto it.
 #[test]
 fn the_launcher_pauses_after_a_crash_and_runs_nothing_that_follows_it() {
-    let text = std::fs::read_to_string(repository().join("play/Terminal Engine.bat"))
-        .expect("the launcher");
-    assert_eq!(text.matches('\n').count(), text.matches("\r\n").count());
-    let lines: Vec<&str> = text.lines().collect();
-    let at = |line: &str| {
-        lines
-            .iter()
-            .position(|&l| l == line)
-            .unwrap_or_else(|| panic!("no line {line:?}"))
-    };
-    // A crash has a negative code, which "if errorlevel 1" lets pass.
-    assert!(at("set \"CODE=%errorlevel%\"") < at("if not \"%CODE%\"==\"0\" pause"));
-    // Every way out goes through the end, where a cmd started for this file is ended: a dropped folder
-    // named `a&calc` arrives as the folder `a` and the command `calc`.
-    let end = at(":end");
-    assert!(
-        lines[..end]
-            .iter()
-            .all(|line| !line.trim_start().starts_with("exit")),
-        "{text}"
-    );
-    // The command line has quotes, which would otherwise be part of what is compared.
-    assert!(end < at("set \"STARTED=!STARTED:\"=!\""));
-    assert!(
-        at("set \"STARTED=!STARTED:\"=!\"")
-            < at("if not \"!STARTED:/c =!\"==\"!STARTED!\" exit %CODE%")
-    );
+    for name in [
+        "Terminal Engine.bat",
+        "View picture.bat",
+        "View model.bat",
+        "Web browser.bat",
+        "Full web browser.bat",
+        "Tern picture viewer.bat",
+        "Music player.bat",
+    ] {
+        let text =
+            std::fs::read_to_string(repository().join("play").join(name)).expect("the launcher");
+        assert_eq!(
+            text.matches('\n').count(),
+            text.matches("\r\n").count(),
+            "{name}"
+        );
+        let lines: Vec<&str> = text.lines().collect();
+        let at = |line: &str| {
+            lines
+                .iter()
+                .position(|&l| l == line)
+                .unwrap_or_else(|| panic!("{name}: no line {line:?}"))
+        };
+        // A crash has a negative code, which "if errorlevel 1" lets pass.
+        assert!(at("set \"CODE=%errorlevel%\"") < at("if not \"%CODE%\"==\"0\" pause"));
+        // Every way out goes through the end, where a cmd started for this file is ended: a dropped
+        // folder named `a&calc` arrives as the folder `a` and the command `calc`.
+        let end = at(":end");
+        assert!(
+            lines[..end]
+                .iter()
+                .all(|line| !line.trim_start().starts_with("exit")),
+            "{name}:\n{text}"
+        );
+        // The command line has quotes, which would otherwise be part of what is compared.
+        assert!(end < at("set \"STARTED=!STARTED:\"=!\""));
+        assert!(
+            at("set \"STARTED=!STARTED:\"=!\"")
+                < at("if not \"!STARTED:/c =!\"==\"!STARTED!\" exit %CODE%")
+        );
+    }
 }
