@@ -711,3 +711,96 @@ fn saves_do_not_depend_on_how_the_program_is_spelled() {
         assert_eq!(found, Ok(Some(Data::Int(1))), "{script:?}");
     }
 }
+
+/// An engine of the project in `game` that was also allowed all of `allowed`.
+fn allowed_all_of(game: &Path, allowed: &Path) -> Shared {
+    let mut launch = Launch::headless(Project::in_folder(game).unwrap());
+    launch.options.allow_files = vec![allowed.to_path_buf()];
+    Shared::new(launch)
+}
+
+fn may(shared: &Shared, path: &Path, access: Access) -> bool {
+    permissions::check(shared, "f", path.to_str().unwrap(), access).is_ok()
+}
+
+#[test]
+fn a_project_with_packages_is_not_changed_by_way_of_a_folder() {
+    let (base, game) = project("[permissions]\nfiles = [\".\"]\n");
+    let top = base.path();
+    base.write("evil/deep/er/tern.toml", "");
+    base.write("locks/TERN.LOCK", "");
+    base.write("repository/.git/config", "");
+    let moved = [
+        game.clone(),
+        top.to_path_buf(),
+        top.parent().unwrap().to_path_buf(),
+        top.join("evil"),
+        top.join("locks"),
+        top.join("repository"),
+    ];
+    // Without packages these are folders as any other.
+    let shared = allowed_all_of(&game, top.parent().unwrap());
+    for path in &moved {
+        assert!(may(&shared, path, Access::Delete), "{}", path.display());
+    }
+    base.write("game/tern.lock", "version = 1\n");
+    let shared = allowed_all_of(&game, top.parent().unwrap());
+    for path in &moved {
+        assert!(!may(&shared, path, Access::Delete), "{}", path.display());
+        // As `os.makedirs(path, exist_ok=True)` asks.
+        assert!(may(&shared, path, Access::Write), "{}", path.display());
+    }
+    assert!(!may(&shared, Path::new("."), Access::Delete));
+    assert!(!may(&shared, Path::new("data/.."), Access::Delete));
+    for path in [
+        top.join("other"),
+        top.join("other/b.txt"),
+        game.join("data"),
+    ] {
+        assert!(may(&shared, &path, Access::Delete), "{}", path.display());
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn what_a_linked_project_file_leads_to_is_kept_with_it() {
+    use std::os::unix::fs::symlink;
+    let (base, game) = project("");
+    let top = base.path();
+    base.write("shared/tern.toml", "[permissions]\nfiles = [\".\"]\n");
+    base.write("locks/the.lock", "version = 1\n");
+    std::fs::remove_file(game.join("tern.toml")).unwrap();
+    symlink("../shared/tern.toml", game.join("tern.toml")).unwrap();
+    symlink("../locks/the.lock", game.join("tern.lock")).unwrap();
+    let shared = allowed_all_of(&game, top);
+    for name in ["tern.toml", "tern.lock"] {
+        // The link and what it leads to.
+        for access in [Access::Write, Access::Delete] {
+            assert!(!may(&shared, &game.join(name), access), "{name} {access:?}");
+        }
+    }
+    for target in ["shared/tern.toml", "locks/the.lock"] {
+        assert!(!may(&shared, &top.join(target), Access::Write), "{target}");
+        assert!(may(&shared, &top.join(target), Access::Read), "{target}");
+    }
+    assert!(!may(&shared, &top.join("locks"), Access::Delete));
+    // A link elsewhere that leads to a kept file is not a way around.
+    symlink("tern.toml", game.join("also")).unwrap();
+    assert!(!may(&shared, &game.join("also"), Access::Write));
+    assert!(may(&shared, &game.join("notes.txt"), Access::Write));
+}
+
+#[test]
+fn the_folder_of_the_remembered_answers_is_not_moved() {
+    let (base, game) = project("[permissions]\nfiles = [\".\"]\n");
+    let top = base.path();
+    base.write("user/engine/permissions.toml", "");
+    let mut launch = Launch::headless(Project::in_folder(&game).unwrap());
+    launch.options.allow_files = vec![top.to_path_buf()];
+    launch.data_dir = Some(top.join("user/engine"));
+    let shared = Shared::new(launch);
+    for path in ["user", "user/engine", "user/engine/permissions.toml"] {
+        assert!(!may(&shared, &top.join(path), Access::Delete), "{path}");
+    }
+    assert!(may(&shared, &top.join("other"), Access::Delete));
+}

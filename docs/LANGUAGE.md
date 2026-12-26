@@ -132,7 +132,8 @@ Planned, not built yet: `dir`. In a project with a `tern.toml`, `tern run` lets 
 what its `files` permission lists, `--allow files=PATH`, or what the user allows when asked (ADR 017). A
 script on its own reaches whatever the user who runs it can. A game made with `tern build` is always held to
 its permissions (ADR 025). In a project with packages, the program does not write into `packages/`, nor
-a `tern.toml`, `tern.lock` or `.git` anywhere in the project (ADR 026).
+a `tern.toml`, `tern.lock` or `.git` anywhere in the project, nor moves or removes a folder that holds one of
+them (ADR 026).
 
 `open` works with text files in UTF-8. There are no binary files (Tern has no `bytes`) and no other
 encodings: asking for one raises `NotImplementedError`.

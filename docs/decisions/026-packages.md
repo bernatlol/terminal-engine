@@ -132,7 +132,19 @@ modules. Add only packages you trust.
 So that a package cannot give itself more for the next run, or stay after `tern remove`, a project with a
 `tern.lock` does not let its running program write into its `packages/`, nor write a `tern.toml`, a
 `tern.lock` or anything of a `.git` anywhere in it, whatever `files` lists. (A `tern.toml` next to a script
-makes that folder the script's project, with what it declares.)
+makes that folder the script's project, with what it declares.) Where one of them is a link, what it leads to
+is kept too.
+
+A program that may write above its project (`--allow`, or a yes to a folder there) could get the same by way
+of a folder: move the project away, change it and move it back, or prepare a folder and move it in. So the
+program of such a project also does not move or remove its project folder or one above it, nor a folder that
+holds a `tern.toml`, `tern.lock` or `.git` (or a `permissions.toml`) at any depth, wherever the folder is.
+`os.makedirs(..., exist_ok=True)` on them still works. No program, with packages or without, moves or removes
+a folder that holds the file of the remembered answers.
+
+These rules are about what says what a project may do and what it runs. They do not make a program that may
+write outside its project harmless: with `--allow` over your home folder, a package can write the files that
+your shell or your system runs.
 
 ### Builds, offline, and without git
 

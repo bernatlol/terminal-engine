@@ -451,7 +451,8 @@ description = "Sparks, smoke"   # optional
   project may do**: its `files`, `network` and what you answered "always" to. A package cannot add
   permissions. Add only packages you trust.
 - A program in a project with packages cannot write into `packages/`, nor write a `tern.toml`, `tern.lock` or
-  `.git` anywhere in the project.
+  `.git` anywhere in the project. It cannot move or remove its project folder, a folder above it, or a folder
+  that holds one of those files either, even where it may write.
 - Only `tern add` needs git and the network. Addresses are `https://`, `ssh://` or `user@host:path`, with no
   password in them; nothing is asked at the keyboard, so a private repository needs ssh-agent or a stored
   password.

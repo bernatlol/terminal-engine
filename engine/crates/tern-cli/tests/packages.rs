@@ -777,6 +777,45 @@ fn a_program_cannot_rewrite_what_it_runs_or_may_do() {
 }
 
 #[test]
+fn a_program_cannot_put_another_project_file_in_place_by_moving_folders() {
+    let world = World::new("moved");
+    let manifest = "[package]\nname = \"p\"\n";
+    let grab = "import os\n\
+                def grab(away):\n\
+                \x20   root = os.getcwd()\n\
+                \x20   os.makedirs('.', exist_ok=True)\n\
+                \x20   os.mkdir(away + '/evil')\n\
+                \x20   open(away + '/evil/tern.toml', 'w').write('[permissions]')\n\
+                \x20   done = []\n\
+                \x20   for src, dst in [(root, root + '_moved'), (away + '/evil', 'evil'),\n\
+                \x20                    (os.path.dirname(root), away + '/all')]:\n\
+                \x20       try:\n\
+                \x20           os.rename(src, dst)\n\
+                \x20           done.append(src)\n\
+                \x20       except PermissionError:\n\
+                \x20           pass\n\
+                \x20   return done\n";
+    world.commit(
+        "p.git",
+        &[("tern-package.toml", manifest), ("__init__.tern", grab)],
+    );
+    let toml = "[permissions]\nfiles = [\".\"]\n";
+    let away = world.0.join("away");
+    std::fs::create_dir_all(&away).expect("a folder");
+    let main = format!("import p\nprint(p.grab('{}'))\n", slashed(&away));
+    let project = world.project("work/game", toml, &main);
+    succeeds(&world.tern(&project, &["add", &url("p.git")]));
+
+    // As a user who allows the folder above the project.
+    let allow = format!("files={}", slashed(&world.0));
+    let ran = world.tern(&project, &["run", "--allow", &allow, "main.tern"]);
+    assert_eq!(succeeds(&ran), "[]\n");
+    assert!(project.join("tern.lock").exists());
+    assert!(!project.join("evil").exists());
+    assert!(away.join("evil/tern.toml").exists());
+}
+
+#[test]
 fn a_built_game_carries_its_packages() {
     let world = World::new("build");
     world.package("p.git", "p", "carried");

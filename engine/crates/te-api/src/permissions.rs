@@ -17,9 +17,14 @@
 //! is then opened.
 //!
 //! In a project with packages (`tern.lock`), no program writes what is in its `packages`, nor a
-//! `tern.toml`, a `tern.lock` or a `.git` anywhere in it, whatever `files` lists: code from someone else runs with what the
-//! project may do, and must not be able to give itself more, or to stay after it is removed from
-//! `packages`.
+//! `tern.toml`, a `tern.lock` or a `.git` anywhere in it, whatever `files` lists: code from someone
+//! else runs with what the project may do, and must not be able to give itself more, or to stay
+//! after it is removed from `packages`. So that none of them is changed by way of a folder, such a
+//! program does not move or remove the project folder, one above it, or a folder that holds one of
+//! those files either.
+//!
+//! No program writes the file of the remembered answers, nor moves or removes a folder that it is
+//! in.
 //!
 //! A place on the network (`\\server\share`) is refused before it is looked at, on every system: on
 //! Windows, only asking whether a file is there sends the user's sign-in to that server. The shares
@@ -49,6 +54,9 @@ const STORE: &str = "permissions.toml";
 /// Most links that are followed to resolve one path.
 const MOST_LINKS: u32 = 40;
 
+/// Most files and folders that are looked at to tell whether a folder holds a project file.
+const MOST_LOOKED_AT: usize = 100_000;
+
 /// What is to be done with a path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
@@ -58,6 +66,8 @@ pub enum Access {
     Read,
     /// Writing a file.
     Write,
+    /// Removing a file or a folder, or moving it away: writing, and more.
+    Delete,
     /// Writing a snapshot: free under `out/` in the project.
     Snapshot,
 }
@@ -397,6 +407,9 @@ pub(crate) struct State {
     pub root: PathBuf,
     /// Whether the project has packages: see [`State::keeps`].
     packages: bool,
+    /// Where the `tern.toml`, the `tern.lock` and the `.git` of a project with packages really
+    /// are, when one of them is a link.
+    linked: Vec<PathBuf>,
     /// What the user knows the program by: the project folder, or for a packed game the file it
     /// came in.
     known_as: PathBuf,
@@ -439,11 +452,84 @@ impl Places {
 enum Decision {
     Allow,
     Deny,
+    /// No program does this, whatever it was allowed, for the reason given.
+    Forbidden(&'static str),
     Ask(Question),
 }
 
 fn covered(places: &[PathBuf], path: &Path) -> bool {
     places.iter().any(|place| path.starts_with(place))
+}
+
+/// What `path` is called inside `folder`, if it is in it; both resolved. A system that ignores
+/// capital letters spells one folder in many ways, so the disk is asked too.
+fn within<'a>(path: &'a Path, folder: &Path) -> Option<&'a Path> {
+    if let Ok(inside) = path.strip_prefix(folder) {
+        return Some(inside);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let id = |path: &Path| std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()));
+        let wanted = id(folder)?;
+        let above = path.ancestors().find(|above| id(above) == Some(wanted))?;
+        path.strip_prefix(above).ok()
+    }
+    // Windows gives each folder that is there one spelling, which `resolve` took.
+    #[cfg(not(unix))]
+    None
+}
+
+/// The name of a file as it is compared with those that are kept: in small letters, and as Windows
+/// reads a name of a file that is not there yet.
+fn plain_name(name: &std::ffi::OsStr) -> String {
+    let mut name = name.to_string_lossy().to_lowercase();
+    if cfg!(windows) {
+        let stream = name.find(':').unwrap_or(name.len());
+        name.truncate(stream);
+        name.truncate(name.trim_end_matches([' ', '.']).len());
+    }
+    name
+}
+
+/// Whether the folder at `path` holds, at any depth, a file that says what a program may do or what
+/// it runs, or the folder of git. Also `true` when that cannot be told.
+fn holds_project_files(path: &Path) -> bool {
+    if !std::fs::symlink_metadata(path).is_ok_and(|about| about.is_dir()) {
+        return false;
+    }
+    let mut folders = vec![path.to_path_buf()];
+    let mut left = MOST_LOOKED_AT;
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            return true;
+        };
+        for entry in entries {
+            let Ok((entry, kind)) = entry.and_then(|entry| {
+                let kind = entry.file_type()?;
+                Ok((entry, kind))
+            }) else {
+                return true;
+            };
+            let name = plain_name(&entry.file_name());
+            if left == 0 || matches!(name.as_str(), MANIFEST | LOCK | ".git" | STORE) {
+                return true;
+            }
+            left -= 1;
+            // A link is not followed: it is moved as it is.
+            if kind.is_dir() {
+                folders.push(entry.path());
+            }
+        }
+    }
+    false
+}
+
+/// `path` with the links of the folders it is in followed, and not one that it is itself: removing
+/// a link, or putting a file over it, changes the folder that the link is in.
+fn entry_of(path: &Path, trusted: &[String]) -> Option<PathBuf> {
+    let name = path.file_name()?;
+    Some(resolve(path.parent()?, trusted).ok()?.join(name))
 }
 
 impl State {
@@ -507,8 +593,16 @@ impl State {
         networks.dedup();
         // A packed game reads its code and its `tern.toml` from the pak, which nothing writes.
         let packages = packed.is_none() && root.join(LOCK).is_file();
+        let linked = [MANIFEST, LOCK, ".git"]
+            .iter()
+            .filter(|_| packages)
+            .map(|name| root.join(name))
+            .filter(|file| std::fs::symlink_metadata(file).is_ok_and(|about| about.is_symlink()))
+            .filter_map(|file| resolve(&file, &networks).ok())
+            .collect();
         let mut state = State {
             packages,
+            linked,
             root,
             known_as,
             packed,
@@ -570,18 +664,14 @@ impl State {
         if !self.packages {
             return false;
         }
-        let Ok(inside) = path.strip_prefix(&self.root) else {
+        if covered(&self.linked, path) {
+            return true;
+        }
+        let Some(inside) = within(path, &self.root) else {
             return false;
         };
         inside.components().enumerate().any(|(depth, part)| {
-            let mut name = part.as_os_str().to_string_lossy().to_lowercase();
-            // As Windows reads a name of a file that is not there yet.
-            if cfg!(windows) {
-                let stream = name.find(':').unwrap_or(name.len());
-                name.truncate(stream);
-                name.truncate(name.trim_end_matches([' ', '.']).len());
-            }
-            match name.as_str() {
+            match plain_name(part.as_os_str()).as_str() {
                 "packages" => depth == 0,
                 // Anywhere: a `tern.toml` next to a script makes that folder its project, with
                 // permissions of its own.
@@ -591,16 +681,52 @@ impl State {
         })
     }
 
+    /// Why no program does this to `path`, resolved, whatever it was allowed.
+    fn forbids(&self, path: &Path, access: Access) -> Option<&'static str> {
+        if matches!(access, Access::Asset | Access::Read) {
+            return None;
+        }
+        if self.keeps(path) {
+            return Some(
+                "cannot be written: in a project with packages, packages/ and any tern.toml, \
+                 tern.lock or .git are not the program's to change",
+            );
+        }
+        if access != Access::Delete {
+            return None;
+        }
+        // Another folder could be put where one of these was, with other files in it.
+        if let Some(store) = &self.store
+            && within(store, path).is_some()
+        {
+            return Some(
+                "cannot be moved or removed: what you have allowed programs to do is kept in it",
+            );
+        }
+        let takes_along = self.packages
+            && (within(&self.root, path).is_some()
+                || self.linked.iter().any(|kept| kept.starts_with(path))
+                || holds_project_files(path));
+        takes_along.then_some(
+            "cannot be moved or removed: in a project with packages, a program does not move or \
+             remove its project folder, one above it, or a folder that holds a tern.toml, a \
+             tern.lock or a .git",
+        )
+    }
+
     fn decide(&self, path: &Path, access: Access) -> Decision {
-        let write = matches!(access, Access::Write | Access::Snapshot);
+        let write = matches!(access, Access::Write | Access::Delete | Access::Snapshot);
         // The answers file is never the program's to write.
-        if write && (self.store.as_deref() == Some(path) || self.keeps(path)) {
+        if write && self.store.as_deref() == Some(path) {
             return Decision::Deny;
+        }
+        if let Some(why) = self.forbids(path, access) {
+            return Decision::Forbidden(why);
         }
         let free = match access {
             Access::Asset => self.inside(path),
             Access::Snapshot => path.starts_with(self.root.join("out")),
-            Access::Read | Access::Write => false,
+            Access::Read | Access::Write | Access::Delete => false,
         };
         // Leave to write is leave to read; leave to read is not leave to write.
         if free
@@ -819,14 +945,16 @@ pub fn check(shared: &Shared, function: &str, path: &str, access: Access) -> Api
         io::ErrorKind::PermissionDenied if e.raw_os_error().is_none() => away(),
         _ => ApiError::os(format!("{function}: cannot use {path}: {e}")),
     })?;
-    let writes = matches!(access, Access::Write | Access::Snapshot);
-    if writes && shared.with(|e| e.permissions.keeps(&resolved)) {
-        // Said apart from other refusals: listing it in `files` would not help.
-        return Err(ApiError::permission(format!(
-            "{function}: {} cannot be written: in a project with packages, packages/ and any \
-             {MANIFEST}, {LOCK} or .git are not the program's to change",
-            shown(&resolved)
-        )));
+    // Said apart from other refusals: listing it in `files` would not help.
+    let forbidden =
+        |path: &Path, why: &str| ApiError::permission(format!("{function}: {} {why}", shown(path)));
+    // The path as it is named too, when it is a link: what is removed or replaced is the link.
+    if !matches!(access, Access::Asset | Access::Read)
+        && let Some(entry) = entry_of(&root.join(path), &networks)
+        && entry != resolved
+        && let Some(why) = shared.with(|e| e.permissions.forbids(&entry, access))
+    {
+        return Err(forbidden(&entry, why));
     }
     let decision = shared.with(|e| e.permissions.decide(&resolved, access));
     let window_open = shared.with(|e| e.session.window_open());
@@ -835,6 +963,7 @@ pub fn check(shared: &Shared, function: &str, path: &str, access: Access) -> Api
     let question = match decision {
         Decision::Allow => return Ok(resolved),
         Decision::Deny => return Err(refused(shared)),
+        Decision::Forbidden(why) => return Err(forbidden(&resolved, why)),
         Decision::Ask(question) => question,
     };
     if shared.with(|e| e.options.headless || e.session.headless) {

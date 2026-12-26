@@ -176,7 +176,8 @@ fn guard(
     vm.set_file_hook(Box::new(move |path, access| {
         let access = match access {
             tern_lang::Access::Read | tern_lang::Access::List => Access::Read,
-            tern_lang::Access::Write | tern_lang::Access::Delete => Access::Write,
+            tern_lang::Access::Write => Access::Write,
+            tern_lang::Access::Delete => Access::Delete,
         };
         // Scripts name files from where they were started; the engine from the project.
         let allowed = !limited
@@ -192,7 +193,11 @@ fn guard(
         match allowed {
             false => Permission::Denied,
             // A module body that a reload runs again does not write twice.
-            true if access == Access::Write && ledger::reloading(&engine) => Permission::Discard,
+            true if matches!(access, Access::Write | Access::Delete)
+                && ledger::reloading(&engine) =>
+            {
+                Permission::Discard
+            }
             true => Permission::Allowed,
         }
     }));
