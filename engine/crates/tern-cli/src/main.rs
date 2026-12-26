@@ -59,7 +59,7 @@ enum Commands {
     Run(run::RunArgs),
     /// Make a new project: a 2D game, a 3D scene or a program with a list
     New(new::NewArgs),
-    /// Pack a project into a .ternpak and a standalone program that runs with nothing installed
+    /// Pack a project into a .ternpak and a standalone program that needs no `tern` to be played
     Build(build::BuildArgs),
     /// Type Tern at a prompt, which runs each entry and shows its value
     Repl(repl::ReplArgs),

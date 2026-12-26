@@ -102,11 +102,15 @@ fn create(folder: &Path, name: &str, template: Template) -> Result<(), String> {
         Err(e) => return Err(cannot(folder, e)),
     }
     let assets = folder.join("assets");
+    let id = te_api::project::new_id();
     fs::create_dir_all(&assets).map_err(|e| cannot(&assets, e))?;
     let files = template
         .files()
         .into_iter()
-        .map(|(file, text)| (folder.join(file), text.replace("{{name}}", name)))
+        .map(|(file, text)| {
+            let text = text.replace("{{name}}", name).replace("{{id}}", &id);
+            (folder.join(file), text)
+        })
         .chain([
             (assets.join(".gitkeep"), String::new()),
             (

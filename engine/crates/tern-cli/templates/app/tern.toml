@@ -1,5 +1,6 @@
 [project]
 name = "{{name}}"
+id = "{{id}}"
 version = "0.1.0"
 main = "main.tern"
 

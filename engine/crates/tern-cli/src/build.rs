@@ -8,9 +8,11 @@ use std::io::{self, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use te_api::project::{Project, build_info};
+use te_api::project::{Project, build_info, new_id};
 use te_pak::exe::{self, Payload};
-use te_pak::{BUILD_INFO, MAX_FILE, MAX_FILES, MAX_TOTAL, Pak, Writer, check_name};
+use te_pak::{BUILD_INFO, MAX_FILE, MAX_FILES, MAX_NAMES, MAX_TOTAL, Pak, Writer, check_name};
+
+use crate::game::RUNTIME_MARK;
 
 /// Arguments of `tern build`.
 #[derive(clap::Args)]
@@ -32,6 +34,20 @@ pub struct BuildArgs {
     #[arg(long, value_name = "PATTERN")]
     exclude: Vec<String>,
 }
+
+/// Names of files that hold a private key, whatever is in them.
+const KEY_NAMES: &[&str] = &[
+    "id_rsa",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ecdsa_sk",
+    "id_ed25519",
+    "id_ed25519_sk",
+];
+/// Endings of files that hold a private key.
+const KEY_ENDINGS: &[&str] = &[".pfx", ".p12", ".ppk"];
+/// How much of a file is looked at for the start of a private key.
+const KEY_SEARCH: u64 = 1 << 20;
 
 /// Folders of the project's top that are not part of the game, and what each is.
 const NOT_THE_GAME: &[(&str, &str)] = &[
@@ -115,9 +131,12 @@ fn glob(pattern: &str, name: &str) -> bool {
 
 /// Whether a pattern of `exclude` leaves out what has this name in the project. One without `/`
 /// is for a file or folder of that name anywhere, one with `/` for the path from the project folder,
-/// and one that ends in `/` only for folders.
+/// and one that ends in `/` only for folders. Capital letters do not matter, on any system: what a
+/// build leaves out does not depend on where it is made.
 fn excluded(pattern: &str, name: &str, is_dir: bool) -> bool {
-    let pattern = pattern.replace('\\', "/");
+    let pattern = pattern.replace('\\', "/").to_lowercase();
+    let name = name.to_lowercase();
+    let name = name.as_str();
     let (pattern, only_folders) = match pattern.strip_suffix('/') {
         Some(folder) => (folder, true),
         None => (pattern.as_str(), false),
@@ -135,18 +154,27 @@ fn excluded(pattern: &str, name: &str, is_dir: bool) -> bool {
 
 /// Why `name`, a file or folder of the project, is not part of the game.
 fn reason(name: &str, is_dir: bool, exclude: &[String]) -> Option<&'static str> {
-    let last = name.rsplit('/').next().unwrap_or(name);
+    let last = name.rsplit('/').next().unwrap_or(name).to_lowercase();
     if last.starts_with('.') {
         return Some("hidden");
     }
-    if is_dir && let Some((_, what)) = NOT_THE_GAME.iter().find(|(top, _)| *top == name) {
-        return Some(what);
-    }
-    if (is_dir && last == "__pycache__") || (!is_dir && last.ends_with(".pyc")) {
+    if is_dir {
+        let top = |folder: &str| folder.eq_ignore_ascii_case(name);
+        if let Some((_, what)) = NOT_THE_GAME.iter().find(|(folder, _)| top(folder)) {
+            return Some(what);
+        }
+        match last.as_str() {
+            "__pycache__" => return Some("Python cache"),
+            "venv" => return Some("a Python environment"),
+            "node_modules" => return Some("packages of Node.js"),
+            _ => {}
+        }
+    } else if last.ends_with(".pyc") {
         return Some("Python cache");
-    }
-    if !is_dir && last.ends_with(".ternpak") {
+    } else if last.ends_with(".ternpak") {
         return Some("a packed game");
+    } else if KEY_NAMES.contains(&last.as_str()) || KEY_ENDINGS.iter().any(|e| last.ends_with(e)) {
+        return Some("a private key");
     }
     if exclude.iter().any(|p| excluded(p, name, is_dir)) {
         return Some("excluded");
@@ -154,17 +182,49 @@ fn reason(name: &str, is_dir: bool, exclude: &[String]) -> Option<&'static str> 
     None
 }
 
+/// Whether the file says that it holds a private key, as the text form of keys does.
+fn holds_private_key(file: &Path) -> bool {
+    // Only a file: opening a pipe waits for someone to write to it.
+    if !std::fs::metadata(file).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    let mut bytes = Vec::new();
+    let read = File::open(file).and_then(|file| file.take(KEY_SEARCH).read_to_end(&mut bytes));
+    let holds = |text: &[u8]| bytes.windows(text.len()).any(|w| w == text);
+    read.is_ok() && holds(b"-----BEGIN ") && holds(b"PRIVATE KEY")
+}
+
+/// [`reason`], and what only a look inside tells: an environment of Python under any name, and a
+/// private key in a file whose name may as well be that of a certificate or of data.
+fn why_left_out(name: &str, at: &Path, is_dir: bool, exclude: &[String]) -> Option<&'static str> {
+    if let Some(why) = reason(name, is_dir, exclude) {
+        return Some(why);
+    }
+    if is_dir {
+        return at
+            .join("pyvenv.cfg")
+            .is_file()
+            .then_some("a Python environment");
+    }
+    let last = name.rsplit('/').next().unwrap_or(name).to_lowercase();
+    let may_be_a_key = !last.contains('.') || last.ends_with(".pem") || last.ends_with(".key");
+    (may_be_a_key && holds_private_key(at)).then_some("a private key")
+}
+
 /// Walks a project.
 struct Walk<'a> {
     /// The project folder, canonical.
     root: PathBuf,
-    /// The folder that is written to, canonical, which is never part of the game.
+    /// The folder that is written to, canonical. Inside the project it may hold nothing of the
+    /// game, unless it is the project folder itself.
     out: PathBuf,
     exclude: &'a [String],
     /// The folders being walked, canonical, so that a link does not go round.
     open: Vec<PathBuf>,
     found: Contents,
     total: u64,
+    /// The bytes of the names of the files.
+    names: usize,
 }
 
 impl Walk<'_> {
@@ -179,7 +239,6 @@ impl Walk<'_> {
             let path = entry.path();
             let shown = entry.file_name().to_string_lossy().into_owned();
             let name = format!("{prefix}{shown}");
-            let link = entry.file_type().map_err(cannot)?.is_symlink();
             let Ok(metadata) = std::fs::metadata(&path) else {
                 self.found
                     .left_out
@@ -192,7 +251,7 @@ impl Walk<'_> {
             } else {
                 name.clone()
             };
-            if let Some(why) = reason(&name, is_dir, self.exclude) {
+            if let Some(why) = why_left_out(&name, &path, is_dir, self.exclude) {
                 self.found.left_out.push((label, why));
                 continue;
             }
@@ -201,32 +260,22 @@ impl Walk<'_> {
                     "{name}: the name is not valid text (or --exclude it)"
                 ));
             }
+            // Where it really is, which a link to a file or a folder, above it too, makes another
+            // place than its name says.
             let real = path.canonicalize().map_err(cannot)?;
-            if link {
-                let Ok(inside) = real.strip_prefix(&self.root) else {
-                    let why = "a link that leads outside the project";
-                    self.found.left_out.push((label, why));
-                    continue;
-                };
-                // A link must not bring in under another name what is left out under its own.
-                let mut above = String::new();
-                let hidden = inside.components().any(|part| {
-                    above.push_str(&part.as_os_str().to_string_lossy());
-                    let folder = self.root.join(&above).is_dir();
-                    let left_out = reason(&above, folder, self.exclude).is_some();
-                    above.push('/');
-                    left_out
-                });
-                if hidden {
-                    let why = "a link to something left out";
-                    self.found.left_out.push((label, why));
-                    continue;
-                }
+            let Ok(inside) = real.strip_prefix(&self.root) else {
+                let why = "a link that leads outside the project";
+                self.found.left_out.push((label, why));
+                continue;
+            };
+            // A link must not bring in under another name what is left out under its own.
+            if inside != Path::new(&name) && self.left_out_where_it_is(inside) {
+                let why = "a link to something left out";
+                self.found.left_out.push((label, why));
+                continue;
             }
             if is_dir {
-                if real == self.out {
-                    self.found.left_out.push((label, "the output folder"));
-                } else if self.open.contains(&real) {
+                if self.open.contains(&real) {
                     self.found
                         .left_out
                         .push((label, "a link to a folder above"));
@@ -236,7 +285,7 @@ impl Walk<'_> {
                     self.open.pop();
                 }
             } else if metadata.is_file() {
-                self.file(name, path, metadata.len())?;
+                self.file(name, path, &real, metadata.len())?;
             } else {
                 self.found.left_out.push((label, "not a file"));
             }
@@ -244,10 +293,33 @@ impl Walk<'_> {
         Ok(())
     }
 
-    fn file(&mut self, name: String, path: PathBuf, len: u64) -> Result<(), String> {
+    /// Whether what is at `inside`, a path from the project folder with no link in it, is left out,
+    /// itself or by a folder above it.
+    fn left_out_where_it_is(&self, inside: &Path) -> bool {
+        let mut at = self.root.clone();
+        let mut name = String::new();
+        inside.components().any(|part| {
+            // Part by part: a canonical path of Windows takes no `/`.
+            at.push(part);
+            name.push_str(&part.as_os_str().to_string_lossy());
+            let left_out = why_left_out(&name, &at, at.is_dir(), self.exclude).is_some();
+            name.push('/');
+            left_out
+        })
+    }
+
+    fn file(&mut self, name: String, path: PathBuf, real: &Path, len: u64) -> Result<(), String> {
         if !matches!(exe::find(&path), Ok(Payload::None)) {
             self.found.left_out.push((name, "a built game"));
             return Ok(());
+        }
+        let out_is_a_folder_of_the_project =
+            self.out != self.root && self.out.starts_with(&self.root);
+        if out_is_a_folder_of_the_project && real.starts_with(&self.out) {
+            return Err(format!(
+                "{name} is in the folder to build into, and would be left out of the game: build \
+                 into a folder that holds nothing else (or --exclude it)"
+            ));
         }
         check_name(&name).map_err(|why| {
             format!("{name} cannot be packed: {why} (rename it, or --exclude it)")
@@ -258,6 +330,10 @@ impl Walk<'_> {
         self.total = self.total.saturating_add(len);
         if self.total > MAX_TOTAL {
             return Err("the files take more than 2 GB".to_string());
+        }
+        self.names += name.len();
+        if self.names > MAX_NAMES - BUILD_INFO.len() {
+            return Err("the names of the files take more than 2 MB (--exclude some)".to_string());
         }
         self.found.files.insert(name, path);
         if self.found.files.len() >= MAX_FILES {
@@ -334,7 +410,9 @@ fn write_whole(
     temporary.push(format!(".{}.tmp", std::process::id()));
     let temporary = PathBuf::from(temporary);
     let result = (|| {
-        let mut file = File::create(&temporary)?;
+        // A new file: never through a link that is there under this name.
+        let _ = std::fs::remove_file(&temporary);
+        let mut file = File::create_new(&temporary)?;
         write(&mut file)?;
         file.sync_all()?;
         #[cfg(unix)]
@@ -351,6 +429,29 @@ fn write_whole(
         let _ = std::fs::remove_file(&temporary);
         format!("cannot write {}: {e}", path.display())
     })
+}
+
+/// Fails when what is at `path` is not for a build to write over: anything but the program or the
+/// `.ternpak` of an earlier one.
+fn may_replace(path: &Path, is_program: bool) -> Result<(), String> {
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        _ => {}
+    }
+    let built = if is_program {
+        matches!(exe::find(path), Ok(Payload::Pak { .. }))
+    } else {
+        Pak::open(path).is_ok_and(|pak| pak.has_file(BUILD_INFO))
+    };
+    if built {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} is there and is not something tern build wrote: move it, or build into another \
+             folder (--out)",
+            path.display()
+        ))
+    }
 }
 
 /// The bytes of the runtime in `program`, and whether it is a program for Windows.
@@ -388,6 +489,15 @@ fn build(args: &BuildArgs) -> Result<(), String> {
     let out = args.out.clone().unwrap_or_else(|| folder.join("dist"));
     std::fs::create_dir_all(&out).map_err(|e| format!("cannot make {}: {e}", out.display()))?;
     let real_out = out.canonicalize().map_err(|e| e.to_string())?;
+    // A project from someone else may bring a `dist` that is a link: it does not choose where on
+    // the disk this writes.
+    if args.out.is_none() && !real_out.starts_with(&root) {
+        return Err(format!(
+            "{} is a link that leads outside the project: remove it, or say where to build with \
+             --out",
+            out.display()
+        ));
+    }
 
     let mut exclude = project.manifest.build_exclude.clone();
     exclude.extend(args.exclude.iter().cloned());
@@ -402,6 +512,7 @@ fn build(args: &BuildArgs) -> Result<(), String> {
             left_out: Vec::new(),
         },
         total: 0,
+        names: 0,
     };
 
     // The files that will be written must not go into themselves.
@@ -416,6 +527,15 @@ fn build(args: &BuildArgs) -> Result<(), String> {
                 .map_err(|e| format!("cannot find this program to copy it: {e}"))?,
         };
         let (bytes, windows) = runtime(&from)?;
+        let mark = std::hint::black_box(RUNTIME_MARK);
+        if args.runtime.is_some() && !bytes.windows(mark.len()).any(|found| found == mark) {
+            return Err(format!(
+                "{} cannot carry a game: --runtime takes a `tern` of the same version as this one \
+                 ({}), built from its source",
+                from.display(),
+                env!("CARGO_PKG_VERSION")
+            ));
+        }
         let ending = if windows { ".exe" } else { "" };
         let to = out.join(format!("{base}{ending}"));
         if to
@@ -427,21 +547,12 @@ fn build(args: &BuildArgs) -> Result<(), String> {
                 to.display()
             ));
         }
-        Some((to, bytes, from))
+        may_replace(&to, true)?;
+        Some((to, bytes))
     };
+    may_replace(&pak_file, false)?;
     walk.folder(&root, "")?;
-    let mut found = walk.found;
-    if real_out.starts_with(&root)
-        && let Ok(inside) = real_out.strip_prefix(&root)
-    {
-        let prefix = inside.to_string_lossy().replace('\\', "/");
-        if prefix.is_empty()
-            && let Some((to, ..)) = &program
-        {
-            let written = to.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-            found.files.remove(written);
-        }
-    }
+    let found = walk.found;
 
     if let Some((one, other)) = twins(found.files.keys()) {
         return Err(format!(
@@ -472,6 +583,16 @@ fn build(args: &BuildArgs) -> Result<(), String> {
                  of the game is left out"
             ));
         }
+    }
+
+    if project.manifest.id.is_none() {
+        say(format_args!(
+            "warning: tern.toml has no `id`, so the built game keeps its files and saves by its \
+             name alone, and shares them with any other game of that name. Before you give the game \
+             to anyone, add this line under [project] (changing it later starts players afresh):\n  \
+             id = \"{}\"",
+            new_id()
+        ));
     }
 
     let mut pak = Writer::new(Cursor::new(Vec::new()));
@@ -512,7 +633,7 @@ fn build(args: &BuildArgs) -> Result<(), String> {
         pak_file.display(),
         size(pak.len() as u64)
     ));
-    if let Some((to, runtime, _)) = program {
+    if let Some((to, runtime)) = program {
         write_whole(&to, true, |file| exe::write(file, &runtime, &pak))?;
         let total = std::fs::metadata(&to).map(|m| m.len()).unwrap_or(0);
         out_line(format_args!(
@@ -543,6 +664,9 @@ mod tests {
             ("art/**", "art/a/b", false),
             ("a?c", "abc", false),
             (r"art\raw", "art/raw", true),
+            ("Private/", "private", true),
+            ("*.PSD", "art/hero.psd", false),
+            ("art/*.png", "Art/a.PNG", false),
         ] {
             assert!(excluded(pattern, name, is_dir), "{pattern} {name}");
         }
@@ -574,10 +698,32 @@ mod tests {
             ("target", true),
             ("x/__pycache__", true),
             ("old.ternpak", false),
+            ("Old.TernPak", false),
+            ("Saves", true),
+            ("Logs", true),
+            ("Dist", true),
+            ("x/__PyCache__", true),
+            ("venv", true),
+            ("tools/Venv", true),
+            ("node_modules", true),
+            ("web/node_modules", true),
+            ("id_rsa", false),
+            ("keys/ID_ED25519", false),
+            ("cert.PFX", false),
+            ("a/b.p12", false),
+            ("mine.ppk", false),
         ] {
             assert!(reason(name, is_dir, &[]).is_some(), "{name}");
         }
-        for (name, is_dir) in [("assets/out", true), ("logs", false), ("target.png", false)] {
+        for (name, is_dir) in [
+            ("assets/out", true),
+            ("logs", false),
+            ("target.png", false),
+            ("venv", false),
+            ("id_rsa.pub", false),
+            ("door.key", false),
+            ("server.pem", false),
+        ] {
             assert_eq!(reason(name, is_dir, &[]), None, "{name}");
         }
     }

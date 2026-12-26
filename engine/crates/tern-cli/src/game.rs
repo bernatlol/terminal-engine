@@ -40,6 +40,12 @@ const WITH_VALUE: &[&str] = &[
     "--allow",
 ];
 
+/// What `tern build` looks for in the program given with `--runtime`: that it can carry a game, and
+/// that it is of this version. An older `tern` would take the pak for nothing and be the plain
+/// `tern`.
+pub const RUNTIME_MARK: &[u8] =
+    concat!("\0tern-runtime ", env!("CARGO_PKG_VERSION"), " pak1\0").as_bytes();
+
 /// Set for a game that opened a terminal for itself.
 #[cfg(unix)]
 const OWN_TERMINAL: &str = "TERN_GAME_TERMINAL";
@@ -88,6 +94,8 @@ pub fn run_pak(path: &Path, args: &RunArgs) -> ExitCode {
 /// When this program carries a game, plays it and gives the exit code; `None` when it is the plain
 /// `tern`.
 pub fn run_if_packed() -> Option<ExitCode> {
+    // Keeps the mark whole in the program, where `tern build` of another system looks for it.
+    std::hint::black_box(RUNTIME_MARK);
     let program = std::env::current_exe().ok()?;
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let payload = match exe::find(&program) {
@@ -199,8 +207,10 @@ struct Played {
     window: bool,
 }
 
-/// A name for the folder of a game: readable, and told apart from others that read the same.
-fn folder_name(name: &str) -> String {
+/// A name for the folder of a game: readable, and told apart from others that read the same. With
+/// an `id` it is told apart from others of the same name too, and its longer hash is never the
+/// folder of a game without one.
+fn folder_name(name: &str, id: Option<&str>) -> String {
     let readable: String = name
         .chars()
         .take(40)
@@ -212,10 +222,18 @@ fn folder_name(name: &str) -> String {
             }
         })
         .collect();
-    let hash = name.bytes().fold(0x811c_9dc5u32, |h, b| {
-        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    let Some(id) = id else {
+        let hash = name.bytes().fold(0x811c_9dc5u32, |h, b| {
+            (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+        });
+        return format!("{readable}-{hash:08x}");
+    };
+    // FNV-1a of 64 bits, with a byte between the two that neither text can hold.
+    let bytes = name.bytes().chain([0xff]).chain(id.bytes());
+    let hash = bytes.fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
     });
-    format!("{readable}-{hash:08x}")
+    format!("{readable}-{hash:016x}")
 }
 
 /// An argument that names a file or folder of the current folder, as its whole path: the game runs
@@ -251,7 +269,9 @@ fn play(
     let data = user_data_dir().ok_or(
         "there is no user folder to keep the files of the game in: set TERN_DATA_DIR to a folder",
     )?;
-    let folder = data.join("games").join(folder_name(&name));
+    let folder = data
+        .join("games")
+        .join(folder_name(&name, manifest.id.as_deref()));
     let cannot = |e: io::Error| format!("cannot use {}: {e}", folder.display());
     std::fs::create_dir_all(&folder).map_err(cannot)?;
     let root = Project::bare(&folder).root;
@@ -342,6 +362,9 @@ fn opened_in_a_terminal(program: &Path, args: &[OsString]) -> bool {
     if terminal || !no_input || set(OWN_TERMINAL) || !(set("DISPLAY") || set("WAYLAND_DISPLAY")) {
         return false;
     }
+    if output_is_redirected() {
+        return false;
+    }
     // Each with what goes before the command to run.
     const TERMINALS: &[(&str, &[&str])] = &[
         ("xdg-terminal-exec", &[]),
@@ -363,6 +386,20 @@ fn opened_in_a_terminal(program: &Path, args: &[OsString]) -> bool {
             .spawn()
             .is_ok()
     })
+}
+
+/// Whether standard output was sent to a file on purpose, where it is to stay. A desktop session
+/// may send that of all it starts to its log, errors included: a log that has something in it.
+#[cfg(target_os = "linux")]
+fn output_is_redirected() -> bool {
+    use std::os::unix::fs::MetadataExt;
+
+    let file = |number: u8| std::fs::metadata(format!("/proc/self/fd/{number}")).ok();
+    let Some(out) = file(1).filter(std::fs::Metadata::is_file) else {
+        return false;
+    };
+    let errors_too = file(2).is_some_and(|e| (e.dev(), e.ino()) == (out.dev(), out.ino()));
+    !errors_too || out.len() == 0
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -410,11 +447,21 @@ mod tests {
 
     #[test]
     fn folders_of_games_keep_their_names_apart() {
-        let name = folder_name("My Game: 2/..");
+        let folder = |name: &str| folder_name(name, None);
+        let name = folder("My Game: 2/..");
         assert!(name.starts_with("My_Game__2___-"), "{name}");
-        assert_ne!(folder_name("a b"), folder_name("a_b"));
-        assert!(folder_name(&"x".repeat(500)).len() < 60);
-        assert!(te_pak::check_name(&folder_name("CON")).is_ok());
+        assert_ne!(folder("a b"), folder("a_b"));
+        assert!(folder(&"x".repeat(500)).len() < 60);
+        assert!(te_pak::check_name(&folder("CON")).is_ok());
+
+        // The same name with an id is another game, and each id is one.
+        let notes = folder("notes");
+        let first = folder_name("notes", Some("1"));
+        assert!(first.starts_with("notes-") && first != notes, "{first}");
+        assert_ne!(first, folder_name("notes", Some("2")));
+        assert_ne!(first, folder_name("other", Some("1")));
+        assert_eq!(first, folder_name("notes", Some("1")));
+        assert!(folder_name(&"x".repeat(500), Some(&"y".repeat(500))).len() < 60);
     }
 
     #[test]

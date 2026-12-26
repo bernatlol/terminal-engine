@@ -121,6 +121,25 @@ fn build_alone(work: &Path, project: &Path) -> PathBuf {
     program
 }
 
+/// A link to a folder. On Windows a junction, which needs no special rights.
+fn link_folder(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).expect("a link");
+    #[cfg(windows)]
+    {
+        let mut mklink = Command::new("cmd");
+        mklink.args(["/C", "mklink", "/J"]).arg(link).arg(target);
+        succeeds(&run(&mut mklink));
+    }
+}
+
+/// The names of the files of a pak, without what `tern build` notes about the game.
+fn packed(pak: &Path) -> Vec<String> {
+    let pak = Pak::open(pak).expect("a pak");
+    let files = pak.files().map(|(name, _)| name.to_string());
+    files.filter(|name| name != te_pak::BUILD_INFO).collect()
+}
+
 /// The names in a folder.
 fn names(folder: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(folder)
@@ -717,14 +736,43 @@ fn a_build_that_cannot_work_says_why() {
         fails(&["build", "twins"], "capital letters");
     }
 
+    // Not one that would give a game that does not play, as an older `tern` would.
+    write(
+        &work,
+        &[("older.exe", b"MZ a tern that knows nothing of games")],
+    );
+    fails(
+        &["build", "fine", "--runtime", "older.exe"],
+        "cannot carry a game",
+    );
+    assert!(!work.join("fine/dist/fine.exe").exists());
+    // This program itself is one that can.
+    succeeds(&tern(
+        &work,
+        &[
+            "build",
+            "fine",
+            "--runtime",
+            env!("CARGO_BIN_EXE_tern"),
+            "--out",
+            "itself",
+        ],
+    ));
+
     // A runtime of another system, or one that is itself a built game: only the runtime is taken.
-    write(&work, &[("windows.exe", b"MZ the runtime")]);
+    let other = concat!(
+        "MZ the runtime\0tern-runtime ",
+        env!("CARGO_PKG_VERSION"),
+        " pak1\0"
+    )
+    .as_bytes();
+    write(&work, &[("windows.exe", other)]);
     succeeds(&tern(
         &work,
         &["build", "fine", "--runtime", "windows.exe", "--out", "w"],
     ));
     let first = std::fs::read(work.join("w/fine.exe")).expect("made");
-    assert!(first.starts_with(b"MZ the runtime"));
+    assert!(first.starts_with(other));
     succeeds(&tern(
         &work,
         &["build", "fine", "--runtime", "w/fine.exe", "--out", "w2"],
@@ -894,6 +942,256 @@ te.run(update)
     }
 }
 
+#[test]
+fn a_link_does_not_bring_in_what_is_left_out() {
+    let work = scratch("links");
+    let project = work.join("project");
+    write(
+        &project,
+        &[
+            (
+                "tern.toml",
+                // Capital letters do not matter in what is left out.
+                b"[project]\nname = \"links\"\n[build]\nexclude = [\"Private/\", \"stuff/secret/\"]\n",
+            ),
+            ("main.tern", b"print(1)\n"),
+            ("private/keys.txt", b"secret"),
+            ("stuff/secret/deep.txt", b"secret"),
+            ("stuff/fine.txt", b"fine"),
+        ],
+    );
+    link_folder(&project.join("private"), &project.join("alias"));
+    link_folder(&project.join("stuff"), &project.join("other"));
+    // A link that goes through a link.
+    link_folder(&project.join("other/secret"), &project.join("twice"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(project.join("private/keys.txt"), project.join("one.txt")).expect("a link");
+        symlink(
+            project.join("other/secret/deep.txt"),
+            project.join("two.txt"),
+        )
+        .expect("a link");
+    }
+
+    let out = succeeds(&tern(&work, &["build", "project"]));
+    assert_eq!(
+        packed(&project.join("dist/links.ternpak")),
+        ["main.tern", "other/fine.txt", "stuff/fine.txt", "tern.toml"],
+        "{out}"
+    );
+    for told in ["alias/", "other/secret/", "twice/"] {
+        let line = format!("{told}  (a link to something left out)");
+        assert!(out.contains(&line), "{line}:\n{out}");
+    }
+}
+
+#[test]
+fn what_looks_private_stays_out() {
+    let work = scratch("private");
+    let project = work.join("project");
+    let key: &[u8] = b"-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n";
+    write(
+        &project,
+        &[
+            ("tern.toml", b"[project]\nname = \"private\"\n"),
+            ("main.tern", b"print(1)\n"),
+            ("id_rsa", b"x"),
+            ("certs/store.p12", b"x"),
+            ("certs/server.pem", key),
+            ("certs/server.key", key),
+            ("certs/deploy", key),
+            (
+                "certs/public.pem",
+                b"-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n",
+            ),
+            ("levels/door.key", b"opens the red door"),
+            ("venv/lib/a.py", b"x"),
+            ("tools/env/pyvenv.cfg", b"home = /usr/bin"),
+            ("tools/env/lib/a.py", b"x"),
+            ("node_modules/left/index.js", b"x"),
+            ("Saves/slot.json", b"1"),
+            ("Logs/tern.log", b"log"),
+            ("Dist/old.txt", b"old"),
+        ],
+    );
+    let out = succeeds(&tern(
+        &work,
+        &["build", "project", "--pak-only", "--out", "built"],
+    ));
+    assert_eq!(
+        packed(&work.join("built/private.ternpak")),
+        [
+            "certs/public.pem",
+            "levels/door.key",
+            "main.tern",
+            "tern.toml"
+        ],
+        "{out}"
+    );
+    for told in [
+        "certs/server.pem  (a private key)",
+        "certs/deploy  (a private key)",
+        "id_rsa  (a private key)",
+        "tools/env/  (a Python environment)",
+        "venv/  (a Python environment)",
+        "node_modules/  (packages of Node.js)",
+        "Saves/  (saved games)",
+        "Logs/  (logs)",
+    ] {
+        assert!(out.contains(told), "{told}:\n{out}");
+    }
+}
+
+#[test]
+fn a_build_writes_over_nothing_but_an_earlier_build() {
+    let work = scratch("over");
+    let project = work.join("project");
+    let refused = |args: &[&str], why: &str| {
+        let output = tern(&work, args);
+        assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+        assert!(said(&output).contains(why), "{why}: {}", said(&output));
+    };
+    let windows = if cfg!(windows) { ".exe" } else { "" };
+    let program = format!("fine{windows}");
+    let not_built = "not something tern build wrote";
+    write(
+        &project,
+        &[
+            ("tern.toml", b"[project]\nname = \"fine\"\n"),
+            ("main.tern", b"print(1)\n"),
+            (&program, b"my notes"),
+        ],
+    );
+    let in_place = ["build", "project", "--out", "project"];
+    refused(&in_place, not_built);
+    let read = |name: &str| std::fs::read(project.join(name)).expect("there");
+    assert_eq!(read(&program), b"my notes");
+    assert!(!project.join("fine.ternpak").exists());
+
+    // A zip of the author's own, under the name of the pak.
+    std::fs::remove_file(project.join(&program)).expect("removed");
+    let mut own = Writer::new(std::io::Cursor::new(Vec::new()));
+    own.add("backup.txt", b"backup").expect("added");
+    let own = own.finish().expect("made").into_inner();
+    write(&project, &[("fine.ternpak", &own)]);
+    refused(&in_place, not_built);
+    assert_eq!(read("fine.ternpak"), own);
+
+    // What an earlier build wrote is written again.
+    std::fs::remove_file(project.join("fine.ternpak")).expect("removed");
+    succeeds(&tern(&work, &in_place));
+    succeeds(&tern(&work, &in_place));
+}
+
+#[test]
+fn the_folder_to_build_into_holds_nothing_of_the_game() {
+    let work = scratch("into");
+    let project = work.join("project");
+    write(
+        &project,
+        &[
+            ("tern.toml", b"[project]\nname = \"into\"\n"),
+            ("main.tern", b"print(1)\n"),
+            ("assets/a.txt", b"a"),
+        ],
+    );
+    link_folder(&project.join("assets"), &project.join("shortcut"));
+    for out in ["project/assets", "project/shortcut"] {
+        let output = tern(&work, &["build", "project", "--out", out]);
+        assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+        assert!(
+            said(&output).contains("is in the folder to build into"),
+            "{}",
+            said(&output)
+        );
+        assert_eq!(names(&project.join("assets")), ["a.txt"]);
+    }
+    // A folder of its own inside the project, and one above it.
+    for out in ["project/build", "project/build", "."] {
+        succeeds(&tern(
+            &work,
+            &["build", "project", "--pak-only", "--out", out],
+        ));
+    }
+    assert_eq!(
+        packed(&work.join("into.ternpak")),
+        ["assets/a.txt", "main.tern", "shortcut/a.txt", "tern.toml"]
+    );
+}
+
+#[test]
+fn a_dist_that_is_a_link_does_not_lead_the_build_outside() {
+    let work = scratch("dist-link");
+    let project = work.join("project");
+    write(&project, &[("main.tern", b"print(1)\n")]);
+    let elsewhere = work.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).expect("a folder");
+    link_folder(&elsewhere, &project.join("dist"));
+    let output = tern(&work, &["build", "project"]);
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    assert!(
+        said(&output).contains("leads outside the project"),
+        "{}",
+        said(&output)
+    );
+    assert_eq!(names(&elsewhere), Vec::<String>::new());
+    // Named on the command line, it is the choice of who builds.
+    succeeds(&tern(
+        &work,
+        &["build", "project", "--pak-only", "--out", "project/dist"],
+    ));
+    assert_eq!(names(&elsewhere), ["project.ternpak"]);
+}
+
+#[test]
+fn games_of_one_name_are_told_apart_by_their_id() {
+    const COUNTS: &str = "import te\nn = te.load('n', 0) + 1\nte.save('n', n)\nprint(n)\n";
+    let work = scratch("ids");
+    // Builds the game `notes` with this id in a folder of its own and plays it once.
+    let play = |folder: &str, id: Option<&str>| -> (String, String) {
+        let mut manifest = String::from("[project]\nname = \"notes\"\n");
+        if let Some(id) = id {
+            manifest.push_str(&format!("id = \"{id}\"\n"));
+        }
+        let project = work.join(folder);
+        write(
+            &project,
+            &[
+                ("tern.toml", manifest.as_bytes()),
+                ("main.tern", COUNTS.as_bytes()),
+            ],
+        );
+        let output = tern(&work, &["build", folder, "--pak-only"]);
+        succeeds(&output);
+        let warned = String::from_utf8_lossy(&output.stderr).into_owned();
+        let pak = format!("{folder}/dist/notes.ternpak");
+        let played = succeeds(&tern(&work, &["run", "--headless", &pak]));
+        (played, warned)
+    };
+    let (played, warned) = play("first", Some("aaaa"));
+    assert_eq!((played.as_str(), warned.as_str()), ("1\n", ""));
+    // Another game of the same name starts with nothing.
+    assert_eq!(play("second", Some("bbbb")).0, "1\n");
+    // A new version of the first, built somewhere else, goes on.
+    assert_eq!(play("moved/first", Some("aaaa")).0, "2\n");
+
+    // Without an id it is the name that counts, and the build says so and what to add.
+    let (played, warned) = play("plain", None);
+    assert_eq!(played, "1\n");
+    let line = warned
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("id = \""))
+        .unwrap_or_else(|| panic!("no line to add: {warned}"));
+    let id = line.strip_suffix('"').expect("quoted");
+    assert!(
+        id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit()),
+        "{id}"
+    );
+    assert_eq!(play("plain-too", None).0, "2\n");
+}
+
 /// A double click in a file manager of Linux gives a program no terminal: the game opens one.
 #[cfg(target_os = "linux")]
 #[test]
@@ -936,6 +1234,44 @@ fn a_game_started_without_a_terminal_opens_one() {
     }
     let asked = std::fs::read_to_string(&asked).expect("read");
     assert_eq!(asked, format!("1 -e {} level two\n", program.display()));
+
+    // Output that was sent to a file stays there, without input too.
+    let log = work.join("output.txt");
+    let file = std::fs::File::create(&log).expect("a file");
+    succeeds(&run(command(&program, &work, &work)
+        .env("DISPLAY", ":0")
+        .env("PATH", &bin)
+        .stdin(Stdio::null())
+        .stdout(file)));
+    assert_eq!(std::fs::read_to_string(&log).expect("read"), "played\n");
+
+    // A desktop may send what all it starts says, errors too, to its log, which has lines
+    // already: a double click there still opens a terminal.
+    let asked = work.join("asked");
+    std::fs::remove_file(&asked).expect("removed");
+    let log = work.join("session-errors");
+    std::fs::write(&log, "the session started\n").expect("written");
+    let file = std::fs::File::options()
+        .append(true)
+        .open(&log)
+        .expect("opened");
+    let mut clicked = command(&program, &work, &work);
+    clicked
+        .env("DISPLAY", ":0")
+        .env("PATH", &bin)
+        .stdin(Stdio::null())
+        .stdout(file.try_clone().expect("shared"))
+        .stderr(file);
+    let status = clicked.status().expect("run");
+    assert!(status.success());
+    let start = Instant::now();
+    while !asked.exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "no terminal was asked for"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 
     // With input from a pipe, a script is running it: it plays where it is.
     let output = run(command(&program, &work, &work)
