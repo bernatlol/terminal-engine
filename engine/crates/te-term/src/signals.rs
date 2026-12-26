@@ -96,6 +96,19 @@ static SHARED_INPUT: AtomicI32 = AtomicI32::new(-1);
 /// The modes it had before raw mode, for [`restore_modes`].
 static MODES: AtomicPtr<libc::termios> = AtomicPtr::new(std::ptr::null_mut());
 
+/// What else has to be done before a signal ends the program.
+static BEFORE_END: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
+
+/// See [`crate::on_ending_signal`].
+pub(crate) fn before_end(hook: fn()) -> io::Result<()> {
+    install()?;
+    let mut hooks = BEFORE_END.lock().unwrap_or_else(|e| e.into_inner());
+    if !hooks.iter().any(|&other| std::ptr::fn_addr_eq(other, hook)) {
+        hooks.push(hook);
+    }
+    Ok(())
+}
+
 /// Installs everything, the first time it is called. Signal handlers belong to the whole program and
 /// stay for as long as it runs; while the terminal is not in engine mode they only do the default action.
 pub(crate) fn install() -> io::Result<()> {
@@ -684,6 +697,9 @@ fn end(signal: i32) {
         restore_in_time();
     }
     tracing::info!("ending on signal {signal}");
+    for hook in BEFORE_END.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        hook();
+    }
     by_default(signal, || {
         mask(libc::SIG_UNBLOCK, signal);
         // SAFETY: no pointers.

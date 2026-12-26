@@ -1,4 +1,5 @@
-//! `tern web`: the light browser in the terminal, or a page rendered to files.
+//! `tern web`: the light browser in the terminal, or a page rendered to files. With `--full` it is the
+//! browser of `web_full.rs`.
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -25,47 +26,67 @@ const DEADLINE: Duration = Duration::from_secs(60);
 /// Arguments of `tern web`.
 #[derive(clap::Args)]
 pub struct WebArgs {
-    /// Address, file or words to search [default: the start page]
-    url: Option<String>,
-    /// Show only the main text of pages, without their styles
+    /// Address, file or words to search [default: the start page, or with --full an empty one]
+    pub(crate) url: Option<String>,
+    /// Use Edge, Chrome or Chromium without a window: pages run their scripts and play videos. It can
+    /// reach the local network, and keeps nothing: each run has an empty profile
     #[arg(long)]
+    pub(crate) full: bool,
+    /// The browser for --full, as the full path of its program [default: the one installed]
+    #[arg(long, value_name = "PATH", requires = "full")]
+    pub(crate) browser: Option<PathBuf>,
+    /// With --full, silence the pages
+    #[arg(long, requires = "full")]
+    pub(crate) mute: bool,
+    /// With --full and a page drawn with characters, do not write its words over the picture
+    #[arg(long, requires = "full")]
+    pub(crate) no_sharp_text: bool,
+    /// Show only the main text of pages, without their styles
+    #[arg(long, conflicts_with = "full")]
     reader: bool,
     /// Characters pictures are drawn with: ascii, half, quadrant, sextant, braille, octant or mosaic
-    #[arg(long, value_parser = parse_mode, default_value = "mosaic")]
-    mode: Mode,
+    /// [default: mosaic]. With --full also pixel, a real picture, which is the default where the
+    /// terminal can show one
+    #[arg(long, value_parser = parse_mode)]
+    pub(crate) mode: Option<Mode>,
     /// Colors: truecolor, 256, 16 or mono [default: what the terminal supports]
     #[arg(long, value_parser = parse_colors)]
-    colors: Option<ColorDepth>,
+    pub(crate) colors: Option<ColorDepth>,
     /// Do not load pictures
-    #[arg(long)]
+    #[arg(long, conflicts_with = "full")]
     no_images: bool,
     /// Keep nothing: no history, bookmarks or cookies are read or written
     #[arg(long)]
     private: bool,
     /// Save what would be shown as a PNG picture, without using the terminal
     #[arg(long, value_name = "FILE")]
-    snapshot: Option<PathBuf>,
+    pub(crate) snapshot: Option<PathBuf>,
     /// Save the characters (no colors) to a text file, without using the terminal
     #[arg(long, value_name = "FILE")]
-    text: Option<PathBuf>,
+    pub(crate) text: Option<PathBuf>,
     /// Save the screen as colored text (ANSI), without using the terminal
     #[arg(long, value_name = "FILE")]
-    ansi: Option<PathBuf>,
+    pub(crate) ansi: Option<PathBuf>,
     /// Size in cells for --snapshot, --text and --ansi
     #[arg(long, value_name = "COLSxROWS", value_parser = parse_size, default_value = "120x40")]
-    size: (u16, u16),
+    pub(crate) size: (u16, u16),
     /// Rows of the page to skip, for --snapshot, --text and --ansi
-    #[arg(long, value_name = "ROWS", default_value_t = 0)]
+    #[arg(
+        long,
+        value_name = "ROWS",
+        default_value_t = 0,
+        conflicts_with = "full"
+    )]
     scroll: u32,
 }
 
 fn parse_mode(text: &str) -> Result<Mode, String> {
-    Mode::from_name(text)
-        .filter(|&mode| mode != Mode::Pixel)
-        .ok_or_else(|| {
-            let names: Vec<&str> = Mode::ALL.iter().map(|m| m.name()).collect();
-            format!("choose one of {}", names.join(", "))
-        })
+    Mode::from_name(text).ok_or_else(mode_names)
+}
+
+fn mode_names() -> String {
+    let names: Vec<&str> = Mode::ALL.iter().map(|m| m.name()).collect();
+    format!("choose one of {}", names.join(", "))
 }
 
 /// Where bookmarks, history and cookies are kept: `~/.tern/web`.
@@ -159,7 +180,7 @@ impl App for Web {
 }
 
 /// An error message for the terminal: nothing in it can move the cursor.
-fn report(message: &str) {
+pub(crate) fn report(message: &str) {
     let clean: String = message
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -169,6 +190,10 @@ fn report(message: &str) {
 }
 
 fn show(args: &WebArgs) -> io::Result<ExitCode> {
+    if args.mode == Some(Mode::Pixel) {
+        report(&format!("pixel is only for --full: {}", mode_names()));
+        return Ok(ExitCode::FAILURE);
+    }
     let outputs = Outputs {
         snapshot: args.snapshot.as_deref(),
         text: args.text.as_deref(),
@@ -189,7 +214,7 @@ fn show(args: &WebArgs) -> io::Result<ExitCode> {
     let mut browser = Browser::new(Config {
         depth: args.colors.unwrap_or_else(|| default_colors(&caps)),
         images: !args.no_images,
-        mode: args.mode,
+        mode: args.mode.unwrap_or(Mode::Mosaic),
         sextants: has_sextants(&caps),
         octants: caps.glyphs.octants == Some(true),
         data_dir: keeps.then(data_dir).flatten(),
@@ -238,7 +263,12 @@ fn show(args: &WebArgs) -> io::Result<ExitCode> {
 
 /// Runs the command.
 pub fn run_web(args: &WebArgs) -> ExitCode {
-    match show(args) {
+    let shown = if args.full {
+        crate::web_full::show(args)
+    } else {
+        show(args)
+    };
+    match shown {
         Ok(code) => code,
         Err(e) => {
             report(&e.to_string());

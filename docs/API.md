@@ -355,7 +355,8 @@ Esc closes a dialog (its `visible` becomes `false`), which takes all input while
   `te.net.Server(port)` / `te.net.Client(host, port)` for multiplayer, and nodes with
   `replicated = ["position", "health"]`.
 - `te.web.open(url, full=False)` opens the browser full screen; `ui.WebView(url)` embeds it
-  in an interface. How the light browser behaves, alone and embedded, is in ADR 015.
+  in an interface. How the light browser behaves, alone and embedded, is in ADR 015. The full browser
+  (`full=True`) is not reachable from scripts yet, only as `tern web --full` (ADR 023).
 - `te.media.Video(path)` → `.play()`, `.pause()`, `.seek(s)`, `.width`, `.height`, `.playing`,
   `.position`, `.duration`, `.ended`, drawable with `te.image(video, ...)` (ADR 020).
 

@@ -23,6 +23,9 @@ one day to the next.
   keeps sound and picture together. Videos need `ffmpeg`; WAV, OGG, MP3 and FLAC do not. Tern has
   `te.media.Video`, which says where it is and when it ends, and there is a music player written in Tern
   (`play\Music player.bat`). `tern view` also moves animated PNGs.
+- **A full web browser.** `tern web --full` (or `play\Full web browser.bat`) shows Edge or Chrome inside the
+  terminal: sites with JavaScript and videos, with clicks, typing, tabs and an address bar, with a
+  profile of its own that is deleted afterwards.
 - **A light web browser.** `tern web` (or `play\Web browser.bat`) reads web pages in the terminal: links
   you choose by number, forms, pictures, tabs, history, bookmarks, find and a reader mode, with no
   JavaScript. Programs written in Rust can put it inside their menus.
