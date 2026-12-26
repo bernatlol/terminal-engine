@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use te_api::project::{MANIFEST as PROJECT_FILE, Project};
 
 use crate::build::size;
-use crate::git::{Entry, Git, STOPPED, Want};
+use crate::git::{Entry, Git, STOPPED, Want, ending, stop_asked};
 use crate::script;
 
 /// The file of a package that names it.
@@ -690,7 +690,7 @@ fn stage(git: &Git, packages: &Path, package: &Package) -> Result<Staged, String
     let mut objects = git.objects()?;
     let mut hashes = BTreeMap::new();
     for (path, id, len) in &package.files.taken {
-        if script::take_ctrl_c() {
+        if stop_asked() {
             return Err(STOPPED.to_string());
         }
         let bytes = objects.read(id, *len)?;
@@ -1021,12 +1021,16 @@ fn exit(done: Result<(), String>) -> ExitCode {
 
 pub fn run_add(args: &AddArgs) -> ExitCode {
     script::catch_ctrl_c();
-    exit(
+    ending::catch();
+    let code = exit(
         project(args.project.as_deref()).and_then(|project| match &args.url {
             Some(url) => add(&project, url, args.reference.as_deref()),
             None => restore(&project),
         }),
-    )
+    );
+    // All that was made for the command is gone by now.
+    ending::as_asked();
+    code
 }
 
 pub fn run_remove(args: &RemoveArgs) -> ExitCode {

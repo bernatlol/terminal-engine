@@ -74,6 +74,70 @@ fn runnable(file: &Path) -> bool {
     file.is_file()
 }
 
+/// Whether the user asked for `tern` to stop: Ctrl+C, or on Unix a signal that would end it.
+pub fn stop_asked() -> bool {
+    // Ctrl+C is taken either way, so that it does not stop something later.
+    script::take_ctrl_c() | (ending::signal().is_some())
+}
+
+/// Unix: what ends a program that has not asked for it. Git and ssh are in a group of their own,
+/// which the signals of the terminal do not reach: they are to be ended, and the temporary folder
+/// removed, before `tern` goes.
+pub mod ending {
+    #[cfg(unix)]
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    #[cfg(unix)]
+    static SIGNAL: AtomicI32 = AtomicI32::new(0);
+
+    #[cfg(unix)]
+    extern "C" fn note(signal: libc::c_int) {
+        SIGNAL.store(signal, Ordering::SeqCst);
+    }
+
+    /// Takes note of SIGTERM, SIGHUP and SIGQUIT, instead of ending at once. One that is ignored,
+    /// as `nohup` leaves SIGHUP, stays so.
+    pub fn catch() {
+        #[cfg(unix)]
+        for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT] {
+            // SAFETY: the structures are zeroed, which is an empty mask and no flags, and then
+            // filled in; the handler only stores an atomic, which a handler may.
+            unsafe {
+                let mut was: libc::sigaction = std::mem::zeroed();
+                if libc::sigaction(signal, std::ptr::null(), &mut was) != 0
+                    || was.sa_sigaction != libc::SIG_DFL
+                {
+                    continue;
+                }
+                let mut action: libc::sigaction = std::mem::zeroed();
+                action.sa_sigaction = note as extern "C" fn(libc::c_int) as libc::sighandler_t;
+                action.sa_flags = libc::SA_RESTART;
+                libc::sigaction(signal, &action, std::ptr::null_mut());
+            }
+        }
+    }
+
+    /// The signal that arrived.
+    pub fn signal() -> Option<i32> {
+        #[cfg(unix)]
+        return Some(SIGNAL.load(Ordering::SeqCst)).filter(|&signal| signal != 0);
+        #[cfg(not(unix))]
+        None
+    }
+
+    /// Ends the program as the signal that arrived would have, so that who started it sees that.
+    pub fn as_asked() {
+        #[cfg(unix)]
+        if let Some(signal) = signal() {
+            // SAFETY: the default action is set, and the signal is one that can be raised.
+            unsafe {
+                libc::signal(signal, libc::SIG_DFL);
+                libc::raise(signal);
+            }
+        }
+    }
+}
+
 /// A folder of its own for one command, removed when it is done.
 struct Work(PathBuf);
 
@@ -481,7 +545,7 @@ fn bounded(mut command: Command, bounds: &Bounds) -> Result<Done, String> {
         if too_much.try_recv().is_ok() {
             return Err(stop(TOO_MUCH_OUTPUT, &mut child));
         }
-        if script::take_ctrl_c() {
+        if stop_asked() {
             return Err(stop(STOPPED, &mut child));
         }
         if start.elapsed() > bounds.longest {

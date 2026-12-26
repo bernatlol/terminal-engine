@@ -224,7 +224,11 @@ fn why_left_out(
     packages: &BTreeSet<String>,
 ) -> Option<&'static str> {
     if installed(name, packages) {
-        if name.rsplit('/').next().is_some_and(|last| last.starts_with('.')) {
+        if name
+            .rsplit('/')
+            .next()
+            .is_some_and(|last| last.starts_with('.'))
+        {
             return Some("hidden");
         }
         let excluded = exclude.iter().any(|p| excluded(p, name, is_dir));

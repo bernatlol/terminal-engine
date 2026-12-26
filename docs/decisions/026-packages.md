@@ -116,7 +116,8 @@ The whole package is refused, and nothing written, for: a symbolic link; a submo
 or space, one with characters that are not seen; a `.git` (or `git~1`) anywhere; two names that differ at most
 in capital letters; more than 30 folders deep, more than 2000 files, a file over 16 MB or more than 64 MB in
 all; or more than 128 MB to download. A tree made to expand without end is stopped by these counts and by
-time limits, and git is ended with the programs it started.
+time limits, and git is ended with the programs it started. Ctrl+C ends it so, and on Unix SIGTERM, SIGHUP
+(a closed terminal) and SIGQUIT do too, and the temporary folder is removed; SIGKILL leaves both behind.
 
 Left out, and said: hidden files and folders, and any `tern.toml` or `tern.lock`.
 

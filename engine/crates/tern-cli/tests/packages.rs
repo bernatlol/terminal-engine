@@ -847,6 +847,70 @@ fn the_prompt_checks_the_packages_of_its_project_and_says_that_it_limits_nothing
     fails(&prompt(&project), "not what tern.lock says");
 }
 
+/// Git and ssh are in a group of their own, which a signal of the terminal does not reach.
+#[cfg(unix)]
+#[test]
+fn a_signal_that_ends_tern_add_ends_git_and_removes_what_it_made() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::time::{Duration, Instant};
+
+    let world = World::new("signal");
+    // A server that never answers.
+    let ssh = "#!/bin/sh\necho $$ > \"$TERN_TEST_REPOS/pid\"\nexec sleep 600\n";
+    write(&world.0, &[("ssh.sh", ssh)]);
+    let project = world.project("game", "", "");
+    let temporary = world.0.join("tmp");
+    std::fs::create_dir(&temporary).expect("a folder");
+    let patience = Instant::now() + Duration::from_secs(120);
+    let wait = |what: &str| {
+        assert!(Instant::now() < patience, "{what} did not happen");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    for (name, number) in [("TERM", 15), ("HUP", 1), ("QUIT", 3)] {
+        let _ = std::fs::remove_file(world.repo_path("pid"));
+        let mut child = world
+            .command(env!("CARGO_BIN_EXE_tern"), &project)
+            .env("TMPDIR", &temporary)
+            .args(["add", &url("p.git")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("tern runs");
+        let server = loop {
+            let pid = std::fs::read_to_string(world.repo_path("pid")).unwrap_or_default();
+            if pid.ends_with('\n') {
+                break pid.trim().to_string();
+            }
+            wait("asking the server");
+        };
+        assert!(!names(&temporary).is_empty());
+        let mut kill = Command::new("kill");
+        kill.args([format!("-{name}"), child.id().to_string()]);
+        succeeds(&kill.output().expect("kill runs"));
+        let status = loop {
+            if let Some(status) = child.try_wait().expect("waited") {
+                break status;
+            }
+            wait("the end of tern");
+        };
+        assert_eq!(status.signal(), Some(number), "{name}: {status}");
+        // Ended, if not yet taken in by the system.
+        loop {
+            let mut ps = Command::new("ps");
+            let state = ps
+                .args(["-o", "stat=", "-p", &server])
+                .output()
+                .expect("ps");
+            let state = String::from_utf8_lossy(&state.stdout).trim().to_string();
+            if state.is_empty() || state.starts_with('Z') {
+                break;
+            }
+            wait("the end of ssh");
+        }
+        assert_eq!(names(&temporary), Vec::<String>::new(), "{name}");
+    }
+}
+
 #[test]
 fn a_built_game_carries_its_packages() {
     let world = World::new("build");
