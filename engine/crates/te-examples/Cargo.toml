@@ -32,6 +32,7 @@ path = "../../../examples/rust/square/main.rs"
 [[example]]
 name = "cube"
 path = "../../../examples/rust/cube/main.rs"
+test = true
 
 [[example]]
 name = "walk"

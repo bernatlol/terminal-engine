@@ -180,12 +180,17 @@ impl Game for Cube {
             fg: Color::Rgb(255, 255, 255),
             ..Style::default()
         };
-        screen.text(
-            1,
-            0,
-            "Drag or arrow keys turn · wheel zoom · Space pause · F wireframe · 1-8 mode · Q quit",
-            style,
-        );
+        const KEYS: &str =
+            "Drag or arrow keys turn · wheel zoom · Space pause · F wireframe · 1-8 mode · Q quit";
+        const FEW_KEYS: &str =
+            "Drag or arrows turn · wheel zoom · Space pause · F wires · 1-8 mode · Q quit";
+        // What would be cut off at the right edge is how to quit.
+        let keys = if usize::from(screen.cols()) > KEYS.chars().count() {
+            KEYS
+        } else {
+            FEW_KEYS
+        };
+        screen.text(1, 0, keys, style);
         let row = screen.rows().saturating_sub(1);
         screen.text(
             1,
@@ -334,5 +339,25 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn how_to_quit_is_written_in_80_columns() {
+        let mut backend = HeadlessBackend::new(80, 24);
+        let options = GameOptions {
+            max_frames: Some(2),
+            ..GameOptions::default()
+        };
+        run_game(&mut backend, &mut Cube::new(Mode::Half), options).expect("it runs");
+        let top: String = backend.screen().cells()[..80]
+            .iter()
+            .map(|c| c.ch)
+            .collect();
+        assert!(top.contains("Q quit"), "{top:?}");
     }
 }
