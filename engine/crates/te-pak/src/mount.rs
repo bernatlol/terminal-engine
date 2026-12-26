@@ -459,6 +459,8 @@ mod tests {
             game.list(&root.join("data")).unwrap(),
             ["new.txt", "scores.txt"]
         );
+        // Windows removes no file that is open.
+        drop(game);
         fs::remove_dir_all(base).unwrap();
     }
 }

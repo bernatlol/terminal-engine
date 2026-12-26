@@ -391,12 +391,28 @@ folder (always allowed).
 - The files of the project are inside the program. Names that are relative, in `te` and in `open` and `os`,
   are of the game folder, `~/.tern/games/NAME-HASH/`, which is where the game writes: what it has written
   there wins over what it shipped with. Code is only ever run from inside the program.
+- `HASH` is made from the name and the `id` of the game (below). Saves and written files stay across new
+  versions and moves of the program as long as both do.
 - A file that the game shipped with cannot be removed or renamed (`OSError`).
 - `[permissions]` apply as under `tern run`, also without a `tern.toml`. A place of `files` that climbs out of
   the project with `..` is left out.
 - `sys.argv[0]` is the program, and reload on save is off.
 
-`[build]` in `tern.toml` says what to leave out: `exclude = ["*.psd", "drafts/"]`.
+In `tern.toml`:
+
+```toml
+[project]
+name = "notes"
+id = "5e0c2a9f7b1d4c63a8e4f10b9d27c6a5"
+
+[build]
+exclude = ["*.psd", "drafts/"]
+```
+
+`id` is any text that is not empty; `tern new` writes one drawn at random. It keeps the folder and the saves of
+your game apart from those of another game of the same name. It does not protect them from a game that is
+made to take them: whoever has your game can read its `id`, and nothing is signed. Without an `id` the name
+alone counts, and `tern build` warns. `exclude` says what to leave out of the build.
 
 ## 13. Debugging
 

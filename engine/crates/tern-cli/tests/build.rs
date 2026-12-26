@@ -121,16 +121,24 @@ fn build_alone(work: &Path, project: &Path) -> PathBuf {
     program
 }
 
-/// A link to a folder. On Windows a junction, which needs no special rights.
-fn link_folder(target: &Path, link: &Path) {
+/// A link to a folder. On Windows a junction, which needs no special rights. `false` where the
+/// system says it made one and there is none, as under Wine: then the test has nothing to try.
+fn link_folder(target: &Path, link: &Path) -> bool {
     #[cfg(unix)]
     std::os::unix::fs::symlink(target, link).expect("a link");
     #[cfg(windows)]
     {
+        // `mklink` takes no `/` between folders.
+        let [target, link] = [target, link].map(|path| path.components().collect::<PathBuf>());
         let mut mklink = Command::new("cmd");
-        mklink.args(["/C", "mklink", "/J"]).arg(link).arg(target);
+        mklink.args(["/C", "mklink", "/J"]).arg(&link).arg(&target);
         succeeds(&run(&mut mklink));
     }
+    let made = std::fs::symlink_metadata(link).is_ok();
+    if !made {
+        eprintln!("skipped: this system makes no junctions");
+    }
+    made
 }
 
 /// The names of the files of a pak, without what `tern build` notes about the game.
@@ -960,7 +968,9 @@ fn a_link_does_not_bring_in_what_is_left_out() {
             ("stuff/fine.txt", b"fine"),
         ],
     );
-    link_folder(&project.join("private"), &project.join("alias"));
+    if !link_folder(&project.join("private"), &project.join("alias")) {
+        return;
+    }
     link_folder(&project.join("stuff"), &project.join("other"));
     // A link that goes through a link.
     link_folder(&project.join("other/secret"), &project.join("twice"));
@@ -1097,8 +1107,11 @@ fn the_folder_to_build_into_holds_nothing_of_the_game() {
             ("assets/a.txt", b"a"),
         ],
     );
-    link_folder(&project.join("assets"), &project.join("shortcut"));
-    for out in ["project/assets", "project/shortcut"] {
+    let mut outs = vec!["project/assets"];
+    if link_folder(&project.join("assets"), &project.join("shortcut")) {
+        outs.push("project/shortcut");
+    }
+    for out in outs {
         let output = tern(&work, &["build", "project", "--out", out]);
         assert_eq!(output.status.code(), Some(1), "{}", said(&output));
         assert!(
@@ -1115,10 +1128,11 @@ fn the_folder_to_build_into_holds_nothing_of_the_game() {
             &["build", "project", "--pak-only", "--out", out],
         ));
     }
-    assert_eq!(
-        packed(&work.join("into.ternpak")),
-        ["assets/a.txt", "main.tern", "shortcut/a.txt", "tern.toml"]
-    );
+    let mut expected = vec!["assets/a.txt", "main.tern", "tern.toml"];
+    if project.join("shortcut").exists() {
+        expected.insert(2, "shortcut/a.txt");
+    }
+    assert_eq!(packed(&work.join("into.ternpak")), expected);
 }
 
 #[test]
@@ -1128,7 +1142,9 @@ fn a_dist_that_is_a_link_does_not_lead_the_build_outside() {
     write(&project, &[("main.tern", b"print(1)\n")]);
     let elsewhere = work.join("elsewhere");
     std::fs::create_dir_all(&elsewhere).expect("a folder");
-    link_folder(&elsewhere, &project.join("dist"));
+    if !link_folder(&elsewhere, &project.join("dist")) {
+        return;
+    }
     let output = tern(&work, &["build", "project"]);
     assert_eq!(output.status.code(), Some(1), "{}", said(&output));
     assert!(

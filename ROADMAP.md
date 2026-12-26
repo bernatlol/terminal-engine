@@ -39,7 +39,7 @@ These work and pass the automated tests, but are not complete or have not been t
   list, and pong, snake, breakout, a ghost maze, a spinning cube, a picture viewer, a platformer, a
   first-person shooter, a game with an options menu and a notes app in `examples/tern/`.
 - **Standalone builds**: `tern build` makes a `.ternpak` and a single program of a Tern game, which runs
-  copied alone into an empty folder with nothing installed
+  copied alone into an empty folder with no `tern` installed
   ([ADR 025](docs/decisions/025-standalone-builds.md)). Tried on Linux; not yet by hand on Windows.
 - **Light web browser**: `tern web`, and the web view of the widgets from Rust. Pages with their text, links,
   tables, forms and pictures; tabs, history, bookmarks, find and a reader mode. No JavaScript, no downloads or

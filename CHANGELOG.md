@@ -10,9 +10,11 @@ one day to the next.
   `--headless --snapshot out` runs it without a terminal and writes what it would show. Scripts have the 2D
   nodes, tile maps, physics and the widgets of `te.ui` too.
 - **Hand your game to anyone.** `tern build my-game` makes one program that is the whole game: it runs from
-  an empty folder with nothing installed, reads its pictures, sounds, models and scripts from inside itself,
+  an empty folder with no `tern` installed, reads its pictures, sounds, models and scripts from inside itself,
   writes only in a folder of its own and asks before it touches anything else. It also makes a `.ternpak`,
-  which `tern run` plays.
+  which `tern run` plays. A Windows game needs nothing installed; a Linux one needs the glibc of the system
+  `tern` was built on or a newer one, `libasound.so.2` and `libudev.so.1`. `tern new` gives each project an
+  `id`, which keeps its saves apart from those of another game of the same name.
 - **Reload on save.** Edit a game while it runs: the new code and the new values apply when you save, and the
   score, the positions and the rest of the game stay. A mistake shows on screen until you save it right.
   3D models are loaded again when their files change.
