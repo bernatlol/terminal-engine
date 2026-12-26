@@ -53,6 +53,9 @@ impl App for Program {
     }
 
     fn frame(&mut self, grid: &mut CellGrid, info: &FrameInfo) -> Control {
+        if self.scenario == "twice" && info.frame % 5 == 4 {
+            println!("TICK;");
+        }
         if ["busy", "abort-busy"].contains(&self.scenario.as_str()) {
             for y in 0..grid.rows() {
                 for x in 0..grid.cols() {
@@ -280,6 +283,11 @@ fn program_in_the_terminal() {
         }
         run(&mut backend, &mut program, options)
     })();
+    // The program gets its standard input back as it was.
+    // SAFETY: no pointers.
+    if unsafe { libc::fcntl(libc::STDIN_FILENO, libc::F_GETFL) } & libc::O_NONBLOCK != 0 {
+        println!("INPUT-LEFT-NOT-BLOCKING");
+    }
     match played {
         Ok(_) => println!("DONE"),
         Err(e) => {
@@ -753,6 +761,23 @@ impl Pty {
         }
     }
 
+    /// Waits until the program has taken all that was typed.
+    fn wait_until_read(&self) {
+        let start = Instant::now();
+        loop {
+            let mut waiting: libc::c_int = 0;
+            // SAFETY: a valid descriptor and place for the answer.
+            let asked =
+                unsafe { libc::ioctl(self.slave.as_raw_fd(), libc::FIONREAD, &mut waiting) };
+            assert_eq!(asked, 0, "{}", std::io::Error::last_os_error());
+            if waiting == 0 {
+                return;
+            }
+            assert!(start.elapsed() < PATIENCE, "the input is not read");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn type_bytes(&self, bytes: &[u8]) {
         let mut master: &File = self.master.as_ref().unwrap();
         master.write_all(bytes).unwrap();
@@ -1001,6 +1026,46 @@ fn a_paste_is_not_typing() {
     pty.wait_for("PASTED \"a\\tq\\nb\";");
     pty.type_bytes(b"q");
     pty.wait_exit_code(0);
+    pty.assert_restored();
+}
+
+/// A paste whose end has not arrived holds nothing up: the program goes on drawing, and gets it whole when
+/// the end comes. The second backend of the program, to see that it can be done again.
+#[test]
+fn a_paste_on_its_way_stops_nothing() {
+    let mut pty = start("twice");
+    pty.wait_until_playing();
+    pty.wait_for("TICK;");
+    let shared = pty.flags();
+    assert_eq!(
+        shared & libc::O_NONBLOCK,
+        0,
+        "the shell's input was changed"
+    );
+    // With a Ctrl+C in it, which is part of what is pasted.
+    pty.type_bytes(b"\x1b[200~abc\x03");
+    pty.wait_until_read();
+    let ticks = count(&pty.output(), b"TICK;");
+    pty.wait_for_times("TICK;", ticks + 3);
+    assert!(!pty.text().contains("PASTED"), "{:?}", pty.text());
+    pty.type_bytes(b"def\x1b[201~");
+    pty.wait_for("PASTED \"abc\\u{3}def\";");
+    pty.type_bytes(b"q");
+    pty.wait_exit_code(0);
+    pty.assert_restored();
+    assert_eq!(pty.flags(), shared);
+    assert!(!pty.text().contains("INPUT-LEFT-NOT-BLOCKING"));
+}
+
+/// Without the end of a paste the keys are lost, but the program can still be ended.
+#[test]
+fn a_signal_ends_a_program_in_the_middle_of_a_paste() {
+    let mut pty = start("wait");
+    pty.wait_until_playing();
+    pty.type_bytes(b"\x1b[200~abc");
+    pty.wait_until_read();
+    pty.signal(libc::SIGINT);
+    pty.wait_killed_by(libc::SIGINT);
     pty.assert_restored();
 }
 

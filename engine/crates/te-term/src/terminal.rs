@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use crossterm::cursor::Hide;
 #[cfg(not(unix))]
 use crossterm::cursor::Show;
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use crossterm::event::EnableBracketedPaste;
 use crossterm::event::{
     self, EnableFocusChange, EnableMouseCapture, Event as CtEvent, KeyCode, KeyEventKind,
@@ -287,9 +287,12 @@ fn enter_screen(out: &mut impl Write) -> io::Result<()> {
 fn enable_reports(mouse: bool) {
     let mut out = io::stdout();
     let _ = execute!(out, EnableFocusChange);
-    // Not on Windows, where the console input is read record by record.
-    #[cfg(unix)]
-    let _ = execute!(out, EnableBracketedPaste);
+    // Not on Windows, where the console input is read record by record. And only if reading the input does
+    // not block, or a paste on its way would stop the whole program.
+    #[cfg(target_os = "linux")]
+    if signals::unblock_input() {
+        let _ = execute!(out, EnableBracketedPaste);
+    }
     if mouse && execute!(out, EnableMouseCapture).is_ok() {
         MOUSE_CAPTURED.store(true, Ordering::SeqCst);
     }
@@ -454,7 +457,10 @@ pub(crate) fn restore() {
     let mut out = io::stdout().lock();
     leave(&mut out, OFF);
     #[cfg(unix)]
-    signals::disengage();
+    {
+        signals::give_back_input();
+        signals::disengage();
+    }
 }
 
 /// Unix: gives the terminal back before the program stops, to be set up again by [`resume`]. `false` if

@@ -71,6 +71,9 @@ projects.
   long steps.
 - On Windows, text pasted into a program arrives as typed keys: a Tab in it moves between widgets and a line
   break sends a text field.
+- On Linux, what is typed while a paste is still arriving is part of the paste. If its end never arrives, the
+  keys are not acted on any more, Ctrl+C among them: the program goes on running, and closing the terminal or
+  `kill` ends it.
 - Videos, and sounds other than WAV, OGG Vorbis, MP3 and FLAC, need `ffmpeg` installed and on the `PATH`.
   Without it a faster speed also raises the tone.
 - Seeking in MPEG and OGG videos takes a moment, and shows a wrong picture for a while in the rare file whose

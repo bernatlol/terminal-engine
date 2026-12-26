@@ -59,6 +59,14 @@ stopped taking output.
   left as it is. A forked copy of the program gets the default actions back and does not restore the terminal, not
   even on a panic.
 
+- While the engine screen is on, on Linux, standard input is an open file of the program's own of the same
+  terminal, which does not block (`/proc/self/fd/0`, put in the place of descriptor 0 and taken out again with the
+  screen). Pasted text is asked for apart from typing (bracketed paste), and `crossterm` reads until it has a whole
+  event: from an input that blocks, a paste still on its way, or one whose end is lost, stopped the whole program,
+  which then did not even see a SIGINT that the host handles. Where this cannot be done (standard input is not a
+  terminal, or cannot be opened again, and on other Unix systems) pastes are not asked for and arrive as keys.
+  `crossterm` cannot be told to give up on a paste, so without its end the keys stay lost.
+
 Handling the signals in the main loop was rejected: a game stuck in `update` could then not be ended at all.
 
 ## Consequences

@@ -87,6 +87,12 @@ static SUSPEND_TICKET: AtomicU64 = AtomicU64::new(0);
 static OUTPUT: AtomicI32 = AtomicI32::new(-1);
 /// The terminal whose modes are changed (standard input, or else `/dev/tty`). -1 = none.
 static TTY: AtomicI32 = AtomicI32::new(-1);
+/// Our own open file of the terminal that standard input is on, which does not block. It stays open for as
+/// long as the program runs, as crossterm goes on watching it. -1 = none yet.
+#[cfg(target_os = "linux")]
+static OWN_INPUT: AtomicI32 = AtomicI32::new(-1);
+/// Standard input as it was, while our own stands in its place. -1 = it does not.
+static SHARED_INPUT: AtomicI32 = AtomicI32::new(-1);
 /// The modes it had before raw mode, for [`restore_modes`].
 static MODES: AtomicPtr<libc::termios> = AtomicPtr::new(std::ptr::null_mut());
 
@@ -404,6 +410,76 @@ pub(crate) fn open_output() {
     }
 }
 
+/// Puts in the place of standard input an open file of our own of the same terminal, which does not block.
+/// crossterm reads until it has a whole event, and a paste is one: from an input that blocks, the whole
+/// program would wait for the end of a paste that is still on its way. Making the standard input itself
+/// not block would change it for the shell and, being usually the same open file, for writing too.
+///
+/// `false` if standard input is not a terminal, or one that cannot be opened again (after `su`): reading
+/// it may then block, so pastes must not be asked for. Call it in engine mode, holding standard output.
+#[cfg(target_os = "linux")]
+pub(crate) fn unblock_input() -> bool {
+    if SHARED_INPUT.load(Ordering::SeqCst) >= 0 {
+        return true;
+    }
+    // SAFETY: no pointers.
+    if unsafe { libc::isatty(libc::STDIN_FILENO) } != 1 {
+        return false;
+    }
+    let Some(own) = own_input() else {
+        return false;
+    };
+    // SAFETY: no pointers, here and below. Above the standard descriptors, and not passed on to programs
+    // that are started.
+    let shared = unsafe { libc::fcntl(libc::STDIN_FILENO, libc::F_DUPFD_CLOEXEC, 3) };
+    if shared < 0 {
+        return false;
+    }
+    if unsafe { libc::dup2(own, libc::STDIN_FILENO) } < 0 {
+        unsafe { libc::close(shared) };
+        return false;
+    }
+    SHARED_INPUT.store(shared, Ordering::SeqCst);
+    true
+}
+
+/// The descriptor of [`OWN_INPUT`], opened now if there is none for the terminal of standard input.
+#[cfg(target_os = "linux")]
+fn own_input() -> Option<i32> {
+    let device = |fd| {
+        // SAFETY: `stat` is plain data, filled by the call.
+        let mut found: libc::stat = unsafe { std::mem::zeroed() };
+        // SAFETY: a valid place for the result.
+        (unsafe { libc::fstat(fd, &mut found) } == 0).then_some(found.st_rdev)
+    };
+    let kept = OWN_INPUT.load(Ordering::SeqCst);
+    if kept >= 0 && device(kept) == device(libc::STDIN_FILENO) {
+        return Some(kept);
+    }
+    let open = |write| {
+        std::fs::File::options()
+            .read(true)
+            .write(write)
+            .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+            .open("/proc/self/fd/0")
+    };
+    let own = open(true).or_else(|_| open(false)).ok()?.into_raw_fd();
+    OWN_INPUT.store(own, Ordering::SeqCst);
+    Some(own)
+}
+
+/// Undoes [`unblock_input`]. It takes no locks and no memory.
+pub(crate) fn give_back_input() {
+    let shared = SHARED_INPUT.swap(-1, Ordering::SeqCst);
+    if shared >= 0 {
+        // SAFETY: no pointers. The descriptor is the one kept by `unblock_input`, and ours to close.
+        unsafe {
+            libc::dup2(shared, libc::STDIN_FILENO);
+            libc::close(shared);
+        }
+    }
+}
+
 /// The descriptor from [`open_output`].
 pub(crate) fn output() -> Option<i32> {
     let fd = OUTPUT.load(Ordering::SeqCst);
@@ -712,6 +788,8 @@ fn restore_modes() {
 unsafe extern "C" fn in_forked_copy() {
     FORKED.store(true, Ordering::SeqCst);
     ENGAGED.store(false, Ordering::SeqCst);
+    // Async-signal-safe: the copy gets the standard input it would have had without us.
+    give_back_input();
     let hooked = HOOKED.load(Ordering::SeqCst);
     for signal in 1..32 {
         if hooked & (1 << signal) != 0 {
