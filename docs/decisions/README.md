@@ -24,3 +24,4 @@ and its consequences. Number 012 is not used.
 - [020 · Video and sound files through ffmpeg](020-multimedia.md)
 - [021 · What `tern fmt` may write, and where the help of `te` comes from](021-developer-tools.md)
 - [022 · The Python package](022-python-package.md)
+- [028 · Tern Home](028-tern-home.md)

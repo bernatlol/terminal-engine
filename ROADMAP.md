@@ -46,6 +46,10 @@ These work and pass the automated tests, but are not complete or have not been t
   ([ADR 020](docs/decisions/020-multimedia.md)).
 - **Tools for Tern**: `tern check`, `tern fmt`, `tern doc`, the language server, the VS Code extension and,
   on Windows, running `.tern` files with a double click.
+- **Tern Home**: `tern home`, a desktop in the terminal written in Tern: the games and apps, a file
+  explorer, the user's projects, the viewers, the browser, the music player and an editor, all opened and
+  closed from it ([ADR 028](docs/decisions/028-tern-home.md)). The editor has no syntax highlighting, line
+  numbers or indenting with Tab.
 
 ## Later
 
@@ -54,7 +58,6 @@ These work and pass the automated tests, but are not complete or have not been t
   [DEVELOPMENT.md](docs/DEVELOPMENT.md#the-python-package)).
 - Networking and multiplayer.
 - Standalone builds, packages and native plugins, with permissions for scripts.
-- Tern Home, a desktop inside the terminal.
 
 Possible after that, in no order: a GPU renderer, a voxel renderer, skeletal animation, JavaScript in the
 light browser, a visual scene editor, a debugger for Tern, the engine in a web page, and importing Scratch
@@ -64,8 +67,8 @@ projects.
 
 - Made for Windows, with automated tests on Windows and Linux. The newer parts (3D and the model viewer,
   sound, video, widgets, the platformer and the shooter, real pictures, the web browser, `tern check`, the VS
-  Code extension, the double click on `.tern` files, the examples written in Tern and reload on save) have not
-  been tried by hand on Windows yet: reports are welcome.
+  Code extension, the double click on `.tern` files, the examples written in Tern, reload on save and Tern
+  Home) have not been tried by hand on Windows yet: reports are welcome.
 - Most terminals on Linux do not say when a key is let go: there a tapped key counts as held for about half a
   second (and a second tap in that time is not noticed), which makes the paddles of pong and breakout move in
   long steps.

@@ -859,3 +859,22 @@ fn ctrl_c_in_the_editor_keeps_what_was_written() {
     );
     terminal.leave_home();
 }
+
+#[test]
+fn a_script_run_from_the_editor_leads_back_to_the_editor() {
+    let dir = home_folder("home-run");
+    let mut terminal = home_in_files(&dir);
+    // Into `loops`, which holds `main.tern` and `tern.toml`.
+    terminal.send(DOWN);
+    terminal.send(b"\r");
+    terminal.reads("main.tern");
+    terminal.send(b"e");
+    terminal.reads("Run F5");
+    // F5.
+    terminal.press_for_window(b"\x1b[15~", "LOOPING");
+    terminal.press_for_window(b"\x03", "Run F5");
+    terminal.reads("main.tern");
+    terminal.send(b"\x1b");
+    terminal.no_longer_reads("Run F5");
+    terminal.leave_home();
+}

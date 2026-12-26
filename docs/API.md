@@ -416,3 +416,26 @@ What surrounds `te` is not the same, because CPython is not the engine's to chan
 - **Starting it.** `python game.py` opens the window. `python -m te run game.py` takes the options of
   `tern run` (all but `--memory-limit`), such as `--headless --frames 120 --snapshot out`; without it,
   `random` is not seeded in a headless run.
+
+## 15. Tern Home (`te_home`)
+
+The module of the script of `tern home` ([ADR 028](decisions/028-tern-home.md)), which is a part of `tern`.
+No other script has it: `import te_home` raises `ModuleNotFoundError`, and nothing in `tern.toml` gives it.
+It is not part of `te`, and Python does not have it.
+
+| Name | Description |
+|---|---|
+| `state()`, `message()` | What `open` kept the last time (`""` at first), and what to say about what was opened then, or `None`. |
+| `open(action, path="", *, title="", state="")` | Asks for `"run"`, `"view"`, `"web"`, `"music"` or `"doctor"` to be opened once the window has closed. `ValueError` for another action, `OSError` with the reason if it cannot be opened. |
+| `examples()`, `start()` | The folder of the examples and the folder named on the command line, or `None`. |
+| `places()` | `(name, path)` of folders to jump to. |
+| `list(folder)` | `(folder, parent, entries, left_out)`: links followed, the parent or `None`, and `(name, shown, kind, size)` for each entry, `kind` being `"project"`, `"folder"` or `"file"`. |
+| `kind(path)` | `"project"`, `"folder"`, `"file"`, or `None` if there is nothing there. |
+| `limited(script)` | Whether running the script is limited to what a `tern.toml` says. |
+| `shown(text)` | A name with the characters that could disguise it replaced. |
+| `projects()`, `add_project(folder)`, `remove_project(folder)` | The user's projects, kept in `~/.tern/home.toml`. |
+| `load(path)` | The text of a file, to edit it. `OSError` with the reason if it cannot be. |
+| `save(text, *, overwrite=False)` | Writes the loaded file: `"saved"`, or `"changed"`, writing nothing, if it changed on disk and `overwrite` is false. `OSError` with the reason; the old file stays. |
+| `file()` | The path of the loaded file, links followed. |
+| `create(folder, name)` | Makes an empty file and gives its path. It never writes over one. |
+| `ffmpeg()` | Whether videos can be played. |
