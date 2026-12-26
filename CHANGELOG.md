@@ -63,6 +63,8 @@ one day to the next.
 - **Tern modules and standard library.** `import` of your own files and packages, and `math`, `random`,
   `json`, `re`, `collections`, `itertools`, `dataclasses`, `os` and others as in Python. `tern repl` is a
   prompt with history and completion, Ctrl+C stops a script that loops, and its memory is limited.
+  Text sent by somebody else cannot be chosen to slow down a dictionary or a set: as in Python, the order
+  of a set of strings differs from run to run, but not in headless test runs without the network.
 - **Tools for Tern.** `tern check` finds mistakes without running a script, `tern fmt` tidies files without
   touching what they say, `tern doc` explains every name of `te`, `tern lsp` serves editors (errors,
   completion, hover, go to definition, formatting), and there is a VS Code extension. On Windows,
@@ -71,7 +73,7 @@ one day to the next.
 - **Pasting.** On Linux, text pasted into the terminal comes as one `"paste"` event and presses no keys: a text
   field takes it, and the Tabs and line breaks in it move nowhere and send nothing. On Windows it still arrives
   as keys.
-- **A limited program stays limited.** A script of a project with a `tern.toml` that removed that file, or
+- **F5 keeps the limits.** A script of a project with a `tern.toml` that removed that file, or
   moved it, is no longer free to use any file after F5.
 - **Annotations with the classes themselves.** `int | None` and `list[int]` in annotations and type aliases are
   evaluated as in Python; `deque`, `defaultdict`, `Counter` and `OrderedDict` take the brackets too.

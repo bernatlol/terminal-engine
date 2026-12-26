@@ -125,7 +125,11 @@ pub fn run_if_packed() -> Option<ExitCode> {
 
 /// Makes the paths of the command line whole, before the current folder is another one.
 fn absolute_paths(options: &mut CliOptions) {
-    let paths = options.snapshot.iter_mut().chain(&mut options.allow_files);
+    let paths = options
+        .snapshot
+        .iter_mut()
+        .chain(&mut options.allow_files)
+        .chain(&mut options.allow_read);
     for path in paths {
         if let Ok(whole) = std::path::absolute(&path) {
             *path = whole;

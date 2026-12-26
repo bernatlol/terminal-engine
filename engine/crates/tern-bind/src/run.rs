@@ -119,8 +119,8 @@ fn script_of(path: &Path) -> ApiResult<PathBuf> {
 }
 
 /// Whether the files that a program of this project reaches are limited to what a `tern.toml` says.
-/// A packed game is always held to its own: who runs it did not write it.
 fn limits_files(project: &Project) -> bool {
+    // A packed game is always held to its `tern.toml`: who runs it did not write it.
     project.built.is_some() || project.root.join("tern.toml").is_file()
 }
 
@@ -248,6 +248,9 @@ pub fn run_script_with(request: RunRequest, adjust: impl FnOnce(&mut Launch)) ->
     }
     let failure = Failure::default();
     let seed = options.seed.or(options.headless.then_some(0));
+    // A program with the network takes data from others, who must not be able to choose keys that
+    // collide: its runs are not reproducible anyway.
+    let network = project.manifest.permissions.network;
     let mut launch = Launch::new(project);
     launch.options = options;
     launch.stdout = Box::new(Real {
@@ -273,6 +276,11 @@ pub fn run_script_with(request: RunRequest, adjust: impl FnOnce(&mut Launch)) ->
         vm.set_argv(argv.clone());
         if let Some(seed) = seed {
             vm.set_random_seed(seed);
+        }
+        match (network, seed) {
+            (true, _) => vm.salt_tuple_hashes(),
+            (false, Some(seed)) => vm.set_hash_seed(seed),
+            (false, None) => {}
         }
         crate::register(&mut vm, shared.clone());
         if reload {

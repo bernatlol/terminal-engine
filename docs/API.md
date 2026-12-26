@@ -477,8 +477,9 @@ What surrounds `te` is not the same, because CPython is not the engine's to chan
 ([ADR 022](decisions/022-python-package.md)):
 
 - **Permissions** (`tern.toml`) cover what goes through `te`. In Tern they also cover the script's own `open`
-  and `os`; in Python those are not limited. Whether a Tern program is limited is decided when `tern run`
-  starts it: F5 does not look for `tern.toml` again.
+  and `os`; in Python those are not limited. `tern.toml` is read when `tern run` starts a program, and F5
+  does not read it again: a change to it, adding or removing it included, counts from the next `tern run`.
+  So a program that may write its project folder can lift its own limits for that next run.
 - **Threads.** A Python program may start its own, and `te` belongs to the thread that used it first: from
   another one it raises `RuntimeError`.
 - **Processes.** A process forked after `te` was used (`os.fork`, or `multiprocessing` with `"fork"`) cannot

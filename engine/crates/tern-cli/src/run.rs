@@ -51,7 +51,7 @@ pub struct RunArgs {
     /// Keys of a headless run, as "10:space,20:+right,60:-right,65:ctrl+s,70:click@12,8"
     #[arg(long, value_name = "SPEC")]
     keys: Option<String>,
-    /// The seed of `random` (0 in headless runs)
+    /// The seed of `random`, and of the hash of text without the network (0 in headless runs)
     #[arg(long, value_name = "N")]
     seed: Option<u64>,
     /// Do not reload files that change
@@ -164,13 +164,27 @@ pub fn run_script(args: &RunArgs) -> ExitCode {
         say(format_args!("error: {message}"));
         return ExitCode::FAILURE;
     }
-    ExitCode::from(start(
+    let windowed = Arc::new(AtomicBool::new(false));
+    let opened = windowed.clone();
+    let code = start(
         path,
         argv,
         args.options(),
         args.memory_limit,
-        Box::new(crate::init_log),
-    ))
+        Box::new(move || {
+            opened.store(true, Ordering::SeqCst);
+            crate::init_log();
+        }),
+    );
+    // Under `tern home`, which would cover at once what a program without a window printed.
+    // Home itself waits after one that failed.
+    if code == 0
+        && !windowed.load(Ordering::SeqCst)
+        && std::env::var_os(crate::home::WAIT_VARIABLE).is_some()
+    {
+        crate::home::wait_for_enter("The program ended.");
+    }
+    ExitCode::from(code)
 }
 
 /// Runs a script on a thread of its own, with a stack as large as the language needs, and gives the
@@ -187,29 +201,12 @@ pub(crate) fn start(
         return 2;
     }
     script::catch_ctrl_c();
-    let windowed = Arc::new(AtomicBool::new(false));
-    let opened = windowed.clone();
-    let mut on_window = on_window;
-    let on_window = move || {
-        opened.store(true, Ordering::SeqCst);
-        on_window();
-    };
     let worker = std::thread::Builder::new()
         .name("tern-script".into())
         .stack_size(SCRIPT_STACK_SIZE)
-        .spawn(move || execute(path, argv, options, memory_limit, Box::new(on_window)));
+        .spawn(move || execute(path, argv, options, memory_limit, on_window));
     match worker.map(|handle| handle.join()) {
-        Ok(Ok(code)) => {
-            // Under `tern home`, which would cover at once what a program without a window printed.
-            // Home itself waits after one that failed.
-            if code == 0
-                && !windowed.load(Ordering::SeqCst)
-                && std::env::var_os(crate::home::WAIT_VARIABLE).is_some()
-            {
-                crate::home::wait_for_enter("The program ended.");
-            }
-            code
-        }
+        Ok(Ok(code)) => code,
         Ok(Err(_)) => {
             say("error: the script thread stopped unexpectedly");
             70
