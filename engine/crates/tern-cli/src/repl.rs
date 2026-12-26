@@ -32,10 +32,20 @@ pub struct ReplArgs {
 
 pub fn run_repl(args: &ReplArgs) -> ExitCode {
     let memory_limit = args.memory_limit;
-    // What the prompt imports is held to tern.lock as what a script imports is.
-    if let Err(message) = packages::verify_for(Path::new("")) {
-        say(&format!("error: {message}"));
-        return ExitCode::FAILURE;
+    // What the prompt imports is held to tern.lock as what a script imports is. The project is the
+    // one that `import` takes `packages` from, here: not that of the script of `[project] main`.
+    if let Some(root) = script::project_root(Path::new("")) {
+        if let Err(message) = packages::verify(&root) {
+            say(&format!("error: {message}"));
+            return ExitCode::FAILURE;
+        }
+        // Nothing here is limited, so what `tern add` says of the program does not hold.
+        if packages::has_packages(&root) {
+            say(
+                "note: the prompt limits nothing: a package imported here may use any file that \
+                 you can, whatever tern.toml says",
+            );
+        }
     }
     script::catch_ctrl_c();
     let worker = std::thread::Builder::new()

@@ -450,6 +450,7 @@ description = "Sparks, smoke"   # optional
 - Nothing of a package runs when it is added. When the program imports it, its code **runs with everything the
   project may do**: its `files`, `network` and what you answered "always" to. A package cannot add
   permissions. Add only packages you trust.
+- `tern repl` limits nothing: a package imported at the prompt may use any file that you can.
 - A program in a project with packages cannot write into `packages/`, nor write a `tern.toml`, `tern.lock` or
   `.git` anywhere in the project. It cannot move or remove its project folder, a folder above it, or a folder
   that holds one of those files either, even where it may write.

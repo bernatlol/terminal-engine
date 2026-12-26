@@ -129,6 +129,11 @@ of `tern.toml`, `--allow`, what the user has answered "always" to for this proje
 no sandbox between a package and the rest of the program: it can read and change the program's objects and
 modules. Add only packages you trust.
 
+`tern repl` is not limited in any way, in a project or out of one (it has no permissions to check against and
+no `te`): what is typed there, and a package imported there, reaches whatever the user can, `tern.toml`,
+`tern.lock` and `packages/` included. It checks the packages of its project before it starts, as `tern run`
+does, and says this when there are some.
+
 So that a package cannot give itself more for the next run, or stay after `tern remove`, a project with a
 `tern.lock` does not let its running program write into its `packages/`, nor write a `tern.toml`, a
 `tern.lock` or anything of a `.git` anywhere in it, whatever `files` lists. (A `tern.toml` next to a script

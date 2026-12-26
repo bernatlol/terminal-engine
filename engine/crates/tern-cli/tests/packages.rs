@@ -265,6 +265,7 @@ fn a_package_is_added_locked_and_imported() {
         "files    ./data",
         "network  no",
         "A package cannot add to that",
+        "`tern repl` limits nothing",
     ] {
         assert!(added.contains(part), "no {part:?} in: {added}");
     }
@@ -813,6 +814,37 @@ fn a_program_cannot_put_another_project_file_in_place_by_moving_folders() {
     assert!(project.join("tern.lock").exists());
     assert!(!project.join("evil").exists());
     assert!(away.join("evil/tern.toml").exists());
+}
+
+#[test]
+fn the_prompt_checks_the_packages_of_its_project_and_says_that_it_limits_nothing() {
+    let world = World::new("repl");
+    world.package("p.git", "p", "first");
+    let project = world.project("game", "", "");
+    let prompt = |folder: &Path| world.tern(folder, &["repl"]);
+    let plain = prompt(&project);
+    succeeds(&plain);
+    assert!(!said(&plain).contains("limits nothing"), "{}", said(&plain));
+
+    succeeds(&world.tern(&project, &["add", &url("p.git")]));
+    let with = prompt(&project);
+    succeeds(&with);
+    assert!(said(&with).contains("limits nothing"), "{}", said(&with));
+
+    std::fs::write(project.join("packages/p/__init__.tern"), "WHAT = 'mine'\n").expect("written");
+    // A main script in a project of its own does not change which packages the prompt imports.
+    write(
+        &project,
+        &[
+            ("tern.toml", "[project]\nmain = \"inner/main.tern\"\n"),
+            ("inner/tern.toml", ""),
+            ("inner/main.tern", ""),
+        ],
+    );
+    fails(&prompt(&project), "not what tern.lock says");
+    // Nor does a project file that cannot be read.
+    write(&project, &[("tern.toml", "not [ toml")]);
+    fails(&prompt(&project), "not what tern.lock says");
 }
 
 #[test]

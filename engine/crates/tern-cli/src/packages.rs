@@ -460,6 +460,11 @@ pub fn verify(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the project in `root` lists a package. `true` for a lock that cannot be read.
+pub fn has_packages(root: &Path) -> bool {
+    Lock::read(root).map_or(true, |lock| !lock.0.is_empty())
+}
+
 /// Checks the packages that the script at `path`, or in the folder `path`, can import.
 pub fn verify_for(path: &Path) -> Result<(), String> {
     let path = if path.as_os_str().is_empty() {
@@ -838,6 +843,7 @@ fn report(project: &Project, package: &Package, locked: &Locked) {
         ));
     }
     out("A package cannot add to that. Read its code before you run the program.");
+    out("`tern repl` limits nothing: what is imported there may do whatever you can.");
 }
 
 /// `tern add URL`.
