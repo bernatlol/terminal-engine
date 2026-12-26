@@ -472,33 +472,45 @@ impl Viewer {
         };
     }
 
-    fn status(&self) -> String {
+    /// The status line: as much about the picture and its keys as fits in `cols`.
+    fn status(&self, cols: u16) -> String {
         let s = &self.settings;
+        let name = &self.name;
         let real = self.graphics.filter(|_| s.mode == Mode::Pixel);
-        let mut text = match real {
-            Some(graphics) => format!(
-                " {} · pixel ({}) · dither {} ",
-                self.name,
-                graphics.protocol.name(),
-                s.dither.name()
-            ),
-            None => format!(
-                " {} · {} · {} colors · dither {} ",
-                self.name,
-                s.mode.name(),
-                s.colors.name(),
-                s.dither.name()
+        let (mode, details) = match real {
+            Some(graphics) => {
+                let mode = format!("pixel ({})", graphics.protocol.name());
+                let details = format!("{mode} · dither {}", s.dither.name());
+                (mode, details)
+            }
+            None => (
+                s.mode.name().to_string(),
+                format!(
+                    "{} · {} colors · dither {}",
+                    s.mode.name(),
+                    s.colors.name(),
+                    s.dither.name()
+                ),
             ),
         };
-        match self.note {
-            Some(note) => text.push_str(&format!("· {note} ")),
-            None if real.is_some() => text.push_str("· 1-8 mode · D dither · Q quit "),
-            None if self.graphics.is_some() => {
-                text.push_str("· 1-8 mode · D dither · C colors · Q quit ");
-            }
-            None => text.push_str("· 1-7 mode · D dither · C colors · Q quit "),
-        }
-        text
+        let keys = match self.note {
+            Some(note) => note,
+            None if real.is_some() => "1-8 mode · D dither · Q quit",
+            None if self.graphics.is_some() => "1-8 mode · D dither · C colors · Q quit",
+            None => "1-7 mode · D dither · C colors · Q quit",
+        };
+        let last = self.note.unwrap_or("Q quit");
+        let fits = |text: &String| text.chars().count() <= usize::from(cols);
+        [
+            format!(" {name} · {details} · {keys} "),
+            format!(" {name} · {mode} · {keys} "),
+            format!(" {name} · {keys} "),
+            format!(" {name} · {last} "),
+        ]
+        .into_iter()
+        .find(fits)
+        // A name as long as the screen: what says how to leave comes first.
+        .unwrap_or_else(|| format!(" {last} · {name}"))
     }
 
     /// The setting after `current` in `all`, going around.
@@ -588,7 +600,8 @@ impl App for Viewer {
             bg: Color::Indexed(0),
             ..Style::default()
         };
-        grid.put_text(0, grid.rows().saturating_sub(1), &self.status(), bar);
+        let status = self.status(grid.cols());
+        grid.put_text(0, grid.rows().saturating_sub(1), &status, bar);
         Control::Continue
     }
 
@@ -742,16 +755,28 @@ mod tests {
         assert_eq!(viewer.settings.dither, Dither::Bayer4);
         assert_eq!(viewer.settings.colors, ColorDepth::Palette256);
         viewer.key(Key::Char('8'));
-        assert!(viewer.status().contains("cannot show real pictures"));
+        assert!(viewer.status(200).contains("cannot show real pictures"));
         assert_eq!(viewer.settings.mode, Mode::Half);
         viewer.graphics = Some(test_graphics(Protocol::Sixel));
         viewer.key(Key::Char('8'));
         assert_eq!(viewer.settings.mode, Mode::Pixel);
         assert!(
-            viewer.status().contains("pixel (sixel)"),
+            viewer.status(200).contains("pixel (sixel)"),
             "{}",
-            viewer.status()
+            viewer.status(200)
         );
+        // The way out stays on screen in a narrow terminal, however long the name of the file.
+        for name in ["x.png", &format!("{}.png", "holiday".repeat(12))] {
+            viewer.name = name.to_string();
+            for graphics in [viewer.graphics, None] {
+                viewer.graphics = graphics;
+                for cols in [40, 60, 80, 120, 200] {
+                    let status = viewer.status(cols);
+                    let shown: String = status.chars().take(usize::from(cols)).collect();
+                    assert!(shown.contains("Q quit"), "{cols}: {status}");
+                }
+            }
+        }
         assert_eq!(viewer.key(Key::Char('q')), Control::Quit);
     }
 
