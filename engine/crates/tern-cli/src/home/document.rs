@@ -413,9 +413,13 @@ impl Document {
                 (None, None) => out.push_str(line),
             }
             if at + 1 < new.len() {
-                let ending = kept[at].map_or("", |kept| kept.ending);
-                out.push_str(if ending.is_empty() {
-                    self.ending
+                let ending = match kept[at].map_or("", |kept| kept.ending) {
+                    "" => self.ending,
+                    ending => ending,
+                };
+                // An empty line after a lone `\r` cannot end in `\n`: the two would be read as one end.
+                out.push_str(if ending == "\n" && out.ends_with('\r') {
+                    "\r\n"
                 } else {
                     ending
                 });
@@ -738,6 +742,13 @@ mod tests {
     }
 
     #[test]
+    fn a_blank_line_after_a_lone_carriage_return_stays_a_line() {
+        assert_eq!(edited("a\rx\nb", "a\n\nb"), "a\r\r\nb");
+        // Also when the lines that become neighbours were not edited.
+        assert_eq!(edited("a\rx\n\nb", "a\n\nb"), "a\r\r\nb");
+    }
+
+    #[test]
     fn a_line_indented_again_keeps_the_rest_of_it() {
         assert_eq!(
             edited("\tif a:\n\tb\t= 1\n", "    if a:\n        b    = 1\n"),
@@ -748,7 +759,7 @@ mod tests {
     #[test]
     fn whatever_is_edited_what_is_written_shows_as_the_editor_did() {
         let pieces = [
-            "a", "b", " ", "    ", "\t", "\t", "\x0c", "漢", "=", "\n", "\r\n",
+            "a", "b", " ", "    ", "\t", "\t", "\x0c", "漢", "=", "\n", "\r\n", "\r",
         ];
         let mut seed = 0x9E37_79B9_7F4A_7C15u64;
         let mut random = |below: usize| {

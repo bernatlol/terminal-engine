@@ -346,6 +346,8 @@ fn a_project_that_no_tern_toml_limits_is_asked_about() {
     for how in cases {
         let start = unlimited(&work, how);
         let start = [start.as_os_str()];
+        // Its own list of projects, so that the one run from My projects is this case's.
+        let work = work.join(how);
         // R, the Run button, and My projects after adding it.
         for keys in [
             "5:r",
@@ -519,5 +521,10 @@ fn the_launcher_pauses_after_a_crash_and_runs_nothing_that_follows_it() {
             .all(|line| !line.trim_start().starts_with("exit")),
         "{text}"
     );
-    assert!(end < at("if not \"!STARTED:/c =!\"==\"!STARTED!\" exit %CODE%"));
+    // The command line has quotes, which would otherwise be part of what is compared.
+    assert!(end < at("set \"STARTED=!STARTED:\"=!\""));
+    assert!(
+        at("set \"STARTED=!STARTED:\"=!\"")
+            < at("if not \"!STARTED:/c =!\"==\"!STARTED!\" exit %CODE%")
+    );
 }

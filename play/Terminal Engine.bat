@@ -45,6 +45,8 @@ rem double click or a drop, is therefore ended here.
 setlocal enabledelayedexpansion
 set "STARTED=!cmdcmdline!"
 if not defined STARTED goto leave
+rem The quotes are dropped so that they cannot upset the comparisons below.
+set "STARTED=!STARTED:"=!"
 if "!STARTED:%~nx0=!"=="!STARTED!" goto leave
 if not "!STARTED:/c =!"=="!STARTED!" exit %CODE%
 :leave
