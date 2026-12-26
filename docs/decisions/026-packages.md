@@ -74,7 +74,7 @@ sha256 = "…64 hex…"
 
 `sha256` is of the files as written: the SHA-256 of one line `<sha256 of the file>  <path>` for each file,
 ordered by path. Hidden files, `Thumbs.db` and `desktop.ini` do not count; a link in the folder is never
-right. It needs no git to check.
+right, nor a name with a line end or another character that is not seen. It needs no git to check.
 
 `tern run`, `tern repl` and `tern build` check every listed package before they start, and refuse when one is
 missing or is not what was added. Nothing is written over a folder that was changed: delete it to fetch it

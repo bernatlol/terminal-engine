@@ -381,6 +381,11 @@ fn folder_digest(folder: &Path) -> Result<String, String> {
             if not_counted(name) {
                 continue;
             }
+            // No package has one, and a line end in a name would make one file read as two in
+            // what the digest is made of.
+            if name.chars().any(unseen) {
+                return Err("a name in it has characters that are not seen".to_string());
+            }
             // Of the entry itself: a link is not followed.
             let kind = entry.file_type().map_err(cannot)?;
             left.0 = left
@@ -1040,6 +1045,25 @@ pub fn run_remove(args: &RemoveArgs) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A line end in a name would make one file stand for two in what the digest is made of.
+    #[cfg(unix)]
+    #[test]
+    fn one_file_does_not_stand_for_two() {
+        let folder = std::env::temp_dir().join(format!("tern-digest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir(&folder).expect("a folder");
+        std::fs::write(folder.join("a"), "one").expect("written");
+        std::fs::write(folder.join("b"), "two").expect("written");
+        let two = folder_digest(&folder).expect("a digest");
+        std::fs::remove_file(folder.join("a")).expect("removed");
+        std::fs::remove_file(folder.join("b")).expect("removed");
+        // The line of `a`, whose end and the start of that of `b` are in the name of one file.
+        let name = format!("a\n{}  b", sha256(b"two"));
+        std::fs::write(folder.join(name), "one").expect("written");
+        assert_ne!(folder_digest(&folder), Ok(two));
+        std::fs::remove_dir_all(folder).expect("removed");
+    }
 
     #[test]
     fn addresses_that_a_package_is_fetched_from() {
