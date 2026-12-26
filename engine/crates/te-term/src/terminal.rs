@@ -304,15 +304,15 @@ fn release_of_text_key(event: &Event) -> Option<Event> {
     let Event::Key(key) = event else {
         return None;
     };
-    (key.kind == KeyKind::Press && matches!(key.key, Key::Enter | Key::Tab | Key::Backspace)).then(
-        || {
-            Event::Key(KeyEvent {
-                kind: KeyKind::Release,
-                text: None,
-                ..*key
-            })
-        },
-    )
+    let silent = matches!(key.key, Key::Enter | Key::Tab | Key::Backspace);
+    if key.kind != KeyKind::Press || !silent {
+        return None;
+    }
+    Some(Event::Key(KeyEvent {
+        kind: KeyKind::Release,
+        text: None,
+        ..*key
+    }))
 }
 
 /// Alternate screen, empty and with no cursor.

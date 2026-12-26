@@ -1305,7 +1305,7 @@ mod tests {
             ..GameOptions::default()
         };
         run_game(&mut backend, &mut Arena::new(Mode::Half, true), options).expect("it runs");
-        let row: String = backend.screen().cells()[80 * 0..][..80]
+        let row: String = backend.screen().cells()[..80]
             .iter()
             .map(|c| c.ch)
             .collect();
