@@ -80,6 +80,14 @@ tables of `docs/API.md` also leave many details open.
   write. If that file cannot be read it is left as it is. A refusal is not asked again in the same run.
   Headless runs ask nothing. The time the user takes to answer does not count for the watchdog. Ctrl+C at
   the question is a no, and stops the program with `KeyboardInterrupt`.
+- The program that causes a question had the terminal just before, so every question is asked in one way
+  (`te-term/src/question.rs`). What the program may have left on that could hide it is ended or put back
+  (a sequence cut short, synchronized output, attributes, character sets, colors, margins, pictures), the
+  screen is scrolled away and the question is written in colors of its own. Only what is typed with the
+  question on the screen answers it: outside Windows the terminal is asked for its attributes and nothing
+  counts until it replies, then the keyboard has to be left alone for a second, and what was typed until then
+  is thrown away. Where it cannot be thrown away, as in mintty, which gives programs a pipe, nothing is asked
+  and the access is refused.
 - `te.save` writes JSON to `~/.tern/saves/<name>-<hash of the project's path>/<key>.json`, whole or not at
   all. A key has 1 to 64 letters, digits, `_` or `-`, and is not a device name of Windows. `TERN_DATA_DIR`
   replaces `~/.tern`.

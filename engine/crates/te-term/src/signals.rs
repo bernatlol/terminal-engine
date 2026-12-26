@@ -99,6 +99,11 @@ static MODES: AtomicPtr<libc::termios> = AtomicPtr::new(std::ptr::null_mut());
 /// What else has to be done before a signal ends the program.
 static BEFORE_END: Mutex<Vec<fn()>> = Mutex::new(Vec::new());
 
+/// Whether [`install`] has run: the signals that end a program then end it through this module.
+pub(crate) fn installed() -> bool {
+    HOOKED.load(Ordering::SeqCst) != 0
+}
+
 /// See [`crate::on_ending_signal`].
 pub(crate) fn before_end(hook: fn()) -> io::Result<()> {
     install()?;

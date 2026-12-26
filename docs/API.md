@@ -393,6 +393,12 @@ played.
 `te.save("save1", obj)` / `te.load("save1", default=None)` store JSON data in the game's data
 folder (always allowed).
 
+A permission that is not given by `tern.toml` or `--allow` is asked about in the terminal, before a window is
+open: `o` once, `a` always, `n` no, and Enter. The question takes over the screen (what was there can be read
+above), and `Allow?` appears once the keyboard has been left alone for a second: nothing typed before counts.
+In mintty, the window of Git Bash, typed keys cannot be thrown away, so nothing is asked and the access is
+refused: use Windows Terminal or the console, or pass `--allow`.
+
 ### In a built game
 
 `tern build` packs a project into a `.ternpak` and into a standalone program

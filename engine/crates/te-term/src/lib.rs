@@ -14,6 +14,7 @@ pub mod graphics;
 pub mod headless;
 pub mod layer;
 pub mod probe;
+pub mod question;
 pub mod runner;
 pub mod saved;
 #[cfg(unix)]

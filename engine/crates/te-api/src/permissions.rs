@@ -34,11 +34,11 @@ use std::cell::OnceCell;
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fmt;
-use std::io::{self, BufRead, IsTerminal, Read, Seek, SeekFrom, Write};
+use std::io::{self, IsTerminal, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
-use std::sync::mpsc;
-use std::time::Duration;
+
+use te_term::question::{self, Asked};
 
 use crate::config::CliOptions;
 use crate::engine::Shared;
@@ -216,43 +216,8 @@ impl fmt::Debug for StdinAsker {
     }
 }
 
-/// How often Ctrl+C is looked for while an answer is waited for.
-const ASK_POLL: Duration = Duration::from_millis(50);
-
-/// A line of standard input, or `None` at its end.
-fn line() -> Option<String> {
-    let mut line = String::new();
-    let read = io::stdin().lock().read_line(&mut line).ok()?;
-    (read > 0).then_some(line)
-}
-
-impl StdinAsker {
-    /// [`line`], given up on when Ctrl+C arrives. Reading does not return for a signal, so it is
-    /// done on a thread of its own, which is left waiting then.
-    fn answer_line(&mut self) -> Option<String> {
-        let Some(taken) = self.taken.clone() else {
-            return line();
-        };
-        let (send, receive) = mpsc::channel();
-        std::thread::spawn(move || send.send(line()));
-        loop {
-            let received = receive.recv_timeout(ASK_POLL);
-            // On Windows Ctrl+C also ends the read, a moment before it is known of.
-            if matches!(received, Ok(None)) {
-                std::thread::sleep(ASK_POLL);
-            }
-            if taken() {
-                self.interrupted = true;
-                return None;
-            }
-            match received {
-                Ok(line) => return line,
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => return None,
-            }
-        }
-    }
-}
+/// What follows a question, until it is answered.
+const PROMPT: &str = "Allow? [o]nce / [a]lways / [n]o: ";
 
 impl Asker for StdinAsker {
     fn watch_interrupts(&mut self, taken: Rc<dyn Fn() -> bool>) {
@@ -264,21 +229,28 @@ impl Asker for StdinAsker {
     }
 
     fn ask(&mut self, question: &Question) -> Option<Answer> {
+        self.on_terminal(&question.text())
+    }
+}
+
+impl StdinAsker {
+    /// Asks on the terminal, in the one way that the engine asks there: see [`question::ask`].
+    fn on_terminal(&mut self, text: &str) -> Option<Answer> {
         if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
             return None;
         }
-        let mut err = io::stderr();
-        loop {
-            write!(
-                err,
-                "{}\nAllow? [o]nce / [a]lways / [n]o: ",
-                question.text()
-            )
-            .ok()?;
-            err.flush().ok()?;
-            let line = self.answer_line()?;
-            if let Some(answer) = parse_answer(&line) {
-                return Some(answer);
+        let taken = self.taken.clone();
+        let taken = || taken.as_ref().is_some_and(|taken| taken());
+        match question::ask(text, PROMPT, parse_answer, &taken) {
+            Ok(Asked::Answered(answer)) => Some(answer),
+            Ok(Asked::Interrupted) => {
+                self.interrupted = true;
+                None
+            }
+            Ok(Asked::Closed) => None,
+            Err(e) => {
+                let _ = writeln!(io::stderr(), "{text}\nThis was not asked: {e}.");
+                None
             }
         }
     }
@@ -976,6 +948,8 @@ pub fn check(shared: &Shared, function: &str, path: &str, access: Access) -> Api
         if window_open {
             ask_modal(shared, &question)
         } else {
+            // What the program printed goes out before the question.
+            crate::console::flush(shared);
             // Out of the engine while it waits for the user.
             let mut asker = shared.with(|e| e.permissions.asker.take());
             let answer = asker.as_mut().and_then(|asker| asker.ask(&question));

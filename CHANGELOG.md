@@ -5,6 +5,11 @@ one day to the next.
 
 ## Not released yet · December 2026
 
+- **Safer permission questions.** A program could hide the question about a file (with colors or effects it
+  left on), or have you type its answer before it was there. Now the terminal is put back and the screen
+  scrolled before the question, what was typed before it shows does not count (it takes a second before
+  `Allow?` appears), and in terminals where that cannot be done, such as mintty (the window of Git Bash),
+  nothing is asked: use Windows Terminal or `--allow`.
 - **Tern Home.** `tern home` (and `play\Terminal Engine.bat`, which now opens it) is a desktop inside the
   terminal, written in Tern: the example games and apps, a file explorer, your own projects, the picture,
   video and model viewers, the web browser, the music player and a small editor that keeps a file as it was

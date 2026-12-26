@@ -431,11 +431,11 @@ extern "C" fn note_signal(signal: libc::c_int) {
 /// it lets them be as before and raises the one that came. A signal that the program ignores or handles
 /// is not touched.
 #[cfg(unix)]
-struct HeldSignals(Vec<(libc::c_int, libc::sigaction)>);
+pub(crate) struct HeldSignals(Vec<(libc::c_int, libc::sigaction)>);
 
 #[cfg(unix)]
 impl HeldSignals {
-    fn hold() -> Self {
+    pub(crate) fn hold() -> Self {
         let mut held = Vec::new();
         for signal in [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM] {
             // SAFETY: the structures are plain data and valid where pointed to; the handler only stores
@@ -472,6 +472,12 @@ impl Drop for HeldSignals {
             unsafe { libc::raise(caught) };
         }
     }
+}
+
+/// Whether one of the signals that [`HeldSignals`] holds back has come.
+#[cfg(unix)]
+pub(crate) fn caught_signal() -> bool {
+    CAUGHT.load(Ordering::SeqCst) != 0
 }
 
 /// Raw mode for as long as it lives, unless it was already on.

@@ -580,6 +580,184 @@ fn ctrl_c_at_the_permission_question_stops_the_program() {
     }
 }
 
+/// The line that waits for an answer.
+const PROMPT: &[u8] = b"Allow? [o]nce / [a]lways / [n]o: ";
+/// What the engine asks the terminal after writing a question, and what a terminal replies.
+const READ_IT: &[u8] = b"\x1b[0m\x1b[c";
+const IT_IS_READ: &[u8] = b"\x1b[?62c";
+
+impl Terminal {
+    /// Waits for a question to be ready for an answer, replying to it as a terminal does.
+    fn asked_to_allow(&mut self) {
+        self.expect(READ_IT);
+        self.send(IT_IS_READ);
+        self.expect(PROMPT);
+    }
+}
+
+/// A game that waits for the test to say `go`, does `before`, and then writes outside its folder.
+fn writes_outside(name: &str, before: &str) -> PathBuf {
+    let dir = scripts(name, &[]);
+    std::fs::create_dir(dir.join("game")).expect("a folder");
+    let source = format!(
+        "import os, time\n\
+         print('ready')\n\
+         while not os.path.exists('go'):\n\
+         \x20   time.sleep(0.01)\n\
+         {before}\n\
+         try:\n\
+         \x20   open('../out.txt', 'w').write('x')\n\
+         \x20   print('let', 'in')\n\
+         except PermissionError:\n\
+         \x20   print('kept', 'out')\n"
+    );
+    std::fs::write(
+        dir.join("game/tern.toml"),
+        "[permissions]\nfiles = [\"go\"]\n",
+    )
+    .expect("a file");
+    std::fs::write(dir.join("game/main.tern"), source).expect("a script");
+    dir
+}
+
+/// Nothing was let in, and nothing was remembered.
+fn nothing_allowed(dir: &std::path::Path) {
+    assert!(!dir.join("out.txt").exists(), "it was written");
+    assert!(!dir.join(".tern/permissions.toml").exists(), "remembered");
+}
+
+/// A program that has the user press the keys of the answer just before it asks gets no answer from
+/// them.
+#[test]
+fn keys_typed_before_a_permission_question_do_not_answer_it() {
+    let go = |dir: &std::path::Path| std::fs::write(dir.join("game/go"), "").expect("written");
+    // A whole answer, and one that is only waiting for Enter.
+    for (name, typed) in [("ask-ahead", &b"a\r"[..]), ("ask-half", b"a")] {
+        let dir = writes_outside(name, "");
+        let mut terminal = Terminal::start(&dir.join("game"), &["run", "main.tern"]);
+        terminal.expect(b"ready");
+        terminal.forget();
+        terminal.send(typed);
+        // The terminal echoes it, so it is there, waiting, before the question is.
+        terminal.expect(b"a");
+        go(&dir);
+        terminal.asked_to_allow();
+        assert!(!terminal.read(Duration::from_millis(500), Some(b"let in")));
+        nothing_allowed(&dir);
+        terminal.forget();
+        if typed == b"a" {
+            // What was half typed is gone: Enter alone is no answer, and it is asked again.
+            terminal.send(b"\r");
+            terminal.asked_to_allow();
+            nothing_allowed(&dir);
+        }
+        terminal.send(b"n\r");
+        terminal.expect(b"kept out");
+        assert!(terminal.wait().expect("it ends").success());
+        nothing_allowed(&dir);
+    }
+
+    // Typed while the question was on its way to a terminal that is far: the reply comes after it.
+    let dir = writes_outside("ask-far", "");
+    let mut terminal = Terminal::start(&dir.join("game"), &["run", "main.tern"]);
+    terminal.expect(b"ready");
+    go(&dir);
+    terminal.expect(READ_IT);
+    terminal.send(b"a\r");
+    terminal.send(IT_IS_READ);
+    terminal.expect(PROMPT);
+    assert!(!terminal.read(Duration::from_millis(500), Some(b"let in")));
+    nothing_allowed(&dir);
+    terminal.send(b"o\r");
+    terminal.expect(b"let in");
+    assert!(terminal.wait().expect("it ends").success());
+    assert!(dir.join("out.txt").is_file());
+
+    // A terminal that does not reply is asked after a while, and takes the answer all the same.
+    let dir = writes_outside("ask-mute", "");
+    let mut terminal = Terminal::start(&dir.join("game"), &["run", "main.tern"]);
+    terminal.expect(b"ready");
+    go(&dir);
+    terminal.expect(PROMPT);
+    terminal.send(b"n\r");
+    terminal.expect(b"kept out");
+    assert!(terminal.wait().expect("it ends").success());
+    nothing_allowed(&dir);
+}
+
+/// A program that hides what the terminal writes does not hide the question.
+#[test]
+fn a_permission_question_shows_whatever_the_program_left_on() {
+    // Black on black by default and by name, concealed, not shown until later, another character
+    // set, under a picture, and a title left open that would take in what follows. No line end, so
+    // that it is still in the program when the question is made.
+    let before = "e = '\\x1b'\n\
+        print(e + ']10;#000000\\x07' + e + ']11;#000000\\x07' + e + '[30;40;8m' + e + '[?2026h'\n\
+        \x20   + e + '_Ga=T,f=24,s=1,v=1,c=80,r=24;AAAA' + e + '\\\\' + e + '(0'\n\
+        \x20   + e + ']0;LEFT-OPEN', end='')";
+    let dir = writes_outside("ask-hidden", before);
+    std::fs::write(dir.join("game/go"), "").expect("written");
+    let mut terminal = Terminal::start(&dir.join("game"), &["run", "main.tern"]);
+    terminal.asked_to_allow();
+    let said = String::from_utf8_lossy(&terminal.output).into_owned();
+    let left = said.find("]0;LEFT-OPEN").expect("what the program wrote") + 12;
+    let question = said.find("wants to read and write").expect("the question");
+    assert!(left < question, "{said:?}");
+    let between = &said[left..question];
+    for put_back in [
+        // The title ends here, and is not the question.
+        "\x18\x1b\\",
+        "\x1b[?2026l",
+        "\x1b[!p",
+        "\x1b(B\x0f",
+        "\x1b]104\x1b\\",
+        "\x1b]110\x1b\\",
+        "\x1b]111\x1b\\",
+        "\x1b_Ga=d,d=A,q=2\x1b\\",
+    ] {
+        assert!(between.contains(put_back), "{put_back:?} in {between:?}");
+    }
+    // Nothing of the program's comes after: it is all out before the question is begun.
+    assert!(between.starts_with("\x18\x1b\\"), "{between:?}");
+    // What was on the screen is scrolled out of it, all 24 rows.
+    let (_, scroll) = between.split_once("\x1b[999;1H").expect("to the last row");
+    assert!(scroll.matches('\n').count() >= 24, "{scroll:?}");
+    // In colors of its own, line and prompt.
+    assert!(
+        between.ends_with(
+            &between[between
+                .rfind("\x1b[0;1;37;40mThe program in")
+                .expect("colors")..]
+        )
+    );
+    assert!(said.contains("\x1b[0;1;37;40mAllow? "), "{said:?}");
+    terminal.send(b"n\r");
+    terminal.expect(b"kept out");
+    assert!(terminal.wait().expect("it ends").success());
+    nothing_allowed(&dir);
+}
+
+/// A signal at a question ends the program and leaves the terminal as it was, also once a window
+/// has made the engine handle the signals itself.
+#[test]
+fn a_signal_at_a_permission_question_leaves_the_terminal_as_it_was() {
+    let window = "import te\ndef update(dt):\n    te.quit()\nte.run(update)";
+    for (name, before) in [("ask-term", ""), ("ask-term-window", window)] {
+        let dir = writes_outside(name, before);
+        std::fs::write(dir.join("game/go"), "").expect("written");
+        let mut terminal = Terminal::start(&dir.join("game"), &["run", "main.tern"]);
+        if !before.is_empty() {
+            terminal.entered();
+        }
+        terminal.asked_to_allow();
+        terminal.signal(libc::SIGTERM);
+        let status = terminal.wait().expect("the signal ends it");
+        assert_eq!(status.signal(), Some(libc::SIGTERM), "{name}: {status}");
+        assert_eq!(modes(&terminal.slave), terminal.modes_at_start, "{name}");
+        nothing_allowed(&dir);
+    }
+}
+
 // `tern home`: what it opens runs in the same terminal, and Home is shown again when that ends.
 
 /// Sent when a window takes the screen; the question about the keyboard follows.
