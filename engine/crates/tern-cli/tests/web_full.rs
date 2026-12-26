@@ -43,15 +43,16 @@ fn tern(dir: &Path, program: &Path, args: &[&str]) -> Command {
     command
 }
 
-/// The browser to test with, or `None` after saying why there is none.
-fn program() -> Option<PathBuf> {
+/// The browser to test with, or `None` after saying why there is none. `test` is the name of the
+/// test that asks: tests run side by side, and each tries the browser in a folder of its own.
+fn program(test: &str) -> Option<PathBuf> {
     let named = std::env::var_os("TE_BROWSER").map(PathBuf::from);
     let Some(program) = named.or_else(te_chrome::find) else {
         assert!(!required(), "no browser, and TE_REQUIRE_BROWSER is set");
         say("skipped: no Edge, Chrome or Chromium here (TE_BROWSER names one)");
         return None;
     };
-    let dir = folder("probe");
+    let dir = folder(&format!("probe-{test}"));
     let output = tern(&dir, &program, &["about:blank", "--text", "probe.txt"])
         .output()
         .expect("tern runs");
@@ -83,7 +84,9 @@ fn profiles(dir: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn a_page_with_scripts_rendered_to_files() {
-    let Some(program) = program() else { return };
+    let Some(program) = program("files") else {
+        return;
+    };
     let dir = folder("files");
     std::fs::write(
         dir.join("page.html"),
@@ -220,7 +223,9 @@ mod signals {
 
     #[test]
     fn a_program_ended_by_a_signal_leaves_no_browser_and_no_profile() {
-        let Some(program) = program() else { return };
+        let Some(program) = program("signal") else {
+            return;
+        };
         let dir = folder("signal");
         // It takes the connection and never answers.
         let silent = TcpListener::bind("127.0.0.1:0").expect("a port");
