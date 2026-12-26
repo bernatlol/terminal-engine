@@ -880,7 +880,11 @@ fn a_link_out_of_a_project_does_not_run_its_packages_without_its_limits() {
     let other = world.project("other", "", "");
     write(&other, &[("tools/main.tern", script)]);
     symlink(world.0.join("outside"), project.join("away")).expect("linked");
-    symlink(world.0.join("outside/main.tern"), project.join("linked.tern")).expect("linked");
+    symlink(
+        world.0.join("outside/main.tern"),
+        project.join("linked.tern"),
+    )
+    .expect("linked");
     symlink(other.join("tools"), project.join("theirs")).expect("linked");
     // A link that stays in the project is as good as the folder it leads to.
     write(&project, &[("src/inner.tern", script)]);
